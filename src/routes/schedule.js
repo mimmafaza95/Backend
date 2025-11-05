@@ -1,0 +1,13 @@
+import express from "express"
+import * as Schedule from "../controller/scheduleController.js";
+
+const router = express.Router();
+
+router.get('/vendor_subscription',Schedule.scheduleVendorSubscription)
+router.get('/reminder_vendor',Schedule.reminderVendor)
+router.get('/member_reminder',Schedule.scheduleBillingMember);
+router.get('/reset_member_billing',Schedule.ResetMemberBillings);
+router.get('/suspend_member',Schedule.checkSuspendMemberJob);
+router.get('/backup_database', Schedule.backupDatabase);
+router.get('/check_device',Schedule.checkDeviceFonnte);
+export default router;

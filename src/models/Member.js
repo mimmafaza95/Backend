@@ -1,0 +1,129 @@
+import db from "../config/database.js";
+import { DataTypes } from "sequelize";
+import Users from "./Users.js";
+import Vendor from "./Vendor.js";
+import VendorPackage from "./VendorPackage.js";
+import VendorOdp from "./vendorOdp.js";
+import VendorRegion from "./VendorRegion.js";
+
+const Member = db.define('member',{
+    customerCode : {
+        type : DataTypes.STRING, 
+    },
+    hotspotId: {
+        type: DataTypes.STRING,
+        validate: { 
+            notEmpty: {
+                msg: 'ID hotspot wajib di isi',
+            }
+        }
+    },
+    username: {
+        type: DataTypes.STRING,
+        validate : {
+            notEmpty : {
+                msg : "Username wajib di isi"
+            }
+        }
+    },
+    password: {
+        type: DataTypes.STRING,
+        validate : {
+            notEmpty : {
+                msg : "Password wajib di isi"
+            }
+        }
+    },
+    profile: {
+        type: DataTypes.STRING,
+        validate: {
+            notEmpty: {
+                msg: 'Profile wajib di isi',
+            },
+        }
+    },
+    price: {
+        type: DataTypes.INTEGER,
+        validate: {
+            notEmpty: {
+                msg: 'Harga wajib di isi',
+            },
+        }
+    },
+    whatsappNo : {
+        type : DataTypes.STRING,
+    },
+    isolir: {
+        type: DataTypes.BOOLEAN,
+        validate: {
+            notEmpty: {
+                msg : "Status isolir wajib di isi false atau true"
+            }
+        }
+    },
+    memberType : {
+        type : DataTypes.STRING,
+        allowNull : true
+    },
+    useRadius : {
+        type : DataTypes.BOOLEAN,
+        defaultValue: false
+    },
+    status : {
+        type: DataTypes.INTEGER,
+        defaultValue : 1
+    },
+    vendorOdpId : {
+        type: DataTypes.INTEGER,
+        allowNull : true,
+    },
+    address : {
+        type: DataTypes.TEXT('long'),
+        allowNull : true,
+    },
+    billingDate : {
+        type: DataTypes.STRING,
+        allowNull : true,
+    },
+    billingTime : {
+        type: DataTypes.STRING,
+        allowNull : true,
+        defaultValue : '12:30'
+    },
+    imageHome : {
+        type : DataTypes.TEXT('long'),
+        allowNull: true
+    },
+    nik : {
+        type : DataTypes.STRING,
+        allowNull: true
+    },
+    latitude : {
+        type : DataTypes.STRING,
+        allowNull: true
+    },
+    longitude : {
+        type : DataTypes.STRING,
+        allowNull: true
+    }
+},{
+    freezeTableName: true
+})
+
+Member.belongsTo(Users,{ onDelete: 'cascade'});
+Users.hasOne(Member);
+
+Member.belongsTo(Vendor,{onDelete:'cascade'});
+Vendor.hasMany(Member);
+
+Member.belongsTo(VendorPackage,{onDelete : 'SET NULL',onUpdate:'CASCADE'})
+VendorPackage.hasMany(Member);
+
+Member.belongsTo(VendorOdp,{onDelete : "CASCADE"})
+VendorOdp.hasMany(Member);
+
+VendorRegion.hasMany(Member, { as: 'members', foreignKey: 'vendorRegionId' });
+Member.belongsTo(VendorRegion, { as: 'vendorRegion', foreignKey: 'vendorRegionId' });
+
+
+export default Member;

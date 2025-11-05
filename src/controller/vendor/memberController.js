@@ -1,0 +1,1338 @@
+import Member from "../../models/Member.js"
+import { RouterOSAPI } from 'node-routeros';
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+import dotenv from "dotenv"
+import Users from "../../models/Users.js";
+import VendorMikrotik from "../../models/VendorMikrotik.js";
+import { Op } from "sequelize";
+import VendorPackage from "../../models/VendorPackage.js";
+import { cekPackagesVendors, decryptData, generateInvoiceIDCustomer, isolateCustomer } from "../../helper/HelperAll.js";
+import VendorOdp from "../../models/vendorOdp.js";
+import * as Sentry from "@sentry/node"
+import Vendor from "../../models/Vendor.js";
+import HistoryPayment from "../../models/HistoryPayment.js";
+import { DateTime } from "luxon";
+import RekeningVendor from "../../models/RekeningVendor.js";
+import AccountList from "../../models/AccountList.js";
+import VendorSubscription from "../../models/VendorSubscription.js";
+import Package from "../../models/Package.js";
+import CompanyInformation from "../../models/CompanyInformation.js";
+import { deleteFileFromFirebase, uploadFileFireBase } from "../../config/FireBaseStorage.js";
+import MemberAttachment from "../../models/MemberAttachment.js";
+import VendorRegion from "../../models/VendorRegion.js";
+
+dotenv.config();
+
+export const listMember = async (req, res) => {
+    try {
+        const {
+            page = null,
+            pageSize = 10,
+            search = null,
+            isolir = 'false',
+            field = null,
+            vendorMikrotikId = null,
+            sortKey = 'createdAt',
+            sortOrder = 'DESC',
+            isOdp = null
+        } = req.query
+
+        let whereData = {
+            '$vendor.userId$': req.userId,
+        }
+
+        const countMember = await Member.count({
+            include: {
+                model: Vendor,
+                required: true,
+                where: {
+                    userId: req.userId
+                }
+            }
+        })
+
+
+        if (vendorMikrotikId && vendorMikrotikId != 'Semua') {
+            whereData['$vendor.vendorMikrotikId$'] = vendorMikrotikId
+        }
+
+        let whereCondition = {
+            where: whereData,
+            include: [{
+                model: Users,
+                as: 'user',
+                attributes: [
+                    'name', 'email', 'imageProfile'
+                ],
+                required: true
+            }, {
+                model: VendorPackage,
+                required: false,
+                attributes: ['name', 'price']
+            }, {
+                model: VendorOdp,
+                required: false
+            }, {
+                model: Vendor,
+                required: true,
+                attributes: ['name', 'vendorMikrotikId'],
+            }, {
+                model: MemberAttachment,
+                required: false
+            }],
+            order: [[sortKey, sortOrder]],
+        }
+
+
+        if (isOdp) {
+            if (isOdp == 'false') {
+                whereCondition.where['vendorOdpId'] = null
+            } else {
+                whereCondition.where['vendorOdpId'] = {
+                    [Op.not]: null
+                }
+            }
+        }
+
+        if (page != null) {
+            whereCondition['limit'] = Number(pageSize)
+            whereCondition['offset'] = (Number(page) - 1) * Number(pageSize)
+        }
+
+        const getPackageVendors = await VendorSubscription.findOne({
+            where: {
+                userId: req.userId
+            },
+            include: {
+                model: Package
+            }
+        })
+
+        if (!page && getPackageVendors && getPackageVendors.package?.['slug'] == 'free') {
+            whereCondition['limit'] = Number(getPackageVendors.maxCustomer)
+        }
+
+        if (field) {
+            whereCondition['attributes'] = field.split(',')
+        }
+
+        if (search) {
+            whereData[Op.or] = {
+                customerCode: {
+                    [Op.like]: `%${search}%`
+                },
+                username: {
+                    [Op.like]: `%${search}%`
+                },
+                whatsappNo: {
+                    [Op.like]: `%${search}%`
+                },
+                profile: {
+                    [Op.like]: `%${search}%`
+                },
+                '$user.name$': {
+                    [Op.like]: `%${search}%`
+                },
+                '$user.email$': {
+                    [Op.like]: `%${search}%`
+                },
+            }
+        }
+
+        if (isolir === 'true') {
+            whereCondition.where['isolir'] = true
+        }
+
+        if (isolir == 'disable') {
+            whereCondition.where['status'] = 0
+        }
+
+        const data = await Member.findAndCountAll(whereCondition)
+
+        return res.json({
+            success: true,
+            data: data,
+            totalMember: countMember
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+
+export const detailMember = async (req, res) => {
+    try {
+        const id = req.params.id
+
+        const detail = await Member.findOne({
+            where: {
+                customerCode: id
+            },
+            include: [
+                {
+                    model: VendorPackage
+                },
+                {
+                    model: Users,
+                    attributes: ['id', 'name', 'email', 'role', 'imageProfile']
+                },
+                {
+                    model: Vendor,
+                    attributes: ['id', 'name', 'vendorMikrotikId', 'vendorCode'],
+                },
+                {
+                    model: AccountList,
+                    required: false
+                },
+                {
+                    model: MemberAttachment,
+                    required: false
+                },
+                {
+                    model: VendorRegion,
+                    as: 'vendorRegion'
+                }
+            ]
+        })
+
+        return res.json({
+            success: true,
+            data: detail
+        })
+    } catch (error) {
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+
+export const createMember = async (req, res) => {
+    let validateData = []
+    let { name, username, password, email, whatsappNo,
+        vendorPackageId, price, profile, hotspotId,
+        isNewUser, vendorOdpId, useRadius, memberType,
+        address, billingDate, billingTime, mikrotikSelect,
+        vendorRegionId = null,
+        nik,
+        latitude,
+        longitude
+    } = req.body
+
+    try {
+        // return res.json(req.body)
+        const files = req.files || {};
+        const { imageHomeFile, ...docs } = files;
+        const documentListData = parseDocumentList(req.body)
+        // return res.json(documentListData)
+
+        const documentList = Object.keys(docs)
+            .filter((key) => key.startsWith("documentList"))
+            .map((key) => docs[key]);
+
+        const salt = await bcrypt.genSalt();
+        let ODP = null
+
+        if ((memberType == 'ppoe' || memberType == 'static') && vendorOdpId) {
+            ODP = await VendorOdp.findOne({
+                where: {
+                    id: vendorOdpId
+                },
+                raw: true,
+                nest: true
+            })
+
+            if (ODP.portUsed >= ODP.portAvailable) {
+                validateData.push({
+                    message: "Port ODP sudah penuh",
+                    path: 'vendorOdpId'
+                })
+            }
+        }
+
+        if (memberType == 'static') {
+            profile = null
+        }
+
+        const getMikrotikConfig = await VendorMikrotik.findOne({
+            where: {
+                id: mikrotikSelect
+            },
+            raw: true,
+            nest: true
+        })
+
+        const cekMember = await Member.findOne({
+            where: {
+                username: username,
+            },
+            include: {
+                model: Vendor,
+                required: true,
+                where: {
+                    vendorMikrotikId: Number(mikrotikSelect)
+                }
+            }
+        })
+
+        // return res.json(cekMember)
+
+        const getVendor = await Vendor.findOne({
+            where: {
+                vendorMikrotikId: mikrotikSelect
+            }
+        })
+
+        if (cekMember) {
+            validateData.push({
+                message: "Username sudah terdaftar",
+                path: isNewUser == 'true' ? "username" : "account"
+            })
+        }
+
+        const cekPermission = await cekPackagesVendors({
+            userId: req.userId,
+            name: 'member_cerate',
+            useRadius: useRadius == 'true'
+        })
+
+        if (!cekPermission.success) {
+            return res.json({
+                success: cekPermission.success,
+                message: cekPermission.message
+            })
+        }
+
+        if (!vendorPackageId && memberType != 'static') {
+            validateData.push({
+                message: `Paket wajib di isi`,
+                path: "vendorPackage"
+            })
+        }
+
+        const cekEmail = await Users.findOne({
+            where: {
+                email: email
+            },
+            raw: true,
+            nest: true
+        })
+
+        if (cekEmail) {
+            validateData.push({
+                message: "Email sudah terdaftar",
+                path: "email"
+            })
+        }
+
+        if (!name) {
+            validateData.push({
+                message: "Nama wajib di isi",
+                path: "name"
+            })
+        }
+
+        if (!whatsappNo) {
+            validateData.push({
+                message: "Nomor whatsapp wajib di isi",
+                path: "whatsappNo"
+            })
+        }
+
+        if (!password) {
+            validateData.push({
+                message: "Password wajib di isi",
+                path: "password"
+            })
+        }
+        // return res.json(validateData)
+        if (validateData.length > 0) {
+            return res.status(400).json({
+                success: false,
+                message: 'SequelizeValidationError',
+                error: validateData
+            })
+        }
+
+        let hotspotIds = hotspotId
+        let dataCreate = {
+            name: name,
+            email: email == "" ? generateRandomEmail(username) : email,
+            password: await bcrypt.hash(password, salt),
+            verifiedAt: new Date(),
+            role: 'member'
+        }
+        // return res.json(dataCreate)
+        if (!getMikrotikConfig) {
+            return res.json({
+                success: false,
+                message: 'Belum ada konfigurasi router'
+            })
+        }
+
+        if (isNewUser == 'true' && useRadius == 'false') {
+            if (getMikrotikConfig) {
+                const clientMikrotik = new RouterOSAPI({
+                    host: decryptData(getMikrotikConfig.host),
+                    port: decryptData(getMikrotikConfig.port),
+                    user: decryptData(getMikrotikConfig.username),
+                    password: decryptData(getMikrotikConfig.password),
+                    logging: true
+                });
+                try {
+                    await clientMikrotik.connect();
+                    let createUsers = null
+                    if (memberType === 'hotspot') {
+                        createUsers = await clientMikrotik.write('/ip/hotspot/user/add', [
+                            `=name=${username}`,
+                            `=password=${password}`,
+                            `=profile=${profile}`
+                        ]);
+                    }
+
+                    if (memberType == 'ppoe') {
+                        createUsers = await clientMikrotik.write('/ppp/secret/add', [
+                            `=name=${username}`,
+                            `=password=${password}`,
+                            `=service=pppoe`,
+                            `=profile=${profile}`
+                        ]);
+                    }
+
+                    hotspotIds = createUsers[0]?.['ret'] || null
+                } catch (error) {
+                    console.log(error.message)
+                    if (error.message === 'failure: already have user with this name for this server') {
+                        return res.status(400).json({
+                            success: false,
+                            message: 'SequelizeValidationError',
+                            error: [{
+                                message: "Username sudah terdaftar di router anda",
+                                path: 'username'
+                            }]
+                        })
+                    } else {
+                        return res.json({
+                            success: false,
+                            message: error.toString()
+                        })
+                    }
+                } finally {
+                    await clientMikrotik.close();
+                }
+            } else {
+                return res.json({
+                    success: false,
+                    message: 'Konfigurasi router belum di buat'
+                })
+            }
+        }
+
+        let dataCreateMember = {
+            customerCode: Math.floor(Math.random() * 9000000000) + 1000000000,
+            vendorId: getVendor.id,
+            hotspotId: hotspotIds || null,
+            username: username,
+            verifiedAt: new Date(),
+            password: password,
+            profile: profile,
+            price: price,
+            vendorOdpId: vendorOdpId == '' ? null : vendorOdpId,
+            vendorPackageId: memberType == 'static' ? null : vendorPackageId,
+            whatsappNo: whatsappNo ?? null,
+            isolir: false,
+            useRadius: useRadius == 'true',
+            memberType: memberType,
+            address: address,
+            billingDate: billingDate,
+            billingTime: billingTime,
+            vendorRegionId: vendorRegionId,
+            nik: nik,
+            latitude: latitude,
+            longitude: longitude
+        }
+
+        if (imageHomeFile) {
+            const times = new Date().getTime();
+            let mimes = imageHomeFile.mimetype.split('/')[1]
+            const uploads = await uploadFileFireBase(imageHomeFile.tempFilePath, `image-home/${times}.${mimes}`)
+            if (uploads.success) {
+                dataCreateMember['imageHome'] = uploads.url
+            }
+        }
+
+        if (memberType == 'static' && !vendorOdpId) {
+            dataCreateMember['vendorOdpId'] = null
+        }
+
+        if (memberType == 'static') {
+            dataCreateMember['hotspotId'] = null
+        }
+
+        // return res.json(dataCreateMember)
+        const createMembers = await Member.create(dataCreateMember)
+
+        for (let i = 0; i < documentList.length; i++) {
+            const element = documentList[i];
+            if (element) {
+                const times = new Date().getTime();
+                let mimes = element.mimetype.split('/')[1]
+                const uploadFiles = await uploadFileFireBase(element.tempFilePath, `member-attachment/${times}.${mimes}`)
+                if (uploadFiles.success) {
+                    await MemberAttachment.create({
+                        memberId: createMembers.id,
+                        imagePath: uploadFiles.url,
+                        fileName: element.name,
+                        fileSize: documentListData[i].fileSize,
+                        previewDocumentType: documentListData[i].previewDocumentType
+                    })
+                }
+            }
+        }
+
+        const cekRekening = await RekeningVendor.findOne({
+            where: {
+                userId: req.userId
+            }
+        })
+
+        let adminFee = 3000
+        if (cekRekening && cekRekening?.['vendorPaymentType'] != 'default') {
+            adminFee = cekRekening.customerAdminFee
+        }
+
+        if (useRadius == 'true') {
+            await AccountList.create({
+                username: username,
+                password: password,
+                profile: profile,
+                accountType: 'customer',
+                memberId: createMembers.id,
+                vendorId: getVendor.id
+            })
+        }
+
+        await HistoryPayment.create({
+            invoiceId: await generateInvoiceIDCustomer(),
+            paymentId: null,
+            paymentMethod: null,
+            title: `Tagihan bulan ${DateTime.now().setZone('Asia/Jakarta').toLocaleString({ month: 'long', year: 'numeric' })}`,
+            name: name,
+            paymentType: 'payment_subscription',
+            amount: price,
+            adminFee: adminFee,
+            description: 'Tagihan Internet ' + name,
+            status: 'PENDING',
+            monthYear: DateTime.now().setZone('Asia/Jakarta').toFormat('yyyy-MM'),
+            memberId: createMembers.id,
+            vendorId: getVendor.id,
+        });
+
+        if (memberType == 'ppoe' && vendorOdpId && ODP) {
+            await VendorOdp.update({
+                portUsed: ODP.portUsed + 1,
+                portAvailable: ODP.portAvailable - 1
+            }, {
+                where: {
+                    id: ODP.id
+                }
+            })
+        }
+        
+        const createUser = await Users.create(dataCreate);
+        const accessToken = jwt.sign({ userId: createUser.id, name: createUser.name, email: createUser.email, role: 'member', vendorId: getVendor.id, memberId: createMembers.id }, process.env.ACCESS_TOKEN_SECRET);
+
+        await Users.update({
+            accessToken: accessToken,
+        }, {
+            where: {
+                id: createUser.id
+            }
+        })
+
+        await Member.update({
+            userId: createUser.id
+        }, {
+            where: {
+                id: createMembers.id
+            }
+        })
+
+        return res.status(201).json({
+            success: true,
+            message: 'Data berhasil di tambahkan'
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        if (error['name'] === 'SequelizeValidationError') {
+            validateData = validateData.concat(error.errors.map(item => {
+                return {
+                    message: item.message,
+                    path: item.path
+                }
+            }))
+        }
+        if (validateData.length > 0) {
+            return res.status(400).json({
+                success: false,
+                message: error['name'] ?? '',
+                error: validateData
+            })
+        } else {
+            return res.status(400).json({
+                success: false,
+                message: error.toString(),
+            })
+        }
+    }
+}
+
+
+function parseDocumentList(body) {
+    const documentList = [];
+
+    Object.keys(body).forEach((key) => {
+        const match = key.match(/^documentList\[(\d+)\]\[(.+)\]$/);
+        if (match) {
+            const index = parseInt(match[1], 10);
+            const field = match[2];
+
+            if (!documentList[index]) {
+                documentList[index] = {};
+            }
+            documentList[index][field] = body[key];
+        }
+    })
+
+    return documentList
+}
+
+
+export const disabledMember = async (req, res) => {
+    try {
+        const { isDisabled } = req.body
+        // return res.json(isDisabled)
+        const getMember = await Member.findByPk(Number(req.params.id), {
+            include: {
+                model: Vendor,
+                attributes: ['vendorMikrotikId']
+            }
+        })
+        // return res.json(getMember)
+        if (getMember) {
+            const getMikrotikConfig = await VendorMikrotik.findOne({
+                where: {
+                    id: getMember.vendor.vendorMikrotikId
+                },
+                raw: true,
+                nest: true
+            })
+            const clientMikrotik = new RouterOSAPI({
+                host: decryptData(getMikrotikConfig.host),
+                port: decryptData(getMikrotikConfig.port),
+                user: decryptData(getMikrotikConfig.username),
+                password: decryptData(getMikrotikConfig.password),
+                logging: true
+            });
+            await clientMikrotik.connect()
+            await isolateCustomer({
+                clientMikrotik: clientMikrotik,
+                getMember: getMember,
+                connectionType: getMember?.['memberType'],
+                redirectUrl: '203.194.112.96',
+                isolir: false,
+                isDisabled: isDisabled
+            });
+
+            const updateMember = await Member.update({
+                status: isDisabled ? 0 : 1
+            }, {
+                where: {
+                    id: getMember.id
+                }
+            })
+            console.log(updateMember, 'hasil update')
+            await clientMikrotik.close()
+            return res.json({
+                success: true,
+                message: "Pelanggan berhasil di ubah"
+            })
+        } else {
+            return res.json({
+                success: false,
+                message: "Pelanggan tidak ditemukan"
+            })
+        }
+    } catch (error) {
+        console.log(error)
+        return res.status(400).json({
+            success: false,
+            message: error.toString(),
+        })
+    }
+}
+
+export const updateMember = async (req, res) => {
+    let { name, email, username, password, profile, whatsappNo, price, vendorPackageId,
+        isNewUser, moveAccount, vendorOdpId, useRadius, memberType, address,
+        billingDate, billingTime, mikrotikSelect, vendorRegionId = null,
+        nik,
+        latitude,
+        customerCode,
+        longitude
+    } = req.body
+
+    const getMikrotikConfig = await VendorMikrotik.findOne({
+        where: {
+            id: mikrotikSelect
+        }
+    })
+    const getVendor = await Vendor.findOne({
+        where: {
+            vendorMikrotikId: mikrotikSelect
+        }
+    })
+    let validateData = []
+    const salt = await bcrypt.genSalt();
+    let isUpdate = false
+    const files = req.files || {};
+    const { imageHomeFile, ...docs } = files;
+    const documentListData = parseDocumentList(req.body)
+    // return res.json(documentListData)
+    const documentList = Object.keys(docs)
+        .filter((key) => key.startsWith("documentList"))
+        .map((key) => docs[key]);
+
+    if (getMikrotikConfig) {
+        const clientMikrotik = new RouterOSAPI({
+            host: decryptData(getMikrotikConfig.host),
+            port: decryptData(getMikrotikConfig.port),
+            user: decryptData(getMikrotikConfig.username),
+            password: decryptData(getMikrotikConfig.password),
+            logging: true
+        });
+        try {
+            const id = req.params.id
+
+            await Member.build({ username, password }).validate()
+            const dataDetail = await Member.findOne({
+                where: {
+                    id: id
+                },
+                raw: true,
+                nest: true
+            });
+
+            const getUser = await Users.findOne({
+                where: {
+                    email: email,
+                    id: {
+                        [Op.not]: dataDetail.userId
+                    }
+                }
+            })
+
+            if (getUser) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'SequelizeValidationError',
+                    error: [
+                        {
+                            path: 'email',
+                            message: 'Email ini sudah terdaftar di akun lain'
+                        }
+                    ]
+                })
+            }
+
+            if (whatsappNo) {
+                await Member.build({ whatsappNo }).validate()
+            }
+
+            let hotspotIds = req.body.hotspotId
+
+            if (memberType === 'hotspot') {
+                if ((isNewUser == 'false' && !moveAccount && useRadius == 'false')) {
+                    isUpdate = true
+                    await clientMikrotik.connect();
+                    const getUserLast = await clientMikrotik.write('/ip/hotspot/user/print', [
+                        `?name=${dataDetail.username}`
+                    ])
+                    console.log(getUserLast,'ini dapat user nya')
+                    if (getUserLast.length > 0) {
+                        await clientMikrotik.write('/ip/hotspot/user/set', [
+                            `=numbers=${getUserLast[0]['.id']}`,
+                            `=name=${username}`,
+                            `=password=${password}`,
+                            `=profile=${profile}`
+                        ]);
+                        hotspotIds = getUserLast[0]['.id']
+                    }
+                }
+
+                if (isNewUser == 'true' && useRadius == 'false') {
+                    isUpdate = true
+                    await clientMikrotik.connect();
+                    let createUsers = await clientMikrotik.write('/ip/hotspot/user/add', [
+                        `=name=${username}`,
+                        `=password=${password}`,
+                        `=profile=${profile}`
+                    ]);
+                    hotspotIds = createUsers[0]?.['ret']
+                }
+            }
+
+            if (memberType === 'ppoe') {
+                if ((isNewUser == 'false' && !moveAccount && useRadius == 'false') 
+                    && (dataDetail.username != username 
+                || dataDetail.password != password || dataDetail.profile != profile)) {
+                    isUpdate = true
+                    await clientMikrotik.connect();
+
+                    const getUserLast = await clientMikrotik.write('/ppp/secret/print', [
+                        `?name=${dataDetail.username}`
+                    ])
+                    if(getUserLast.length > 0){
+                        await clientMikrotik.write('/ppp/secret/set', [
+                            `=numbers=${getUserLast[0]['.id']}`,
+                            `=name=${username}`,
+                            `=password=${password}`,
+                            `=profile=${profile}`
+                        ]);
+                    }
+                }
+
+                if (isNewUser == 'true' && useRadius == 'false') {
+                    isUpdate = true
+                    await clientMikrotik.connect();
+                    let createUsers = await clientMikrotik.write('/ppp/secret/add', [
+                        `=name=${username}`,
+                        `=password=${password}`,
+                        `=profile=${profile}`
+                    ]);
+                    hotspotIds = createUsers[0]?.['ret']
+                }
+            }
+
+            if (memberType == 'static') {
+                hotspotIds = null
+                profile = null
+            }
+
+            let dataUpdated = {
+                username: username,
+                password: password,
+                profile: profile,
+                price: price,
+                vendorOdpId: vendorOdpId,
+                vendorPackageId: vendorPackageId,
+                whatsappNo: whatsappNo ?? null,
+                hotspotId: hotspotIds,
+                memberType: memberType,
+                useRadius: useRadius == 'true',
+                address: address,
+                billingDate: billingDate,
+                billingTime: billingTime,
+                vendorId: getVendor.id,
+                vendorRegionId: vendorRegionId,
+                nik: nik,
+                latitude: latitude,
+                longitude: longitude
+            }
+
+            if(customerCode){
+                dataUpdated['customerCode'] = customerCode
+            }
+            
+            if (imageHomeFile) {
+                if (dataDetail.imageHome && dataDetail.imageHome.includes('firebasestorage')) {
+                    let files = dataDetail.imageHome.split('/')[5]
+                    await deleteFileFromFirebase(`image-home/${files.split('?')[0]}`)
+                }
+
+                const times = new Date().getTime();
+                let mimes = imageHomeFile.mimetype.split('/')[1]
+                const uploads = await uploadFileFireBase(imageHomeFile.tempFilePath, `image-home/${times}.${mimes}`)
+                if (uploads.success) {
+                    dataUpdated['imageHome'] = uploads.url
+                }
+            }
+
+            await Member.update(dataUpdated, {
+                where: {
+                    id: Number(id)
+                }
+            })
+
+            const getAttach = await MemberAttachment.findAll({
+                where: {
+                    memberId: Number(id)
+                }
+            })
+
+            for (let k = 0; k < getAttach.length; k++) {
+                const item = getAttach[k];
+                let findItem = documentListData.find(val => val.id == item.id)
+                if (!findItem) {
+                    await MemberAttachment.destroy({
+                        where: {
+                            id: item.id
+                        }
+                    })
+                }
+            }
+
+            for (let i = 0; i < documentList.length; i++) {
+                const element = documentList[i];
+                if (element) {
+                    const times = new Date().getTime();
+                    let mimes = element.mimetype.split('/')[1]
+                    console.log(documentListData[i], 'ini gaes')
+                    const uploadFiles = await uploadFileFireBase(element.tempFilePath, `member-attachment/${times}.${mimes}`)
+                    if (uploadFiles.success) {
+                        await MemberAttachment.create({
+                            memberId: Number(id),
+                            imagePath: uploadFiles.url,
+                            fileName: element.name,
+                            fileSize: documentListData[i].fileSize,
+                            previewDocumentType: mimes
+                        })
+                    }
+                }
+            }
+
+            if (useRadius == 'true') {
+                const getsR = await AccountList.findOne({
+                    where: {
+                        memberId: Number(id)
+                    }
+                })
+                if (getsR) {
+                    await AccountList.update({
+                        username: username,
+                        password: password,
+                        profile: profile,
+                        accountType : 'customer',
+                        vendorId: getVendor.id
+                    }, {
+                        where: {
+                            id: getsR.id
+                        }
+                    })
+                } else {
+                    await AccountList.create({
+                        username: username,
+                        password: password,
+                        profile: profile,
+                        memberId: Number(id),
+                        accountType : 'customer',
+                        vendorId: getVendor.id
+                    })
+                }
+            }
+
+            await HistoryPayment.update({
+                name: name
+            }, {
+                where: {
+                    memberId: Number(id)
+                }
+            })
+
+            await Users.update({
+                name: name,
+                email: email,
+                password: await bcrypt.hash(password, salt),
+            }, {
+                where: {
+                    id: Number(dataDetail.userId)
+                }
+            })
+
+            return res.json({
+                success: true,
+                message: 'Pelanggan berhasil di perbarui'
+            })
+        } catch (error) {
+            console.log(error)
+            Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+            if (error['name'] === 'SequelizeValidationError') {
+                validateData = validateData.concat(error.errors.map(item => {
+                    return {
+                        message: item.message,
+                        path: item.path
+                    }
+                }))
+            }
+            if (validateData.length > 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: error['name'] ?? '',
+                    error: validateData
+                })
+            } else {
+                return res.status(400).json({
+                    success: false,
+                    data: {
+                        rows: [],
+                        count: 0
+                    },
+                    message: error.toString(),
+                })
+            }
+        } finally {
+            if (isUpdate) {
+                await clientMikrotik.close();
+            }
+        }
+    } else {
+        return res.json({
+            success: false,
+            data: {
+                rows: [],
+                count: 0
+            },
+            message: "Konfigurasi router belum di tambahkan"
+        })
+    }
+}
+
+export const deleteMember = async (req, res) => {
+    try {
+        const id = req.params.id
+        const getMember = await Member.findOne({
+            where: {
+                id: Number(id)
+            }
+        })
+
+        if (getMember && getMember?.['vendorOdpId']) {
+            const getVendorOdp = await VendorOdp.findOne({
+                where: {
+                    id: getMember.vendorOdpId
+                }
+            })
+
+            if (getVendorOdp) {
+                await VendorOdp.update({
+                    portUsed: getVendorOdp.portUsed - 1,
+                    portAvailable: getVendorOdp.portAvailable + 1
+                }, {
+                    where: {
+                        id: getVendorOdp.id
+                    }
+                })
+            }
+        }
+
+        if (getMember) {
+            const getHistory = await HistoryPayment.findAll({
+                where: {
+                    memberId: getMember.id
+                }
+            })
+
+            await HistoryPayment.update({
+                memberId: null,
+                vendorId: getMember.vendorId
+            }, {
+                where: {
+                    id: {
+                        [Op.in]: getHistory.map(item => item.id)
+                    }
+                }
+            })
+
+            setTimeout(async () => {
+                await Member.destroy({
+                    where: {
+                        id: getMember.id
+                    }
+                })
+            }, 500);
+        }
+
+        if (getMember.userId) {
+            await Users.destroy({
+                where: {
+                    id: getMember.userId
+                }
+            })
+        }
+
+        return res.json({
+            success: true,
+            message: 'Pelanggan berhasil di hapus'
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+
+export const bulkSaveMember = async (req, res) => {
+    let { data, memberType, mikrotikSelect } = req.body
+    try {
+        const getPackages = await VendorSubscription.findOne({
+            where: {
+                userId: req.userId
+            }
+        })
+        // return res.json(getPackages)
+        const getMemberCount = await Member.count({
+            include: {
+                model: Vendor,
+                where: {
+                    userId: req.userId
+                }
+            }
+        })
+
+        let totalMember = data.length + getMemberCount
+
+        if (totalMember > 1 && totalMember >= getPackages.maxCustomer) {
+            return res.json({
+                success: false,
+                message: `Maksimal pelanggan anda adalah ${getPackages.maxCustomer}. tingkatkan paket anda untuk menambahkan data pelanggan`
+            })
+        }
+
+        const getCompany = CompanyInformation.findOne({
+            where: {
+                userId: req.userId
+            }
+        })
+
+        const getMember = await Member.findAll({
+            where: {
+                username: {
+                    [Op.in]: data.map(item => item.username)
+                }
+            }
+        })
+
+        const getVendor = await Vendor.findOne({
+            where: {
+                vendorMikrotikId: mikrotikSelect
+            }
+        })
+        let validateEmail = await Users.findAll({
+            where: {
+                email: {
+                    [Op.in]: data.map(item => item.email)
+                }
+            }
+        })
+
+        // return res.json(validateEmail)
+        if (validateEmail.length > 0) {
+            let validateResponse = []
+            validateEmail.forEach(item => {
+                let cari = data.findIndex(val => val.email == item.email)
+                if (cari != -1) {
+                    validateResponse.push({
+                        path: 'email',
+                        message: `Email sudah terdaftar`,
+                        index: cari
+                    })
+                }
+            })
+
+            return res.status(400).json({
+                success: false,
+                message: 'Validasi Gagal',
+                error: validateResponse
+            })
+        }
+        const salt = await bcrypt.genSalt();
+
+        const existingUsernames = new Set(getMember.map(member => member.username));
+        data = data.filter(user => !existingUsernames.has(user.username));
+
+        // return res.json(req.body)
+        for (let i = 0; i < data.length; i++) {
+            let item = data[i]
+            const createUser = await Users.create({
+                name: item.name,
+                email: item.email == "" ? generateRandomEmail(item.username) : item.email,
+                password: await bcrypt.hash(item.password, salt),
+                verifiedAt: new Date(),
+                role: 'member'
+            })
+
+            let dataMember = {
+                customerCode: Math.floor(Math.random() * 9000000000) + 1000000000,
+                hotspotId: item.hotspotId ?? null,
+                username: item.username,
+                password: item.password,
+                profile: item.profile,
+                price: item.price,
+                vendorOdpId: item.vendorOdpId == '' ? null : item.vendorOdpId,
+                vendorPackageId: memberType == 'static' ? null : item.vendorPackageId,
+                whatsappNo: item.whatsappNo ?? null,
+                address: item.address,
+                vendorId: getVendor.id,
+                isolir: false,
+                useRadius: false,
+                memberType: memberType,
+                userId: createUser.id
+            }
+
+            const createMembers = await Member.create(dataMember);
+            // return res.json(createMembers)
+            const cekRekening = await RekeningVendor.findOne({
+                where: {
+                    userId: req.userId
+                }
+            })
+
+            let adminFee = 3000
+            if (cekRekening && cekRekening?.['vendorPaymentType'] != 'default') {
+                adminFee = item.customerAdminFee
+            }
+
+            await HistoryPayment.create({
+                invoiceId: await generateInvoiceIDCustomer(),
+                paymentId: null,
+                paymentMethod: null,
+                title: `Tagihan bulan ${DateTime.now().setZone(getCompany.timeZone).toLocaleString({ month: 'long', year: 'numeric' })}`,
+                name: item.name,
+                paymentType: 'payment_subscription',
+                amount: item.price,
+                adminFee: adminFee,
+                description: 'Tagihan Internet ' + item.name,
+                status: 'PENDING',
+                vendorId: getVendor.id,
+                monthYear: DateTime.now().setZone(getCompany.timeZone).toFormat('yyyy-MM'),
+                memberId: createMembers.id
+            });
+
+            const accessToken = jwt.sign({ userId: createUser.id, name: createUser.name, email: createUser.email, role: 'member', vendorId: getVendor.id, memberId: createMembers.id }, process.env.ACCESS_TOKEN_SECRET);
+            await Users.update({
+                accessToken: accessToken,
+            }, {
+                where: {
+                    id: createUser.id
+                }
+            })
+        }
+
+        return res.json({
+            success: true,
+            message: 'Pelanggan berhasil di tambahkan'
+        })
+
+    } catch (error) {
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+function generateRandomEmail(usernames, domain = "wiku.id") {
+    const chars = "123456789";
+    let username = `${usernames}_`;
+    for (let i = 0; i < 5; i++) {
+        username += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return `${username}@${domain}`;
+}
+
+
+export const updateIsolir = async (req, res) => {
+    const memberId = req.params.id
+    const getMember = await Member.findOne({
+        where: {
+            id: memberId,
+        },
+        include: [{
+            model: Users,
+        }, {
+            model: Vendor,
+            attributes: ['vendorMikrotikId']
+        }],
+    })
+
+
+    const getMikrotikConfig = await VendorMikrotik.findOne({
+        where: {
+            id: getMember.vendor.vendorMikrotikId
+        },
+        raw: true,
+        nest: true
+    })
+
+    if (getMikrotikConfig) {
+        const { isolir } = req.body
+        const clientMikrotik = new RouterOSAPI({
+            host: decryptData(getMikrotikConfig.host),
+            port: decryptData(getMikrotikConfig.port),
+            user: decryptData(getMikrotikConfig.username),
+            password: decryptData(getMikrotikConfig.password),
+            logging: true
+        });
+        try {
+            if (!getMember?.['useRadius']) {
+                await clientMikrotik.connect()
+                await isolateCustomer({
+                    clientMikrotik: clientMikrotik,
+                    getMember: getMember,
+                    connectionType: getMember?.['memberType'],
+                    redirectUrl: '203.194.112.96',
+                    isolir: isolir
+                });
+            }
+
+            await Member.update({
+                isolir: isolir
+            }, {
+                where: {
+                    id: getMember.id
+                }
+            })
+
+            return res.json({
+                success: true,
+                message: isolir ? "Pelanggan berhasil di isolir" : "Pelanggan berhasil di aktifkan"
+            })
+        } catch (error) {
+            console.log(error)
+            Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+            return res.json({
+                success: false,
+                data: {
+                    rows: [],
+                    count: 0
+                },
+                message: error.toString()
+            })
+        } finally {
+            await clientMikrotik.close()
+        }
+    } else {
+        return res.json({
+            success: false,
+            data: {
+                rows: [],
+                count: 0
+            },
+            message: "Konfigurasi router belum di tambahkan"
+        })
+    }
+}

@@ -1,0 +1,1476 @@
+import HistoryPayment from "../models/HistoryPayment.js";
+import { Op } from "sequelize";
+import { RouterOSAPI } from "node-routeros";
+import { createJournalData, decryptData, decryptSession, encryptData, generateRandomString } from "../helper/HelperAll.js";
+import { transporter } from "../config/Mailer.js";
+import { setExpiresDatePlif, parseTypePaymentStatus, sendNotification, parsePaymentId } from "../helper/HelperAll.js";
+import dotenv from "dotenv";
+import axios from "axios";
+import Vendor from "../models/Vendor.js";
+import Package from "../models/Package.js";
+import Users from "../models/Users.js";
+import BussinessHistoryPayment from "../models/BussinessHistoryPayment.js";
+import VendorSubscription from "../models/VendorSubscription.js";
+import { DateTime } from "luxon";
+import * as Sentry from "@sentry/node";
+import Member from "../models/Member.js";
+import VendorSmtp from "../models/VendorSmtp.js";
+import VendorBilling from "../models/VendorBilling.js";
+import LogActivity from "../models/LogActivity.js";
+import VendorMikrotik from "../models/VendorMikrotik.js";
+import VendorVoucher from "../models/VendorVoucher.js";
+import qs from "qs";
+import RekeningVendor from "../models/RekeningVendor.js";
+import VoucherGenerator from "../models/VoucherGenerator.js";
+import { saveToMikrotik } from "./vendor/voucherReseller.js";
+import WhatsappClient from "../helper/WhatsapClient.js";
+import { sendNotifUser } from "../helper/WebPush.js";
+import WhatsappModule from "../models/WhatsappModule.js";
+import CompanyInformation from "../models/CompanyInformation.js";
+
+dotenv.config();
+
+export const paymentVoucer = async (req, res) => {
+    try {
+        const { profile, name, email } = req.body
+        let rando = Math.floor(100400 + Math.random() * 900000588) + 1;
+        let daftarProfile = [{
+            profile: '5.000',
+            name: '12 Jam',
+            harga: "5000"
+        }, {
+            profile: '10.000',
+            name: '24 Jam',
+            harga: "10000"
+        }, {
+            profile: '30.000',
+            name: '30 Hari',
+            harga: "30000"
+        }];
+
+        let getProfile = daftarProfile.find(val => val.profile == profile)
+        if (!getProfile) {
+            return res.json({
+                success: false,
+                message: 'Profile tidak terdaftar'
+            })
+        }
+
+        let expires = new Date('YYYY-mm-dd')
+        expires.setDate(new Date().getDate() + 10)
+
+
+        const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`)
+        let baseURrl = process.env.NODE_ENV == 'development' ?
+            'https://bigflip.id/big_sandbox_api/v2/pwf/bill' :
+            'https://bigflip.id/api/v2/pwf/bill'
+
+        let config = {
+            method: 'POST',
+            maxBodyLength: Infinity,
+            url: baseURrl,
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'Accept': 'application/json',
+                'Authorization': 'Basic ' + btoaEncode
+            },
+            data: qs.stringify({
+                title: "Pembelian Voucher",
+                type: "SINGLE",
+                redirect_url: "https://wiku.my.id",
+                step: "3",
+                sender_name: name,
+                sender_email: email,
+                amount: getProfile.harga,
+                expired_date: setExpiresDatePlif(10),
+                is_address_required: 0,
+                is_phone_number_required: 0,
+                sender_bank: "qris",
+                sender_bank_type: "wallet_account"
+            })
+        }
+
+        axios.request(config)
+            .then(async (response) => {
+                await HistoryPayment.create({
+                    name: name,
+                    email: email,
+                    payToken: null,
+                    paymentId: response.data.link_id,
+                    paymentMethod: 'QRIS',
+                    profile: getProfile.profile,
+                    amount: parseFloat(response.data.amount),
+                    description: getProfile['name'] ?? '',
+                    paymentUrl: response.data.payment_url,
+                    status: response.data.bill_payment.status,
+                });
+                res.json(response.data)
+            }).catch(error => {
+                Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+                return res.json({
+                    success: false,
+                    message: error.response.data
+                })
+            })
+    } catch (error) {
+        return res.json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+
+export const listHistoryPayment = async (req, res) => {
+    try {
+        const {
+            page = 1,
+            pageSize = 10,
+            search = '',
+            payment_id = ''
+        } = req.query
+
+        let whereCondition = {}
+        if (search) {
+            whereCondition = {
+                [Op.or]: {
+                    name: {
+                        [Op.like]: `%${search}%`
+                    }
+                }
+            }
+        }
+
+        if (payment_id) {
+            whereCondition['paymentId'] = payment_id
+        }
+
+        // return res.json(whereCondition)
+
+        const history = await HistoryPayment.findAndCountAll({
+            where: whereCondition,
+            limit: parseInt(pageSize),
+            offset: (parseInt(page) - 1) * parseInt(pageSize)
+        })
+
+        return res.json({
+            success: true,
+            message: 'Success',
+            data: history
+        })
+    } catch (error) {
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+
+export const receiveNotif = async (req, res) => {
+    const { params, from } = req.query
+    let request = req.body
+    try {
+        let businessType = ["payment_package"]
+        let parseDataPayment = parsePaymentId(from, request)
+        // return res.json(parseDataPayment)
+        if (!parseDataPayment.success) {
+            return res.json({
+                success: false,
+                message: parseDataPayment.message
+            })
+        }
+        console.log(request, 'ini request webhook')
+        let vendors = {}
+        let responseStatus = parseTypePaymentStatus(from, request)
+        if (params !== '7h3W0rLd1nY0urH4n') {
+            vendors = await CompanyInformation.findOne({
+                where: {
+                    vendorCode: params
+                }
+            })
+            // return res.json(vendors)
+            if (Object.keys(vendors).length > 0) {
+                await LogActivity.create({
+                    title: `Notif Payment dari ${vendors.name}`,
+                    method: 'POST',
+                    payload: JSON.stringify(req.body),
+                    icon: 'pi pi-wallet',
+                    severity: 'success',
+                    message: `Pembayaran ${responseStatus} dari ${parseDataPayment.invoiceId}`,
+                    action: 'payment_notif',
+                })
+            } else {
+                await LogActivity.create({
+                    title: `Pembayaran Ilegal`,
+                    method: 'POST',
+                    payload: JSON.stringify(req.body),
+                    icon: 'pi pi-wallet',
+                    severity: 'error',
+                    message: `Pembayaran ilegal tidak di izinkan`,
+                    action: 'payment_ilegal',
+                })
+
+                return res.json({
+                    success: false,
+                    message: "Pembayaran ilegal tidak di izinkan"
+                })
+            }
+        }
+
+        if (params === '7h3W0rLd1nY0urH4n') {
+            vendors['key1'] = encryptData(process.env.SECRET_FLIP_KEY)
+            vendors['key2'] = encryptData(process.env.API_TOKEN_FLIP)
+            await LogActivity.create({
+                title: `Notif Payment`,
+                method: 'POST',
+                payload: JSON.stringify(req.body),
+                icon: 'pi pi-wallet',
+                severity: 'success',
+                message: `Pembayaran ${responseStatus} dari ${parseDataPayment.invoiceId}`,
+                action: 'payment_notif',
+            })
+        }
+
+        if (!params) {
+            return res.status(401).json({
+                success: false,
+                message: "Forbidden"
+            })
+        }
+
+
+        const dataValidate = {
+            status: responseStatus,
+            paymentId: parseDataPayment.paymentId,
+            invoiceId: parseDataPayment.invoiceId,
+            body: parseDataPayment.body,
+            vendor: vendors,
+            from: from
+        }
+        // return res.json(dataValidate)
+        const validate = await velidatePayment(dataValidate)
+        // return res.json(validate)
+        if (responseStatus !== null && validate.success) {
+            if (businessType.includes(parseDataPayment.type)) {
+                let getPaymentList = await BussinessHistoryPayment.findOne({
+                    where: {
+                        paymentId: parseDataPayment.paymentId
+                    },
+                    include: [{
+                        model: Users,
+                        include: {
+                            model: Vendor
+                        }
+                    }, {
+                        model: VendorSubscription,
+                        include: [{
+                            model: Package
+                        }]
+                    }],
+                    raw: true,
+                    nest: true
+                })
+
+                // return res.json(getPaymentList)
+
+                if (responseStatus == 'SUCCESS' && getPaymentList?.['status'] !== 'SUCCESS') {
+                    await BussinessHistoryPayment.update({
+                        status: responseStatus,
+                        paymentMethod: parseDataPayment.paymentMethod ?? null,
+                    }, {
+                        where: {
+                            id: getPaymentList.id
+                        }
+                    })
+
+                    if (parseDataPayment.type === "payment_package") {
+                        await setPayPackage(getPaymentList, responseStatus, parseDataPayment.paymentMethod)
+                    }
+                }
+
+                if (responseStatus == 'CANCEL'
+                    && getPaymentList?.['status'] !== 'CANCEL'
+                    && getPaymentList?.['status'] !== 'SUCCESS') {
+                    await BussinessHistoryPayment.update({
+                        status: responseStatus,
+                        paymentMethod: parseDataPayment.paymentMethod ?? null,
+                    }, {
+                        where: {
+                            id: getPaymentList.id
+                        }
+                    })
+
+                    const getPackageFree = await Package.findOne({
+                        where: {
+                            slug: 'free'
+                        },
+                        raw: true,
+                        nest: true
+                    })
+
+                    await VendorSubscription.update({
+                        paymentStatus: 'CANCEL',
+                        packageId: getPackageFree.id,
+                    }, {
+                        where: {
+                            id: getPaymentList.vendor_subcription.id
+                        }
+                    })
+                }
+
+                if (responseStatus == 'FAILED'
+                    && getPaymentList?.['status'] !== 'FAILED'
+                    && getPaymentList?.['status'] !== 'SUCCESS') {
+                    await BussinessHistoryPayment.update({
+                        status: responseStatus,
+                        approveBy: 'system',
+                        paymentMethod: parseDataPayment.paymentMethod ?? null
+                    }, {
+                        where: {
+                            id: getPaymentList.id
+                        }
+                    })
+                }
+
+                return res.json({
+                    success: true,
+                    message: 'Pembayaran berhasil'
+                })
+            } else {
+                let getPaymentList = await HistoryPayment.findOne({
+                    where: {
+                        invoiceId: parseDataPayment.invoiceId
+                    },
+                    raw: true,
+                    nest: true
+                })
+                if (getPaymentList) {
+                    if (responseStatus == 'SUCCESS' && getPaymentList?.['status'] !== 'SUCCESS') {
+                        let dataUpdate = {
+                            status: responseStatus,
+                            approveBy: 'system',
+                        }
+
+                        if (parseDataPayment?.['paymentMethod']) {
+                            dataUpdate['paymentMethod'] = parseDataPayment?.['paymentMethod']
+                        }
+
+                        await HistoryPayment.update(dataUpdate, {
+                            where: {
+                                id: getPaymentList.id
+                            }
+                        })
+
+                        if (getPaymentList.paymentType === 'generate_voucher_reseller') {
+                            const getListGroup = await VoucherGenerator.findByPk(getPaymentList.referenceId)
+                            if (!getListGroup.useRadius) {
+                                saveToMikrotik({
+                                    params: {
+                                        id: getPaymentList.referenceId
+                                    },
+                                    query: {
+                                        fromType: 'backend'
+                                    }
+                                })
+                            }
+                            await createJournalData(getPaymentList, getListGroup.vendorId, 'VR', '105', '303', 'in')
+                            await VoucherGenerator.update({
+                                status: responseStatus
+                            }, {
+                                where: {
+                                    id: getPaymentList.referenceId
+                                }
+                            })
+
+                            await sendNotifyUser(getPaymentList)
+                        }
+
+                        if (getPaymentList.vendorId) {
+                            const vendor = await Vendor.findOne({
+                                where: {
+                                    id: getPaymentList.vendorId
+                                }
+                            })
+
+                            const getUser = await Users.findByPk(vendor.userId)
+
+                            if (getPaymentList.paymentType === 'purchase_voucher') {
+                                let dataUsers = JSON.parse(getPaymentList.payload)
+                                const voucher = await VendorVoucher.findOne({
+                                    where: {
+                                        id: dataUsers.voucherId
+                                    }
+                                })
+
+                                let balancePlus = getPaymentList.amount - getPaymentList.adminFee
+
+                                const getRekeneing = await Vendor.findOne({
+                                    where: {
+                                        id: vendor.id
+                                    },
+                                    raw: true,
+                                    nest: true
+                                })
+
+                                await Vendor.update({
+                                    balance: parseFloat(getRekeneing.balance) + parseFloat(balancePlus)
+                                }, {
+                                    where: {
+                                        id: vendor.id
+                                    }
+                                })
+
+                                const username = generateVoucherReseller(voucher.voucherLength, voucher.combination, voucher.prefix);
+                                const password = generateVoucherReseller(voucher.voucherLength, voucher.combination, voucher.prefix);
+                                try {
+                                    if (vendor.vendorMikrotikId) {
+                                        const getMikrotikConfig = await VendorMikrotik.findOne({
+                                            where: {
+                                                id: vendor.vendorMikrotikId
+                                            },
+                                            raw: true,
+                                            nest: true
+                                        })
+
+                                        if (getMikrotikConfig) {
+                                            const clientMikrotik = new RouterOSAPI({
+                                                host: decryptData(getMikrotikConfig.host),
+                                                port: decryptData(getMikrotikConfig.port),
+                                                user: decryptData(getMikrotikConfig.username),
+                                                password: decryptData(getMikrotikConfig.password),
+                                                logging: true
+                                            });
+
+                                            await clientMikrotik.connect()
+                                            let parameterMkt = [
+                                                `=profile=${voucher.profile}`
+                                            ]
+
+                                            if (voucher.isUsername) {
+                                                dataUsers['username'] = username
+                                                parameterMkt.push(`=name=${username}`)
+                                            }
+
+                                            if (voucher.isPassword) {
+                                                dataUsers['password'] = password
+                                                parameterMkt.push(`=password=${password}`)
+                                            } else {
+                                                parameterMkt.push(`=password=${username}`)
+                                            }
+
+                                            if (voucher.serverProfile) {
+                                                parameterMkt.push(`=server=${voucher.serverProfile}`)
+                                            }
+
+                                            await clientMikrotik.write('/ip/hotspot/user/add', parameterMkt);
+                                            await clientMikrotik.close()
+                                        }
+                                    }
+
+
+
+                                    await LogActivity.create({
+                                        title: `<span>Pembelian Voucher berhasil</span>`,
+                                        method: 'SYSTEM',
+                                        payload: JSON.stringify({
+                                            invoiceId: getPaymentList.invoiceId,
+                                            amount: new Intl.NumberFormat('id-ID', {
+                                                style: 'currency',
+                                                currency: 'IDR',
+                                                maximumFractionDigits: 0
+                                            }).format(getPaymentList.amount),
+                                            status: 'SUCCESS',
+                                        }),
+                                        icon: 'pi pi-wallet',
+                                        severity: 'success',
+                                        message: `${dataUsers.email} membeli voucher ${voucher.name}`,
+                                        action: 'purchase_voucher',
+                                        userId: vendor.userId
+                                    })
+
+                                    let messageWa = `Halo ${dataUsers.name},
+    
+Terima kasih telah membeli voucher WiFi di *${vendor?.['name'] ?? ''}*. Berikut detail transaksi Anda:
+
+ID Pesanan: ${getPaymentList.invoiceId}
+Harga: ${new Intl.NumberFormat('id-ID', {
+                                        style: 'currency',
+                                        currency: 'IDR',
+                                        maximumFractionDigits: 0
+                                    }).format(getPaymentList.amount)}
+Tanggal : ${new Intl.DateTimeFormat('id-ID', {
+                                        day: 'numeric',
+                                        month: 'long',
+                                        year: 'numeric',
+                                        hour: '2-digit',
+                                        minute: '2-digit'
+                                    }).format(getPaymentList.updatedAt)}
+Voucher: ${voucher.name}
+
+${voucher.isUsername && voucher.isPassword ? 'Username :  ' + "*" + username + "*" : 'Kode Voucher :  ' + "*" + username + "*"}
+${voucher.isPassword ? 'Password :  ' + "*" + password + "*" : ''}
+
+Selamat menggunakan internet! 😊`
+
+                                    const getSubs = await VendorSubscription.findOne({
+                                        where: {
+                                            userId: vendor.userId
+                                        },
+                                        include: {
+                                            model: Package
+                                        },
+                                        raw: true,
+                                        nest: true
+                                    })
+
+
+                                    let tokenDevices = 'wiku_admin_devices'
+                                    if (getSubs?.['package']) {
+                                        if (getSubs?.['package']?.['slug'] == 'free') {
+                                            const watermark = "\n\n_Sent via wiku.my.id_";
+                                            messageWa = messageWa + watermark
+                                        } else {
+                                            if (vendor?.['whatsappModuleId']) {
+                                                const getdevice = await WhatsappModule.findByPk(vendor.whatsappModuleId)
+                                                if (getdevice?.['status'] == 1) {
+                                                    tokenDevices = getdevice.token
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    let target = [
+                                        {
+                                            number: dataUsers.whatsappNo,
+                                            message: messageWa
+                                        }
+                                    ]
+
+                                    await WhatsappClient.sendMessage(target, tokenDevices)
+
+                                    const transports = transporter(process.env.SMTP_HOST, process.env.SMTP_USERNAME, process.env.SMTP_PASSWORD, process.env.SMTP_PORT)
+                                    transports.sendMail({
+                                        from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
+                                        to: dataUsers.email,
+                                        cc: getUser?.['email'] ?? '',
+                                        subject: 'Pembelian voucher',
+                                        context: {
+                                            title: "Pembayaran Berhasil",
+                                            name: dataUsers.name,
+                                            vendorName: vendor.name,
+                                            invoice_id: getPaymentList.invoiceId,
+                                            payment_type: getPaymentList?.['paymentMethod'] ?? 'QRIS',
+                                            harga: new Intl.NumberFormat('id-ID', {
+                                                style: 'currency',
+                                                currency: 'IDR',
+                                                maximumFractionDigits: 0
+                                            }).format(getPaymentList.amount),
+                                            tanggal: new Intl.DateTimeFormat('id-ID', {
+                                                day: 'numeric',
+                                                month: 'long',
+                                                year: 'numeric',
+                                                hour: '2-digit',
+                                                minute: '2-digit'
+                                            }).format(getPaymentList.updatedAt),
+                                            username: voucher.isUsername ? username : null,
+                                            password: voucher.isPassword ? password : null,
+                                            status: 'Berhasil',
+                                        },
+                                        template: 'notif_order', // html body
+                                    });
+
+                                    sendNotification({
+                                        title: 'Pembelian Voucher',
+                                        description: `${dataUsers.email} membeli voucher ${voucher.name}`,
+                                        slug: 'purchase_voucher',
+                                        payload: JSON.stringify(parseDataPayment.body),
+                                        route: '/vendor/voucher/transaction/' + getPaymentList?.['invoiceId'],
+                                        userId: vendor.userId
+                                    })
+
+                                    await createJournalData(getPaymentList, vendor.id, 'VO', '105', '303', 'in')
+                                    const message = {
+                                        icon: 'success',
+                                        title: 'Pembelian Voucher Baru',
+                                        message: `${dataUsers.email} membeli voucher ${voucher.name}`,
+                                        type: 'notif',
+                                        isStore: true,
+                                        store: ['vendor/getSummaryData', 'vendor/getLogActivity', 'getNotification'],
+                                    };
+                                    await sendNotifUser([vendor.userId], message)
+
+                                    await HistoryPayment.update({
+                                        payload: JSON.stringify(dataUsers)
+                                    }, {
+                                        where: {
+                                            id: getPaymentList.id
+                                        }
+                                    })
+                                } catch (error) {
+                                    console.log(error)
+                                    await LogActivity.create({
+                                        title: `<span>Voucher Gagal di buat</span>`,
+                                        method: 'SYSTEM',
+                                        payload: JSON.stringify({
+                                            invoiceId: getPaymentList.invoiceId,
+                                            amount: new Intl.NumberFormat('id-ID', {
+                                                style: 'currency',
+                                                currency: 'IDR',
+                                                maximumFractionDigits: 0
+                                            }).format(getPaymentList.amount),
+                                            status: 'FAILED',
+                                            username: username,
+                                            password: password
+                                        }),
+                                        icon: 'bi bi-ticket-perforated-fill',
+                                        severity: 'error',
+                                        message: `${dataUsers.email} membeli voucher ${voucher.name}`,
+                                        action: 'purchase_voucher_generate',
+                                        userId: vendor.userId
+                                    })
+
+                                    const message = {
+                                        icon: 'error',
+                                        title: 'Voucher Gagal Di Buat',
+                                        message: `${dataUsers.email} membeli voucher ${voucher.name}`,
+                                        type: 'notif',
+                                        isStore: true,
+                                        store: ['vendor/getSummaryData', 'vendor/getLogActivity', 'getNotification'],
+                                    };
+                                    await sendNotifUser([vendor.userId], message)
+                                    Sentry.captureException(error)
+                                }
+                            }
+
+                            if (getPaymentList.paymentType === 'withdraw') {
+                                sendNotification({
+                                    title: 'Penarikan dana berhasil',
+                                    description: `Dana berhasil di kirim ke renening anda dengan kode invoice #${getPaymentList.invoiceId}`,
+                                    slug: 'withdraw',
+                                    payload: JSON.stringify(parseDataPayment.body),
+                                    route: '/vendor/withdraw/' + getPaymentList.invoiceId,
+                                    userId: vendor.userId
+                                })
+                                const message = {
+                                    icon: 'success',
+                                    title: 'Berhasil',
+                                    message: 'Dana berhasil di kirim ke rekening anda',
+                                    type: 'notif',
+                                    isStore: true,
+                                    store: ['vendor/getSummaryData', 'vendor/getWithdrawHistory'],
+                                };
+                                await sendNotifUser([vendor.userId], message)
+                            }
+                        }
+
+                        if (getPaymentList.memberId) {
+                            const members = await Member.findOne({
+                                where: {
+                                    id: getPaymentList.memberId
+                                }
+                            })
+
+                            if (getPaymentList.paymentType === 'payment_subscription') {
+                                if (members && members.isolir && !members.useRadius) {
+                                    await changeMemberActive(members)
+                                }
+
+                                await createJournalData(getPaymentList, members.vendorId, 'CSB', '105', '301', 'in')
+
+                                await sendNotifMember({
+                                    memberId: getPaymentList.memberId,
+                                    historyPayment: getPaymentList
+                                })
+                            }
+                        }
+                    }
+
+                    if (responseStatus == 'CANCEL' && getPaymentList?.['status'] === 'PENDING') {
+                        await HistoryPayment.update({
+                            status: responseStatus,
+                            approveBy: 'system',
+                        }, {
+                            where: {
+                                id: getPaymentList.id
+                            }
+                        })
+
+                        if (getPaymentList.paymentType === 'generate_voucher_reseller') {
+                            await VoucherGenerator.update({
+                                status: responseStatus
+                            }, {
+                                where: {
+                                    id: getPaymentList.referenceId
+                                }
+                            })
+                        }
+                    }
+
+                    if (responseStatus == 'FAILED' && getPaymentList?.['status'] === 'PENDING') {
+                        await HistoryPayment.update({
+                            status: responseStatus,
+                            approveBy: 'system',
+                        }, {
+                            where: {
+                                id: getPaymentList.id
+                            }
+                        })
+
+                        if (getPaymentList.paymentType === 'generate_voucher_reseller') {
+                            await VoucherGenerator.update({
+                                status: responseStatus
+                            }, {
+                                where: {
+                                    id: getPaymentList.referenceId
+                                }
+                            })
+                        }
+                    }
+                } else {
+                    return res.status(403).json({
+                        success: false,
+                        message: "Forbidden"
+                    })
+                }
+
+            }
+
+            return res.status(200).json({
+                success: true,
+                message: 'Successfully'
+            })
+        } else {
+            return res.status(403).json({
+                success: false,
+                message: "Forbidden"
+            })
+        }
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+function generateVoucherReseller(length, combination = '3', prefix) {
+    const upperCaseLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const lowerCaseLetters = 'abcdefghijklmnopqrstuvwxyz';
+    const numbers = '0123456789';
+
+    let characters = '';
+
+    // Set character set based on combination
+    switch (combination) {
+        case '1':
+            characters = upperCaseLetters + numbers;
+            break;
+        case '2':
+            characters = lowerCaseLetters + numbers;
+            break;
+        case '3':
+            characters = lowerCaseLetters;
+            break;
+        case '4':
+            characters = upperCaseLetters;
+            break;
+        case '5':
+            characters = numbers;
+            break;
+        default:
+            throw new Error('Invalid combination. Please choose between 1 and 5.');
+    }
+
+    let voucher = '';
+    if (prefix) {
+        voucher += prefix
+    }
+    // Generate the voucher with the given length
+    for (let i = 0; i < length; i++) {
+        const randomIndex = Math.floor(Math.random() * characters.length);
+        voucher += characters[randomIndex];
+    }
+
+    return voucher;
+}
+
+async function velidatePayment(req) {
+    const { status, paymentId, vendor, from, body, invoiceId } = req
+    try {
+        const getKey = await RekeningVendor.findOne({
+            where: {
+                userId: vendor?.['userId'] || 0
+            }
+        })
+        // return getKey
+        let output = {
+            success: false
+        }
+        if (from === 'flip') {
+            const tokenKey = encryptData(process.env.API_TOKEN_FLIP)
+            let baseURrl = process.env.NODE_ENV == 'development' ?
+                `https://bigflip.id/big_sandbox_api/v2/pwf/${paymentId}/bill` :
+                `https://bigflip.id/api/v2/pwf/${paymentId}/bill`;
+
+            const apiKey = btoa(`${process.env.SECRET_FLIP_KEY}:`)
+            const config = {
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Basic ' + apiKey
+                }
+            };
+
+            const getDetail = await axios.get(baseURrl, config)
+            if (getDetail.data) {
+                let parseStatuses = parseTypePaymentStatus(from, { data: JSON.stringify(getDetail.data) })
+                output['success'] = getDetail.data.title === invoiceId
+            }
+        }
+
+        if (from === 'midtrans') {
+            let baseURrl = process.env.NODE_ENV == 'development' ?
+                `https://api.sandbox.midtrans.com/v2/${body.transaction_id}/status` :
+                `https://api.midtrans.com/v2/${body.transaction_id}/status`;
+
+            const serverKey = decryptData(getKey?.['key2'])
+            const btoaEncode = btoa(`${serverKey}:`)
+            const getDetail = await axios.get(baseURrl, {
+                headers: {
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Authorization": `Basic ${btoaEncode}`
+                }
+            })
+
+            if (getDetail.data) {
+                let parseStatuses = parseTypePaymentStatus(from, getDetail.data)
+                output['success'] = status === parseStatuses && getDetail.data.order_id === invoiceId
+            }
+        }
+
+        if (from === 'xendit') {
+            let baseURrl = `https://api.xendit.co/v2/invoices/${paymentId}`
+            const btoaEncode = btoa(`${decryptData(getKey?.['key1'])}:`)
+            const getDetail = await axios.get(baseURrl, {
+                headers: {
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Authorization": `Basic ${btoaEncode}`
+                }
+            })
+
+            if (getDetail.data) {
+                let parseStatuses = parseTypePaymentStatus(from, getDetail.data)
+                output['success'] = status === parseStatuses && getDetail.data.external_id === invoiceId
+            }
+        }
+
+        if (from === 'tripay') {
+            let baseURrl = process.env.NODE_ENV != 'development' ?
+                `https://tripay.co.id/api-sandbox/transaction/detail?reference=${paymentId}` :
+                `https://tripay.co.id/api/transaction/detail?reference=${paymentId}`;
+
+            const getDetail = await axios.get(baseURrl, {
+                headers: {
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${decryptData(getKey?.['key1'])}`
+                }
+            })
+            if (getDetail.data) {
+                let parseStatuses = parseTypePaymentStatus(from, getDetail.data)
+                output['success'] = status === parseStatuses && getDetail.data.merchant_ref === invoiceId
+            }
+        }
+
+        return output
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return {
+            success: false,
+            message: error.response ? error.response.data : error.toString()
+        }
+    }
+}
+
+async function setPayVoucherMember() {
+    let username = generateRandomString(4);
+    let password = generateRandomString(4);
+    const clientMikrotik = new RouterOSAPI({
+        host: '171.0.0.1',
+        user: 'blowade',
+        password: 'Terbaik123',
+        logging: true
+    });
+    await clientMikrotik.connect()
+    await clientMikrotik.write('/ip/hotspot/user/add', [
+        `=name=${username}`,
+        `=password=${password}`,
+        `=profile=${getPaymentList.profile}`
+    ]);
+}
+
+
+
+
+
+async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
+    let payloadData = JSON.parse(getPaymentList.payload)
+    const tanggalSekarang = DateTime.now().setZone('Asia/Jakarta');
+    const getPackages = await Package.findOne({
+        where: {
+            id: payloadData.packageId
+        },
+        raw: true,
+        nest: true
+    })
+
+    const getSubs = await VendorSubscription.findOne({
+        where: {
+            userId: getPaymentList.user.id
+        },
+        raw: true,
+        nest: true
+    })
+
+    if (getPackages) {
+        await VendorSubscription.update({
+            startDate: tanggalSekarang.toFormat('yyyy-LL-dd'),
+            endDate: tanggalSekarang.plus({ days: 30 }).toFormat('yyyy-LL-dd'),
+            status: 'active',
+            paymentStatus: 'SUCCESS',
+            maxCustomer: getPackages.maxCustomer,
+            maxRouter: getPackages.maxRouter,
+            maxSmtp: getPackages.maxSmtp,
+            maxDevice: getPackages.maxDevice,
+            accessRadius: getPackages.accessRadius,
+            accessPushNotification: getPackages.accessPushNotification,
+            autoSuspend: getPackages.autoSuspend,
+            isPaymentCustom: getPackages.paymentCustom,
+            userId: getPaymentList.user.id,
+            packageId: payloadData.packageId,
+        }, {
+            where: {
+                id: getPaymentList.vendorSubcriptionId
+            }
+        })
+
+        const getCompany = await CompanyInformation.findOne({
+            where: {
+                userId: getPaymentList.user.id
+            }
+        })
+
+        const getBillind = await VendorBilling.findOne({
+            where: {
+                userId: getCompany.userId
+            }
+        })
+
+        if (getBillind.whatsappModuleId == 55) {
+            await VendorBilling.update({
+                whatsappModuleId: null
+            }, {
+                where: {
+                    userId: getCompany.userId
+                }
+            })
+        }
+
+        await CompanyInformation.update({
+            status: 1
+        }, {
+            where: {
+                userId: getPaymentList.user.id
+            }
+        })
+
+        const message = {
+            icon: 'success',
+            title: 'Berhasil',
+            message: 'Pembayaran paket berhasil',
+            type: 'notif',
+            isStore: true,
+            store: ['vendor/getPackageVendor', 'checkAuth', 'vendor/getBusinessPayment'],
+        };
+
+        await sendNotifUser([getPaymentList.user.id], message)
+
+        sendNotification({
+            title: "Pembayaran berhasil",
+            description: `Pembayaran untuk pembelian paket ${getPackages.name} telah di terima.`,
+            slug: 'payment_package',
+            payload: JSON.stringify(getPaymentList),
+            route: '/vendor/settings/package/' + getPaymentList.invoiceId,
+            userId: getPaymentList.user.id
+        })
+    }
+
+    const transports = transporter(process.env.SMTP_HOST, process.env.SMTP_USERNAME, process.env.SMTP_PASSWORD, process.env.SMTP_PORT)
+    transports.sendMail({
+        from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
+        to: getPaymentList.user.email, // list of receivers
+        cc: process.env.NODE_ENV == 'development' ? '' : 'adeabdurahman7@gmail.com',
+        subject: 'Pembayaran Berhasil',
+        context: {
+            title: "Pembelian Paket Berhasil",
+            text: `Terimakasi telah melakukan pembayaran berikut adalah detail transaksi anda`,
+            invoiceId: getPaymentList.invoiceId || null,
+            name: getPaymentList.user.name || null,
+            payment_type: paymentMethod || null,
+            harga: new Intl.NumberFormat('id-ID', {
+                style: 'currency',
+                currency: 'IDR',
+                maximumFractionDigits: 0
+            }).format(getPaymentList.amount),
+            tanggal: new Intl.DateTimeFormat('id-ID', {
+                day: 'numeric',
+                month: 'long',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            }).format(getPaymentList.createdAt),
+            paket: getPackages.name,
+            textBottom: '',
+            status: parseStatus(responseStatus)
+        },
+        template: 'notif_pay_to_users', // html body
+    });
+}
+
+function parseStatus(status) {
+    if (status == 'SUCCESS') {
+        return "Berhasil"
+    }
+    if (status == 'CANCEL') {
+        return "Di batalkan"
+    }
+
+    if (status == 'FAILED') {
+        return "Gagal"
+    }
+
+    return "PENDING"
+}
+
+
+export const checkPaymentStatus = async (req, res) => {
+    try {
+        const { invoiceId } = req.query;
+
+        const history = await HistoryPayment.findOne({
+            where: { invoiceId },
+            include: [
+                {
+                    model: Member,
+                    required: true,
+                    attributes: ['customerCode', 'id', 'vendorId'],
+                    include: {
+                        model: Users,
+                        required: true,
+                        attributes: ['id', 'name', 'email'],
+                    },
+                },
+            ],
+            raw: true,
+            nest: true,
+        });
+
+        if (!history) {
+            return res.json({ success: false, message: 'Pembayaran tidak ditemukan' });
+        }
+
+        history['monthYearview'] = DateTime.fromISO(history.monthYear).setLocale('id').toFormat('MMMM yyyy');
+        history['history'] = [];
+
+        // Cek rantai referencePayment hingga 3 level
+        let refId = history.referencePayment;
+        for (let i = 0; i < 20 && refId; i++) {
+            const ref = await HistoryPayment.findOne({
+                where: { id: refId },
+                attributes: ['monthYear', 'referencePayment', 'status'],
+                raw: true,
+                nest: true,
+            });
+
+            if (!ref || ref.status === 'SUCCESS') break;
+            history['history'].push({
+                monthYearView: DateTime.fromISO(ref.monthYear).setLocale('id').toFormat('MMMM yyyy'),
+            });
+            refId = ref.referencePayment;
+        }
+
+        // Ambil vendor & rekening vendor
+        const vendor = await Vendor.findOne({
+            where: { id: history.member.vendorId },
+            attributes: ['name', 'email', 'id', 'address', 'vendorLogo', 'userId', 'whatsappNo'],
+            raw: true,
+            nest: true,
+        });
+
+        const getCompany = await CompanyInformation.findOne({
+            where : {
+                userId : vendor.userId
+            }
+        })
+
+        const rekening = await RekeningVendor.findOne({
+            where: { userId: vendor.userId },
+            raw: true,
+            nest: true,
+        });
+
+        // Reset status CANCEL jika bulan ini dan tipe payment default
+        const nowMonth = DateTime.now().setZone('Asia/Jakarta').toFormat('yyyy-MM');
+        if (
+            history.monthYear === nowMonth &&
+            history.status === 'CANCEL' &&
+            rekening.vendorPaymentType === 'default'
+        ) {
+            history.paymentUrl = null;
+            history.status = 'PENDING';
+            await HistoryPayment.update(
+                { status: 'PENDING', paymentUrl: null },
+                { where: { id: history.id } }
+            );
+        }
+
+        return res.json({
+            success: true,
+            isTripay: rekening.vendorPaymentType === 'tripay',
+            paymentUrl: history.paymentUrl,
+            vendor : getCompany,
+            payment: history,
+        });
+
+    } catch (error) {
+        console.error(error);
+        return res.json({
+            success: false,
+            message: error.toString(),
+        });
+    }
+};
+async function sendNotifMember(req) {
+    const { memberId, historyPayment } = req
+    try {
+        const member = await Member.findOne({
+            where: {
+                id: memberId
+            },
+            include: {
+                model: Users,
+                required: true
+            },
+            raw: true,
+            nest: true
+        })
+
+        const vendor = await Vendor.findOne({
+            where: {
+                id: member.vendorId
+            },
+            raw: true,
+            nest: true
+        })
+
+        const getRekeneing = await RekeningVendor.findOne({
+            where: {
+                userId: vendor.userId
+            }
+        })
+
+        if (getRekeneing.vendorPaymentType == 'default') {
+            await Vendor.update({
+                balance: parseFloat(vendor.balance) + parseFloat(historyPayment.amount)
+            }, {
+                where: {
+                    id: vendor.id
+                }
+            });
+        }
+
+        await LogActivity.create({
+            title: `<span><b>${member.user.name}</b> melakukan pembayaran </span>`,
+            method: 'SYSTEM',
+            payload: JSON.stringify({
+                invoiceId: historyPayment.invoiceId,
+                historyPaymentId: historyPayment.id,
+                amount: new Intl.NumberFormat('id-ID', {
+                    style: 'currency',
+                    currency: 'IDR',
+                    maximumFractionDigits: 0
+                }).format(historyPayment.amount),
+                status: historyPayment.status,
+            }),
+            icon: 'pi pi-wallet',
+            severity: 'success',
+            message: `Pembayaran ${historyPayment.invoiceId} berhasil`,
+            action: 'payment_subscription',
+            userId: vendor.userId
+        })
+
+        const message = {
+            icon: 'success',
+            title: `Pembayaran Di Terima`,
+            message: `${member.user.name} melakukan pembayaran`,
+            type: 'notif',
+            isStore: true,
+            store: ['vendor/getLogActivity', 'checkAuth', 'vendor/getWithdrawHistory', 'vendor/getSummaryData'],
+        };
+
+        await sendNotifUser([vendor.userId], message)
+        sendNotification({
+            title: `${member.user.name} melakukan pembayaran`,
+            description: `Pembayaran ${historyPayment.invoiceId} berhasil di terima`,
+            slug: 'payment_subscription',
+            payload: JSON.stringify(historyPayment),
+            route: '/vendor/history_payment/' + historyPayment.invoiceId,
+            userId: vendor.userId
+        })
+
+        const vendorBillings = await VendorBilling.findOne({
+            where: {
+                vendorId: vendor.id
+            },
+            raw: true,
+            nest: true
+        })
+
+        const smtpData = await VendorSmtp.findOne({
+            where: {
+                id: vendorBillings.vendorSmtpId,
+            },
+            raw: true,
+            nest: true
+        })
+
+        if (smtpData) {
+            var replacements = {
+                nama_pelanggan: member.user.name,
+                id_pelanggan: member.customerCode,
+                jumlah_tagihan: new Intl.NumberFormat('id-ID', {
+                    style: 'currency',
+                    currency: 'IDR',
+                    maximumFractionDigits: 0
+                }).format(historyPayment.amount),
+                contact: vendor.email
+            };
+
+            const transports = transporter(smtpData.host, smtpData.email, smtpData.password, smtpData.port)
+            transports.sendMail({
+                from: `${vendor.name} <${smtpData.email}>`, // sender address
+                to: member.user.email, // list of receivers
+                subject: 'Pembayaran Diterima',
+                context: {
+                    vendorLogo: vendor.vendorLogo ?? `https://wiku.my.id/img/wiku.png`,
+                    content: `<div style="font-family: Arial, sans-serif;">
+                    <p style="text-align: center; line-height: 1;"><span style="color: #333333; background-color: #ffffff; font-size: 10pt;">Layanan Internet ${vendor.name}</span></p>
+                    <p style="line-height: 1; text-align: left;"><span style="background-color: #ffffff; color: #333333;">Hallo, </span><strong>${replacements.nama_pelanggan}</strong></p>
+                    <p style="margin: 0px 0px 10px; color: #333333; background-color: #ffffff;">Terimakasi telah melakukan pembayaran berikut adalah detail transaksi anda:</p>
+                    <ul style="list-style-type: none; padding: 0; font-size: 14px;">
+                    <li style="line-height: 1.5;"><strong>Invoice:</strong> ${historyPayment.invoiceId}</li>
+                    <li style="line-height: 1.5;"><strong>Nama Pelanggan:</strong> ${replacements.nama_pelanggan}</li>
+                    <li style="line-height: 1.5;"><strong>ID Pelanggan:</strong> ${replacements.id_pelanggan}</li>
+                    <li style="line-height: 1.5;"><strong>Jumlah Tagihan:</strong> ${replacements.jumlah_tagihan}</li>
+                    </ul>
+                    <p style="font-size: 14px;">Terima kasih atas kepercayaan Anda menggunakan layanan kami.</p>
+                    <p style="font-size: 14px;">Salam hangat,<br /><strong>${vendor.name}</strong><br /><em>${vendor.email}</em></p>
+                    </div>`
+                },
+                template: 'reminder_member', // html body
+            });
+        }
+
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return {
+            success: false,
+            message: error.toString()
+        }
+    }
+}
+
+
+async function changeMemberActive(member) {
+    try {
+        const getVendor = await Vendor.findOne({
+            where: {
+                id: member.vendorId
+            }
+        })
+
+        if (getVendor.vendorMikrotikId) {
+            const getMikrotikConfig = await VendorMikrotik.findOne({
+                where: {
+                    id: getVendor.vendorMikrotikId
+                }
+            })
+
+            if (getMikrotikConfig) {
+                const clientMikrotik = new RouterOSAPI({
+                    host: decryptData(getMikrotikConfig.host),
+                    port: decryptData(getMikrotikConfig.port),
+                    user: decryptData(getMikrotikConfig.username),
+                    password: decryptData(getMikrotikConfig.password),
+                    logging: true
+                });
+
+                if (member.memberType === 'hotspot') {
+                    await clientMikrotik.connect()
+                    await clientMikrotik.write('/ip/hotspot/user/set', [
+                        `=numbers=${member.hotspotId}`,
+                        `=mac-address=00:00:00:00:00:00`,
+                    ]);
+                    await clientMikrotik.close()
+                }
+
+                if (member.memberType === 'ppoe') {
+                    await clientMikrotik.connect()
+                    await clientMikrotik.write('/ppp/secret/set', [
+                        `=numbers=${member.hotspotId}`,
+                        `=profile=${member.profile}`,
+                    ]);
+                    await clientMikrotik.close()
+                }
+
+                await Member.update({
+                    isolir: false
+                }, {
+                    where: {
+                        id: member.id
+                    }
+                })
+            }
+        }
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return {
+            success: false,
+            message: error.toString()
+        }
+    }
+}
+
+
+async function sendNotifyUser(historyPayment) {
+    try {
+        const reseller = await Users.findOne({
+            where: {
+                id: historyPayment.userId
+            },
+            raw: true,
+            nest: true
+        })
+
+        if (reseller) {
+            const getVendor = await Vendor.findOne({
+                where: {
+                    id: historyPayment.vendorId
+                }
+            })
+
+            await Vendor.update({
+                balance: parseFloat(getVendor.balance) + parseFloat(historyPayment.amount)
+            }, {
+                where: {
+                    id: getVendor.id
+                }
+            })
+
+            const message = {
+                icon: 'success',
+                title: `Pembayaran Di Terima`,
+                message: `${reseller.name} melakukan pembayaran`,
+                type: 'notif',
+                isStore: true,
+                store: ['vendor/getSummaryData', 'vendor/getLogActivity', 'getNotification'],
+            };
+
+            await sendNotifUser([reseller.id], message)
+
+            await LogActivity.create({
+                title: `<span><b>${reseller.name}</b> melakukan pembayaran </span>`,
+                method: 'SYSTEM',
+                payload: JSON.stringify({
+                    invoiceId: historyPayment.invoiceId,
+                    historyPaymentId: historyPayment.id,
+                    amount: new Intl.NumberFormat('id-ID', {
+                        style: 'currency',
+                        currency: 'IDR',
+                        maximumFractionDigits: 0
+                    }).format(historyPayment.amount),
+                    status: historyPayment.status,
+                }),
+                icon: 'pi pi-wallet',
+                severity: 'success',
+                message: `Pembayaran ${historyPayment.invoiceId} berhasil diterima`,
+                action: 'generate_voucher_reseller',
+                userId: reseller.userId
+            })
+
+            sendNotification({
+                title: `${reseller.name} melakukan pembayaran`,
+                description: `Pembayaran ${historyPayment.invoiceId} berhasil di terima`,
+                slug: 'generate_voucher_reseller',
+                payload: JSON.stringify(historyPayment),
+                route: '/vendor/voucher_reseller/transaction/' + historyPayment.invoiceId,
+                userId: reseller.userId
+            })
+
+            const transports = transporter(process.env.SMTP_HOST, process.env.SMTP_USERNAME, process.env.SMTP_PASSWORD, process.env.SMTP_PORT)
+            transports.sendMail({
+                from: `Wiku ID <adehotspot2@gmail.com>`, // sender address
+                to: reseller.email, // list of receivers
+                subject: 'Pembayaran Diterima',
+                context: {
+                    vendorLogo: `https://wiku.my.id/img/wiku.png`,
+                    content: `<div style="font-family: Arial, sans-serif;">
+                    <p style="text-align: center; line-height: 1;"><span style="color: #333333; background-color: #ffffff; font-size: 10pt;">Pembelian Voucher Reseller</span></p>
+                    <p style="line-height: 1; text-align: left;"><span style="background-color: #ffffff; color: #333333;">Hallo, </span><strong>${reseller.name}</strong></p>
+                    <p style="margin: 0px 0px 10px; color: #333333; background-color: #ffffff;">Terimakasi telah melakukan pembayaran berikut adalah detail transaksi anda:</p>
+                    <ul style="list-style-type: none; padding: 0; font-size: 14px;">
+                    <li style="line-height: 1.5;"><strong>Deskripsi :</strong> ${historyPayment.title}</li>
+                    <li style="line-height: 1.5;"><strong>Invoice:</strong> ${historyPayment.invoiceId}</li>
+                    <li style="line-height: 1.5;"><strong>Harga:</strong> ${new Intl.NumberFormat('id-ID', {
+                        style: 'currency',
+                        currency: 'IDR',
+                        maximumFractionDigits: 0
+                    }).format(historyPayment.amount)}</li>
+                    <li style="line-height: 1.5;"><strong>Biaya Layanan :</strong> ${new Intl.NumberFormat('id-ID', {
+                        style: 'currency',
+                        currency: 'IDR',
+                        maximumFractionDigits: 0
+                    }).format(historyPayment.adminFee)}</li>
+                    <li style="line-height: 1.5;"><strong>Total:</strong> ${new Intl.NumberFormat('id-ID', {
+                        style: 'currency',
+                        currency: 'IDR',
+                        maximumFractionDigits: 0
+                    }).format(historyPayment.amount + historyPayment.adminFee)}</li>
+                    </ul>
+                    <p style="font-size: 14px;">Terima kasih atas kepercayaan Anda menggunakan layanan kami.</p>
+                    <p style="font-size: 14px;">Salam hangat,<br /><strong>Wiku ID</strong></p>
+                    </div>`
+                },
+                template: 'reminder_member', // html body
+            });
+        }
+
+        return {
+            success: true,
+        }
+    } catch (error) {
+        console.log(error, 'ini error')
+        return {
+            success: false,
+            message: "Gagal"
+        }
+    }
+}

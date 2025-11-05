@@ -1,0 +1,784 @@
+import GenieACSHelper from "../../helper/genieAcsHelper.js"
+import * as Sentry from "@sentry/node";
+import DeviceAcs from "../../models/DeviceAcs.js";
+import Member from "../../models/Member.js";
+import { Op } from "sequelize";
+import dotenv from "dotenv"
+import VendorConfigAcs from "../../models/VendorConfigAcs.js";
+import Users from "../../models/Users.js";
+import axios from "axios";
+import VendorSubscription from "../../models/VendorSubscription.js";
+import Package from "../../models/Package.js";
+import Vendor from "../../models/Vendor.js";
+import CompanyInformation from "../../models/CompanyInformation.js";
+
+dotenv.config();
+
+export const getMemberAvalilable = async (req, res) => {
+    try {
+
+        const mikrotikId = req.query['mikrotikId']
+
+        let whereVendor = {
+            userId: req.userId
+        }
+
+        if (mikrotikId && mikrotikId != 'Semua') {
+            whereVendor = {
+                userId: req.userId,
+                vendorMikrotikId: Number(mikrotikId)
+            }
+        }
+
+        const getVendor = await Vendor.findAll({
+            where: whereVendor
+        })
+
+        const getMember = await Member.findAll({
+            where: {
+                vendorId: {
+                    [Op.in]: getVendor.map(item => item.id)
+                }
+            },
+            include: {
+                model: Users,
+                attributes: ['name']
+            },
+            attributes: ['id'],
+            order: [['createdAt', 'DESC']]
+        })
+
+        const getAllDevice = await DeviceAcs.findAll({
+            where: {
+                vendorId: {
+                    [Op.in]: getVendor.map(item => item.id)
+                },
+            }
+        })
+
+        let filterMember = getMember.filter(val => !getAllDevice.find(d => d.memberId == val.id))
+
+        return res.json({
+            success: true,
+            total: filterMember.length,
+            data: filterMember,
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.status(401).json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+export const getListAcs = async (req, res) => {
+    try {
+        const mikrotikId = req.query.mikrotikId
+        const getVendor = await Vendor.findOne({
+            where : {
+                vendorMikrotikId : mikrotikId
+            }
+        })
+        const acsModule = new GenieACSHelper(getVendor.id)
+        const getDevice = await acsModule.getDevices()
+
+        return res.json({
+            success: true,
+            data: getDevice.map(item => {
+                return {
+                    ...{ id: item['_id'] },
+                    ...parseParameterValues(item['VirtualParameters'])
+                }
+            })
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.status(401).json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+export const deviceList = async (req, res) => {
+    try {
+        const {
+            search = '',
+            page = null,
+            pageSize = 10,
+            sortKey = 'createdAt',
+            sortOrder = 'DESC',
+        } = req.query
+
+
+        const mikrotikId = req.query['mikrotikId']
+
+        let whereVendor = {
+            userId: req.userId
+        }
+
+        const getCompany = await CompanyInformation.findOne({
+            where: {
+                userId: req.userId
+            }
+        })
+
+        if (mikrotikId && mikrotikId != 'Semua') {
+            whereVendor = {
+                userId: req.userId,
+                vendorMikrotikId: Number(mikrotikId)
+            }
+        }
+
+        const getVendor = await Vendor.findAll({
+            where: whereVendor
+        })
+
+        const getAcsVendor = await VendorConfigAcs.findOne({
+            where: {
+                companyInformationId: getCompany.id
+            }
+        })
+
+        const acsModule = new GenieACSHelper(getAcsVendor?.['url'], getAcsVendor?.['jwtToken'])
+
+        let whereCondition = {
+            where: {
+                vendorId: {
+                    [Op.in]: getVendor.map(item => item.id)
+                }
+            },
+            order: [['createdAt', 'DESC']]
+        }
+
+        if (search) {
+            whereCondition['where'] = {
+                vendorId: {
+                    [Op.in]: getVendor.map(item => item.id)
+                },
+                [Op.or]: [
+                    { SSID: { [Op.like]: `%${search}%` } },
+                    { serialNumber: { [Op.like]: `%${search}%` } },
+                ]
+            }
+        }
+
+        if (page !== null) {
+            whereCondition.limit = Number(pageSize);
+            whereCondition.offset = (Number(page) - 1) * Number(pageSize);
+        }
+
+        const getDevice = await DeviceAcs.findAndCountAll({
+            ...whereCondition, ...{
+                include: {
+                    model: Member,
+                    attributes: ['id'],
+                    include: {
+                        model: Users,
+                        attributes: ['name', 'id', 'email']
+                    }
+                }
+            }
+        })
+
+        await Promise.all(getDevice.rows.map(async (row) => {
+            try {
+                const getAcs = await acsModule.getDevices(JSON.stringify({ '_id': row.deviceId }))
+                if (getAcs.length > 0) {
+                    let acsDetail = getAcs[0]
+                    row.dataValues = {
+                        ...row.dataValues, ...{
+                            ...{ "_id": acsDetail['_id'] },
+                            ...parseParameterValues(acsDetail['VirtualParameters']),
+                            ...acsDetail['_deviceId']
+                        }
+                    }
+                }
+                // await new Promise(resolve => setTimeout(resolve, 300))
+            } catch (error) {
+                row.dataValues['errorMessage'] = error.toString()
+            }
+        }))
+        return res.json({
+            success: true,
+            data: getDevice
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.status(401).json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+
+export const deviceDetail = async (req, res) => {
+    try {
+        const serialNumber = req.params.serialNumber
+
+        let getDevice = await DeviceAcs.findOne({
+            where: {
+                serialNumber: serialNumber
+            },
+            include: {
+                model: Member
+            }
+        })
+
+        const getCompany = await CompanyInformation.findOne({
+            where: {
+                userId: req.userId
+            }
+        })
+
+        const getAcsVendor = await VendorConfigAcs.findOne({
+            where: {
+                companyInformationId: getCompany.id
+            }
+        })
+
+        const acsModule = new GenieACSHelper(getAcsVendor?.['url'], getAcsVendor?.['jwtToken'] || '')
+        let tampungLan = []
+        let tampungActive = []
+        let overviewData = {}
+        let networkList = {}
+        const getAcs = await acsModule.getDevices(JSON.stringify({ '_id': getDevice.deviceId }))
+        if (getAcs.length > 0) {
+            let acsDetail = getAcs[0]
+            getDevice.dataValues['device'] = { ...acsDetail, ...{ "VirtualParameters": parseParameterValues(acsDetail['VirtualParameters']) } }
+
+            overviewData = {
+                "Manufacturer": acsDetail['_deviceId']['_Manufacturer'],
+                "Model": acsDetail['_deviceId']['_ProductClass'],
+                "Serial Number": acsDetail['_deviceId']['_SerialNumber'],
+                "Firmware Version": acsDetail.InternetGatewayDevice.DeviceInfo.SoftwareVersion['_value'],
+                "Device Uptime": acsDetail.VirtualParameters['getdeviceuptime']?.['_value']
+            }
+
+            // let ObjectActiveList = acsDetail.InternetGatewayDevice.LANDevice['1']['Hosts']['Host']
+            let ObjectActiveList = acsDetail.InternetGatewayDevice.LANDevice['1'].WLANConfiguration['1'].AssociatedDevice
+            Object.keys(acsDetail.InternetGatewayDevice.LANDevice['1'].WLANConfiguration['1'].AssociatedDevice).forEach(item => {
+                if (ObjectActiveList[item]?.['X_HW_AssociatedDevicedescriptions']) {
+                    tampungActive.push({
+                        HostName: ObjectActiveList[item]?.['X_HW_AssociatedDevicedescriptions']?.['_value'],
+                        IPAddress: ObjectActiveList[item]['AssociatedDeviceIPAddress']?.['_value'],
+                        MACAddress: ObjectActiveList[item]['AssociatedDeviceMACAddress']?.['_value'],
+                        InterfaceType: ''
+                    })
+                    console.log(ObjectActiveList[item],'ini gaes')
+                }
+            })
+
+            let lanDevice = acsDetail.InternetGatewayDevice['LANDevice']['1']
+
+            Object.keys(lanDevice['WLANConfiguration']).forEach((item, s) => {
+                if (lanDevice['WLANConfiguration'][item]['SSID']) {
+                    let dataLan = {
+                        'ParameterSSID': `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${s + 1}.SSID`,
+                        'ParameterPassword': `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${s + 1}.PreSharedKey.1.KeyPassphrase`,
+                        'SSID': lanDevice['WLANConfiguration'][item]['SSID']?.['_value'],
+                        'enable': lanDevice['WLANConfiguration'][item]['Enable']?.['_value'],
+                        'password': lanDevice?.['WLANConfiguration']?.[item]?.['PreSharedKey']?.['1']?.['KeyPassphrase']?.['_value'] || '',
+                    }
+                    tampungLan.push(dataLan)
+                }
+            })
+
+            networkList = {
+                "IP Address": acsDetail.VirtualParameters['pppoeIP']?.['_value'],
+                "MAC Address": acsDetail.VirtualParameters['pppoeMac']?.['_value'].toUpperCase(),
+                "Uptime": acsDetail.VirtualParameters['getpppuptime']?.['_value'],
+                "PPP Username": acsDetail.VirtualParameters['pppoeUsername']?.['_value'],
+                "PPP Password": acsDetail.VirtualParameters['pppoePassword']?.['_value'],
+                "parameterUsernamePPP": 'VirtualParameters.pppoeUsername',
+                "parameterPasswordPPP": 'VirtualParameters.pppoePassword'
+            }
+
+        }
+
+
+        return res.json({
+            success: true,
+            data: getDevice,
+            hostActiveList: tampungActive,
+            ssidList: tampungLan,
+            overviewData,
+            networkList
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.status(401).json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+export const rebootDevices = async (req, res) => {
+    try {
+        const deviceId = req.params.id
+        const getDevice = await DeviceAcs.findByPk(deviceId)
+        const getMember = await Member.findByPk(getDevice.memberId)
+        const getAcsVendor = await VendorConfigAcs.findOne({
+            where: {
+                vendorId: getMember.vendorId
+            }
+        })
+        const acsModule = new GenieACSHelper(getAcsVendor?.['url'], getAcsVendor?.['jwtToken'])
+
+        await acsModule.rebootDevice(getDevice.deviceId)
+
+        return res.json({
+            success: true,
+            message: "Device berhasil di reboot"
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.status(401).json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+
+export const mappingRouterAcs = async (req, res) => {
+    const { macAddress, memberId } = req.body
+    try {
+        const getMember = await Member.findByPk(memberId)
+
+        const getCompany = await CompanyInformation.findOne({
+            where : {
+                userId : req.userId
+            }
+        })
+
+        const getAcsVendor = await VendorConfigAcs.findOne({
+            where: {
+                companyInformationId: getCompany.id
+            }
+        })
+
+        if (!macAddress) {
+            return res.status(400).json({
+                success: false,
+                message: "Validasi gagal",
+                error: [
+                    { path: 'macAddress', message: "Mac Address / Serial Number wajib di isi" }
+                ]
+            })
+        }
+
+        const acsModule = new GenieACSHelper(getAcsVendor?.['url'], getAcsVendor?.['jwtToken'])
+
+        const getSerial = await DeviceAcs.findOne({
+            where: {
+                [Op.or]: [
+                    { macAddress: macAddress },
+                    { serialNumber: macAddress }
+                ],
+            }
+        })
+
+        if (getSerial) {
+            return res.status(400).json({
+                success: false,
+                message: "Validasi gagal",
+                errors: [
+                    { path: 'macAddress', message: "Mac Address sudah terdaftar" }
+                ]
+            })
+        }
+
+        let filterDevice = []
+        const getByMac = await acsModule.getDevices(JSON.stringify({
+            'VirtualParameters.PonMac': macAddress
+        }))
+        if (getByMac.length > 0) {
+            filterDevice = getByMac.filter(item => {
+                return item['VirtualParameters'] && item['VirtualParameters']['pppoeUsername'] && item['VirtualParameters']['pppoeUsername']?.['_value']
+            })
+        } else {
+            const getBySerial = await acsModule.getDevices(JSON.stringify({
+                'VirtualParameters.getSerialNumber': macAddress
+            }))
+            filterDevice = getBySerial.filter(item => {
+                return item['VirtualParameters'] && item['VirtualParameters']['pppoeUsername'] && item['VirtualParameters']['pppoeUsername']?.['_value']
+            })
+        }
+
+        if (filterDevice.length > 0) {
+            const getMember = await Member.findOne({
+                where: {
+                    id: memberId
+                },
+                include: {
+                    model: Users
+                }
+            })
+
+            let memberName = getMember.user?.['name']
+            const createDevice = await DeviceAcs.create({
+                SSID: memberName ?? filterDevice[0]['InternetGatewayDevice']['LANDevice']['1']['WLANConfiguration']['1']['SSID']?.['_value'],
+                macAddress,
+                serialNumber: filterDevice[0]['VirtualParameters']['getSerialNumber']?.['_value'],
+                memberId: memberId,
+                vendorId: getMember.vendorId,
+                deviceId: filterDevice[0]['_id'],
+            })
+
+            return res.json({
+                success: true,
+                data: createDevice,
+                message: "Device berhasil di tambahkan"
+            })
+        } else {
+            return res.json({
+                success: false,
+                message: "Device tidak di temukan"
+            })
+        }
+    } catch (error) {
+        console.log(error)
+        let validateData = []
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        if (error['name'] === 'SequelizeValidationError') {
+            validateData = validateData.concat(error.errors.map(item => {
+                return {
+                    message: item.message,
+                    path: item.path
+                }
+            }))
+        }
+        if (validateData.length > 0) {
+            return res.status(400).json({
+                success: false,
+                message: 'Validasi gagal',
+                errors: validateData
+            })
+        } else {
+            return res.status(400).json({
+                success: false,
+                data: {
+                    rows: [],
+                    count: 0
+                },
+                message: error.toString(),
+            })
+        }
+    }
+}
+
+
+export const editParameterDevice = async (req, res) => {
+    try {
+        const deviceId = req.params.id
+        let parameter = req.body || []
+        if (!parameter) {
+            return res.status(400).json({
+                success: false,
+                message: "Parameter tidak boleh kosong"
+            })
+        }
+         const getDevice = await DeviceAcs.findOne({
+            where: {
+                id: deviceId
+            }
+        })
+
+        const getMember = await Member.findByPk(getDevice.memberId)
+
+        const getAcsVendor = await VendorConfigAcs.findOne({
+            where: {
+                vendorId: getMember.vendorId
+            }
+        })
+
+        const acsModule = new GenieACSHelper(getAcsVendor?.['url'], getAcsVendor?.['jwtToken'])
+
+        // return res.json(deviceId)
+        if (!getDevice) {
+            return res.status(404).json({
+                success: false,
+                message: "Device tidak di temukan"
+            })
+        }
+
+        let bodyParameter = parameter.map(item => {
+            return [item.parameter, item.value]
+        })
+
+        const response = await acsModule.setParameterValues(getDevice.deviceId, bodyParameter)
+
+        await acsModule.rebootDevice(getDevice.deviceId)
+
+        return res.json({
+            success: true,
+            data: response
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.status(401).json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+
+export const deleteDevice = async (req, res) => {
+    try {
+        const deviceId = req.params.id
+        const getDevice = await DeviceAcs.findOne({
+            where: {
+                id: deviceId
+            }
+        })
+
+        const getMember = await Member.findByPk(getDevice.memberId)
+        const getCompany = await CompanyInformation.findOne({
+            where : {
+                userId : req.userId
+            }
+        })
+        const getAcsVendor = await VendorConfigAcs.findOne({
+            where: {
+                companyInformationId: getCompany.id
+            }
+        })
+
+        const acsModule = new GenieACSHelper(getAcsVendor?.['url'], getAcsVendor?.['jwtToken'])
+    
+        if (!getDevice) {
+            return res.json({
+                success: false,
+                message: "Device tidak di temukan"
+            })
+        }
+
+        await acsModule.deleteDevice(getDevice.deviceId)
+
+        await DeviceAcs.destroy({
+            where: {
+                id: getDevice.id
+            }
+        })
+        
+        return res.json({
+            success: true,
+            message: "Device berhasil di hapus"
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.status(401).json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+
+function parseParameterValues(parameter) {
+    const result = {};
+
+    for (const [key, value] of Object.entries(parameter)) {
+        // Skip jika key adalah "_object" atau jika value bukan objek yang punya _value
+        if (key === '_object' || typeof value !== 'object' || !('_value' in value)) continue;
+
+        result[key] = value._value;
+    }
+
+    return result;
+}
+
+
+export const getConfig = async (req, res) => {
+    try {
+        const mikrotikId = req.query['mikrotikId']
+
+        let whereVendor = {
+            userId: req.userId
+        }
+
+        if (mikrotikId && mikrotikId != 'Semua') {
+            whereVendor = {
+                userId: req.userId,
+                vendorMikrotikId: Number(mikrotikId)
+            }
+        }
+
+        const getCompany = await CompanyInformation.findOne({
+            where: {
+                userId: req.userId
+            }
+        })
+
+        const config = await VendorConfigAcs.findOne({
+            where: {
+                companyInformationId: getCompany.id
+            }
+        })
+
+        return res.json({
+            success: true,
+            data: config
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.status(401).json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+export const saveConfig = async (req, res) => {
+    try {
+        const { url, jwtToken } = req.body
+        VendorConfigAcs.build({ url }).validate()
+
+        const getCompany = await CompanyInformation.findOne({
+            where: {
+                userId: req.userId
+            }
+        })
+
+        let getConfig = await VendorConfigAcs.findOne({
+            where: {
+                companyInformationId: getCompany.id
+            }
+        })
+
+        const getPackage = await VendorSubscription.findOne({
+            where: {
+                userId: req.userId
+            },
+            include: {
+                model: Package
+            }
+        })
+
+        let limit = 2
+        if (getPackage.package.slug != 'free') {
+            limit = getPackage.maxCustomer
+        }
+
+        const getMember = await Member.findAll({
+            where: {
+                status: 1,
+            },
+            attributes: ['id', 'customerCode', 'username', 'vendorId'],
+            include: [{
+                model: Users,
+
+            }, {
+                model: Vendor,
+                required: true,
+                where: {
+                    userId: req.userId
+                }
+            }],
+            limit,
+            order: [['createdAt', 'DESC']]
+        })
+
+        res.json({
+            success: true,
+            data: getConfig,
+            message: "Data berhasil di ubah"
+        })
+
+        const acsModule = new GenieACSHelper(url, '')
+        try {
+            const getByUsername = await acsModule.getDevices()
+            for (let i = 0; i < getMember.length; i++) {
+                await new Promise(resolve => setTimeout(resolve, 1000))
+                const item = getMember[i];
+                console.log(getByUsername, 'ini dia')
+                if (getByUsername.length > 0) {
+                    let filterDeviceByUser = getByUsername.find(vals => vals['VirtualParameters']?.['pppoeUsername']?.['_value'] == item.username)
+                    let memberName = item.user?.['name']
+                    if (filterDeviceByUser) {
+                        const getBefore = await DeviceAcs.findOne({
+                            where: {
+                                memberId: item.id,
+                            }
+                        })
+                        if (!getBefore) {
+                            await DeviceAcs.create({
+                                SSID: memberName ?? filterDeviceByUser['InternetGatewayDevice']['LANDevice']['1']['WLANConfiguration']['1']['SSID']?.['_value'],
+                                macAddress: filterDeviceByUser['VirtualParameters']['PonMac']?.['_value'] || null,
+                                serialNumber: filterDeviceByUser['VirtualParameters']['getSerialNumber']?.['_value'] || null,
+                                memberId: item.id,
+                                vendorId: item.vendorId,
+                                deviceId: filterDeviceByUser['_id'],
+                            })
+                        }
+                    }
+                }
+            }
+        } catch (error) {
+            console.log(error)
+            return res.json({
+                success: false,
+                message: error.toString()
+            })
+        }
+
+        if (!getConfig) {
+            getConfig = await VendorConfigAcs.create({
+                url: url,
+                jwtToken: jwtToken,
+                companyInformationId: getCompany.id,
+                vendorId: null
+            })
+        } else {
+            await VendorConfigAcs.update({
+                url: url,
+                jwtToken: jwtToken
+            }, {
+                where: {
+                    id: getConfig.id
+                }
+            })
+        }
+    } catch (error) {
+        console.log(error)
+        let validateData = []
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        if (error['name'] === 'SequelizeValidationError') {
+            validateData = validateData.concat(error.errors.map(item => {
+                return {
+                    message: item.message,
+                    path: item.path
+                }
+            }))
+        }
+        if (validateData.length > 0) {
+            return res.status(400).json({
+                success: false,
+                message: 'Validasi gagal',
+                errors: validateData
+            })
+        } else {
+            return res.status(400).json({
+                success: false,
+                data: {
+                    rows: [],
+                    count: 0
+                },
+                message: error.toString(),
+            })
+        }
+    }
+}

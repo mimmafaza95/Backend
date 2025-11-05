@@ -1,0 +1,176 @@
+import * as Sentry from "@sentry/node"
+import VendorBilling from "../../models/VendorBilling.js"
+import VendorSmtp from "../../models/VendorSmtp.js"
+import WhatsappModule from "../../models/WhatsappModule.js"
+
+
+export const billingList = async (req, res) => {
+    try {
+    
+        let billing = await VendorBilling.findOne({
+            where: {
+                userId: req.userId
+            },
+            attributes: ['autoSuspend', 'billingDate', 'billingTime', 'isActive', 'isEmail', 'isWhatsapp', 'messageEmail', 'messageWhatsapp', 'numberOfDaySuspend', 'vendorSmtpId','whatsappModuleId','messageWhatsappIsolir'],
+        })
+
+        const whatsAppDevice = await WhatsappModule.findOne({
+            where: {
+                userId: req.userId
+            }
+        })
+
+        const vendorSmtps = await VendorSmtp.findOne({
+            where: {
+                userId: req.userId
+            }
+        })
+
+        if (vendorSmtps) {
+            billing.dataValues['vendorSmtp'] = true
+        } else {
+            billing.dataValues['vendorSmtp'] = false
+            billing.dataValues.isEmail = false
+        }
+
+        if (whatsAppDevice) {
+            billing.dataValues['vendorWhatsapp'] = true
+        } else {
+            billing.dataValues['vendorWhatsapp'] = false
+            // billing.dataValues.isWhatsapp = false
+        }
+
+        return res.json({
+            success: true,
+            data: billing
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.status(401).json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+export const createBilling = async (req, res) => {
+    try {
+        req.body['vendorId'] = req.vendorId
+        const cekBilling = await VendorBilling.findOne({
+            where: {
+                vendorId: req.vendorId
+            }
+        })
+
+        if (cekBilling) {
+            return res.status(400).json({
+                success: false,
+                message: `Forbidden`
+            })
+        }
+
+        await VendorBilling.create(req.body);
+        return res.status(201).json({
+            success: true,
+            message: 'Konfigurasi penagihan berhasil di buat'
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        if (error['name'] === 'SequelizeValidationError') {
+            return res.status(400).json({
+                success: false,
+                message: error['name'],
+                error: error.errors.map(item => {
+                    return {
+                        message: item.message,
+                        path: item.path
+                    }
+                })
+            })
+        } else {
+            return res.status(400).json({
+                success: false,
+                message: error.toString(),
+            })
+        }
+    }
+}
+
+
+export const updateBilling = async (req, res) => {
+    let validateData = []
+    try {
+        const { isActive, billingDate, messageWhatsapp, messageEmail, isEmail, autoSuspend, numberOfDaySuspend, isWhatsapp, vendorSmtpId , messageWhatsappIsolir} = req.body
+        if (!billingDate && isActive) {
+            validateData.push({
+                path: 'billingDate',
+                message: 'Tanggal Penagihan wajib di isi'
+            })
+        }
+        
+        await VendorBilling.build({ isActive, billingDate, messageWhatsapp, messageEmail, isEmail, autoSuspend, numberOfDaySuspend, isWhatsapp , messageWhatsappIsolir}).validate();
+        // return res.json(req.body)
+        if(validateData.length > 0){
+            return res.json({
+                success : false,
+                message : 'SequelizeValidationError',
+                error : validateData
+            })
+        }
+
+        await VendorBilling.update(req.body, {
+            where: {
+                userId: req.userId
+            }
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: 'Konfigurasi penagihan di ubah'
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        if (error['name'] === 'SequelizeValidationError') {
+            return res.status(400).json({
+                success: false,
+                message: error['name'],
+                error: [...error.errors.map(item => {
+                    return {
+                        message: item.message,
+                        path: item.path
+                    }
+                }),...validateData]
+            })
+        } else {
+            return res.status(400).json({
+                success: false,
+                message: error.toString(),
+            })
+        }
+    }
+}
+
+export const deleteBilling = async (req, res) => {
+    const id = req.params.id
+    try {
+        await VendorBilling.destroy({
+            where: {
+                id: id
+            }
+        })
+        return res.status(200).json({
+            success: true,
+            message: 'Billing berhasil di hapus'
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.status(401).json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}

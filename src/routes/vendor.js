@@ -1,0 +1,246 @@
+import express from "express"
+import * as Members from "../controller/vendor/memberController.js"
+import * as UserHotspot from "../controller/vendor/hotspotController.js"
+import { getMikrotikConfig, mikrotikCreate, mikrotikConfigUpdate, deleteMikrotik  , requestNewVpn , testConnectionMikrotik } from "../controller/vendor/mikrotikController.js";
+import * as SmtpVendor from "../controller/vendor/smtpController.js";
+import * as Profile from "../controller/vendor/profileController.js";
+import * as Billing from "../controller/vendor/billingConteoller.js";
+import * as Package from "../controller/vendor/packageController.js";
+import * as Settings from "../controller/vendor/settings.js";
+import * as BusinessPay from "../controller/vendor/businessPayment.js";
+import * as HistoryPayments from "../controller/vendor/historyPayment.js";
+import * as Whatsapps from "../controller/vendor/whatsappController.js";
+import * as Dashboard from "../controller/vendor/dashboardController.js";
+import * as WhatsappBot from "../controller/vendor/whatsappBot.js";
+import * as OdpControl from "../controller/vendor/odpController.js";
+import * as Vouchers from "../controller/vendor/voucherController.js";
+import * as Radius from "../controller/vendor/radiusController.js";
+import * as UserManage from "../controller/vendor/permissionController.js"
+import * as Reseller from "../controller/vendor/voucherReseller.js";
+import * as Journals from "../controller/vendor/journalController.js";
+import * as Reports  from "../controller/vendor/reportController.js";
+import * as Task from "../controller/vendor/taskController.js";
+import * as TaskStatus from "../controller/vendor/statusTaskController.js";
+import * as OltController from "../controller/vendor/oltController.js";
+import * as TaxController from "../controller/vendor/taxController.js";
+import * as coaController from "../controller/vendor/coaController.js";
+import * as LogMikrotik from "../controller/vendor/logMikrotik.js"
+import * as AcsController from "../controller/vendor/genieAcsController.js";
+import * as regionControllers from "../controller/vendor/regionController.js"
+
+const router = express.Router();
+
+// DASHBOARD
+router.get('/dashboard/summary', Dashboard.getBalanceSummary);
+router.get('/dashboard/diagram', Dashboard.getDiagram);
+router.get('/dashboard/resource_mikrotik',Dashboard.getResouceMikrotik);
+router.post('/withdraw',Dashboard.requestWithdraw)
+router.get('/withdraw_history',Dashboard.historyWithdraw)
+router.get('/withdraw_history/:id',Dashboard.withdrawHistoryDetail)
+router.get('/log_activity/list', Dashboard.ActivityList);
+
+router.get('/member/list', Members.listMember);
+router.get('/member/detail/:id', Members.detailMember);
+router.post('/member/create', Members.createMember);
+router.put('/member/update/:id', Members.updateMember);
+router.delete('/member/delete/:id', Members.deleteMember);
+router.put('/member/change_suspend/:id', Members.updateIsolir);
+router.put('/member/change_disable/:id', Members.disabledMember);
+router.post('/member/bulk_create',Members.bulkSaveMember);
+
+
+// TASK MANAGEMENT
+router.get('/task/group_list', Task.taskGroupList);
+router.post('/task/group_create', Task.taskGroupCreate);
+router.post('/task/group_bulk_update', Task.taskGroupBulkUpdate);
+router.put('/task/group_update/:id', Task.taskGroupUpdate);
+router.delete('/task/group_delete/:id', Task.taskGroupDelete);
+
+router.get('/task/list/:id', Task.taskList);
+router.post('/task/create', Task.taskCreate);
+router.get('/task/detail/:id', Task.taskDetail);
+router.put('/task/update/:id', Task.taskUpdate);
+router.put('/task/update_user/:id', Task.taskUpdateUser);
+router.post('/task/create_user', Task.taskCreateUser);
+router.delete('/task/delete_user/:taskManagementId/:userId', Task.taskDeleteUser);
+router.delete('/task/delete/:id', Task.taskDelete);
+
+router.get('/task/replay/list/:id', Task.taskReplayList);
+router.post('/task/replay/create', Task.taskReplayCreate);
+router.put('/task/replay/update/:id', Task.taskReplayUpdate);
+router.delete('/task/replay/delete/:id', Task.taskReplayDelete);
+router.get('/task/replay/like/:id', Task.taskReplayLike);
+router.delete('/task/replay/like/:id', Task.taskReplayLikeDelete);
+
+router.get('/status_task/list', TaskStatus.statusTaskList);
+router.post('/status_task/create', TaskStatus.statusTaskCreate);
+router.post('/status_task/update', TaskStatus.statusTaskUpdate);
+router.delete('/status_task/delete/:id', TaskStatus.statusTaskDelete);
+
+// USER HOTSPOT
+router.get('/user_hotspot/list', UserHotspot.getListUSer);
+router.get('/user_hotspot/list_profile', UserHotspot.getListProfile);
+router.post('/user_hotspot/create', UserHotspot.createUser);
+router.put('/user_hotspot/update', UserHotspot.updateUser);
+router.delete('/user_hotspot/delete/:id', UserHotspot.deleteUser);
+router.get('/user_hotspot/server_profile',UserHotspot.getServerProfile);
+router.get('/user_hotspot/online_list/:id',UserHotspot.getUserOnline);
+router.put('/user_hotspot/online_list/delete/:id',UserHotspot.deletUserOnline);
+
+// MIKROTIK
+router.get('/mikrotik/list', getMikrotikConfig);
+router.post('/mikrotik/create', mikrotikCreate);
+router.post('/mikrotik/request_vpn/:id', requestNewVpn);
+router.put('/mikrotik/update/:id', mikrotikConfigUpdate);
+router.delete('/mikrotik/delete/:id', deleteMikrotik);
+router.post('/mikrotik/test_connection/:id', testConnectionMikrotik);
+
+// LOG MIKROTIK
+router.get('/mikrotik_log/list',LogMikrotik.logActivityList)
+
+// SMTP
+router.get('/smtp/get', SmtpVendor.getSmtpConfig);
+router.post('/smtp/create', SmtpVendor.createSmtp);
+router.put('/smtp/update/:id', SmtpVendor.updateSmtp);
+router.delete('/smtp/delete/:id', SmtpVendor.deleteSmtp);
+
+// BILLING
+router.get('/billing/list', Billing.billingList);
+router.post('/billing/create', Billing.createBilling);
+router.post('/billing/update', Billing.updateBilling);
+router.delete('/billing/delete/:id', Billing.deleteBilling);
+
+
+// PACKAGE
+router.get('/package/list', Package.getPackageList);
+router.post('/package/create', Package.createPackage);
+router.put('/package/update/:id', Package.updatePackage);
+router.delete('/package/delete/:id', Package.deletePackage);
+router.get('/package/all_mapping',Package.getAllMappingProfile)
+
+// PROFILE
+router.get('/profile', Profile.getProfile);
+router.post('/profile/update', Profile.updateProfileUser);
+router.post('/update', Profile.updateVendor);
+router.post('/update_logo', Profile.updateVendorLogo);
+router.get('/payment_settings/get', Settings.getPaymentSetting);
+router.post('/payment_settings/update', Settings.updatePaymentSetting);
+router.post('/settings/reset_password', Settings.resetPassword);
+router.get('/settings/delete_account',Settings.deleteAccount)
+router.get('/settings/payment_method_list', Settings.getPaymentMethodList);
+router.get('/settings/package_list', Settings.getPackageList);
+router.post('/settings/select_package', Settings.updatePackageVendor);
+router.get('/bank_account',Settings.getBankAccount);
+
+// History Payment
+router.get('/history_payment/list', HistoryPayments.getHistoryPayment);
+router.get('/history_payment/list_by_member/:memberId', HistoryPayments.getHistoryPaymentByMember);
+router.get('/history_payment/detail/:invoiceId', HistoryPayments.detailInvoice);
+router.post('/history_payment/approve/:id', HistoryPayments.approvePayment);
+router.post('/history_payment/create', HistoryPayments.createInvoice);
+router.put('/history_payment/update/:id', HistoryPayments.updateInvoice);
+router.delete('/history_payment/delete/:id', HistoryPayments.deleteInvoice);
+router.post('/history_payment/send_message_customer', HistoryPayments.sendWhatsappCustomer);
+router.get('/history_payment/get_history_balance', HistoryPayments.getHistoryBalance);
+router.post('/history_payment/delete_multiple', HistoryPayments.deleteMultipleInvoice);
+router.post('/history_payment/approve_multiple', HistoryPayments.approveMultipleInvoice);
+router.get('/business_payment/list', BusinessPay.getBusinessPaymentList);
+
+
+// Whatsapp Module
+router.get('/whatsapp/list', Whatsapps.getDeviceList);
+router.get('/whatsapp/start/:id', Whatsapps.startWhatsapp);
+router.post('/whatsapp/create', Whatsapps.addDeviceWa);
+router.put('/whatsapp/update/:id', Whatsapps.updateDevice);
+router.delete('/whatsapp/delete/:id', Whatsapps.deleteDevice);
+router.post('/whatsapp/send_message',Whatsapps.sendMessage)
+
+// Whatsapp Bot
+router.get('/whatsapp_bot/list',WhatsappBot.getListBot);
+router.post('/whatsapp_bot/create',WhatsappBot.createBroadcast);
+router.put('/whatsapp_bot/update/:id',WhatsappBot.updateBot);
+router.delete('/whatsapp_bot/delete/:id',WhatsappBot.deleteBot);
+router.get('/whatsapp_bot/send_message/:id',WhatsappBot.sendMessageBot);
+ 
+router.get('/odp/list',OdpControl.getListODp);
+router.post('/odp/create',OdpControl.createOdp);
+router.put('/odp/update/:id',OdpControl.updateOdp);
+router.delete('/odp/delete/:id',OdpControl.deleteOdp);
+
+router.get('/region/list',regionControllers.getRegionList);
+router.post('/region/create',regionControllers.createRegion);
+router.put('/region/update/:id',regionControllers.updateRegion);
+router.delete('/region/delete/:id',regionControllers.deleteRegion);
+
+
+router.get('/voucher/list',Vouchers.voucherList);
+router.post('/voucher/create',Vouchers.voucherCreate);
+router.put('/voucher/update/:id',Vouchers.voucherUpdate);
+router.delete('/voucher/delete/:id',Vouchers.voucherDelete);
+router.get('/voucher/history_payment',Vouchers.historyTransaction);
+router.get('/voucher/history_payment/:invoiceId',Vouchers.detailInvoice);
+router.get('/voucher/resend_voucher/:id',Vouchers.sendVoucher);
+router.post('/voucher/shop_update',Vouchers.shopUpdate)
+
+// radius server
+router.get('/radius/get',Radius.getRadius);
+router.post('/radius/save',Radius.saveRadius);
+
+// user management
+router.get('/user_management/list',UserManage.permissionList);
+router.post('/user_management/create',UserManage.createUser);
+router.put('/user_management/update/:id',UserManage.updateUser);
+router.delete('/user_management/delete/:id',UserManage.deleteUsers);
+
+// voucher reseller
+router.get('/voucher_reseller/list',Reseller.voucherGroupList);
+router.post('/voucher_reseller/create',Reseller.generateVoucher);
+router.delete('/voucher_reseller/delete/:id',Reseller.deleteVoucherGroup);
+router.put('/voucher_reseller/update/:id',Reseller.generateVoucher);
+router.get('/voucher_reseller/account_list/:id',Reseller.voucherListData);
+router.delete('/voucher_reseller/account_delete/:id',Reseller.deleteVoucher);
+router.get('/voucher_reseller/generate/:id',Reseller.saveToMikrotik);
+router.get('/voucher_reseller/transaction', Reseller.resellerTransactionsList)
+router.get('/voucher_reseller/transaction/:invoiceId', Reseller.detailInvoice)
+router.get('/voucher_reseller/income', Reseller.getBalanceVoucher)
+router.get('/voucher_reseller/income_reseller', Reseller.getIncomeReseller)
+
+// Journal
+router.get('/chart_of_account',Journals.listCoa)
+router.get('/journal/list',Journals.getJournal)
+router.post('/journal/create',Journals.createJournal)
+router.put('/journal/update/:id',Journals.updateJournal)
+router.delete('/journal/delete/:id',Journals.deleteJournal)
+
+// Chart Of Account
+router.get('/chart_of_account/list',coaController.listCoa);
+router.post('/chart_of_account/create',coaController.createCoa);
+router.put('/chart_of_account/update/:id',coaController.updateCoa);
+router.delete('/chart_of_account/delete/:id',coaController.deleteCoa);
+
+// Genie ACS
+router.get('/genieacs/list', AcsController.getListAcs)
+router.post('/genieacs/device_mapping', AcsController.mappingRouterAcs)
+router.get('/genieacs/device_list', AcsController.deviceList)
+router.get('/genieacs/device_detail/:serialNumber', AcsController.deviceDetail)
+router.delete('/genieacs/device_delete/:id', AcsController.deleteDevice)
+router.post('/genieacs/device_edit_parameter/:id', AcsController.editParameterDevice)
+router.get('/genieacs/get_config',AcsController.getConfig);
+router.post('/genieacs/save_config',AcsController.saveConfig);
+router.get('/genieacs/device_reboot/:id',AcsController.rebootDevices);
+router.get('/genieacs/member_avalable_list',AcsController.getMemberAvalilable)
+// Report
+router.post('/report/profit_loss',Reports.getProfitLoss)
+router.post('/report/cash_flow',Reports.getCashFlow)
+router.get('/buffer_logo',Settings.getBufferLogo);
+
+
+router.get('/tax/list',TaxController.getTaxList)
+router.post('/tax/create',TaxController.createTax)
+router.put('/tax/update/:id',TaxController.updateTax)
+router.delete('/tax/delete/:id',TaxController.deleteTax)
+
+router.get('/olt/get',OltController.getOltData);
+
+
+export default router;

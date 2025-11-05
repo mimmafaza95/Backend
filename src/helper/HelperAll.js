@@ -1,0 +1,802 @@
+import Member from "../models/Member.js";
+import Notification from "../models/Notification.js";
+import Package from "../models/Package.js";
+import VendorMikrotik from "../models/VendorMikrotik.js";
+import VendorSubscription from "../models/VendorSubscription.js";
+import { DateTime } from "luxon";
+import dotenv from "dotenv"
+import crypto from "crypto";
+import Vendor from "../models/Vendor.js";
+import VendorSmtp from "../models/VendorSmtp.js";
+import ChartOfAccount from "../models/ChartOfAccount.js";
+import JournalVoucher from "../models/JournalVoucher.js";
+import JournalVoucherDetail from "../models/JournalVoucherDetail.js";
+import WhatsappModule from "../models/WhatsappModule.js";
+import jsdom from "jsdom";
+
+dotenv.config();
+
+export const generateRandomString = (length) => {
+  const characters = 'abcdefghijklmnopqrstuvwxyz';
+  let result = '';
+  const charactersLength = characters.length;
+  for (let i = 0; i < length; i++) {
+    result += characters.charAt(Math.floor(Math.random() * charactersLength));
+  }
+  return result;
+}
+
+// function generateRandomString(length) {
+//   const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+//   const charactersLength = characters.length;
+//   let randomString = '';
+
+//   for (let i = 0; i < length; i++) {
+//       const randomIndex = Math.floor(Math.random() * charactersLength);
+//       randomString += characters[randomIndex];
+//   }
+
+//   return randomString;
+// }
+
+export const generateCodeCustomer = (length) => {
+  const characters = '1234567890';
+  let result = '2238';
+  const charactersLength = characters.length;
+  for (let i = 0; i < length; i++) {
+    result += characters.charAt(Math.floor(Math.random() * charactersLength));
+  }
+  return result;
+}
+
+export const generateCodeOTP = (length) => {
+  const characters = '1234567890';
+  let result = '';
+  const charactersLength = characters.length;
+  for (let i = 0; i < length; i++) {
+    result += characters.charAt(Math.floor(Math.random() * charactersLength));
+  }
+  return result;
+}
+
+
+export const setExpiresDatePlif = (req) => {
+  let currentDate = DateTime.now().setZone('Asia/Jakarta').plus({ days: req }).toFormat('yyyy-MM-dd HH:mm');
+  return currentDate
+}
+
+
+export const parseTypePaymentStatus = (type, request) => {
+
+  if (type === 'flip') {
+    let dataRequest = JSON.parse(request.data)
+    if (dataRequest.status == 'SUCCESSFUL' || dataRequest.status == 'DONE' || dataRequest.status == 'INACTIVE') {
+      return 'SUCCESS'
+    }
+
+    if (dataRequest.status == 'CANCELLED') {
+      return "CANCEL"
+    }
+    if (dataRequest.status == 'FAILED') {
+      return "FAILED"
+    }
+
+    if (dataRequest.status == 'ACTIVE') {
+      return "PENDING"
+    }
+  }
+
+  if (type === 'midtrans') {
+    if (request.status_code === '201') {
+      return 'PENDING'
+    }
+
+    if (request.status_code === '200') {
+      return 'SUCCESS'
+    }
+
+    if (request.status_code === '202') {
+      return "FAILED"
+    }
+  }
+
+  if (type === 'xendit') {
+    if (request.status === 'PAID' || request.status === 'SETTLED') {
+      return 'SUCCESS'
+    }
+    if (request.status === 'UNPAID' || request.status === 'PENDING') {
+      return 'PENDING'
+    }
+    if (request.status_code === 'EXPIRED') {
+      return "FAILED"
+    }
+  }
+
+  if (type === 'tripay') {
+    if (request.status === 'PAID') {
+      return 'SUCCESS'
+    }
+
+    if (request.status === 'UNPAID') {
+      return 'PENDING'
+    }
+
+    if (request.status_code === 'EXPIRED' || request.status_code === 'FAILED') {
+      return "FAILED"
+    }
+  }
+
+  return null
+}
+
+
+
+
+
+export const sendNotification = async (req) => {
+  const { title, description, slug, payload, userId, route } = req
+  try {
+    await Notification.create({
+      title: title,
+      description: description,
+      slug: slug,
+      payload: payload,
+      route: route,
+      userId: userId
+    })
+
+    return {
+      success: true,
+      message: "Notifikasi berhasil di kirim"
+    }
+  } catch (error) {
+    console.log(error)
+    return error.toString()
+  }
+}
+
+
+export const generateJournalNumber = () => {
+  const timestamp = Date.now();
+  const rands = Math.floor(Math.random() * 90) // Dapatkan timestamp saat ini
+  return `${timestamp}`;
+}
+
+export const generateInvoiceID = () => {
+  const timestamp = Date.now(); // Dapatkan timestamp saat ini
+  return `INV-PCG-${timestamp}`;
+}
+
+export const generateInvoiceIDCustomer = async () => {
+  const timestamp = Date.now();
+  const rands = Math.floor(Math.random() * 90) // Dapatkan timestamp saat ini
+  return `INV-${timestamp}${rands}`;
+}
+
+export const generateInvoiceVendor = () => {
+  const timestamp = Date.now();
+  const rands = Math.floor(Math.random() * 90) // Dapatkan timestamp saat ini
+  return `${timestamp}${rands}`;
+}
+
+export const generateRandomNumber = () => {
+  const randomNumber = Math.floor(100000 + Math.random() * 90000000);
+  return randomNumber.toString();
+}
+
+
+export const cekPackagesVendors = async (req) => {
+  try {
+    const { userId, name } = req
+    const getPackages = await VendorSubscription.findOne({
+      where: {
+        userId: userId
+      },
+      include: {
+        model: Package
+      },
+      raw: true,
+      nest: true
+    })
+
+    if (name === 'router') {
+      const getRouter = await VendorMikrotik.count({
+        where: {
+          userId: userId
+        }
+      })
+
+      if (getRouter > 0 && getRouter >= Number(getPackages.maxRouter)) {
+        return {
+          success: false,
+          message: `Maksimal konfigurasi anda adalah ${getPackages.maxRouter}. tingkatkan paket anda untuk menambahkan data konfigurasi`
+        }
+      }
+    }
+
+    if (name === 'member_cerate') {
+      const getMember = await Member.count({
+        include: {
+          model: Vendor,
+          where: {
+            userId: userId
+          }
+        }
+      })
+      // etPackages.maxCustomer
+      if (getMember > 1 && getMember >= getPackages.maxCustomer) {
+        return {
+          success: false,
+          message: `Maksimal pelanggan anda adalah ${getPackages.maxCustomer}. tingkatkan paket anda untuk menambahkan data pelanggan`
+        }
+      }
+
+      if (req.useRadius && getPackages.accessRadius == 0) {
+        return {
+          success: false,
+          message: `Anda tidak memiliki hak akses server radius.`
+        }
+      }
+    }
+
+    if (name === 'smtp_cerate') {
+      const getSmtp = await VendorSmtp.count({
+        where: {
+          userId: userId
+        }
+      })
+      // etPackages.maxCustomer
+      if (getSmtp > 1 && getSmtp >= getPackages.maxSmtp) {
+        return {
+          success: false,
+          message: `Maksimal SMTP anda adalah ${getPackages.maxSmtp}. tingkatkan paket anda untuk menambahkan data SMTP`
+        }
+      }
+    }
+
+    if (name === 'device_cerate') {
+      const getSmtp = await WhatsappModule.count({
+        where: {
+          userId: userId
+        }
+      })
+      // etPackages.maxCustomer
+      if (getSmtp > 1 && getSmtp >= getPackages.maxDevice) {
+        return {
+          success: false,
+          message: `Maksimal Device anda adalah ${getPackages.maxDevice}. tingkatkan paket anda untuk menambahkan data Device`
+        }
+      }
+    }
+
+    return {
+      success: true,
+      message: "success"
+    }
+
+  } catch (error) {
+    console.log(error)
+    return {
+      success: false,
+      message: error.toString()
+    }
+  }
+}
+
+
+export const getLastDateOfCurrentMonth = () => {
+  const lastDateOfMonth = DateTime.now().setZone('Asia/Jakarta').endOf('month');
+  return Number(lastDateOfMonth.day);
+}
+
+
+export const parsePaymentId = (from, body) => {
+  let outputType = null
+  let paymentId = null
+  let invoiceId = null
+  let paymentMethod = null
+  let bodyRequest = {}
+  if (from === "flip") {
+    if (body.token !== process.env.API_TOKEN_FLIP) {
+      return {
+        success: false,
+        message: 'Forbidden'
+      }
+    }
+
+    bodyRequest = JSON.parse(body.data)
+    paymentId = bodyRequest?.['bill_link_id'] ?? null
+    invoiceId = bodyRequest?.['bill_title'] ?? null
+    paymentMethod = bodyRequest.sender_bank_type
+    if (bodyRequest?.['bill_title']) {
+      if (bodyRequest?.bill_title.includes('INV-PCG')) {
+        outputType = "payment_package"
+      }
+    } else {
+      paymentId = bodyRequest.id
+      outputType = 'withdraw'
+    }
+  }
+
+  if (from === 'midtrans') {
+    paymentId = body?.['transaction_id']
+    invoiceId = body?.['order_id']
+    bodyRequest = body
+    paymentMethod = body?.['payment_type']
+  }
+
+  if (from === 'xendit') {
+    paymentId = body?.['id']
+    invoiceId = body?.['external_id']
+    bodyRequest = body
+    paymentMethod = body?.['payment_method']
+  }
+
+  if (from === 'tripay') {
+    paymentId = body?.['referene']
+    invoiceId = body?.['merchant_ref']
+    bodyRequest = body
+    paymentMethod = body?.['payment_method']
+  }
+
+  if (!from) {
+    return {
+      success: false,
+      message: "Forbidden"
+    }
+  }
+
+  return {
+    success: true,
+    paymentId: paymentId,
+    invoiceId: invoiceId,
+    type: outputType,
+    paymentMethod: paymentMethod,
+    body: bodyRequest
+  }
+}
+
+
+export const getDaysFromUptime = (uptime) => {
+  const regex = /(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/;
+  const match = uptime.match(regex);
+
+  if (!match) return "Format tidak valid";
+
+  const [, days, hours, minutes, seconds] = match.map(Number);
+
+  const parts = [];
+  if (days) parts.push(`${days} hari`);
+  if (hours) parts.push(`${hours} jam`);
+  if (minutes) parts.push(`${minutes} menit`);
+  if (seconds) parts.push(`${seconds} detik`);
+
+  return parts.join(" ");
+};
+
+export const convertTimeString = (timeString) => {
+  // Dapatkan satuan terakhir (misal: 'h' dari '2h')
+  const unit = timeString.slice(-1);
+  // Dapatkan angka di depannya (misal: '2' dari '2h')
+  const value = timeString.slice(0, -1);
+
+  // Cek unit dan konversi sesuai kebutuhan
+  switch (unit) {
+    case 'h':
+      return `${value} jam`;
+    case 'm':
+      return `${value} menit`;
+    case 'd':
+      return `${value} hari`;
+    default:
+      return null;
+  }
+}
+
+
+export const encryptData = (text) => {
+  if (text != null && text !== '') {
+    let iv = crypto.randomBytes(16);
+    let cipher = crypto.createCipheriv('aes-256-cbc', Buffer.from(generateEncryptionKey()), iv);
+    let encrypted = cipher.update(text);
+    encrypted = Buffer.concat([encrypted, cipher.final()]);
+    return iv.toString('hex') + ':' + encrypted.toString('hex');
+  }
+  return null
+}
+
+export const decryptData = (text) => {
+  if (text != null && text !== '') {
+    let textParts = text.split(':');
+    let iv = Buffer.from(textParts.shift(), 'hex');
+    let encryptedText = Buffer.from(textParts.join(':'), 'hex');
+    let decipher = crypto.createDecipheriv('aes-256-cbc', Buffer.from(generateEncryptionKey()), iv);
+    let decrypted = decipher.update(encryptedText);
+    decrypted = Buffer.concat([decrypted, decipher.final()]);
+    return decrypted.toString();
+  }
+  return null
+}
+
+export const encryptSession = (text) => {
+  if (text != null && text !== '') {
+    const iv = crypto.randomBytes(16); // IV (Initialization Vector) adalah 16 byte
+    const key = generateEncryptionKey(); // Pastikan key adalah Buffer
+    const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
+
+    let encrypted = cipher.update(text, 'utf-8'); // Pastikan format teks adalah 'utf-8'
+    encrypted = Buffer.concat([encrypted, cipher.final()]);
+
+    // Gabungkan IV dan data terenkripsi, lalu encode menggunakan Base64
+    const combinedData = Buffer.concat([iv, encrypted]).toString('base64');
+
+    return combinedData;
+  }
+  return null;
+
+}
+
+export const decryptSession = (text) => {
+  if (text != null && text !== '') {
+    const key = generateEncryptionKey(); // Pastikan menggunakan kunci yang sama
+    const encryptedData = Buffer.from(text, 'base64');
+
+    // Pisahkan IV dan ciphertext (16 byte pertama adalah IV)
+    const iv = encryptedData.slice(0, 16);
+    const encrypted = encryptedData.slice(16);
+
+    const decipher = crypto.createDecipheriv('aes-256-cbc', key, iv);
+
+    let decrypted = decipher.update(encrypted);
+    decrypted = Buffer.concat([decrypted, decipher.final()]);
+
+    return decrypted.toString('utf8'); // Hasil akhir dekripsi dalam format utf8
+  }
+  return null;
+};
+
+function generateEncryptionKey() {
+  const keySource = '7h3W0rLd1nY0urH4n';
+  const key = crypto.createHash('sha256').update(keySource).digest('base64').substr(0, 32); // 32 karakter panjang kunci
+  return key;
+}
+
+
+export const paramsLogins = (getMikrotikConfig) => {
+  let paramsLogin = {
+    host: decryptData(getMikrotikConfig.host),
+    user: decryptData(getMikrotikConfig.username),
+    password: decryptData(getMikrotikConfig.password),
+    logging: true
+  }
+  if (getMikrotikConfig.port) {
+    paramsLogin['port'] = decryptData(getMikrotikConfig.port)
+  }
+
+  return paramsLogin
+}
+
+
+export const generateMacAddress = () => {
+  const hexDigits = "0123456789ABCDEF";
+  let macAddress = "";
+
+  for (let i = 0; i < 6; i++) {
+    let byte = "";
+    for (let j = 0; j < 2; j++) {
+      byte += hexDigits.charAt(Math.floor(Math.random() * hexDigits.length));
+    }
+    macAddress += byte;
+    if (i !== 5) macAddress += ":";
+  }
+
+  return macAddress;
+}
+
+
+export const dataPermissionLogin = () => {
+  return [
+    "vendor_dashboard",
+    "vendor_customer_index",
+    "vendor_history_payment",
+    "whatsapp_bot_index",
+    "vendor_package_index",
+    "vendor_package_hotspot",
+    "vendor_smtp_index",
+    "vendor_task_manajement_index",
+    "whatsapp_config_index",
+    "vendor_odp_index",
+    "vendor_router_index",
+    "vendor_voucher_index",
+  ]
+}
+
+
+export const createJournalData = async (getHistoryPayment, vendorId, transType, coaOne, coaTwo, usedFor = 'in') => {
+  const coaBalance = await ChartOfAccount.findOne({
+    where: {
+      accountNo: coaOne
+    }
+  })
+
+  const coaPiutang = await ChartOfAccount.findOne({
+    where: {
+      accountNo: coaTwo
+    }
+  })
+
+  const getVEndor = await Vendor.findByPk(vendorId)
+
+  if (transType == 'VO') {
+    getHistoryPayment.amount = getHistoryPayment.amount - getHistoryPayment.adminFee
+  }
+
+
+  if (coaBalance && coaPiutang) {
+    let parseType = parseTypeTrans(transType)
+    if (getHistoryPayment?.['description']) {
+      parseType['description'] = getHistoryPayment?.['description'] ?? null
+    }
+
+    const createJournal = await JournalVoucher.create({
+      number: `${transType}-${generateJournalNumber()}`,
+      transactionType: transType,
+      transactionTypeName: parseType?.['transactionTypeName'] ?? null,
+      referenceTable: 'history_payment',
+      usedFor,
+      referenceId: getHistoryPayment.id,
+      transDate: DateTime.now().setZone(getVEndor.timeZone).toFormat('yyyy-MM-dd'),
+      totalDebit: getHistoryPayment.amount,
+      totalCredit: getHistoryPayment.amount,
+      description: parseType?.['description'] ?? null,
+      vendorId: vendorId
+    })
+
+    let bulkSaveDetail = [
+      {
+        journalVoucherId: createJournal.id,
+        chartOfAccountId: coaBalance.id,
+        amountType: 'DEBIT',
+        debit: getHistoryPayment.amount,
+      },
+      {
+        journalVoucherId: createJournal.id,
+        chartOfAccountId: coaPiutang.id,
+        amountType: 'CREDIT',
+        credit: getHistoryPayment.amount,
+      },
+    ]
+    await JournalVoucherDetail.bulkCreate(bulkSaveDetail)
+  }
+
+  return {
+    success: true
+  }
+}
+
+
+function parseTypeTrans(transType) {
+  let output = {
+    transactionTypeName: null,
+    description: null
+  }
+  switch (transType) {
+    case 'CSB':
+      output = {
+        transactionTypeName: 'Customer Subscription',
+        description: 'Pembayaran Pelanggan'
+      }
+      break;
+    case 'VO':
+      output = {
+        transactionTypeName: 'Voucher Online',
+        description: 'Pembelian Voucher Online'
+      }
+      break;
+    case 'VR':
+      output = {
+        transactionTypeName: 'Voucher Reseller',
+        description: 'Pembayaran Voucher Reseller'
+      }
+      break;
+    case 'VG':
+      output = {
+        transactionTypeName: 'Voucher Generator',
+        description: 'Pembelian Voucher'
+      }
+      break;
+    case 'VS':
+      output = {
+        transactionTypeName: 'Vendor Subscription',
+        description: 'Pembayaran Paket Langganan'
+      }
+      break;
+    case 'WD':
+      output = {
+        transactionTypeName: 'Requeset Withdraw',
+        description: 'Penarikan Dana'
+      }
+      break;
+
+    default:
+      output = null
+      break;
+  }
+
+  return output
+}
+
+
+export const isolateCustomer = async (req) => {
+  const { clientMikrotik, getMember, connectionType, redirectUrl, isolir, isDisabled = false } = req
+  try {
+    switch (connectionType) {
+      case 'static': // IP Static
+        const getIp = await clientMikrotik.write('/ip/arp/print', [
+          `?address=${getMember.username}`
+        ]);
+
+        if (isolir) {
+
+        }
+        console.log(getIp, 'hasil getIp')
+        if (getIp.length > 0) {
+          let urlDisable = '/ip/arp/enable'
+          if(isDisabled){
+             urlDisable = '/ip/arp/disable'
+          }
+          const updateDisabled = await clientMikrotik.write(urlDisable, [
+            `=numbers=${getIp[0]['.id']}`,
+          ]);
+          console.log(updateDisabled,'hasil updateDisabled')
+        }
+
+        break;
+
+      case 'hotspot': // Hotspot
+        console.log(getMember)
+        const getUserHotspot = await clientMikrotik.write('/ip/hotspot/user/print', [
+          `?name=${getMember.username}`
+        ])
+        console.log(getUserHotspot, 'lalalala')
+        let dataUpdate = [
+          `=numbers=${getUserHotspot.length > 0 ? getUserHotspot[0]['.id'] : getMember.hotspotId}`,
+          `=mac-address=${generateMacAddress()}`,
+        ]
+        console.log(dataUpdate, 'lalala')
+        if (!isolir) {
+          dataUpdate[1] = '=mac-address=00:00:00:00:00:00'
+        }
+
+        await clientMikrotik.write('/ip/hotspot/user/set', dataUpdate);
+
+        if (isolir) {
+          await new Promise(resolve => setTimeout(resolve, 1000))
+          const listActive = await clientMikrotik.write('/ip/hotspot/active/print', [
+            `?user=${getMember.username}`
+          ])
+          for (let i = 0; i < listActive.length; i++) {
+            if (listActive[i]?.['.id']) {
+              await clientMikrotik.write('/ip/hotspot/active/remove', [
+                `=.id=${listActive[i]?.['.id']}`
+              ])
+            }
+          }
+        }
+
+        let uriMikrotik = '/ip/hotspot/user/enable'
+        if (isDisabled) {
+          uriMikrotik = '/ip/hotspot/user/disable'
+        }
+        console.log(getUserHotspot, 'ini dapat')
+        await clientMikrotik.write(uriMikrotik, [
+          `=numbers=${getUserHotspot.length > 0 ? getUserHotspot[0]['.id'] : getMember.hotspotId}`
+        ]);
+
+        break;
+
+      case 'ppoe': // PPPoE
+        const getPPPUser = await clientMikrotik.write('/ppp/active/print', [
+          `?name=${getMember.username}`
+        ])
+
+        const getUser = await clientMikrotik.write('/ppp/secret/print', [
+          `?name=${getMember.username}`
+        ])
+
+        let dataUpdates = [
+          `=numbers=${getUser.length > 0 ? getUser[0]['.id'] : getMember.hotspotId}`
+        ]
+
+        if (isolir) {
+          dataUpdates.push(`=profile=SUSPEND`)
+          if (getPPPUser.length > 0) {
+            for (let i = 0; i < getPPPUser.length; i++) {
+              await clientMikrotik.write('/ppp/active/remove', [
+                `=.id=${getPPPUser[i]['.id']}`
+              ])
+            }
+          }
+        } else {
+          dataUpdates.push(`=profile=${getMember.profile}`)
+        }
+        await clientMikrotik.write('/ppp/secret/set', dataUpdates);
+
+        let usriMikrotik = '/ppp/secret/enable'
+        if (isDisabled) {
+          usriMikrotik = '/ppp/secret/disable'
+        }
+
+        if (getUser.length > 0) {
+          for (let i = 0; i < getUser.length; i++) {
+            await clientMikrotik.write(usriMikrotik, [
+              `=numbers=${getUser[i]['.id']}`
+            ]);
+          }
+        } else {
+          await clientMikrotik.write(usriMikrotik, [
+            `=numbers=${getMember.hotspotId}`
+          ]);
+        }
+        break;
+
+      default:
+        console.log('Invalid connection type specified.');
+    }
+
+    return {
+      success: true
+    }
+  } catch (error) {
+    console.error('Failed to isolate customer:', error);
+  }
+}
+
+
+export const stripHtml = (html) => {
+  const dom = new jsdom.JSDOM(html);
+  let content = dom.window.document.querySelector("p").textContent;
+  return content;
+}
+
+
+export const generateVoucherReseller = (length, combination, prefix) => {
+  const upperCaseLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const lowerCaseLetters = 'abcdefghijklmnopqrstuvwxyz';
+  const numbers = '0123456789';
+
+  let characters = '';
+
+  // Set character set based on combination
+  switch (combination) {
+    case 1:
+      characters = upperCaseLetters + numbers;
+      break;
+    case 2:
+      characters = lowerCaseLetters + numbers;
+      break;
+    case 3:
+      characters = lowerCaseLetters;
+      break;
+    case 4:
+      characters = upperCaseLetters;
+      break;
+    case 5:
+      characters = numbers;
+      break;
+    default:
+      throw new Error('Invalid combination. Please choose between 1 and 5.');
+  }
+
+  let voucher = '';
+  if (prefix) {
+    voucher += prefix
+  }
+  // Generate the voucher with the given length
+  for (let i = 0; i < length; i++) {
+    const randomIndex = Math.floor(Math.random() * characters.length);
+    voucher += characters[randomIndex];
+  }
+
+  return voucher;
+}

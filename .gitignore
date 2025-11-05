@@ -48,3 +48,8 @@ Thumbs.db
 *.mov
 *.wmv
 
+.wwebjs_cache
+.env
+build/config/dirname.js
+.wwebjs_auth
+cek_value.log

@@ -1,0 +1,6 @@
+.wwebjs_cache
+.env
+node_modules
+build/config/dirname.js
+.wwebjs_auth
+cek_value.log

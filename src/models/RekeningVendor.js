@@ -1,0 +1,76 @@
+import db from "../config/database.js";
+import { DataTypes } from "sequelize";
+import Users from "./Users.js";
+
+const RekeningVendor = db.define('rekening_vendor', {
+  name: {
+    type: DataTypes.STRING,
+    allowNull: true,
+    validate: {
+      notEmpty: {
+        msg: "Nama wajib di isi"
+      }
+    }
+  },
+  bank: {
+    type: DataTypes.STRING,
+    allowNull: true,
+    validate: {
+      notEmpty: {
+        msg: "Bank wajib di isi"
+      }
+    }
+  },
+  accountNumber: {
+    type: DataTypes.STRING,
+    validate: {
+      notEmpty: {
+        msg: "Nomor rekening wajib di isi"
+      }
+    }
+  },
+  bankType: {
+    type: DataTypes.STRING
+  },
+  vendorPaymentType: {
+    type: DataTypes.STRING,
+    validate: {
+      notEmpty: {
+        msg: 'Type pembayaran wajib di isi'
+      }
+    }
+  },
+  key1: {
+    type: DataTypes.TEXT,
+    validate: {
+      notEmpty: {
+        msg: 'Api key wajib di isi'
+      }
+    }
+  },
+  key2: {
+    type: DataTypes.TEXT,
+    validate: {
+      notEmpty: {
+        msg: 'Api key wajib di isi'
+      }
+    }
+  },
+  encryptCallback: {
+    type: DataTypes.TEXT,
+  },
+  customerAdminFee: {
+    type: DataTypes.FLOAT,
+    defaultValue: 0
+  },
+  balance: {
+    type: DataTypes.FLOAT,
+    defaultValue: 0
+  },
+}, {
+  freezeTableName: true
+})
+
+RekeningVendor.belongsTo(Users, { onDelete: 'CASCADE' });
+Users.hasOne(RekeningVendor);
+export default RekeningVendor;

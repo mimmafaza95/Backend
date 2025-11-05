@@ -1,0 +1,66 @@
+import db from "../config/database.js";
+import { DataTypes } from "sequelize";
+
+const Users = db.define('users', {
+    name: {
+        type: DataTypes.STRING,
+        validate: {
+            notEmpty: {
+                msg: "Nama wajib di isi"
+            }
+        }
+    },
+    email: {
+        type: DataTypes.STRING,
+        allowNull: false,
+        unique: {
+            args: true,
+            msg: 'Email sudah terdaftar!'
+        },
+        validate: {
+            notEmpty: {
+                msg: 'Email wajib di isi',
+            },
+        }
+    },
+    password: {
+        type: DataTypes.STRING,
+        validate: {
+            notEmpty: {
+                msg: 'Password wajib di isi',
+            }
+        }
+    },
+    verifiedAt: {
+        type: DataTypes.DATE,
+    },
+    verifyToken: {
+        type: DataTypes.TEXT('long')
+    },
+    accessToken: {
+        type: DataTypes.TEXT('long'),
+    },
+    resetToken: {
+        type: DataTypes.STRING
+    },
+    imageProfile : {
+        type : DataTypes.TEXT('long')
+    },
+    roleName : {
+        type : DataTypes.STRING,
+        allowNull : true
+    },
+    role: {
+        type: DataTypes.STRING,
+        validate: {
+            notEmpty: {
+                msg: "Role wajib di atur"
+            }
+        }
+    }
+}, {
+    freezeTableName: true
+})
+
+Users.belongsTo(Users,{ onDelete : "CASCADE" , onUpdate : "CASCADE"});
+export default Users;
