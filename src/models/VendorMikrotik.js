@@ -78,6 +78,9 @@ const VendorMikrotik = db.define('vendor_mikrotik', {
     model: {
         type: DataTypes.STRING
     },
+    host_remote_router: {
+        type: DataTypes.STRING
+    },
 }, {
     freezeTableName: true
 })

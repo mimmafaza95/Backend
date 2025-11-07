@@ -77,6 +77,11 @@ export const listMember = async (req, res) => {
                 model: Vendor,
                 required: true,
                 attributes: ['name', 'vendorMikrotikId'],
+                include: {
+                    model: VendorMikrotik,
+                    required: false,
+                    attributes: ['host_remote_router', 'name', 'id', 'dstPort']
+                }
             }, {
                 model: MemberAttachment,
                 required: false
@@ -546,7 +551,7 @@ export const createMember = async (req, res) => {
                 }
             })
         }
-        
+
         const createUser = await Users.create(dataCreate);
         const accessToken = jwt.sign({ userId: createUser.id, name: createUser.name, email: createUser.email, role: 'member', vendorId: getVendor.id, memberId: createMembers.id }, process.env.ACCESS_TOKEN_SECRET);
 
@@ -691,6 +696,7 @@ export const updateMember = async (req, res) => {
         longitude
     } = req.body
 
+    // return res.json(req.body)
     const getMikrotikConfig = await VendorMikrotik.findOne({
         where: {
             id: mikrotikSelect
@@ -767,7 +773,7 @@ export const updateMember = async (req, res) => {
                     const getUserLast = await clientMikrotik.write('/ip/hotspot/user/print', [
                         `?name=${dataDetail.username}`
                     ])
-                    console.log(getUserLast,'ini dapat user nya')
+                    console.log(getUserLast, 'ini dapat user nya')
                     if (getUserLast.length > 0) {
                         await clientMikrotik.write('/ip/hotspot/user/set', [
                             `=numbers=${getUserLast[0]['.id']}`,
@@ -792,16 +798,16 @@ export const updateMember = async (req, res) => {
             }
 
             if (memberType === 'ppoe') {
-                if ((isNewUser == 'false' && !moveAccount && useRadius == 'false') 
-                    && (dataDetail.username != username 
-                || dataDetail.password != password || dataDetail.profile != profile)) {
+                if ((isNewUser == 'false' && !moveAccount && useRadius == 'false')
+                    && (dataDetail.username != username
+                        || dataDetail.password != password || dataDetail.profile != profile)) {
                     isUpdate = true
                     await clientMikrotik.connect();
 
                     const getUserLast = await clientMikrotik.write('/ppp/secret/print', [
                         `?name=${dataDetail.username}`
                     ])
-                    if(getUserLast.length > 0){
+                    if (getUserLast.length > 0) {
                         await clientMikrotik.write('/ppp/secret/set', [
                             `=numbers=${getUserLast[0]['.id']}`,
                             `=name=${username}`,
@@ -849,10 +855,10 @@ export const updateMember = async (req, res) => {
                 longitude: longitude
             }
 
-            if(customerCode){
+            if (customerCode) {
                 dataUpdated['customerCode'] = customerCode
             }
-            
+
             if (imageHomeFile) {
                 if (dataDetail.imageHome && dataDetail.imageHome.includes('firebasestorage')) {
                     let files = dataDetail.imageHome.split('/')[5]
@@ -921,7 +927,7 @@ export const updateMember = async (req, res) => {
                         username: username,
                         password: password,
                         profile: profile,
-                        accountType : 'customer',
+                        accountType: 'customer',
                         vendorId: getVendor.id
                     }, {
                         where: {
@@ -934,7 +940,7 @@ export const updateMember = async (req, res) => {
                         password: password,
                         profile: profile,
                         memberId: Number(id),
-                        accountType : 'customer',
+                        accountType: 'customer',
                         vendorId: getVendor.id
                     })
                 }
@@ -1092,7 +1098,7 @@ export const bulkSaveMember = async (req, res) => {
                 userId: req.userId
             }
         })
-        // return res.json(getPackages)
+        // return res.json(data)
         const getMemberCount = await Member.count({
             include: {
                 model: Vendor,
@@ -1334,5 +1340,109 @@ export const updateIsolir = async (req, res) => {
             },
             message: "Konfigurasi router belum di tambahkan"
         })
+    }
+}
+
+
+
+export const remoteRouterMember = async (req, res) => {
+    try {
+        const memberId = req.params.id
+        const getMember = await Member.findByPk(memberId, {
+            include: {
+                model: Vendor,
+                attributes: ['id', 'vendorMikrotikId']
+            }
+        })
+
+        const getMikrotikConfig = await VendorMikrotik.findOne({
+            where: {
+                id: getMember.vendor.vendorMikrotikId
+            }
+        })
+
+        if (getMikrotikConfig) {
+            const clientMikrotik = new RouterOSAPI({
+                host: decryptData(getMikrotikConfig.host),
+                port: decryptData(getMikrotikConfig.port),
+                user: decryptData(getMikrotikConfig.username),
+                password: decryptData(getMikrotikConfig.password),
+                logging: true
+            });
+
+            await clientMikrotik.connect();
+            const getActiveConnect = await clientMikrotik.write('/ppp/active/print', [
+                `?name=${getMember.username}`
+            ])
+
+
+            if (getActiveConnect.length > 0) {
+                let address = getActiveConnect[0]['address']
+                let getListNat = await ensureNatExists(clientMikrotik, getMikrotikConfig.dstPort, address)
+                if (getListNat) {
+                    await clientMikrotik.write('/ip/firewall/nat/set', [
+                        `=.id=${getListNat['.id']}`,
+                        `=to-addresses=${address}`
+                    ])
+                }
+            }
+
+            await clientMikrotik.close();
+
+            return res.json({
+                success: true,
+                message: "Nat berhasil di perbarui"
+            })
+        } else {
+            return res.json({
+                success: false,
+                message: "Server tidak di temukan"
+            })
+        }
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+export const ensureNatExists = async (clientMikrotik, dstPort, address) => {
+    try {
+        const existing = await clientMikrotik.write('/ip/firewall/nat/print', [
+            `?dst-port=${dstPort}`,
+            '?chain=dstnat',
+        ])
+
+        if (existing.length > 0) {
+            console.log('NAT sudah ada.')
+            console.log(existing)
+            return existing[0]
+        }
+
+        await clientMikrotik.write('/ip/firewall/nat/add', [
+            '=chain=dstnat',
+            `=action=dst-nat`,
+            `=protocol=tcp`,
+            `=dst-port=${dstPort}`,
+            `=to-addresses=${address}`,
+            `=to-ports=80`,
+        ])
+
+        const existingLast = await clientMikrotik.write('/ip/firewall/nat/print', [
+            `?dst-port=${dstPort}`,
+            '?chain=dstnat',
+        ])
+
+        if (existingLast.length > 0) {
+            return existingLast[0]
+        } else {
+            return null
+        }
+    } catch (err) {
+        console.error('Gagal memastikan NAT:', err)
+        return err
     }
 }

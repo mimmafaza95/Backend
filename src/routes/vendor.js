@@ -1,7 +1,15 @@
 import express from "express"
 import * as Members from "../controller/vendor/memberController.js"
 import * as UserHotspot from "../controller/vendor/hotspotController.js"
-import { getMikrotikConfig, mikrotikCreate, mikrotikConfigUpdate, deleteMikrotik  , requestNewVpn , testConnectionMikrotik } from "../controller/vendor/mikrotikController.js";
+import { 
+    getMikrotikConfig, 
+    mikrotikCreate, 
+    mikrotikConfigUpdate, 
+    deleteMikrotik  , 
+    requestNewVpn , 
+    testConnectionMikrotik , 
+    updateHostRemote 
+} from "../controller/vendor/mikrotikController.js";
 import * as SmtpVendor from "../controller/vendor/smtpController.js";
 import * as Profile from "../controller/vendor/profileController.js";
 import * as Billing from "../controller/vendor/billingConteoller.js";
@@ -47,7 +55,7 @@ router.delete('/member/delete/:id', Members.deleteMember);
 router.put('/member/change_suspend/:id', Members.updateIsolir);
 router.put('/member/change_disable/:id', Members.disabledMember);
 router.post('/member/bulk_create',Members.bulkSaveMember);
-
+router.get('/member/remote_router/:id',Members.remoteRouterMember)
 
 // TASK MANAGEMENT
 router.get('/task/group_list', Task.taskGroupList);
@@ -94,6 +102,7 @@ router.post('/mikrotik/request_vpn/:id', requestNewVpn);
 router.put('/mikrotik/update/:id', mikrotikConfigUpdate);
 router.delete('/mikrotik/delete/:id', deleteMikrotik);
 router.post('/mikrotik/test_connection/:id', testConnectionMikrotik);
+router.put('/mikrotik/update_remote/:id',updateHostRemote)
 
 // LOG MIKROTIK
 router.get('/mikrotik_log/list',LogMikrotik.logActivityList)

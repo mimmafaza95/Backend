@@ -19,14 +19,11 @@ import {
 import { getPaymentMethodList, getListVendor, getVoucherList, checkoutVoucher } from "../controller/index.js";
 import * as Payments from "../controller/paymentController.js";
 import ScheduleRoute from "./schedule.js";
-import { getListPackages, testRouterClient, getCheckoutStatus } from "../controller/index.js";
+import { getListPackages, getCheckoutStatus } from "../controller/index.js";
 import { paymentBilling, getListPaymentChannel } from "../controller/member/billingController.js";
 import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
-import { sendPushNotification } from "../helper/mobilePushNotif.js";
-
 const router = express.Router();
-import axios from "axios";
 import VendorPackage from "../models/VendorPackage.js";
 import Vendor from "../models/Vendor.js";
 import MappingProfile from "../models/MappingProfile.js";
@@ -73,7 +70,6 @@ router.get('/payment_method_list', getPaymentMethodList)
 router.get('/vendor_list', getListVendor);
 router.get('/account_list/:id', getVoucherList);
 router.post('/voucher_checkout', checkoutVoucher);
-
 
 router.post('/subs', async (req, res) => {
      try {
@@ -129,12 +125,13 @@ router.post('/user_subscribe/:id', async (req, res) => {
      }
 });
 
+
 router.get('/update_package', async (req, res) => {
      try {
           const getPackage = await VendorPackage.findAll({
-               include : {
-                    model : Vendor,
-                    attributes : ['companyInformationId','vendorMikrotikId']
+               include: {
+                    model: Vendor,
+                    attributes: ['companyInformationId', 'vendorMikrotikId']
                }
           })
           // return res.json(getPackage)
@@ -148,26 +145,26 @@ router.get('/update_package', async (req, res) => {
                     })
                } else {
                     await VendorPackage.update({
-                         companyInformationId : element.vendor.companyInformationId
-                    },{
-                         where : {
-                              id : element.id
+                         companyInformationId: element.vendor.companyInformationId
+                    }, {
+                         where: {
+                              id: element.id
                          }
                     })
                }
 
                const getMapping = await MappingProfile.findAll({
-                    where : {
-                         vendorPackageId : element.id
+                    where: {
+                         vendorPackageId: element.id
                     }
                })
 
-               if(getMapping.length == 0 && element.vendor?.['vendorMikrotikId']){
+               if (getMapping.length == 0 && element.vendor?.['vendorMikrotikId']) {
                     let dataCreate = {
-                         profile : element.profile,
-                         profileId : element.profileId,
-                         vendorMikrotikId : element.vendor.vendorMikrotikId,
-                         vendorPackageId : element.id
+                         profile: element.profile,
+                         profileId: element.profileId,
+                         vendorMikrotikId: element.vendor.vendorMikrotikId,
+                         vendorPackageId: element.id
                     }
 
                     await MappingProfile.create(dataCreate)

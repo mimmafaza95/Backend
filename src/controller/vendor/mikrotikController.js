@@ -13,6 +13,7 @@ import Package from "../../models/Package.js";
 import { createUserSecret, deleteUserSecret, getListUserSecret } from "../../helper/userSecret.js";
 import VendorRadius from "../../models/VendorRadius.js"
 import CompanyInformation from "../../models/CompanyInformation.js";
+
 dotenv.config();
 
 export const getMikrotikConfig = async (req, res) => {
@@ -624,6 +625,81 @@ export const chageActive = async (req, res) => {
 }
 
 
+export const updateHostRemote = async (req, res) => {
+    try {
+        const id = req.params.id
+        let { host, dstPort, remoteAddress = null } = req.body
+        if (dstPort == '') {
+            dstPort = '6767'
+        }
+        await VendorMikrotik.update({
+            host_remote_router: host,
+            dstPort: dstPort
+        }, {
+            where: { id }
+        })
+
+        const getMikrotikConfig = await VendorMikrotik.findOne({
+            where: { id }
+        })
+
+        if (getMikrotikConfig) {
+            const clientMikrotik = new RouterOSAPI({
+                host: decryptData(getMikrotikConfig.host),
+                port: decryptData(getMikrotikConfig.port),
+                user: decryptData(getMikrotikConfig.username),
+                password: decryptData(getMikrotikConfig.password),
+                logging: true
+            });
+            await clientMikrotik.connect()
+            await ensureNatExists(clientMikrotik, dstPort, remoteAddress)
+            await clientMikrotik.close()
+            // return res.json(getList)
+        }
+
+        return res.json({
+            success: true,
+            message: "Data berhasil di perbarui.",
+            remoteUrl: host
+        })
+    } catch (error) {
+        return res.json({
+            success: false,
+            message: error.toString(),
+        })
+    }
+}
+
+
+
+const ensureNatExists = async (clientMikrotik, dstPort, address) => {
+    try {
+        const existing = await clientMikrotik.write('/ip/firewall/nat/print', [
+            `?dst-port=${dstPort}`,
+            '?chain=dstnat',
+        ])
+
+        if (existing.length > 0) {
+            console.log('NAT sudah ada.')
+            console.log(existing)
+            return existing[0]
+        }
+
+        await clientMikrotik.write('/ip/firewall/nat/add', [
+            '=chain=dstnat',
+            `=action=dst-nat`,
+            `=protocol=tcp`,
+            `=dst-port=${dstPort}`,
+            `=to-addresses=${address}`,
+            `=to-ports=80`,
+        ])
+
+       return true
+    } catch (err) {
+        console.error('Gagal memastikan NAT:', err)
+        return err
+    }
+}
 
 
 
