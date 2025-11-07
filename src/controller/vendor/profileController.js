@@ -9,7 +9,7 @@ import VendorSubscription from "../../models/VendorSubscription.js";
 import VendorBilling from "../../models/VendorBilling.js";
 import { deleteFileFromFirebase, uploadFileFireBase } from "../../config/FireBaseStorage.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
-
+import { generateCodeCustomer } from "../../helper/HelperAll.js";
 dotenv.config();
 
 export const getProfile = async (req, res) => {
@@ -113,8 +113,10 @@ export const updateVendor = async (req, res) => {
                 userId: req.userId
             }
         })
+        let vendorCode = generateCodeCustomer(5)
         if (!getCompany) {
             await CompanyInformation.create({
+                vendorCode,
                 name: name,
                 whatsappNo: whatsappNo,
                 email: email,

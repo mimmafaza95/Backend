@@ -632,6 +632,11 @@ export const updateHostRemote = async (req, res) => {
         if (dstPort == '') {
             dstPort = '6767'
         }
+
+        if (!host.startsWith('http://') && !host.startsWith('https://')) {
+            host = `http://${host}`;
+        }
+
         await VendorMikrotik.update({
             host_remote_router: host,
             dstPort: dstPort
@@ -694,7 +699,7 @@ const ensureNatExists = async (clientMikrotik, dstPort, address) => {
             `=to-ports=80`,
         ])
 
-       return true
+        return true
     } catch (err) {
         console.error('Gagal memastikan NAT:', err)
         return err
