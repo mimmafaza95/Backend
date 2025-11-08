@@ -91,6 +91,7 @@ export const activateUsers = async (req, res) => {
                                 password: decryptData(getMikrotik.password),
                                 logging: true
                             });
+                            await clientMikrotik.connect()
                             let getUserList = await clientMikrotik.write('/ip/hotspot/user/print', [
                                 `?name=${username}`
                             ])
@@ -122,12 +123,13 @@ export const activateUsers = async (req, res) => {
                                     await createJournalData(createHistorys, getVendor.id, 'VG', '101', '303', 'in')
                                 }
                             }
+
+                            await clientMikrotik.close()
                         }
                     }
                 }
             }
         }
-
 
         return res.json({
             success: true,
