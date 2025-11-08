@@ -114,3 +114,30 @@ export const sendMessage = async (req, res) => {
         });
     }
 }
+
+
+export const sendMessageFollowUp = async(req, res) => {
+    const { whatsappNo, message } = req.body
+    try {
+        let target = [
+            {
+                number : whatsappNo,
+                message : message
+            }
+        ]
+
+        await WhatsappClient.sendMessage(target, 'wiku_admin_devices')
+
+        return res.json({
+            success: true,
+            message : "Pesan berhasil di kirim"
+        })
+    } catch (error) {
+        Sentry.captureException(error)
+        console.error('Error initializing WhatsApp client:', error);
+        return res.status(500).json({
+            success: false,
+            message: error.message,
+        });
+    }
+}

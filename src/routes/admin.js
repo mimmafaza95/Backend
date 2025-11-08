@@ -36,6 +36,8 @@ router.delete('/coa/delete/:id',Coas.deleteCoas);
 router.get('/whatsapp/get_status', WaController.getStatusDevice);
 router.get('/whatsapp/start/:id', WaController.startWhatsapp);
 router.post('/whatsapp/send_message',WaController.sendMessage);
+router.post('/whatsapp/send_message_follow_up',WaController.sendMessageFollowUp);
+
 
 router.get('/history_payment/withdraw/list',Paymets.requesetWithdraw)
 router.put('/history_payment/withdraw/approve/:id',Paymets.approveRequest)

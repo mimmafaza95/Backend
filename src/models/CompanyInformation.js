@@ -71,6 +71,6 @@ const CompanyInformation = db.define('company_information', {
 });
 
 CompanyInformation.belongsTo(Users, { onDelete: 'cascade' })
-Users.hasMany(CompanyInformation);
+Users.hasOne(CompanyInformation);
 
 export default CompanyInformation;

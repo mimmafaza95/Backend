@@ -9,6 +9,7 @@ import Hashids from 'hashids';
 import UserPermissions from "../../models/UserPermissions.js"
 import bcrypt from "bcryptjs";
 import RekeningVendor from "../../models/RekeningVendor.js"
+import CompanyInformation from "../../models/CompanyInformation.js"
 const hashids = new Hashids('wikuHash', 6)
 
 export const listVendor = async (req, res) => {
@@ -19,12 +20,7 @@ export const listVendor = async (req, res) => {
             search = null,
         } = req.query
 
-        const countVendor = await Users.count({
-            where: {
-                role: 'vendor',
-                userId: null
-            }
-        })
+        
         let wherePackage = {}
 
         if (req.query?.['package']) {
@@ -32,12 +28,17 @@ export const listVendor = async (req, res) => {
                 packageId: Number(req.query['package']) || null
             }
         }
+
         let whereCondition = {
             where: {
                 role: 'vendor',
                 userId: null
             },
-            include: [{
+            include: [
+            {
+                model: CompanyInformation
+            },
+            {
                 model: Vendor,
                 attributes: ['name', 'id', 'email', 'vendorLogo', 'status', 'whatsappNo']
             }, {
@@ -79,6 +80,9 @@ export const listVendor = async (req, res) => {
                 }
             }
         }
+        const countVendor = await Users.count({
+            where: whereCondition.where
+        })
 
         let data = await Users.findAll(whereCondition)
         for (let i = 0; i < data.length; i++) {
