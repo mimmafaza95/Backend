@@ -344,7 +344,6 @@ export const scheduleBillingMember = async (req, res) => {
                                 monthYear: DateTime.now().setZone(company.timeZone).toFormat('yyyy-MM'),
                             },
                             limit: 1,
-                            required: true
                         },
                         {
                             model: Users,
@@ -355,6 +354,8 @@ export const scheduleBillingMember = async (req, res) => {
                     limit: subs.maxCustomer
                 })
 
+                console.log(getMember,'ini list member')
+                
                 const timeZone = company?.['timeZone'] || 'Asia/Jakarta'
 
                 for (let mbr = 0; mbr < getMember.length; mbr++) {
