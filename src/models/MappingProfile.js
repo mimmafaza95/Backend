@@ -13,7 +13,7 @@ const MappingProfile = db.define('mapping_profile', {
     },
 }, {
     freezeTableName: true
-})
+}) 
 
 MappingProfile.belongsTo(VendorPackage, { onDelete: 'CASCADE' });
 MappingProfile.belongsTo(VendorMikrotik, { onDelete : "CASCADE"});

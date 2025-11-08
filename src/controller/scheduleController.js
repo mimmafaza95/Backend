@@ -160,9 +160,9 @@ export const reminderVendor = async (req, res) => {
                     status: 'active',
                 },
                 attributes: ['id', 'startDate', 'endDate', 'status', 'paymentStatus', 'userId'],
-                order : [['createdAt' ,'DESC']]
+                order: [['createdAt', 'DESC']]
             })
-    
+
             for (let i = 0; i < getSubscript.length; i++) {
                 try {
                     // return res.json(getSubscript[i].endDate)
@@ -282,7 +282,7 @@ export const scheduleBillingMember = async (req, res) => {
     try {
         if (req.query.params === "7h3W0rLd1nY0urH4n") {
             const jamSekarang = DateTime.now().toFormat('HH:mm');
-            console.log(jamSekarang,'ini jam nya')
+            console.log(jamSekarang, 'ini jam nya')
             const billings = await VendorBilling.findAll({
                 where: {
                     isActive: true,
@@ -301,9 +301,10 @@ export const scheduleBillingMember = async (req, res) => {
                 }
             });
 
-            // res.json({
-            //     success: true,
-            // })
+            res.json({
+                success: true,
+                billings
+            })
 
             for (let i = 0; i < billings.length; i++) {
                 const billingData = billings[i].dataValues
@@ -331,7 +332,7 @@ export const scheduleBillingMember = async (req, res) => {
                 const getMember = await Member.findAll({
                     where: {
                         vendorId: {
-                            [Op.in] : getAllVendor.map(item => item.id)
+                            [Op.in]: getAllVendor.map(item => item.id)
                         },
                         status: 1
                     },
@@ -359,7 +360,7 @@ export const scheduleBillingMember = async (req, res) => {
                 for (let mbr = 0; mbr < getMember.length; mbr++) {
                     let billingDate = getMember[mbr].billingDate || billingData.billingDate
                     const tanggalSekarang = DateTime.now().setZone(timeZone);
-                    console.log(billingDate, tanggalSekarang.toFormat('dd'),'ini tanggal nya')
+                    console.log(billingDate, tanggalSekarang.toFormat('dd'), 'ini tanggal nya')
                     if (billingDate == tanggalSekarang.toFormat('dd')) {
                         const itemMember = getMember[mbr].dataValues
                         if (itemMember.history_payments.length === 0 && itemMember.status == 1) {

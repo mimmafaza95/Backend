@@ -315,6 +315,7 @@ export const updateDevice = async (req, res) => {
             name: name,
             userId: req.userId,
             token,
+            status : deviceType == 'fonnte' ? 1 : 0,
             deviceType
         }, {
             where: {

@@ -11,6 +11,8 @@ import { DateTime } from "luxon"
 import WhatsappModule from "../models/WhatsappModule.js"
 import { sendNotifUser } from "../helper/WebPush.js"
 import VendorPackage from "../models/VendorPackage.js"
+import MappingProfile from "../models/MappingProfile.js"
+import CompanyInformation from "../models/CompanyInformation.js"
 
 export const activateUsers = async (req, res) => {
     const { vendorCode, username, mac = null } = req.query
@@ -92,17 +94,35 @@ export const activateUsers = async (req, res) => {
                                 logging: true
                             });
                             await clientMikrotik.connect()
+
                             let getUserList = await clientMikrotik.write('/ip/hotspot/user/print', [
                                 `?name=${username}`
                             ])
+                            
+                            const getCompany = await CompanyInformation.findOne({
+                                where : {
+                                    userId : getVendor.userId
+                                }
+                            })
+
                             if (getUserList.length > 0) {
                                 let userInfo = getUserList[0]
+
                                 const getPackage = await VendorPackage.findOne({
-                                    where: {
-                                        profile: userInfo?.['profile'],
-                                        vendorId: getVendor.id
-                                    }
+                                    where : {
+                                        companyInformationId : getCompany.id
+                                    },
+                                    include: [
+                                        {
+                                            model: MappingProfile,
+                                            where: {
+                                                profile: userInfo?.['profile'],
+                                                vendorMikrotikId: getVendor.vendorMikrotikId
+                                            }
+                                        }
+                                    ],
                                 })
+
                                 if (getPackage && !getHistory) {
                                     const invoiceId = `TICKET-${generateRandomNumber()}`
                                     let bodyCreate = {
@@ -165,13 +185,15 @@ const setToLockMacAddress = async (req) => {
             });
             if (!mac) {
                 await clientMikrotik.connect()
+
                 let users = await clientMikrotik.write('/ip/hotspot/active/print', [
                     `?user=${user.username}`
                 ]);
+
                 let getUserList = await clientMikrotik.write('/ip/hotspot/user/print', [
                     `?name=${user.username}`
                 ])
-                console.log(users, 'user nya dapet')
+
                 if (users.length > 0 && getUserList.length > 0) {
                     const getProfile = await clientMikrotik.write('/ip/hotspot/user/profile/print', [
                         `?name=${user.profile}`
