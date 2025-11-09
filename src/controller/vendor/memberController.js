@@ -288,7 +288,7 @@ export const createMember = async (req, res) => {
             }
         })
 
-        // return res.json(cekMember)
+        // return res.json(isNewUser)
 
         const getVendor = await Vendor.findOne({
             where: {
@@ -1041,6 +1041,15 @@ export const deleteMember = async (req, res) => {
         }
 
         if (getMember) {
+            await HistoryPayment.destroy({
+                where: {
+                    memberId: getMember.id,
+                    statis: {
+                        [Op.not]: 'SUCCESS'
+                    }
+                }
+            })
+
             const getHistory = await HistoryPayment.findAll({
                 where: {
                     memberId: getMember.id

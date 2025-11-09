@@ -93,6 +93,7 @@ export const activateUsers = async (req, res) => {
                                 password: decryptData(getMikrotik.password),
                                 logging: true
                             });
+                            
                             await clientMikrotik.connect()
 
                             let getUserList = await clientMikrotik.write('/ip/hotspot/user/print', [

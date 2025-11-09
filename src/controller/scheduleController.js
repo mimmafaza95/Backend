@@ -281,12 +281,20 @@ export const reminderVendor = async (req, res) => {
 export const scheduleBillingMember = async (req, res) => {
     try {
         if (req.query.params === "7h3W0rLd1nY0urH4n") {
-            const jamSekarang = DateTime.now().toFormat('HH:mm');
-            console.log(jamSekarang, 'ini jam nya')
+
+            const jamSekarang = [
+                DateTime.now().setZone('Asia/Jakarta').toFormat('HH:mm'),
+                DateTime.now().setZone('Asia/Makassar').toFormat('HH:mm'),
+                DateTime.now().setZone('Asia/Jayapura').toFormat('HH:mm'),
+                DateTime.now().setZone('Asia/Pontianak').toFormat('HH:mm'),
+            ];
+
             const billings = await VendorBilling.findAll({
                 where: {
                     isActive: true,
-                    billingTime: jamSekarang,
+                    billingTime: {
+                        [Op.in] : jamSekarang
+                    },
                 },
                 attributes: [
                     'id', 'billingDate', 'billingTime',
@@ -354,8 +362,8 @@ export const scheduleBillingMember = async (req, res) => {
                     limit: subs.maxCustomer
                 })
 
-                console.log(getMember,'ini list member')
-                
+                console.log(getMember, 'ini list member')
+
                 const timeZone = company?.['timeZone'] || 'Asia/Jakarta'
 
                 for (let mbr = 0; mbr < getMember.length; mbr++) {

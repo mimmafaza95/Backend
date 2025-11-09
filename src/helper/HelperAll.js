@@ -658,19 +658,19 @@ export const isolateCustomer = async (req) => {
         const getUserHotspot = await clientMikrotik.write('/ip/hotspot/user/print', [
           `?name=${getMember.username}`
         ])
-        console.log(getUserHotspot, 'lalalala')
+
         let dataUpdate = [
           `=numbers=${getUserHotspot.length > 0 ? getUserHotspot[0]['.id'] : getMember.hotspotId}`,
           `=mac-address=${generateMacAddress()}`,
         ]
-        console.log(dataUpdate, 'lalala')
+
         if (!isolir) {
           dataUpdate[1] = '=mac-address=00:00:00:00:00:00'
         }
 
         await clientMikrotik.write('/ip/hotspot/user/set', dataUpdate);
 
-        if (isolir) {
+        if (isolir || isDisabled) {
           await new Promise(resolve => setTimeout(resolve, 1000))
           const listActive = await clientMikrotik.write('/ip/hotspot/active/print', [
             `?user=${getMember.username}`
@@ -708,7 +708,7 @@ export const isolateCustomer = async (req) => {
           `=numbers=${getUser.length > 0 ? getUser[0]['.id'] : getMember.hotspotId}`
         ]
 
-        if (isolir) {
+        if (isolir || isDisabled) {
           dataUpdates.push(`=profile=SUSPEND`)
           if (getPPPUser.length > 0) {
             for (let i = 0; i < getPPPUser.length; i++) {
