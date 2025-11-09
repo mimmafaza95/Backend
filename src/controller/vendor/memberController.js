@@ -384,6 +384,15 @@ export const createMember = async (req, res) => {
         }
 
         if (isNewUser == 'true' && useRadius == 'false') {
+            if(vendorPackageId){
+                const getPackages = await VendorPackage.findByPk(Number(vendorPackageId))
+                if(!profile || profile == ''){
+                    return res.json({
+                        success: false,
+                        message : `Mapping profile belum di buat di paket ${getPackages.name}`
+                    })
+                }
+            }
             if (getMikrotikConfig) {
                 const clientMikrotik = new RouterOSAPI({
                     host: decryptData(getMikrotikConfig.host),
