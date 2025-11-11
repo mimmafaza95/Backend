@@ -56,10 +56,8 @@ export const getMikrotikConfig = async (req, res) => {
             mikrotikData[i]['host'] = decryptData(mikrotikData[i]['host'])
             mikrotikData[i]['username'] = decryptData(mikrotikData[i]['username'])
             mikrotikData[i]['password'] = decryptData(mikrotikData[i]['password'])
-            if(mikrotikData[i]['usernameVpn'] && mikrotikData[i]['passwordVpn']){
-                mikrotikData[i]['usernameVpn'] = decryptData(mikrotikData[i]['usernameVpn'])
-                mikrotikData[i]['passwordVpn'] = decryptData(mikrotikData[i]['passwordVpn'])
-            }
+            mikrotikData[i]['usernameVpn'] = decryptData(mikrotikData[i]['usernameVpn'])
+            mikrotikData[i]['passwordVpn'] = decryptData(mikrotikData[i]['passwordVpn'])
             mikrotikData[i]['port'] = decryptData(mikrotikData[i]['port'])
         }
 

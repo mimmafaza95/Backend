@@ -406,17 +406,32 @@ export const encryptData = (text) => {
 }
 
 export const decryptData = (text) => {
-  if (text != null && text !== '') {
+  if (!text) return null;
+  
+  // Cek apakah format valid (mengandung IV dan ciphertext)
+  if (!text.includes(':')) {
+    // kemungkinan ini bukan hasil enkripsi, jadi langsung return apa adanya
+    return text;
+  }
+
+  try {
     let textParts = text.split(':');
     let iv = Buffer.from(textParts.shift(), 'hex');
     let encryptedText = Buffer.from(textParts.join(':'), 'hex');
-    let decipher = crypto.createDecipheriv('aes-256-cbc', Buffer.from(generateEncryptionKey()), iv);
+    let decipher = crypto.createDecipheriv(
+      'aes-256-cbc',
+      Buffer.from(generateEncryptionKey()),
+      iv
+    );
     let decrypted = decipher.update(encryptedText);
     decrypted = Buffer.concat([decrypted, decipher.final()]);
     return decrypted.toString();
+  } catch (err) {
+    console.error('Decrypt error:', err.message, 'Data:', text);
+    return null;
   }
-  return null
-}
+};
+
 
 export const encryptSession = (text) => {
   if (text != null && text !== '') {

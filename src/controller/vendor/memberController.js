@@ -1053,9 +1053,7 @@ export const deleteMember = async (req, res) => {
             await HistoryPayment.destroy({
                 where: {
                     memberId: getMember.id,
-                    statis: {
-                        [Op.not]: 'SUCCESS'
-                    }
+                    status: 'PENDING'
                 }
             })
 
