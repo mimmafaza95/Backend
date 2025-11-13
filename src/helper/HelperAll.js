@@ -407,7 +407,7 @@ export const encryptData = (text) => {
 
 export const decryptData = (text) => {
   if (!text) return null;
-  
+
   // Cek apakah format valid (mengandung IV dan ciphertext)
   if (!text.includes(':')) {
     // kemungkinan ini bukan hasil enkripsi, jadi langsung return apa adanya
@@ -657,13 +657,13 @@ export const isolateCustomer = async (req) => {
         console.log(getIp, 'hasil getIp')
         if (getIp.length > 0) {
           let urlDisable = '/ip/arp/enable'
-          if(isDisabled){
-             urlDisable = '/ip/arp/disable'
+          if (isDisabled) {
+            urlDisable = '/ip/arp/disable'
           }
           const updateDisabled = await clientMikrotik.write(urlDisable, [
             `=numbers=${getIp[0]['.id']}`,
           ]);
-          console.log(updateDisabled,'hasil updateDisabled')
+          console.log(updateDisabled, 'hasil updateDisabled')
         }
 
         break;
@@ -764,6 +764,69 @@ export const isolateCustomer = async (req) => {
     }
   } catch (error) {
     console.error('Failed to isolate customer:', error);
+  }
+}
+
+
+export const deleteUserMikrotik = async (req) => {
+  const { clientMikrotik, getMember } = req
+  try {
+    if (getMember.memberType == 'hotspot') {
+      const listActive = await clientMikrotik.write('/ip/hotspot/active/print', [
+        `?user=${getMember.username}`
+      ])
+      for (let i = 0; i < listActive.length; i++) {
+        if (listActive[i]?.['.id']) {
+          await clientMikrotik.write('/ip/hotspot/active/remove', [
+            `=.id=${listActive[i]?.['.id']}`
+          ])
+        }
+      }
+
+      const getUserHotspot = await clientMikrotik.write('/ip/hotspot/user/print', [
+        `?name=${getMember.username}`
+      ])
+      if (getUserHotspot.length > 0) {
+        await clientMikrotik.write('/ip/hotspot/user/remove', [
+          `=.id=${getUserHotspot[0]['.id']}`
+        ])
+      }
+    }
+
+
+    if (getMember.memberType == 'ppoe') {
+      const getPPPUser = await clientMikrotik.write('/ppp/active/print', [
+        `?name=${getMember.username}`
+      ])
+
+      const getUser = await clientMikrotik.write('/ppp/secret/print', [
+        `?name=${getMember.username}`
+      ])
+
+      if (getPPPUser.length > 0) {
+        for (let i = 0; i < getPPPUser.length; i++) {
+          await clientMikrotik.write('/ppp/active/remove', [
+            `=.id=${getPPPUser[i]['.id']}`
+          ])
+        }
+      }
+
+      if(getUser.length > 0){
+        await clientMikrotik.write('/ppp/secret/remove',[
+          `=.id=${getUser[0]['.id']}`
+        ])
+      }
+    }
+
+    return {
+      success: true,
+      message : 'Berhasil di hapus'
+    }
+  } catch (error) {
+    return {
+      success: false,
+      message: error
+    }
   }
 }
 

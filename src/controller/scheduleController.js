@@ -293,7 +293,7 @@ export const scheduleBillingMember = async (req, res) => {
                 where: {
                     isActive: true,
                     billingTime: {
-                        [Op.in] : jamSekarang
+                        [Op.in]: jamSekarang
                     },
                 },
                 attributes: [
@@ -373,10 +373,20 @@ export const scheduleBillingMember = async (req, res) => {
                     if (billingDate == tanggalSekarang.toFormat('dd')) {
                         const itemMember = getMember[mbr].dataValues
                         if (itemMember.history_payments.length === 0 && itemMember.status == 1) {
+                            const getInvoice = await HistoryPayment.findOne({
+                                where: {
+                                    memberId: itemMember.id,
+                                    monthYear: DateTime.now().minus({ month: 1 }).setZone(company.timeZone).toFormat('yyyy-MM'),
+                                    status: {
+                                        [Op.not]: 'SUCCESS'
+                                    }
+                                }
+                            })
+
                             const createInvoice = await HistoryPayment.create({
                                 memberId: itemMember.id,
                                 userId: itemMember.userId,
-                                amount: itemMember.price,
+                                amount: getInvoice ? parseFloat(getInvoice.amount) + parseFloat(itemMember.price) : itemMember.price,
                                 paymentMethod: null,
                                 title: `Tagihan bulan ${DateTime.now().setZone(timeZone).toLocaleString({ month: 'long', year: 'numeric' })}`,
                                 paymentUrl: null,
@@ -388,7 +398,7 @@ export const scheduleBillingMember = async (req, res) => {
                                 vendorId: itemMember.vendorId,
                                 monthYear: DateTime.now().setZone(timeZone).toFormat('yyyy-MM'),
                                 invoiceId: await generateInvoiceIDCustomer(),
-                                referencePayment: null
+                                referencePayment: getInvoice ? getInvoice.id : null
                             })
                             itemMember.history_payments = [createInvoice.dataValues]
                         }

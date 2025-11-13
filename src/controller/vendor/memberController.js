@@ -7,7 +7,7 @@ import Users from "../../models/Users.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import { Op } from "sequelize";
 import VendorPackage from "../../models/VendorPackage.js";
-import { cekPackagesVendors, decryptData, generateInvoiceIDCustomer, isolateCustomer } from "../../helper/HelperAll.js";
+import { cekPackagesVendors, decryptData, generateInvoiceIDCustomer, isolateCustomer, deleteUserMikrotik } from "../../helper/HelperAll.js";
 import VendorOdp from "../../models/vendorOdp.js";
 import * as Sentry from "@sentry/node"
 import Vendor from "../../models/Vendor.js";
@@ -21,6 +21,7 @@ import CompanyInformation from "../../models/CompanyInformation.js";
 import { deleteFileFromFirebase, uploadFileFireBase } from "../../config/FireBaseStorage.js";
 import MemberAttachment from "../../models/MemberAttachment.js";
 import VendorRegion from "../../models/VendorRegion.js";
+import VendorBilling from "../../models/VendorBilling.js";
 
 dotenv.config();
 
@@ -68,7 +69,7 @@ export const listMember = async (req, res) => {
                 required: true
             }, {
                 model: VendorPackage,
-                required: false,
+                required: true,
                 attributes: ['name', 'price']
             }, {
                 model: VendorOdp,
@@ -142,6 +143,9 @@ export const listMember = async (req, res) => {
                 '$user.email$': {
                     [Op.like]: `%${search}%`
                 },
+                memberType: {
+                    [Op.like]: `%${search.trim().toLowerCase() == 'pppoe' ? 'ppoe' : search}%`
+                }
             }
         }
 
@@ -154,11 +158,26 @@ export const listMember = async (req, res) => {
         }
 
         const data = await Member.findAndCountAll(whereCondition)
+        const getBilling = await VendorBilling.findOne({
+            where: {
+                userId: req.userId
+            }
+        })
+
+        for (let i = 0; i < data.rows.length; i++) {
+            const element = data.rows[i];
+            let dateString = `${new Date().getFullYear()}-${new Date().getMonth()}-${element.billingDate || getBilling.billingDate}`
+            data.rows[i].dataValues['suspendDate'] = DateTime.fromISO(dateString)
+                .setLocale('id')
+                .plus({ days: getBilling.numberOfDaySuspend })
+                .toFormat('dd');
+        }
 
         return res.json({
             success: true,
             data: data,
-            totalMember: countMember
+            totalMember: countMember,
+            billingActive: getBilling?.['isActive'] || false,
         })
     } catch (error) {
         console.log(error)
@@ -316,7 +335,7 @@ export const createMember = async (req, res) => {
             })
         }
 
-        if (!vendorPackageId && memberType != 'static') {
+        if (!vendorPackageId) {
             validateData.push({
                 message: `Paket wajib di isi`,
                 path: "vendorPackage"
@@ -384,12 +403,12 @@ export const createMember = async (req, res) => {
         }
 
         if (isNewUser == 'true' && useRadius == 'false') {
-            if(vendorPackageId){
+            if (vendorPackageId) {
                 const getPackages = await VendorPackage.findByPk(Number(vendorPackageId))
-                if(!profile || profile == ''){
+                if (!profile || profile == '') {
                     return res.json({
                         success: false,
-                        message : `Mapping profile belum di buat di paket ${getPackages.name}`
+                        message: `Mapping profile belum di buat di paket ${getPackages.name}`
                     })
                 }
             }
@@ -1030,6 +1049,27 @@ export const deleteMember = async (req, res) => {
             }
         })
 
+        const vendor = await Vendor.findByPk(getMember.vendorId)
+        const getMikrotik = await VendorMikrotik.findByPk(vendor.vendorMikrotikId)
+        const isDeleteUsername = req.query?.['isDeleteUsername'] == 'true'
+
+        if (isDeleteUsername) {
+            const clientMikrotik = new RouterOSAPI({
+                host: decryptData(getMikrotik.host),
+                port: decryptData(getMikrotik.port),
+                user: decryptData(getMikrotik.username),
+                password: decryptData(getMikrotik.password),
+                logging: true
+            });
+            await clientMikrotik.connect()
+            await deleteUserMikrotik({
+                getMember,
+                clientMikrotik
+            })
+            await clientMikrotik.close()
+        }
+
+
         if (getMember && getMember?.['vendorOdpId']) {
             const getVendorOdp = await VendorOdp.findOne({
                 where: {
@@ -1100,7 +1140,7 @@ export const deleteMember = async (req, res) => {
         Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
         return res.json({
             success: false,
-            message: error.toString()
+            message: error.toString().includes('RosException') ? 'Mikrotik tidak terhubung' : error.toString()
         })
     }
 }

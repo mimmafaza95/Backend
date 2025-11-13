@@ -11,7 +11,7 @@ const VendorBilling = db.define('vendor_billing', {
         allowNull: true,
     },
     billingDate: {
-        type: DataTypes.STRING,
+        type: DataTypes.STRING, 
         validate: {
             notEmpty: {
                 msg: "Tanggal Penagihan wajib di isi"
