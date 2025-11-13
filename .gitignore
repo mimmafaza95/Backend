@@ -52,3 +52,4 @@ Thumbs.db
 build/config/dirname.js
 .wwebjs_auth
 cek_value.log
+deploy.sh
