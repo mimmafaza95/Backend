@@ -406,7 +406,7 @@ export const scheduleBillingMember = async (req, res) => {
                             if (itemMember.history_payments[0].status == 'PENDING') {
                                 if (itemMember.history_payments.length > 0) {
                                     let idPayment = itemMember.history_payments[0].referencePayment ?
-                                        itemMember.history_payments[0].referencePayment.split(',').map(n => Number(n)) : []
+                                        itemMember.history_payments[0].referencePayment?.split(',').map(n => Number(n)) : []
                                     const getHistoryBefor = await HistoryPayment.findAll({
                                         where: {
                                             id: {
@@ -550,7 +550,7 @@ export const checkSuspendMemberJob = async (req, res) => {
                             ) {
                                 // Ambil history payment sebelumnya jika ada referencePayment
                                 let referenceIds = memberData.history_payments[0]?.referencePayment
-                                    ? memberData.history_payments[0].referencePayment.split(',').map(Number)
+                                    ? memberData.history_payments[0].referencePayment?.toString().split(',').map(Number)
                                     : [];
 
                                 if (referenceIds.length > 0) {
