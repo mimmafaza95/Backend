@@ -23,7 +23,7 @@ export const activateUsers = async (req, res) => {
                     vendorCode: vendorCode,
                     status: 1
                 },
-                attributes: ['id', 'name', 'vendorMikrotikId'],
+                attributes: ['id', 'name', 'vendorMikrotikId','userId'],
                 raw: true,
                 nest: true
             })
@@ -83,6 +83,7 @@ export const activateUsers = async (req, res) => {
                         }
                     }
                 } else {
+                    // return res.json(getVendor)
                     if (getVendor.vendorMikrotikId) {
                         const getMikrotik = await VendorMikrotik.findByPk(getVendor.vendorMikrotikId)
                         if (getMikrotik) {
@@ -119,10 +120,12 @@ export const activateUsers = async (req, res) => {
                                             where: {
                                                 profile: userInfo?.['profile'],
                                                 vendorMikrotikId: getVendor.vendorMikrotikId
-                                            }
+                                            },
+                                            required : true
                                         }
                                     ],
                                 })
+                                // return res.json(getPackage)
 
                                 if (getPackage && !getHistory) {
                                     const invoiceId = `TICKET-${generateRandomNumber()}`
