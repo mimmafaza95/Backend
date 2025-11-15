@@ -284,9 +284,9 @@ export const scheduleBillingMember = async (req, res) => {
 
             const jamSekarang = [
                 DateTime.now().setZone('Asia/Jakarta').toFormat('HH:mm'),
-                DateTime.now().setZone('Asia/Makassar').toFormat('HH:mm'),
-                DateTime.now().setZone('Asia/Jayapura').toFormat('HH:mm'),
-                DateTime.now().setZone('Asia/Pontianak').toFormat('HH:mm'),
+                // DateTime.now().setZone('Asia/Makassar').toFormat('HH:mm'),
+                // DateTime.now().setZone('Asia/Jayapura').toFormat('HH:mm'),
+                // DateTime.now().setZone('Asia/Pontianak').toFormat('HH:mm'),
             ];
 
             const billings = await VendorBilling.findAll({
