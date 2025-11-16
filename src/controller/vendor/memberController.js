@@ -1183,6 +1183,13 @@ export const bulkSaveMember = async (req, res) => {
             where: {
                 username: {
                     [Op.in]: data.map(item => item.username)
+                },
+            },
+            include : {
+                model: Vendor,
+                required : true,
+                where : {
+                    vendorMikrotikId : Number(mikrotikSelect)
                 }
             }
         })
