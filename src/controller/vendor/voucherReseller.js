@@ -168,21 +168,25 @@ export const generateVoucher = async (req, res) => {
 
 
         for (let i = 0; i < voucherAmount; i++) {
-            await new Promise((resolve) => setTimeout(resolve, 200))
-            let accountData = {
-                username: generateVoucherReseller(voucherLength, Number(combination), prefixName),
-                profile: profile,
-                voucherGeneratorId: create.id,
-                durationView: '',
-                status: 0,
-                accountType: 'voucher',
-                vendorId: getVendor.id.toString(),
+            try {
+                await new Promise((resolve) => setTimeout(resolve, 200))
+                let accountData = {
+                    username: generateVoucherReseller(voucherLength, Number(combination), prefixName),
+                    profile: profile,
+                    voucherGeneratorId: create.id,
+                    durationView: '',
+                    status: 0,
+                    accountType: 'voucher',
+                    vendorId: getVendor.id.toString(),
+                }
+                await new Promise((resolve) => setTimeout(resolve, 100))
+                if (isPassword) {
+                    accountData['password'] = generateVoucherReseller(voucherLength, Number(combination), prefixName)
+                }
+                await AccountList.create(accountData);
+            } catch (error) {
+                
             }
-            await new Promise((resolve) => setTimeout(resolve, 100))
-            if (isPassword) {
-                accountData['password'] = generateVoucherReseller(voucherLength, Number(combination), prefixName)
-            }
-            await AccountList.create(accountData);
         }
 
     } catch (error) {

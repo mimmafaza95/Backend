@@ -126,7 +126,7 @@ SuspendMember.process(async (job) => {
             if (getDevice.status == 1 && dataMessage && dataMessage != 'null' && dataMessage != null) {
                 let target = [
                     {
-                        number: itemMember.whatsappNo.toString(),
+                        number: itemMember.whatsappNo?.toString(),
                         message: dataMessage
                     }
                 ]
@@ -181,7 +181,7 @@ Salam hangat,
             if (getDevice.status == 1) {
                 let target = [
                     {
-                        number: itemMember.whatsappNo.toString(),
+                        number: itemMember.whatsappNo?.toString(),
                         message: dataMessage
                     }
                 ]

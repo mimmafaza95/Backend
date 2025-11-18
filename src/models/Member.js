@@ -6,13 +6,13 @@ import VendorPackage from "./VendorPackage.js";
 import VendorOdp from "./vendorOdp.js";
 import VendorRegion from "./VendorRegion.js";
 
-const Member = db.define('member',{
-    customerCode : {
-        type : DataTypes.STRING, 
+const Member = db.define('member', {
+    customerCode: {
+        type: DataTypes.STRING,
     },
     hotspotId: {
         type: DataTypes.STRING,
-        validate: { 
+        validate: {
             notEmpty: {
                 msg: 'ID hotspot wajib di isi',
             }
@@ -20,17 +20,17 @@ const Member = db.define('member',{
     },
     username: {
         type: DataTypes.STRING,
-        validate : {
-            notEmpty : {
-                msg : "Username wajib di isi"
+        validate: {
+            notEmpty: {
+                msg: "Username wajib di isi"
             }
         }
     },
     password: {
         type: DataTypes.STRING,
-        validate : {
-            notEmpty : {
-                msg : "Password wajib di isi"
+        validate: {
+            notEmpty: {
+                msg: "Password wajib di isi"
             }
         }
     },
@@ -50,76 +50,80 @@ const Member = db.define('member',{
             },
         }
     },
-    whatsappNo : {
-        type : DataTypes.STRING,
+    whatsappNo: {
+        type: DataTypes.STRING,
     },
     isolir: {
         type: DataTypes.BOOLEAN,
         validate: {
             notEmpty: {
-                msg : "Status isolir wajib di isi false atau true"
+                msg: "Status isolir wajib di isi false atau true"
             }
         }
     },
-    memberType : {
-        type : DataTypes.STRING,
-        allowNull : true
+    memberType: {
+        type: DataTypes.STRING,
+        allowNull: true
     },
-    useRadius : {
-        type : DataTypes.BOOLEAN,
+    useRadius: {
+        type: DataTypes.BOOLEAN,
         defaultValue: false
     },
-    status : {
+    status: {
         type: DataTypes.INTEGER,
-        defaultValue : 1
+        defaultValue: 1
     },
-    vendorOdpId : {
+    vendorOdpId: {
         type: DataTypes.INTEGER,
-        allowNull : true,
+        allowNull: true,
     },
-    address : {
+    address: {
         type: DataTypes.TEXT('long'),
-        allowNull : true,
+        allowNull: true,
     },
-    billingDate : {
+    billingDate: {
         type: DataTypes.STRING,
-        allowNull : true,
+        allowNull: true,
     },
-    billingTime : {
+    billingTime: {
         type: DataTypes.STRING,
-        allowNull : true,
-        defaultValue : '12:30'
+        allowNull: true,
+        defaultValue: '12:30'
     },
-    imageHome : {
-        type : DataTypes.TEXT('long'),
+    imageHome: {
+        type: DataTypes.TEXT('long'),
         allowNull: true
     },
-    nik : {
-        type : DataTypes.STRING,
+    nik: {
+        type: DataTypes.STRING,
         allowNull: true
     },
-    latitude : {
-        type : DataTypes.STRING,
+    latitude: {
+        type: DataTypes.STRING,
         allowNull: true
     },
-    longitude : {
-        type : DataTypes.STRING,
+    longitude: {
+        type: DataTypes.STRING,
         allowNull: true
+    },
+    autoSuspend: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: true
     }
-},{
+}, {
     freezeTableName: true
 })
 
-Member.belongsTo(Users,{ onDelete: 'cascade'});
+Member.belongsTo(Users, { onDelete: 'cascade' });
 Users.hasOne(Member);
 
-Member.belongsTo(Vendor,{onDelete:'cascade'});
+Member.belongsTo(Vendor, { onDelete: 'cascade' });
 Vendor.hasMany(Member);
 
-Member.belongsTo(VendorPackage,{onDelete : 'SET NULL',onUpdate:'CASCADE'})
+Member.belongsTo(VendorPackage, { onDelete: 'SET NULL', onUpdate: 'CASCADE' })
 VendorPackage.hasMany(Member);
 
-Member.belongsTo(VendorOdp,{onDelete : "CASCADE"})
+Member.belongsTo(VendorOdp, { onDelete: "CASCADE" })
 VendorOdp.hasMany(Member);
 
 VendorRegion.hasMany(Member, { as: 'members', foreignKey: 'vendorRegionId' });

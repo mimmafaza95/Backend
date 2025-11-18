@@ -248,6 +248,7 @@ export const createMember = async (req, res) => {
         vendorRegionId = null,
         nik,
         latitude,
+        autoSuspend,
         longitude
     } = req.body
 
@@ -484,6 +485,7 @@ export const createMember = async (req, res) => {
             isolir: false,
             useRadius: useRadius == 'true',
             memberType: memberType,
+            autoSuspend : autoSuspend,
             address: address,
             billingDate: billingDate,
             billingTime: billingTime,
@@ -721,6 +723,7 @@ export const updateMember = async (req, res) => {
         nik,
         latitude,
         customerCode,
+        autoSuspend,
         longitude
     } = req.body
 
@@ -875,6 +878,7 @@ export const updateMember = async (req, res) => {
                 useRadius: useRadius == 'true',
                 address: address,
                 billingDate: billingDate,
+                autoSuspend : autoSuspend,
                 billingTime: billingTime,
                 vendorId: getVendor.id,
                 vendorRegionId: vendorRegionId,
@@ -1232,7 +1236,7 @@ export const bulkSaveMember = async (req, res) => {
         const existingUsernames = new Set(getMember.map(member => member.username));
         data = data.filter(user => !existingUsernames.has(user.username));
 
-        // return res.json(req.body)
+        // return res.json(data)
         for (let i = 0; i < data.length; i++) {
             let item = data[i]
             const createUser = await Users.create({
@@ -1251,7 +1255,7 @@ export const bulkSaveMember = async (req, res) => {
                 profile: item.profile,
                 price: item.price,
                 vendorOdpId: item.vendorOdpId == '' ? null : item.vendorOdpId,
-                vendorPackageId: memberType == 'static' ? null : item.vendorPackageId,
+                vendorPackageId: item.vendorPackageId,
                 whatsappNo: item.whatsappNo ?? null,
                 address: item.address,
                 vendorId: getVendor.id,

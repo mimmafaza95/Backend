@@ -103,7 +103,7 @@ billingQueue.process(async (job) => {
     
     if (billingData.isWhatsapp) {
         if (getDevice) {
-            let dataMessage = billingData.messageWhatsapp.toString();
+            let dataMessage = billingData.messageWhatsapp?.toString();
             dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, function (match, key) {
                 return replacements[key] || match;
             });
@@ -111,7 +111,7 @@ billingQueue.process(async (job) => {
             if (itemMember.whatsappNo && dataMessage && dataMessage != 'null' && dataMessage != null) {
                 let target = [
                     {
-                        number: itemMember.whatsappNo.toString(),
+                        number: itemMember.whatsappNo?.toString(),
                         message: dataMessage
                     }
                 ]

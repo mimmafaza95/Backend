@@ -372,7 +372,7 @@ export const scheduleBillingMember = async (req, res) => {
                     console.log(billingDate, tanggalSekarang.toFormat('dd'), 'ini tanggal nya')
                     if (billingDate == tanggalSekarang.toFormat('dd')) {
                         const itemMember = getMember[mbr].dataValues
-                        if (itemMember.history_payments.length === 0 && itemMember.status == 1) {
+                        if (itemMember.history_payments.length === 0 && itemMember.status == 1 && itemMember.autoSuspend) {
                             const getInvoice = await HistoryPayment.findOne({
                                 where: {
                                     memberId: itemMember.id,
@@ -402,7 +402,7 @@ export const scheduleBillingMember = async (req, res) => {
                             })
                             itemMember.history_payments = [createInvoice.dataValues]
                         }
-                        if (itemMember.history_payments.length > 0) {
+                        if (itemMember.history_payments.length > 0 && itemMember.status == 1 && itemMember.autoSuspend) {
                             if (itemMember.history_payments[0].status == 'PENDING') {
                                 if (itemMember.history_payments.length > 0) {
                                     let idPayment = itemMember.history_payments[0].referencePayment ?
