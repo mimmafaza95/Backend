@@ -1,7 +1,7 @@
 import HistoryPayment from "../models/HistoryPayment.js";
 import { Op } from "sequelize";
 import { RouterOSAPI } from "node-routeros";
-import { createJournalData, decryptData, decryptSession, encryptData, generateRandomString } from "../helper/HelperAll.js";
+import { createJournalData, decryptData, decryptSession, encryptData, formatUptime, generateRandomString } from "../helper/HelperAll.js";
 import { transporter } from "../config/Mailer.js";
 import { setExpiresDatePlif, parseTypePaymentStatus, sendNotification, parsePaymentId } from "../helper/HelperAll.js";
 import dotenv from "dotenv";
@@ -464,6 +464,11 @@ export const receiveNotif = async (req, res) => {
                                                 parameterMkt.push(`=server=${voucher.serverProfile}`)
                                             }
 
+                                            if (voucher.limitUptime) {
+                                                const uptimeFormatted = formatUptime(voucher.limitUptime);
+                                                parameterMkt.push(`=limit-uptime=${uptimeFormatted}`);
+                                            }
+
                                             await clientMikrotik.write('/ip/hotspot/user/add', parameterMkt);
                                             await clientMikrotik.close()
                                         }
@@ -756,6 +761,9 @@ Selamat menggunakan internet! 😊`
         })
     }
 }
+
+
+
 
 function generateVoucherReseller(length, combination = '3', prefix) {
     const upperCaseLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -1114,8 +1122,8 @@ export const checkPaymentStatus = async (req, res) => {
         });
 
         const getCompany = await CompanyInformation.findOne({
-            where : {
-                userId : vendor.userId
+            where: {
+                userId: vendor.userId
             }
         })
 
@@ -1144,7 +1152,7 @@ export const checkPaymentStatus = async (req, res) => {
             success: true,
             isTripay: rekening.vendorPaymentType === 'tripay',
             paymentUrl: history.paymentUrl,
-            vendor : getCompany,
+            vendor: getCompany,
             payment: history,
         });
 

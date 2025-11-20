@@ -75,6 +75,9 @@ const VendorVoucher = db.define('vendor_voucher', {
     prefix: {
         type: DataTypes.STRING
     },
+    limitUptime: {
+        type: DataTypes.STRING
+    },
 }, {
     freezeTableName: true
 })

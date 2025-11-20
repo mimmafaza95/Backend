@@ -367,7 +367,7 @@ export const createMember = async (req, res) => {
 
         if (!whatsappNo) {
             validateData.push({
-                message: "Nomor whatsapp wajib di isi",
+                message: "Nomor telepon wajib di isi",
                 path: "whatsappNo"
             })
         }
@@ -790,9 +790,18 @@ export const updateMember = async (req, res) => {
                     ]
                 })
             }
-
-            if (whatsappNo) {
-                await Member.build({ whatsappNo }).validate()
+            
+            if(!whatsappNo){
+                return res.status(400).json({
+                    success: false,
+                    message: 'SequelizeValidationError',
+                    error: [
+                        {
+                            path: 'whatsappNo',
+                            message: 'Nomor Telepon wajib di isi'
+                        }
+                    ]
+                })
             }
 
             let hotspotIds = req.body.hotspotId
@@ -1170,7 +1179,7 @@ export const bulkSaveMember = async (req, res) => {
 
         let totalMember = data.length + getMemberCount
 
-        if (totalMember > 1 && totalMember >= getPackages.maxCustomer) {
+        if (totalMember > 1 && totalMember > getPackages.maxCustomer) {
             return res.json({
                 success: false,
                 message: `Maksimal pelanggan anda adalah ${getPackages.maxCustomer}. tingkatkan paket anda untuk menambahkan data pelanggan`

@@ -86,7 +86,10 @@ const VoucherGenerator = db.define('voucher_generator', {
         type: DataTypes.BOOLEAN,
         allowNull: false,
         defaultValue: false
-    }
+    },
+    limitUptime: {
+        type: DataTypes.STRING
+    },
 }, {
     freezeTableName: true
 })

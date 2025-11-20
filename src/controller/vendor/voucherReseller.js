@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/node";
 import { Op, Sequelize } from "sequelize";
 import VoucherGenerator from "../../models/VoucherGenerator.js";
 import { RouterOSAPI } from 'node-routeros';
-import { decryptData, generateRandomNumber, generateVoucherReseller, setExpiresDatePlif } from "../../helper/HelperAll.js";
+import { decryptData, generateRandomNumber, generateVoucherReseller, setExpiresDatePlif , formatUptime} from "../../helper/HelperAll.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import AccountList from "../../models/AccountList.js";
 import Users from "../../models/Users.js";
@@ -95,24 +95,43 @@ export const voucherGroupList = async (req, res) => {
 
 
 export const generateVoucher = async (req, res) => {
-    const { voucherLength, voucherAmount, profile, combination, price, prefixName, isPassword, userId, useRadius, duration, mikrotikList, voucherDescription, resellerPrice, totalPrice = 0, lockMacAddress } = req.body
+    const { voucherLength, voucherAmount, profile, combination, price, prefixName, isPassword, userId, useRadius, duration, mikrotikList, voucherDescription, resellerPrice, totalPrice = 0, lockMacAddress, limitUptime } = req.body
     let validateData = []
     try {
+        // return res.json(req.body)
+        let getUser = null
+        if (userId) {
+            getUser = await Users.findOne({
+                where: {
+                    id: userId
+                },
+                raw: true,
+                nest: true
+            });
+        }
+        if (userId) {
+            if (totalPrice < 5000) {
+                return res.json({
+                    success: false,
+                    message: "Total Harga reseller tidak bolah kurang dari 5.000"
+                })
+            }
 
-        const getUser = await Users.findOne({
-            where: {
-                id: userId
-            },
-            raw: true,
-            nest: true
-        });
+            if (parseFloat(resellerPrice) >= price) {
+                return res.json({
+                    success: false,
+                    message: "Harga jual tidak boleh lebih dari harga reseller"
+                })
+            }
+
+        }
 
         // return res.json(req.body)
         await VoucherGenerator.build({ voucherLength, voucherAmount, profile, combination, isPassword, duration, voucherDescription, mikrotikList: mikrotikList.toString() }).validate()
         const ticketCode = generateRandomNumber()
 
         const getVendorMikrotik = await VendorMikrotik.findByPk(mikrotikList)
-        
+
         const getVendor = await Vendor.findOne({
             where: {
                 userId: req.userId,
@@ -128,9 +147,10 @@ export const generateVoucher = async (req, res) => {
             profile,
             duration,
             voucherDescription,
-            resellerPrice : resellerPrice || 0,
+            resellerPrice: resellerPrice || 0,
             lockMacAddress,
             status: 'PENDING',
+            limitUptime : formatUptime(limitUptime),
             statusGenerate: 0,
             voucherLength,
             price: price,
@@ -182,10 +202,12 @@ export const generateVoucher = async (req, res) => {
                 await new Promise((resolve) => setTimeout(resolve, 100))
                 if (isPassword) {
                     accountData['password'] = generateVoucherReseller(voucherLength, Number(combination), prefixName)
+                }else{
+                    accountData['password'] = accountData['username']
                 }
                 await AccountList.create(accountData);
             } catch (error) {
-                
+
             }
         }
 
@@ -446,6 +468,11 @@ export const saveToMikrotik = async (req, res) => {
                             `=name=${getUsersList[v].username}`,
                             `=profile=${getUsersList[v].profile}`,
                         ]
+
+                        if(voucherGroup?.limitUptime){
+                            dataCreate.push(`=limit-uptime=${voucherGroup?.limitUptime}`);
+                        }
+
                         if (voucherGroup.isPassword) {
                             dataCreate = dataCreate.concat([`=password=${getUsersList[v].password}`])
                         } else {
@@ -859,7 +886,7 @@ export const getVoucherActive = async (req, res) => {
         raw: true,
         nest: true
     })
-    
+
     if (getMikrotikConfig) {
         // return res.json(decryptData(getMikrotikConfig.host))
         const clientMikrotik = new RouterOSAPI({

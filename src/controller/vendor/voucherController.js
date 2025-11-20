@@ -89,7 +89,7 @@ export const voucherList = async (req, res) => {
 
 
 export const voucherCreate = async (req, res) => {
-    const { name, isUsername, isPassword, price, profile, description, prefix, voucherLength, combination, serverProfile, mikrotikId } = req.body
+    const { name, isUsername, isPassword, price, profile, description, prefix, voucherLength, combination, serverProfile, mikrotikId , limitUptime} = req.body
     let validate = []
     try {
         // return res.json(serverProfile)
@@ -134,6 +134,7 @@ export const voucherCreate = async (req, res) => {
             status: 0,
             profile: profile['name'] ?? '',
             description,
+            limitUptime,
             duration: convertTimeString(profile['session-timeout'] ?? ''),
             vendorId: getVendor.id
         }
@@ -167,7 +168,7 @@ export const voucherCreate = async (req, res) => {
 
 
 export const voucherUpdate = async (req, res) => {
-    const { name, isUsername, isPassword, price, profile, description, prefix, voucherLength, combination, serverProfile } = req.body
+    const { name, isUsername, isPassword, price, profile, description, prefix, voucherLength, combination, serverProfile , limitUptime} = req.body
     const voucherId = req.params.id
     let validate = []
     try {
@@ -198,6 +199,7 @@ export const voucherUpdate = async (req, res) => {
             voucherLength,
             profile: profile['name'] ?? '',
             description,
+            limitUptime,
             duration: convertTimeString(profile['session-timeout'] ?? ''),
             vendorId: req.vendorId
         }

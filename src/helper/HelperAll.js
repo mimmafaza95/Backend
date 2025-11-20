@@ -878,3 +878,46 @@ export const generateVoucherReseller = (length, combination, prefix) => {
 
   return voucher;
 }
+
+
+export const formatUptime = (limit) => {
+    if (!limit) return '';
+
+    limit = limit.trim().toLowerCase();
+
+    // Jika sudah format lengkap (misal: 1d 01:00:00 atau 00:30:00)
+    const fullFormatRegex = /^(\d+d\s+)?\d{2}:\d{2}:\d{2}$/;
+    if (fullFormatRegex.test(limit)) {
+        return limit;
+    }
+
+    // Jika input hanya HH:MM:SS → valid, return langsung
+    const hmsFormat = /^\d{2}:\d{2}:\d{2}$/;
+    if (hmsFormat.test(limit)) {
+        return limit;
+    }
+
+    // Deteksi input dengan 1 parameter waktu saja (1d, 1h, 30m, 45s)
+    const shortFormat = /^(\d+)([dhmsw])$/;
+    const match = limit.match(shortFormat);
+
+    if (match) {
+        const value = parseInt(match[1]);
+        const type = match[2];
+
+        switch (type) {
+            case 'd':
+                return `${value}d 00:00:00`;
+            case 'h':
+                return `${value}h 00:00`;
+            case 'm':
+                return `00:${value.toString().padStart(2, '0')}:00`;
+            case 's':
+                return `00:00:${value.toString().padStart(2, '0')}`;
+            case 'w':
+                return `${value}w 00:00:00`;
+        }
+    }
+
+    return ""
+}

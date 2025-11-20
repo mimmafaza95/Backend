@@ -103,10 +103,12 @@ export const createPackage = async (req, res) => {
                 userId: req.userId
             }
         })
+        const { name, packageType, price, type, mappingProfile } = req.body
 
         const getData = await VendorPackage.findOne({
             where: {
                 name: req.body.name,
+                packageType,
                 companyInformationId: getCompany.id
             }
         })
@@ -118,7 +120,7 @@ export const createPackage = async (req, res) => {
             })
         }
 
-        const { name, packageType, price, type, mappingProfile } = req.body
+        
 
         const savePackage = await VendorPackage.create({
             name,
