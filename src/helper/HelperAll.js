@@ -13,6 +13,7 @@ import JournalVoucher from "../models/JournalVoucher.js";
 import JournalVoucherDetail from "../models/JournalVoucherDetail.js";
 import WhatsappModule from "../models/WhatsappModule.js";
 import jsdom from "jsdom";
+import * as Sentry from "@sentry/node";
 
 dotenv.config();
 
@@ -766,7 +767,7 @@ export const isolateCustomer = async (req) => {
         } else {
           dataUpdates.push(`=profile=${getMember.profile}`)
         }
-
+        console.log(dataUpdates,'ini data update')
         await clientMikrotik.write('/ppp/secret/set', dataUpdates);
 
         let usriMikrotik = '/ppp/secret/enable'
@@ -796,6 +797,7 @@ export const isolateCustomer = async (req) => {
     }
   } catch (error) {
     console.error('Failed to isolate customer:', error);
+    Sentry.captureException(error)
   }
 }
 
