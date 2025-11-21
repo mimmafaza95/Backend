@@ -1377,7 +1377,8 @@ export const updateIsolir = async (req, res) => {
                     getMember: getMember,
                     connectionType: getMember?.['memberType'],
                     redirectUrl: '203.194.112.96',
-                    isolir: isolir
+                    isolir: isolir,
+                    isDisabled : false
                 });
             }
 

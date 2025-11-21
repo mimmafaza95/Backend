@@ -657,7 +657,7 @@ export const isolateCustomer = async (req) => {
             `?address=${ipAddress}`,
             `?list=SUSPEND-LIST`
           ]);
-  
+
           if (isolir) {
             // Jika belum ada → tambahkan
             if (getList.length === 0) {
@@ -749,8 +749,9 @@ export const isolateCustomer = async (req) => {
           `=numbers=${getUser.length > 0 ? getUser[0]['.id'] : getMember.hotspotId}`
         ]
 
+
+
         if (isolir || isDisabled) {
-          dataUpdates.push(`=profile=SUSPEND`)
           if (getPPPUser.length > 0) {
             for (let i = 0; i < getPPPUser.length; i++) {
               await clientMikrotik.write('/ppp/active/remove', [
@@ -758,9 +759,14 @@ export const isolateCustomer = async (req) => {
               ])
             }
           }
+        }
+
+        if (isolir) {
+          dataUpdates.push(`=profile=SUSPEND`)
         } else {
           dataUpdates.push(`=profile=${getMember.profile}`)
         }
+
         await clientMikrotik.write('/ppp/secret/set', dataUpdates);
 
         let usriMikrotik = '/ppp/secret/enable'
