@@ -651,9 +651,35 @@ export const isolateCustomer = async (req) => {
           `?address=${getMember.username}`
         ]);
 
-        if (isolir) {
-
+        if (getIp.length > 0) {
+          const ipAddress = getIp[0].address;
+          const getList = await clientMikrotik.write('/ip/firewall/address-list/print', [
+            `?address=${ipAddress}`,
+            `?list=SUSPEND-LIST`
+          ]);
+  
+          if (isolir) {
+            // Jika belum ada → tambahkan
+            if (getList.length === 0) {
+              await clientMikrotik.write('/ip/firewall/address-list/add', [
+                `=list=SUSPEND-LIST`,
+                `=address=${ipAddress}`,
+                `=comment=Auto-Isolir`
+              ]);
+            }
+          } else {
+            // Jika ada → hapus
+            if (getList.length > 0) {
+              for (let i = 0; i < getList.length; i++) {
+                await clientMikrotik.write('/ip/firewall/address-list/remove', [
+                  `=.id=${getList[i]['.id']}`
+                ]);
+              }
+            }
+          }
         }
+
+
         console.log(getIp, 'hasil getIp')
         if (getIp.length > 0) {
           let urlDisable = '/ip/arp/enable'
@@ -811,8 +837,8 @@ export const deleteUserMikrotik = async (req) => {
         }
       }
 
-      if(getUser.length > 0){
-        await clientMikrotik.write('/ppp/secret/remove',[
+      if (getUser.length > 0) {
+        await clientMikrotik.write('/ppp/secret/remove', [
           `=.id=${getUser[0]['.id']}`
         ])
       }
@@ -820,7 +846,7 @@ export const deleteUserMikrotik = async (req) => {
 
     return {
       success: true,
-      message : 'Berhasil di hapus'
+      message: 'Berhasil di hapus'
     }
   } catch (error) {
     return {
@@ -881,43 +907,43 @@ export const generateVoucherReseller = (length, combination, prefix) => {
 
 
 export const formatUptime = (limit) => {
-    if (!limit) return '';
+  if (!limit) return '';
 
-    limit = limit.trim().toLowerCase();
+  limit = limit.trim().toLowerCase();
 
-    // Jika sudah format lengkap (misal: 1d 01:00:00 atau 00:30:00)
-    const fullFormatRegex = /^(\d+d\s+)?\d{2}:\d{2}:\d{2}$/;
-    if (fullFormatRegex.test(limit)) {
-        return limit;
+  // Jika sudah format lengkap (misal: 1d 01:00:00 atau 00:30:00)
+  const fullFormatRegex = /^(\d+d\s+)?\d{2}:\d{2}:\d{2}$/;
+  if (fullFormatRegex.test(limit)) {
+    return limit;
+  }
+
+  // Jika input hanya HH:MM:SS → valid, return langsung
+  const hmsFormat = /^\d{2}:\d{2}:\d{2}$/;
+  if (hmsFormat.test(limit)) {
+    return limit;
+  }
+
+  // Deteksi input dengan 1 parameter waktu saja (1d, 1h, 30m, 45s)
+  const shortFormat = /^(\d+)([dhmsw])$/;
+  const match = limit.match(shortFormat);
+
+  if (match) {
+    const value = parseInt(match[1]);
+    const type = match[2];
+
+    switch (type) {
+      case 'd':
+        return `${value}d 00:00:00`;
+      case 'h':
+        return `${value}h 00:00`;
+      case 'm':
+        return `00:${value.toString().padStart(2, '0')}:00`;
+      case 's':
+        return `00:00:${value.toString().padStart(2, '0')}`;
+      case 'w':
+        return `${value}w 00:00:00`;
     }
+  }
 
-    // Jika input hanya HH:MM:SS → valid, return langsung
-    const hmsFormat = /^\d{2}:\d{2}:\d{2}$/;
-    if (hmsFormat.test(limit)) {
-        return limit;
-    }
-
-    // Deteksi input dengan 1 parameter waktu saja (1d, 1h, 30m, 45s)
-    const shortFormat = /^(\d+)([dhmsw])$/;
-    const match = limit.match(shortFormat);
-
-    if (match) {
-        const value = parseInt(match[1]);
-        const type = match[2];
-
-        switch (type) {
-            case 'd':
-                return `${value}d 00:00:00`;
-            case 'h':
-                return `${value}h 00:00`;
-            case 'm':
-                return `00:${value.toString().padStart(2, '0')}:00`;
-            case 's':
-                return `00:00:${value.toString().padStart(2, '0')}`;
-            case 'w':
-                return `${value}w 00:00:00`;
-        }
-    }
-
-    return ""
+  return ""
 }

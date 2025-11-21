@@ -897,7 +897,7 @@ export const updateMember = async (req, res) => {
             }
 
             if (customerCode) {
-                dataUpdated['customerCode'] = customerCode
+                dataUpdated['customerCode'] = customerCode?.toString().replace(/[^a-zA-Z0-9-]/g, '');
             }
 
             if (imageHomeFile) {
