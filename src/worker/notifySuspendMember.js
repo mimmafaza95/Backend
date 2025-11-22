@@ -76,10 +76,7 @@ SuspendMember.process(async (job) => {
         contact: company.email
     };
 
-    console.log(billingData.autoSuspend,'ini loh kok ga masuk')
-    if (billingData.autoSuspend) {
-        console.log(billingData.autoSuspend,'ini loh kok ga masuk')
-        
+    if (itemMember.autoSuspend) {
         if (billingData.isEmail) {
             const smtpData = await VendorSmtp.findOne({
                 where: {

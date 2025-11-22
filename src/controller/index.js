@@ -11,8 +11,7 @@ import HistoryPayment from '../models/HistoryPayment.js';
 import { setExpiresDatePlif } from '../helper/HelperAll.js';
 import { transporter } from '../config/Mailer.js';
 import qs from "qs";
-import RekeningVendor from '../models/RekeningVendor.js';
-import Member from '../models/Member.js';
+import fs from "fs"
 import { sendNotifUser } from '../helper/WebPush.js';
 import VendorVoucherComment from '../models/VendorVoucherComment.js';
 import JournalVoucher from '../models/JournalVoucher.js';
@@ -172,20 +171,20 @@ export const getVoucherList = async (req, res) => {
             where: {
                 vendorCode: vendorId
             },
-            attributes: ['name', 'id', 'vendorLogo', 'vendorCode', 'address', 'status','bannerImage','shopDescription'],
-            include : {
+            attributes: ['name', 'id', 'vendorLogo', 'vendorCode', 'address', 'status', 'bannerImage', 'shopDescription'],
+            include: {
                 model: CompanyInformation,
-                attributes : ['id','name','address']
+                attributes: ['id', 'name', 'address']
             }
         })
 
         // return res.json(getVendor)
 
         let totalSold = await HistoryPayment.count({
-            where : {
-                status : 'SUCCESS',
-                paymentType : 'purchase_voucher',
-                vendorId : getVendor.id
+            where: {
+                status: 'SUCCESS',
+                paymentType: 'purchase_voucher',
+                vendorId: getVendor.id
             }
         })
 
@@ -219,7 +218,7 @@ export const getVoucherList = async (req, res) => {
         })
 
         const result = await VendorVoucherComment.findAll({
-            where : {
+            where: {
                 vendorId: getVendor.id
             },
             attributes: [
@@ -232,7 +231,7 @@ export const getVoucherList = async (req, res) => {
             success: true,
             data: voucherList,
             vendor: getVendor,
-            totalRate : result.length > 0 ? result[0] : null,
+            totalRate: result.length > 0 ? result[0] : null,
             totalSold,
         })
     } catch (error) {
@@ -303,7 +302,7 @@ export const checkoutVoucher = async (req, res) => {
                     payload: JSON.stringify({
                         amount: voucher.price,
                         voucherId: voucher.id,
-                        voucherName : voucher.name,
+                        voucherName: voucher.name,
                         email: email,
                         whatsappNo: whatsappNo,
                         name: email.split('@')[0]
@@ -350,7 +349,7 @@ export const checkoutVoucher = async (req, res) => {
                 return res.json({
                     success: true,
                     paymentUrl: createPayment.paymentUrl,
-                    invoiceId : createPayment.invoiceId
+                    invoiceId: createPayment.invoiceId
                 })
             })
     } catch (error) {
@@ -409,8 +408,8 @@ export const resetJournal = async (req, res) => {
         const getHistory = await HistoryPayment.findAll({
             where: {
                 status: 'SUCCESS',
-                paymentType : 'payment_subscription',
-                vendorId : 14,
+                paymentType: 'payment_subscription',
+                vendorId: 14,
                 monthYear: '2025-06'
             }
         })
@@ -418,29 +417,79 @@ export const resetJournal = async (req, res) => {
         for (let i = 0; i < getHistory.length; i++) {
             const item = getHistory[i];
             const getJournal = await JournalVoucher.findOne({
-                where : {
+                where: {
                     referenceId: item.id,
                 }
             })
-            if(!getJournal){
+            if (!getJournal) {
                 output.push(item)
             }
         }
 
         const getJournals = await JournalVoucher.findAll({
-            where : {
-                vendorId : 14,
+            where: {
+                vendorId: 14,
             }
         })
 
         res.json({
             success: true,
             message: 'Success',
-            history : output
+            history: output
         })
     } catch (error) {
         console.log(error)
         Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+
+export const convertFile = async (req, res) => {
+    try {
+        const raw = fs.readFileSync('secret.txt', 'utf8');
+        const lines = raw.split('\n').filter(l => l.trim() !== '');
+        const results = [];
+
+        lines.forEach(line => {
+            const obj = {};
+
+            // Regex ambil name, password, profile
+            const regex = /(name|password|profile)="([^"]+)"/g;
+            let match;
+
+            while ((match = regex.exec(line)) !== null) {
+                obj[match[1]] = match[2];
+            }
+
+            // ABAIKAN BARIS YANG TIDAK ADA MATCH
+            if (Object.keys(obj).length > 0) {
+                results.push(obj);
+            }
+        });
+
+        return res.json({
+            success: true,
+            data: results.map(item => {
+                return {
+                    name: item.name,
+                    hotspotId: '1',
+                    username: item.name,
+                    password: item.password,
+                    profile: '5Mbps - 150k',
+                    email: '',
+                    whatsappNo: '',
+                    address: '',
+                    price: 150000,
+                    vendorOdpId: '',
+                    vendorPackageId: 787
+                }
+            })
+        })
+    } catch (error) {
         return res.json({
             success: false,
             message: error.toString()

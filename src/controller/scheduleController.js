@@ -369,10 +369,9 @@ export const scheduleBillingMember = async (req, res) => {
                 for (let mbr = 0; mbr < getMember.length; mbr++) {
                     let billingDate = getMember[mbr].billingDate || billingData.billingDate
                     const tanggalSekarang = DateTime.now().setZone(timeZone);
-                    console.log(billingDate, tanggalSekarang.toFormat('dd'), 'ini tanggal nya')
                     if (billingDate == tanggalSekarang.toFormat('dd')) {
                         const itemMember = getMember[mbr].dataValues
-                        if (itemMember.history_payments.length === 0 && itemMember.status == 1 && itemMember.autoSuspend) {
+                        if (itemMember.history_payments.length === 0 && itemMember.status == 1) {
                             const getInvoice = await HistoryPayment.findOne({
                                 where: {
                                     memberId: itemMember.id,
@@ -382,7 +381,7 @@ export const scheduleBillingMember = async (req, res) => {
                                     }
                                 }
                             })
-
+                            
                             const createInvoice = await HistoryPayment.create({
                                 memberId: itemMember.id,
                                 userId: itemMember.userId,
@@ -400,9 +399,21 @@ export const scheduleBillingMember = async (req, res) => {
                                 invoiceId: await generateInvoiceIDCustomer(),
                                 referencePayment: getInvoice ? getInvoice.id : null
                             })
+
+                            if(getInvoice){
+                                await HistoryPayment.update({
+                                    status : 'CANCEL'
+                                },{
+                                    where : {
+                                        id : getInvoice.id
+                                    }
+                                })
+                            }
+
                             itemMember.history_payments = [createInvoice.dataValues]
                         }
-                        if (itemMember.history_payments.length > 0 && itemMember.status == 1 && itemMember.autoSuspend) {
+
+                        if (itemMember.history_payments.length > 0 && itemMember.status == 1) {
                             if (itemMember.history_payments[0].status == 'PENDING') {
                                 if (itemMember.history_payments.length > 0) {
                                     let idPayment = itemMember.history_payments[0].referencePayment ?

@@ -79,12 +79,14 @@ app.use(compression());
 const allowedOrigins = [
   process.env.HOST_FRONTEND,
   process.env.HOST_BACKEND_WHATSAPP,
-  'capacitor://localhost'
+  'capacitor://localhost',
+  'http://100.125.9.103:5173'
 ];
 
 app.use(
   cors({
     origin: (origin, callback) => {
+      console.log(origin,'ini origin')
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
       } else {

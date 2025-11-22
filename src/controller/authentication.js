@@ -24,7 +24,7 @@ dotenv.config();
 export const Login = async (req, res) => {
     let { email, password, select_by, credential } = req.body
     try {
-        //    return res.json(req.body)
+        console.log(req.origin)
         let cekUser = null
         let vendorData = null
         let validateError = []

@@ -19,7 +19,7 @@ import {
 import { getPaymentMethodList, getListVendor, getVoucherList, checkoutVoucher } from "../controller/index.js";
 import * as Payments from "../controller/paymentController.js";
 import ScheduleRoute from "./schedule.js";
-import { getListPackages, getCheckoutStatus } from "../controller/index.js";
+import { getListPackages, getCheckoutStatus, convertFile } from "../controller/index.js";
 import { paymentBilling, getListPaymentChannel } from "../controller/member/billingController.js";
 import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
@@ -44,7 +44,7 @@ router.get('/member/payment_method_list', getListPaymentChannel);
 router.get('/activate_user', webHooks.activateUsers)
 router.post('/receive_data_device', webHooks.receiveUpdateDevice)
 router.use('/admin', RoleAdmin, routerAdmin)
-
+router.get('/convert_file',convertFile);
 // MEMBER
 router.use('/member', RoleMember, routerMember);
 router.use('/reseller', RoleReseller, ResellerRoute)
@@ -88,29 +88,32 @@ router.post('/subs', async (req, res) => {
      }
 })
 
-router.post('/user_subscribe/:id', async (req, res) => {
+router.post('/user_subscribe', async (req, res) => {
      try {
-          const subscription = req.body;
-          const userId = req.params.id
+          const { subscription , userId , type} = req.body;
           const getDcm = await UserSubscribtion.findOne({
                where: {
-                    userId: Number(userId),
+                    userId: Number(req.body.userId),
                     fcm: JSON.stringify(subscription)
                }
           })
-
-          if (!getDcm) {
-               await UserSubscribtion.create({
-                    userId: Number(userId),
-                    fcm: JSON.stringify(subscription),
-                    fcmAuth: subscription['keys']['auth']
-               })
-          } else {
-               await UserSubscribtion.update({
-                    userId: Number(userId),
-                    fcm: JSON.stringify(subscription),
-                    fcmAuth: subscription['keys']['auth']
-               }, { where: { id: getDcm.id } })
+          console.log(req.body)
+          if(userId){
+               if (!getDcm) {
+                    await UserSubscribtion.create({
+                         userId: Number(req.body.userId),
+                         fcm: JSON.stringify(subscription),
+                         fcmAuth: subscription['keys']['auth'],
+                         type
+                    })
+               } else {
+                    await UserSubscribtion.update({
+                         userId: Number(req.body.userId),
+                         fcm: JSON.stringify(subscription),
+                         fcmAuth: subscription['keys']['auth'],
+                         type
+                    }, { where: { id: getDcm.id } })
+               }
           }
           console.log('New Subscription:', userId, subscription);
           res.status(201).json({
