@@ -166,7 +166,7 @@ export const createOdp = async (req, res) => {
 export const updateOdp = async (req, res) => {
     try {
         const odpId = req.params.id
-        const { name, totalPort = 0, portUsed = 0, vendorId, imageOdp, latitude, longitude, mikrotikId , type , vendorOdpId} = req.body
+        const { name, totalPort = 0, portUsed = 0, vendorId, imageOdp, latitude, longitude, mikrotikId , type , vendorOdpId = null} = req.body
         const files = req.files || {};
         const { imageOdpFile } = files;
 
@@ -184,7 +184,7 @@ export const updateOdp = async (req, res) => {
             latitude,
             longitude,
             type,
-            vendorOdpId : Number(vendorOdpId),
+            vendorOdpId : vendorOdpId ? Number(vendorOdpId) : null,
             vendorMikrotikId: mikrotikId
         }
 

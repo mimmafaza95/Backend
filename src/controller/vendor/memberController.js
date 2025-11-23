@@ -485,7 +485,7 @@ export const createMember = async (req, res) => {
             isolir: false,
             useRadius: useRadius == 'true',
             memberType: memberType,
-            autoSuspend : autoSuspend,
+            autoSuspend: autoSuspend,
             address: address,
             billingDate: billingDate,
             billingTime: billingTime,
@@ -572,14 +572,23 @@ export const createMember = async (req, res) => {
         });
 
         if (memberType == 'ppoe' && vendorOdpId && ODP) {
-            await VendorOdp.update({
-                portUsed: ODP.portUsed + 1,
-                portAvailable: ODP.portAvailable - 1
-            }, {
-                where: {
-                    id: ODP.id
-                }
-            })
+            const getOdp = await VendorOdp.findByPk(Number(vendorOdpId))
+            if (getOdp) {
+                const getCountMember = await Member.count({
+                    where: {
+                        vendorOdpId: Number(vendorOdpId)
+                    }
+                })
+                let avail = getOdp.totalPort - getCountMember
+                await VendorOdp.update({
+                    portUsed: getCountMember,
+                    portAvailable: avail
+                }, {
+                    where: {
+                        id: getOdp.id
+                    }
+                })
+            }
         }
 
         const createUser = await Users.create(dataCreate);
@@ -790,8 +799,8 @@ export const updateMember = async (req, res) => {
                     ]
                 })
             }
-            
-            if(!whatsappNo){
+
+            if (!whatsappNo) {
                 return res.status(400).json({
                     success: false,
                     message: 'SequelizeValidationError',
@@ -887,7 +896,7 @@ export const updateMember = async (req, res) => {
                 useRadius: useRadius == 'true',
                 address: address,
                 billingDate: billingDate,
-                autoSuspend : autoSuspend,
+                autoSuspend: autoSuspend,
                 billingTime: billingTime,
                 vendorId: getVendor.id,
                 vendorRegionId: vendorRegionId,
@@ -920,6 +929,26 @@ export const updateMember = async (req, res) => {
                 }
             })
 
+            if (vendorOdpId) {
+                const getOdp = await VendorOdp.findByPk(Number(vendorOdpId))
+                if (getOdp) {
+                    const getCountMember = await Member.count({
+                        where: {
+                            vendorOdpId: Number(vendorOdpId)
+                        }
+                    })
+                    let avail = getOdp.totalPort - getCountMember
+                    await VendorOdp.update({
+                        portUsed: getCountMember,
+                        portAvailable: avail
+                    }, {
+                        where: {
+                            id: getOdp.id
+                        }
+                    })
+                }
+            }
+
             const getAttach = await MemberAttachment.findAll({
                 where: {
                     memberId: Number(id)
@@ -943,7 +972,6 @@ export const updateMember = async (req, res) => {
                 if (element) {
                     const times = new Date().getTime();
                     let mimes = element.mimetype.split('/')[1]
-                    console.log(documentListData[i], 'ini gaes')
                     const uploadFiles = await uploadFileFireBase(element.tempFilePath, `member-attachment/${times}.${mimes}`)
                     if (uploadFiles.success) {
                         await MemberAttachment.create({
@@ -1198,11 +1226,11 @@ export const bulkSaveMember = async (req, res) => {
                     [Op.in]: data.map(item => item.username)
                 },
             },
-            include : {
+            include: {
                 model: Vendor,
-                required : true,
-                where : {
-                    vendorMikrotikId : Number(mikrotikSelect)
+                required: true,
+                where: {
+                    vendorMikrotikId: Number(mikrotikSelect)
                 }
             }
         })
@@ -1378,7 +1406,7 @@ export const updateIsolir = async (req, res) => {
                     connectionType: getMember?.['memberType'],
                     redirectUrl: '203.194.112.96',
                     isolir: isolir,
-                    isDisabled : false
+                    isDisabled: false
                 });
             }
 
