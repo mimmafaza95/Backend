@@ -27,7 +27,7 @@ export const Login = async (req, res) => {
         let cekUser = null
         let vendorData = null
         let validateError = []
-        console.log(req,'ini req')
+        // console.log(req,'ini req')
         await Users.build({email}).validate()
         if (select_by == 'login') {
             if (!email) {
