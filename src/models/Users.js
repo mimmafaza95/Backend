@@ -21,7 +21,11 @@ const Users = db.define('users', {
             notEmpty: {
                 msg: 'Email wajib di isi',
             },
-        }
+            notNull : {
+                msg : "Email wajib di isi"
+            }
+        },
+        
     },
     password: {
         type: DataTypes.STRING,

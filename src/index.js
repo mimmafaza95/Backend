@@ -80,7 +80,9 @@ const allowedOrigins = [
   process.env.HOST_FRONTEND,
   process.env.HOST_BACKEND_WHATSAPP,
   'capacitor://localhost',
-  'http://100.125.9.103:5173'
+  'http://100.125.9.103:5173',
+  'https://localhost',
+  'http://localhost',
 ];
 
 app.use(

@@ -24,11 +24,11 @@ dotenv.config();
 export const Login = async (req, res) => {
     let { email, password, select_by, credential } = req.body
     try {
-        console.log(req.origin)
         let cekUser = null
         let vendorData = null
         let validateError = []
-
+        console.log(req)
+        await Users.build({email}).validate()
         if (select_by == 'login') {
             if (!email) {
                 validateError.push({
@@ -48,7 +48,9 @@ export const Login = async (req, res) => {
                     error: validateError
                 })
             }
-        } else {
+        } 
+        
+        if(select_by && select_by != 'login') {
             const clientGoogle = new OAuth2Client(process.env.APP_GOOGLE_CLIENT_SECRET);
             const ticket = await clientGoogle.verifyIdToken({
                 idToken: credential,
