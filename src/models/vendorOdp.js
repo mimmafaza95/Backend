@@ -59,6 +59,11 @@ const VendorOdp = db.define('vendor_odp', {
         type : Sequelize.STRING,
         allowNull: true
     },
+    type : {
+        type : Sequelize.STRING,
+        allowNull: false,
+        defaultValue : 'odp'
+    },
     vendorMikrotikId : {
         type: Sequelize.INTEGER,
         validate : {
