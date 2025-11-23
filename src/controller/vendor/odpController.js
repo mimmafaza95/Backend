@@ -120,7 +120,7 @@ export const createOdp = async (req, res) => {
             latitude,
             longitude,
             type,
-            vendorOdpId : Number(vendorOdpId),
+            vendorOdpId : vendorOdpId ? Number(vendorOdpId) : null,
             vendorMikrotikId: mikrotikId
         }
 
