@@ -27,12 +27,12 @@ export const Login = async (req, res) => {
         let cekUser = null
         let vendorData = null
         let validateError = []
-        // console.log(req,'ini req')
-        await Users.build({email}).validate()
-        if (select_by == 'login') {
+        console.log(req.body, 'ini req')
+
+        if (select_by && select_by == 'login') {
             if (!email) {
                 validateError.push({
-                    message: 'Username atau email wajib di isi',
+                    message: 'ID Pelanggan atau email wajib di isi',
                     path: 'email'
                 })
             }
@@ -42,15 +42,10 @@ export const Login = async (req, res) => {
                     path: 'password'
                 })
             }
-            if (validateError.length > 0) {
-                return res.json({
-                    success: false,
-                    error: validateError
-                })
-            }
-        } 
-        
-        if(select_by && select_by != 'login') {
+
+        }
+
+        if (select_by && select_by != 'login') {
             const clientGoogle = new OAuth2Client(process.env.APP_GOOGLE_CLIENT_SECRET);
             const ticket = await clientGoogle.verifyIdToken({
                 idToken: credential,
@@ -62,6 +57,19 @@ export const Login = async (req, res) => {
             }
         }
 
+        if (!select_by && !email) {
+            validateError.push({
+                message: 'ID Pelanggan atau email wajib di isi',
+                path: 'email'
+            })
+        }
+
+        if (validateError.length > 0) {
+            return res.json({
+                success: false,
+                error: validateError
+            })
+        }
         cekUser = await Users.findOne({
             where: {
                 email: email
@@ -84,7 +92,7 @@ export const Login = async (req, res) => {
                         path: "email"
                     }]
                 })
-            }else{
+            } else {
                 cekUser = await Users.findByPk(getMember.userId)
             }
         }

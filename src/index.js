@@ -8,7 +8,6 @@ import fileupload from "express-fileupload";
 import compression from "compression";
 import { createServer } from "http";
 import * as Sentry from "@sentry/node"
-import bodyParser from "body-parser";
 import rateLimit from "express-rate-limit";
 import { startRadiusServer, startAccounting } from "./helper/ServerRadius.js";
 import OnlineUsers from "./helper/UserOnline.js";
@@ -38,7 +37,6 @@ const limiter = rateLimit({
   legacyHeaders: false,
 });
 
-app.use(bodyParser.json());
 app.use(limiter);
 const server = createServer(app)
 
@@ -81,15 +79,13 @@ const allowedOrigins = [
   process.env.HOST_BACKEND_WHATSAPP,
   'capacitor://localhost',
   'http://100.125.9.103:5173',
-  'https://localhost',
-  'http://localhost',
 ];
 
 app.use(
   cors({
     origin: (origin, callback) => {
       console.log(origin,'ini origin')
-      if (!origin || allowedOrigins.includes(origin)) {
+      if (!origin || allowedOrigins.includes(origin) || origin === 'null') {
         callback(null, true);
       } else {
         callback(new Error("CORS not allowed for this origin"));
