@@ -1,10 +1,11 @@
 import * as Sentry from "@sentry/node";
 import Users from "../../models/Users.js";
-import { Op } from "sequelize";
+import { Op, Sequelize , fn , col } from "sequelize";
 import WhatsappModule from "../../models/WhatsappModule.js";
 import OnlineUsers from "../../helper/UserOnline.js";
 import HistoryPayment from "../../models/HistoryPayment.js";
 import Vendor from "../../models/Vendor.js";
+import BussinessHistoryPayment from "../../models/BussinessHistoryPayment.js";
 
 
 export const summaryCard = async (req, res) => {
@@ -23,7 +24,7 @@ export const summaryCard = async (req, res) => {
 
         const whatsappOnline = await WhatsappModule.findAndCountAll({
             where: {
-                status : 1
+                status: 1
             },
             include: [{
                 model: Users
@@ -31,21 +32,43 @@ export const summaryCard = async (req, res) => {
         })
 
         const getRekening = await Vendor.findAll({
-            where : {
-                balance : {
-                    [Op.gt] : 0
+            where: {
+                balance: {
+                    [Op.gt]: 0
                 },
             },
-            include : {
+            include: {
                 model: Users,
-                attributes : ['id','name','email','imageProfile']
+                attributes: ['id', 'name', 'email', 'imageProfile']
             }
         })
 
+        let whereSales = {
+            where: {
+                status: 'SUCCESS',
+                [Op.and]: [
+                    Sequelize.where(fn('MONTH', col('createdAt')), new Date().getMonth() + 1)
+                ],
+            }
+        }
+
+        const getSales = await BussinessHistoryPayment.findOne({
+            attributes: [
+                [Sequelize.fn('SUM', Sequelize.literal('amount')), 'totalSales']
+            ],
+            ...whereSales,
+            raw: true
+        })
+
+        const countSales = await BussinessHistoryPayment.count({
+            ...whereSales,
+            raw: true
+        })
+
         const countTransVoucherOnline = await HistoryPayment.count({
-            where : {
-                status : 'SUCCESS',
-                paymentType : 'purchase_voucher'
+            where: {
+                status: 'SUCCESS',
+                paymentType: 'purchase_voucher'
             }
         })
 
@@ -54,8 +77,10 @@ export const summaryCard = async (req, res) => {
             data: useOnline,
             userList: userList,
             whatsappOnline,
-            rekening : getRekening,
-            countTransVoucherOnline
+            rekening: getRekening,
+            countTransVoucherOnline,
+            getSales,
+            countSales
         })
     } catch (error) {
         console.log(error)

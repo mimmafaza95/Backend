@@ -7,7 +7,7 @@ import Users from "./Users.js";
 const BussinessHistoryPayment = db.define('bussiness_history_payment', {
     title : {
         type : DataTypes.STRING,
-        allowNull: true
+        allowNull: true 
     },
     invoiceId : {
         type : DataTypes.STRING,
