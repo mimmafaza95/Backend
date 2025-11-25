@@ -713,13 +713,13 @@ export const saveConfig = async (req, res) => {
         })
         
         const acsModule = new GenieACSHelper(url, '')
-        const getByUsername = await acsModule.getDevices()
         res.json({
             success: true,
             data: getConfig,
             message: "Data berhasil di ubah"
         })
-
+        
+        const getByUsername = await acsModule.getDevices()
         try {
             for (let i = 0; i < getMember.length; i++) {
                 await new Promise(resolve => setTimeout(resolve, 1000))
