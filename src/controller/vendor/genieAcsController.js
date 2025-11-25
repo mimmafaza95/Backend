@@ -642,6 +642,12 @@ export const getConfig = async (req, res) => {
     }
 }
 
+function timeout(ms) {
+  return new Promise((_, reject) => {
+    setTimeout(() => reject(new Error(`Timeout ${ms}ms`)), ms);
+  });
+}
+
 export const saveConfig = async (req, res) => {
     try {
         const { url, jwtToken } = req.body
