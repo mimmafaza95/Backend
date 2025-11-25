@@ -182,7 +182,7 @@ export const setPaymentFlip = async (req) => {
             },
             data: qs.stringify({
                 title: history.invoiceId,
-                type: SINGLE,
+                type: 'SINGLE',
                 step: "2",
                 sender_name: members.user.name,
                 sender_email: members.user.email,

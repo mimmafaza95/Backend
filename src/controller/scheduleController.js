@@ -305,7 +305,15 @@ export const scheduleBillingMember = async (req, res) => {
                     'messageWhatsappIsolir', 'userId'
                 ],
                 include: {
-                    model: Users
+                    model: Users,
+                    required : true,
+                    include : {
+                        require : true,
+                        model : CompanyInformation,
+                        where : {
+                            status : 1
+                        }
+                    }
                 }
             });
 

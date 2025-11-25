@@ -77,8 +77,8 @@ export const getListAcs = async (req, res) => {
     try {
         const mikrotikId = req.query.mikrotikId
         const getVendor = await Vendor.findOne({
-            where : {
-                vendorMikrotikId : mikrotikId
+            where: {
+                vendorMikrotikId: mikrotikId
             }
         })
         const acsModule = new GenieACSHelper(getVendor.id)
@@ -270,7 +270,7 @@ export const deviceDetail = async (req, res) => {
                         MACAddress: ObjectActiveList[item]['AssociatedDeviceMACAddress']?.['_value'],
                         InterfaceType: ''
                     })
-                    console.log(ObjectActiveList[item],'ini gaes')
+                    console.log(ObjectActiveList[item], 'ini gaes')
                 }
             })
 
@@ -355,8 +355,8 @@ export const mappingRouterAcs = async (req, res) => {
         const getMember = await Member.findByPk(memberId)
 
         const getCompany = await CompanyInformation.findOne({
-            where : {
-                userId : req.userId
+            where: {
+                userId: req.userId
             }
         })
 
@@ -487,7 +487,7 @@ export const editParameterDevice = async (req, res) => {
                 message: "Parameter tidak boleh kosong"
             })
         }
-         const getDevice = await DeviceAcs.findOne({
+        const getDevice = await DeviceAcs.findOne({
             where: {
                 id: deviceId
             }
@@ -545,8 +545,8 @@ export const deleteDevice = async (req, res) => {
 
         const getMember = await Member.findByPk(getDevice.memberId)
         const getCompany = await CompanyInformation.findOne({
-            where : {
-                userId : req.userId
+            where: {
+                userId: req.userId
             }
         })
         const getAcsVendor = await VendorConfigAcs.findOne({
@@ -556,7 +556,7 @@ export const deleteDevice = async (req, res) => {
         })
 
         const acsModule = new GenieACSHelper(getAcsVendor?.['url'], getAcsVendor?.['jwtToken'])
-    
+
         if (!getDevice) {
             return res.json({
                 success: false,
@@ -571,7 +571,7 @@ export const deleteDevice = async (req, res) => {
                 id: getDevice.id
             }
         })
-        
+
         return res.json({
             success: true,
             message: "Device berhasil di hapus"
@@ -659,6 +659,24 @@ export const saveConfig = async (req, res) => {
             }
         })
 
+        if (!getConfig) {
+            getConfig = await VendorConfigAcs.create({
+                url: url,
+                jwtToken: jwtToken,
+                companyInformationId: getCompany.id,
+                vendorId: null
+            })
+        } else {
+            await VendorConfigAcs.update({
+                url: url,
+                jwtToken: jwtToken
+            }, {
+                where: {
+                    id: getConfig.id
+                }
+            })
+        }
+
         const getPackage = await VendorSubscription.findOne({
             where: {
                 userId: req.userId
@@ -667,6 +685,8 @@ export const saveConfig = async (req, res) => {
                 model: Package
             }
         })
+
+        return res.json(getConfig)
 
         let limit = 2
         if (getPackage.package.slug != 'free') {
@@ -704,7 +724,6 @@ export const saveConfig = async (req, res) => {
             for (let i = 0; i < getMember.length; i++) {
                 await new Promise(resolve => setTimeout(resolve, 1000))
                 const item = getMember[i];
-                console.log(getByUsername, 'ini dia')
                 if (getByUsername.length > 0) {
                     let filterDeviceByUser = getByUsername.find(vals => vals['VirtualParameters']?.['pppoeUsername']?.['_value'] == item.username)
                     let memberName = item.user?.['name']
@@ -735,23 +754,7 @@ export const saveConfig = async (req, res) => {
             })
         }
 
-        if (!getConfig) {
-            getConfig = await VendorConfigAcs.create({
-                url: url,
-                jwtToken: jwtToken,
-                companyInformationId: getCompany.id,
-                vendorId: null
-            })
-        } else {
-            await VendorConfigAcs.update({
-                url: url,
-                jwtToken: jwtToken
-            }, {
-                where: {
-                    id: getConfig.id
-                }
-            })
-        }
+
     } catch (error) {
         console.log(error)
         let validateData = []
