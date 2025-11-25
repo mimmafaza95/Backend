@@ -686,7 +686,7 @@ export const saveConfig = async (req, res) => {
             }
         })
 
-        return res.json(getConfig)
+        // return res.json(getConfig)
 
         let limit = 2
         if (getPackage.package.slug != 'free') {
@@ -711,16 +711,16 @@ export const saveConfig = async (req, res) => {
             limit,
             order: [['createdAt', 'DESC']]
         })
-
+        
+        const acsModule = new GenieACSHelper(url, '')
+        const getByUsername = await acsModule.getDevices()
         res.json({
             success: true,
             data: getConfig,
             message: "Data berhasil di ubah"
         })
 
-        const acsModule = new GenieACSHelper(url, '')
         try {
-            const getByUsername = await acsModule.getDevices()
             for (let i = 0; i < getMember.length; i++) {
                 await new Promise(resolve => setTimeout(resolve, 1000))
                 const item = getMember[i];
