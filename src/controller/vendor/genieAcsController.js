@@ -711,15 +711,20 @@ export const saveConfig = async (req, res) => {
             limit,
             order: [['createdAt', 'DESC']]
         })
-        
-        const acsModule = new GenieACSHelper(url, '')
+
+        const acsModule = new GenieACSHelper(url, "");
+
+        const getByUsername = await Promise.race([
+            acsModule.getDevices(),
+            timeout(300000)
+        ]);
+
         res.json({
             success: true,
-            data: getConfig,
-            message: "Data berhasil di ubah"
-        })
-        
-        const getByUsername = await acsModule.getDevices()
+            data: getByUsername,
+            message: "Data berhasil diambil"
+        });
+
         try {
             for (let i = 0; i < getMember.length; i++) {
                 await new Promise(resolve => setTimeout(resolve, 1000))
