@@ -49,7 +49,7 @@ export const getPackageList = async (req, res) => {
 
         if (type) {
             whereCondition['packageType'] = {
-                [Op.in] : type.split(',')
+                [Op.in]: type.split(',')
             }
         }
 
@@ -73,7 +73,7 @@ export const getPackageList = async (req, res) => {
             allWhere['offset'] = (Number(page) - 1) * Number(pageSize)
         }
         const count = await VendorPackage.count({
-            where : whereCondition
+            where: whereCondition
         })
         const paket = await VendorPackage.findAll(allWhere)
 
@@ -81,7 +81,7 @@ export const getPackageList = async (req, res) => {
             success: true,
             data: {
                 count,
-                rows : paket
+                rows: paket
             },
             companyId: getCompany.id
         })
@@ -120,7 +120,7 @@ export const createPackage = async (req, res) => {
             })
         }
 
-        
+
 
         const savePackage = await VendorPackage.create({
             name,
@@ -172,8 +172,8 @@ export const updatePackage = async (req, res) => {
         const { name, packageType, price, type, mappingProfile } = req.body
         const getPackage = await VendorPackage.findByPk(req.params.id)
         const getCompany = await CompanyInformation.findOne({
-            where : {
-                userId : req.userId
+            where: {
+                userId: req.userId
             }
         })
         const getOne = await VendorPackage.findOne({
@@ -195,17 +195,46 @@ export const updatePackage = async (req, res) => {
         }
 
         if (getPackage) {
-            await Member.update({
-                price: req.body.price
-            }, {
+            const getAllMember = await Member.findAll({
                 where: {
                     vendorPackageId: getPackage.id,
-                    price: getPackage.price
+                    price: Number(getPackage.price)
+                },
+                attributes: ['id', 'vendorId', 'price'],
+                include: {
+                    required: true,
+                    model: Vendor,
+                    attributes: ['vendorMikrotikId']
                 }
             })
+
+            for (let i = 0; i < getAllMember.length; i++) {
+                const element = getAllMember[i];
+                if (element.vendor?.vendorMikrotikId) {
+                    let findProfile = mappingProfile.find(val => val.vendorMikrotikId == element.vendor?.vendorMikrotikId)
+                    if (findProfile && Number(getPackage.price) == Number(req.body.price)) {
+                        await Member.update({
+                            price: req.body.price,
+                            profile: findProfile.profile
+                        }, {
+                            where: {
+                                id: element.id
+                            }
+                        })
+                    } else {
+                        await Member.update({
+                            profile: findProfile.profile
+                        }, {
+                            where: {
+                                id: element.id
+                            }
+                        })
+                    }
+                }
+            }
         }
 
-        
+
         await VendorPackage.update({
             name,
             packageType,
@@ -223,7 +252,7 @@ export const updatePackage = async (req, res) => {
             }
         })
 
-        if(packageType != 'static'){
+        if (packageType != 'static') {
             await MappingProfile.bulkCreate(mappingProfile.map(item => {
                 return {
                     vendorPackageId: req.params.id,
