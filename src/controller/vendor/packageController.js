@@ -179,6 +179,7 @@ export const updatePackage = async (req, res) => {
         const getOne = await VendorPackage.findOne({
             where: {
                 name: req.body.name,
+                packageType,
                 companyInformationId: getCompany.id,
                 id: {
                     [Op.not]: getPackage.id
