@@ -69,7 +69,6 @@ export const listMember = async (req, res) => {
                 required: true
             }, {
                 model: VendorPackage,
-                required: true,
                 attributes: ['name', 'price']
             }, {
                 model: VendorOdp,

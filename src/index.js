@@ -79,12 +79,14 @@ const allowedOrigins = [
   process.env.HOST_BACKEND_WHATSAPP,
   'capacitor://localhost',
   'http://100.125.9.103:5173',
+  "http://localhost",
+  "ionic://localhost"
 ];
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      console.log(origin,'ini origin')
+      console.log(origin, 'ini origin')
       if (!origin || allowedOrigins.includes(origin) || origin === 'null') {
         callback(null, true);
       } else {

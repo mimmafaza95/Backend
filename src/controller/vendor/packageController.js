@@ -7,6 +7,7 @@ import Vendor from "../../models/Vendor.js";
 import MappingProfile from "../../models/MappingProfile.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
+import AccountList from "../../models/AccountList.js";
 
 export const getPackageList = async (req, res) => {
     try {
@@ -221,12 +222,27 @@ export const updatePackage = async (req, res) => {
                                 id: element.id
                             }
                         })
+                        await AccountList.update({
+                            profile : findProfile.profile
+                        },{
+                            where : {
+                                memberId: element.id
+                            }
+                        })
                     } else {
                         await Member.update({
-                            profile: findProfile.profile
+                            profile: findProfile?.profile
                         }, {
                             where: {
                                 id: element.id
+                            }
+                        })
+
+                        await AccountList.update({
+                            profile : findProfile?.profile
+                        },{
+                            where : {
+                                memberId: element.id
                             }
                         })
                     }

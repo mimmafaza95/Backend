@@ -206,15 +206,22 @@ async function verifyUser(server, msg, rinfo) {
                     required: false
                 }, {
                     model: Member,
-                    required : false
+                    required: false,
+
                 }],
                 raw: true,
                 nest: true
             })
 
-            console.log(username,cekMember,getRadius, 'ini cek member')
+            console.log(username, cekMember, getRadius, 'ini cek member')
 
             if (cekMember) {
+                if (packet.attributes?.['CHAP-Challenge'] && packet.attributes['CHAP-Password']) {
+                    const valid = verifyChap(cekMember.password , packet.attributes['CHAP-Password'] , packet.attributes?.['CHAP-Challenge'])
+                    console.log(valid,'ini valid')
+                }
+
+                password = cekMember.password
                 if (packet.attributes?.['CHAP-Challenge'] && packet.attributes['CHAP-Password']) {
                     const chapChallenge = Buffer.from(packet.attributes['CHAP-Challenge'], 'binary');
                     const chapPassword = Buffer.from(packet.attributes['CHAP-Password'], 'binary');
@@ -224,7 +231,8 @@ async function verifyUser(server, msg, rinfo) {
                     const calculatedHash = crypto.createHash('md5')
                         .update(Buffer.concat([ids, userPassword, chapChallenge]))
                         .digest();
-                    console.log(receivedHash.equals(calculatedHash.slice(1)),'apakah ini benar')
+                    console.log(receivedHash.equals(calculatedHash.slice(1)), 'apakah ini benar')
+                     
                     if (receivedHash.equals(calculatedHash.slice(1))) {
                         password = cekMember.password
                         if (cekMember.voucher_generator) {
@@ -239,11 +247,13 @@ async function verifyUser(server, msg, rinfo) {
                     }
                 }
 
+
                 if (cekMember.member && cekMember.member?.['memberType'] == 'ppoe') {
+                    let profiles = cekMember.member.isolir ? "SUSPEND" : cekMember.profile.toString()
                     const vendorId = Buffer.alloc(4);      // 4 byte vendor ID
                     vendorId.writeUInt32BE(14988);         // 14988 = Mikrotik
                     console.log('masuk ke member ppoe')
-                    const groupValue = Buffer.from(cekMember.profile.toString(), "utf8");
+                    const groupValue = Buffer.from(profiles, "utf8");
                     const vendorType = Buffer.from([3]);   // 1 = Mikrotik-Group
                     const vendorLen = Buffer.from([groupValue.length + 2]); // type(1)+len(1)+value
                     const mikrotikGroupVsa = Buffer.concat([vendorId, vendorType, vendorLen, groupValue]);
@@ -261,7 +271,7 @@ async function verifyUser(server, msg, rinfo) {
                     ];
                 }
 
-                if (username == cekMember.username && password == cekMember.password) {
+                if (username == cekMember.username && password == cekMember.password && cekMember.member.status == 1) {
                     parameters.code = 'Access-Accept';
                 } else {
                     parameters.code = 'Access-Reject';
@@ -302,156 +312,28 @@ async function verifyUser(server, msg, rinfo) {
 }
 
 
-function parseVSA(rawAttributes) {
-    const vsas = [];
-    for (const [type, buf] of rawAttributes) {
-        if (type === 26) { // Vendor-Specific
-            const vendorId = buf.readUInt32BE(0);
-            // there may be multiple vendor sub-attributes one after another;
-            // we will iterate them
-            let offset = 4;
-            while (offset < buf.length) {
-                const vendorType = buf.readUInt8(offset);
-                const vendorLen = buf.readUInt8(offset + 1);
-                const vendorData = buf.slice(offset + 2, offset + vendorLen);
-                vsas.push({ vendorId, vendorType, vendorLength: vendorLen, vendorData });
-                offset += vendorLen;
-            }
-        }
+
+function verifyChap(userPassword, chapPassword, chapChallenge) {
+    if (!chapPassword || chapPassword.length !== 17) {
+        console.log("CHAP-Password length invalid:", chapPassword?.length , chapPassword);
+        return false;
     }
-    return vsas;
+
+    const chapId = chapPassword[0];
+    const receivedHash = chapPassword.slice(1);
+
+    const crypto = require("crypto");
+    const calc = crypto.createHash("md5");
+
+    calc.update(Buffer.from([chapId]));
+    calc.update(Buffer.from(userPassword)); // plain password
+    calc.update(chapChallenge);
+
+    const calcHash = calc.digest();
+
+    console.log("received:", receivedHash.toString("hex"));
+    console.log("calculated:", calcHash.toString("hex"));
+
+    return receivedHash.equals(calcHash);
 }
 
-
-function verifyMSCHAPv2(challenge8, responseBuf, username, password) {
-    if (!challenge8 || !responseBuf) return false;
-
-    // responseBuf structure (per RFC):
-    // byte 0 = OpCode (1?)
-    // byte 1 = MS-CHAPv2 Flags
-    // byte 2..17 = Peer Challenge (16 bytes)
-    // byte 18..25 = Reserved? (some implementations differ) -- standard: NT-Response starts at 26
-    // byte 26..49 = NT-Response (24 bytes)
-    // byte 50.. = Username (optional)
-    if (responseBuf.length < 50) return false;
-
-    const peerChallenge = responseBuf.slice(2, 18); // 16 bytes
-    const ntResponse = responseBuf.slice(26, 50); // 24 bytes
-
-    // compute ChallengeHash
-    const challengeHash = computeChallengeHash(peerChallenge, username, challenge8); // 8 bytes
-
-    // compute expected NT response using password
-    const passwordHash = ntPasswordHash(password); // 16 bytes
-    const expectedNTResponse = generateNTResponse(challengeHash, passwordHash); // 24 bytes
-
-    return ntResponse.equals(expectedNTResponse);
-}
-
-function computeChallengeHash(peerChallenge, username, authChallenge) {
-    // challengeHash = SHA1(peerChallenge + authChallenge + username) then first 8 bytes
-    const sha1 = crypto.createHash('sha1');
-    sha1.update(peerChallenge);
-    sha1.update(authChallenge);
-    sha1.update(Buffer.from(username, 'utf8'));
-    const full = sha1.digest();
-    return full.slice(0, 8);
-}
-
-function generateNTResponse(challenge8, passwordHash16) {
-    // pad passwordHash to 21 bytes with zeros
-    const padded = Buffer.alloc(21, 0);
-    passwordHash16.copy(padded, 0, 0, 16);
-
-    const res1 = desEncrypt(challenge8, padded.slice(0, 7));
-    const res2 = desEncrypt(challenge8, padded.slice(7, 14));
-    const res3 = desEncrypt(challenge8, padded.slice(14, 21));
-
-    return Buffer.concat([res1, res2, res3]); // 24 bytes
-}
-
-function ntPasswordHash(password) {
-    return Buffer.from(md4(Buffer.from(password, 'utf16le')), 'hex');
-}
-
-// DES encrypt pakai pure JS
-function desEncrypt(clear8, key7) {
-    const key8 = insertParityBits(key7);
-
-    // Forge expects strings, so convert Buffer → binary string
-    const keyStr = key8.toString('binary');
-    const dataStr = clear8.toString('binary');
-
-    const cipher = forge.cipher.createCipher('DES-ECB', keyStr);
-    cipher.start();
-    cipher.update(forge.util.createBuffer(dataStr));
-    cipher.finish();
-
-    const encrypted = cipher.output.getBytes();
-    return Buffer.from(encrypted, 'binary');
-}
-
-// Sisipkan parity bit di key
-function insertParityBits(key7) {
-    const key8 = Buffer.alloc(8);
-    key8[0] = key7[0] & 0xFE;
-    key8[1] = ((key7[0] << 7) | (key7[1] >> 1)) & 0xFE;
-    key8[2] = ((key7[1] << 6) | (key7[2] >> 2)) & 0xFE;
-    key8[3] = ((key7[2] << 5) | (key7[3] >> 3)) & 0xFE;
-    key8[4] = ((key7[3] << 4) | (key7[4] >> 4)) & 0xFE;
-    key8[5] = ((key7[4] << 3) | (key7[5] >> 5)) & 0xFE;
-    key8[6] = ((key7[5] << 2) | (key7[6] >> 6)) & 0xFE;
-    key8[7] = (key7[6] << 1) & 0xFE;
-    // set parity bit (least significant bit) such that each byte has odd parity
-    for (let i = 0; i < 8; i++) {
-        let b = key8[i];
-        let ones = b.toString(2).split('1').length - 1;
-        if ((ones % 2) === 0) key8[i] |= 1; // make parity odd
-        else key8[i] &= 0xFE;
-    }
-    return key8;
-}
-
-function createMD5Hash(buffer) {
-    return crypto.createHash('md5').update(buffer).digest();
-}
-
-function verifyCHAPPassword(challenge, chapPassword, password) {
-    const dataToHash = Buffer.concat([Buffer.from(password), challenge]);
-
-    // Hitung hash MD5 dari gabungan password dan challenge
-    const expectedResponse = crypto.createHash('md5').update(dataToHash).digest();
-
-    // Bandingkan respons dengan cara yang aman terhadap timing attack
-    if (Buffer.compare(expectedResponse, chapPassword) === 0) {
-        return true; // Autentikasi berhasil
-    } else {
-        return false; // Autentikasi gagal
-    }
-}
-
-function getSaltFromRADIUS(radiusPacket) {
-    // Cari atribut yang mengandung salt
-    const saltAttribute = radiusPacket.getAttribute('NAS-IP-Address'); // Contoh
-
-    // Jika atribut ditemukan, ekstrak nilai salt
-    if (saltAttribute) {
-        return saltAttribute;
-    } else {
-        // Handle kasus di mana salt tidak ditemukan
-        console.error('Salt not found in RADIUS packet');
-        return null;
-    }
-}
-
-
-function generateCHAPResponse(password, challenge) {
-    // Gabungkan password dengan CHAP-Challenge
-    const data = password + challenge.toString('hex');
-
-    // Hash menggunakan MD5
-    const hash = crypto.createHash('md5');
-    hash.update(data);
-
-    return hash.digest();
-}
