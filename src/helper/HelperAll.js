@@ -696,7 +696,6 @@ export const isolateCustomer = async (req) => {
         break;
 
       case 'hotspot': // Hotspot
-        console.log(getMember)
         const getUserHotspot = await clientMikrotik.write('/ip/hotspot/user/print', [
           `?name=${getMember.username}`
         ])
@@ -712,17 +711,16 @@ export const isolateCustomer = async (req) => {
 
         await clientMikrotik.write('/ip/hotspot/user/set', dataUpdate);
 
-        if (isolir || isDisabled) {
-          await new Promise(resolve => setTimeout(resolve, 1000))
-          const listActive = await clientMikrotik.write('/ip/hotspot/active/print', [
-            `?user=${getMember.username}`
-          ])
-          for (let i = 0; i < listActive.length; i++) {
-            if (listActive[i]?.['.id']) {
-              await clientMikrotik.write('/ip/hotspot/active/remove', [
-                `=.id=${listActive[i]?.['.id']}`
-              ])
-            }
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        const listActive = await clientMikrotik.write('/ip/hotspot/active/print', [
+          `?user=${getMember.username}`
+        ])
+
+        for (let i = 0; i < listActive.length; i++) {
+          if (listActive[i]?.['.id']) {
+            await clientMikrotik.write('/ip/hotspot/active/remove', [
+              `=.id=${listActive[i]?.['.id']}`
+            ])
           }
         }
 
@@ -730,7 +728,7 @@ export const isolateCustomer = async (req) => {
         if (isDisabled) {
           uriMikrotik = '/ip/hotspot/user/disable'
         }
-        console.log(getUserHotspot, 'ini dapat')
+        
         await clientMikrotik.write(uriMikrotik, [
           `=numbers=${getUserHotspot.length > 0 ? getUserHotspot[0]['.id'] : getMember.hotspotId}`
         ]);
@@ -750,15 +748,11 @@ export const isolateCustomer = async (req) => {
           `=numbers=${getUser.length > 0 ? getUser[0]['.id'] : getMember.hotspotId}`
         ]
 
-
-
-        if (isolir || isDisabled) {
-          if (getPPPUser.length > 0) {
-            for (let i = 0; i < getPPPUser.length; i++) {
-              await clientMikrotik.write('/ppp/active/remove', [
-                `=.id=${getPPPUser[i]['.id']}`
-              ])
-            }
+        if (getPPPUser.length > 0) {
+          for (let i = 0; i < getPPPUser.length; i++) {
+            await clientMikrotik.write('/ppp/active/remove', [
+              `=.id=${getPPPUser[i]['.id']}`
+            ])
           }
         }
 
