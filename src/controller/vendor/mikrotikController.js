@@ -13,6 +13,8 @@ import Package from "../../models/Package.js";
 import { createUserSecret, deleteUserSecret, getListUserSecret } from "../../helper/userSecret.js";
 import VendorRadius from "../../models/VendorRadius.js"
 import CompanyInformation from "../../models/CompanyInformation.js";
+import MappingProfile from "../../models/MappingProfile.js";
+import VendorPackage from "../../models/VendorPackage.js";
 
 dotenv.config();
 
@@ -537,6 +539,11 @@ export const testConnectionMikrotik = async (req, res) => {
                 message: 'Mikrotik tidak di temukan'
             })
         }
+        const getVendor = await Vendor.findOne({
+            where : {
+                vendorMikrotikId : getMikrotiks.id
+            }
+        })
         const clientMikrotik = new RouterOSAPI({
             host: decryptData(getMikrotiks.host),
             port: decryptData(getMikrotiks.port),
@@ -548,6 +555,57 @@ export const testConnectionMikrotik = async (req, res) => {
         await clientMikrotik.connect()
         const identity = await clientMikrotik.write('/system/identity/print');
         const getRouterBoar = await clientMikrotik.write('/system/resource/print')
+        const getMapping = await MappingProfile.findOne({
+            include: {
+                model: VendorPackage,
+                where: {
+                    type: 'voucher',
+                },
+                required: true
+            },
+            where: {
+                vendorMikrotikId: getMikrotiks.id
+            }
+        })
+        console.log(getMapping,'ini dia')
+        if (getMapping && getMapping.profile) {
+            try {
+                // await clientMikrotik.connect()
+                const getProfile = await clientMikrotik.write('/ip/hotspot/user/profile/print', [
+                    `?name=${getMapping.profile}`
+                ])
+                if (getProfile.length > 0) {
+                    let currentOnLogin = getProfile[0]['on-login'] || ""
+
+                    // 2. Script baru yang ingin ditambahkan
+                    const newScript = `/tool fetch url="https://api.wiku.my.id/activate_user/?vendorCode=${getVendor.vendorCode}&username=\$user" http-method=get output=none;`
+                    if (!currentOnLogin.includes("https://api.wiku.my.id/activate_user")) {
+                        let updatedScript = currentOnLogin.trim()
+
+                        if (updatedScript !== "" && !updatedScript.endsWith(";")) {
+                            updatedScript += ";"
+                        }
+
+                        updatedScript += newScript
+                        await clientMikrotik.write('/ip/hotspot/user/profile/set', [
+                            `=numbers=${getProfile[0].id}`,
+                            `=on-login=${updatedScript}`
+                        ])
+
+                        output.push({
+                            name: getVendor.name,
+                            script: updatedScript
+                        })
+
+                        console.log("Berhasil update script on-login")
+                    } else {
+                        console.log("Script sudah ada, tidak ditambahkan")
+                    }
+                }
+            } catch (error) {
+                console.log(error)
+            }
+        }
 
         await clientMikrotik.close()
         if (identity.length > 0) {

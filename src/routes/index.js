@@ -44,7 +44,7 @@ router.get('/member/payment_method_list', getListPaymentChannel);
 router.get('/activate_user', webHooks.activateUsers)
 router.post('/receive_data_device', webHooks.receiveUpdateDevice)
 router.use('/admin', RoleAdmin, routerAdmin)
-router.get('/update_script',updateScript);
+// router.get('/update_script',updateScript);
 // MEMBER
 router.use('/member', RoleMember, routerMember);
 router.use('/reseller', RoleReseller, ResellerRoute)
