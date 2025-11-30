@@ -2,6 +2,7 @@ import { DataTypes } from "sequelize";
 import db from "../config/database.js";
 import Vendor from "./Vendor.js";
 import Member from "./Member.js";
+import CompanyInformation from "./CompanyInformation.js";
 
 
 
@@ -34,10 +35,15 @@ const DeviceAcs = db.define('device_acs', {
                 msg : "Pelanggan wajib di isi"
             }
         }
+    },
+    vendorId : {
+        type : DataTypes.INTEGER,
+        allowNull: true
     }
 })
 
 
 DeviceAcs.belongsTo(Vendor, { onDelete: "CASCADE" })
 DeviceAcs.belongsTo(Member, { onDelete: "SET NULL" })
+DeviceAcs.belongsTo(CompanyInformation, { onDelete : 'CASCADE'})
 export default DeviceAcs;

@@ -147,18 +147,14 @@ export const deviceList = async (req, res) => {
 
         let whereCondition = {
             where: {
-                vendorId: {
-                    [Op.in]: getVendor.map(item => item.id)
-                }
+                companyInformationId: getCompany.id,
             },
-            order: [['createdAt', 'DESC']]
+            order: [['id', 'DESC']]
         }
 
         if (search) {
             whereCondition['where'] = {
-                vendorId: {
-                    [Op.in]: getVendor.map(item => item.id)
-                },
+                companyInformationId: getCompany.id,
                 [Op.or]: [
                     { SSID: { [Op.like]: `%${search}%` } },
                     { serialNumber: { [Op.like]: `%${search}%` } },
@@ -291,7 +287,7 @@ export const deviceDetail = async (req, res) => {
 
             networkList = {
                 "IP Address": acsDetail.VirtualParameters['pppoeIP']?.['_value'],
-                "MAC Address": acsDetail.VirtualParameters['pppoeMac']?.['_value'].toUpperCase(),
+                "MAC Address": acsDetail.VirtualParameters['pppoeMac']?.['_value']?.toUpperCase(),
                 "Uptime": acsDetail.VirtualParameters['getpppuptime']?.['_value'],
                 "PPP Username": acsDetail.VirtualParameters['pppoeUsername']?.['_value'],
                 "PPP Password": acsDetail.VirtualParameters['pppoePassword']?.['_value'],
@@ -352,8 +348,6 @@ export const rebootDevices = async (req, res) => {
 export const mappingRouterAcs = async (req, res) => {
     const { macAddress, memberId } = req.body
     try {
-        const getMember = await Member.findByPk(memberId)
-
         const getCompany = await CompanyInformation.findOne({
             where: {
                 userId: req.userId
@@ -377,25 +371,6 @@ export const mappingRouterAcs = async (req, res) => {
         }
 
         const acsModule = new GenieACSHelper(getAcsVendor?.['url'], getAcsVendor?.['jwtToken'])
-
-        const getSerial = await DeviceAcs.findOne({
-            where: {
-                [Op.or]: [
-                    { macAddress: macAddress },
-                    { serialNumber: macAddress }
-                ],
-            }
-        })
-
-        if (getSerial) {
-            return res.status(400).json({
-                success: false,
-                message: "Validasi gagal",
-                errors: [
-                    { path: 'macAddress', message: "Mac Address sudah terdaftar" }
-                ]
-            })
-        }
 
         let filterDevice = []
         const getByMac = await acsModule.getDevices(JSON.stringify({
@@ -425,18 +400,40 @@ export const mappingRouterAcs = async (req, res) => {
             })
 
             let memberName = getMember.user?.['name']
-            const createDevice = await DeviceAcs.create({
-                SSID: memberName ?? filterDevice[0]['InternetGatewayDevice']['LANDevice']['1']['WLANConfiguration']['1']['SSID']?.['_value'],
-                macAddress,
-                serialNumber: filterDevice[0]['VirtualParameters']['getSerialNumber']?.['_value'],
-                memberId: memberId,
-                vendorId: getMember.vendorId,
-                deviceId: filterDevice[0]['_id'],
+
+            let getAcsOld = await DeviceAcs.findOne({
+                where: {
+                    deviceId: filterDevice[0]['_id']
+                }
             })
+
+            if (!getAcsOld) {
+                getAcsOld = await DeviceAcs.create({
+                    SSID: memberName ?? filterDevice[0]['InternetGatewayDevice']['LANDevice']['1']['WLANConfiguration']['1']['SSID']?.['_value'],
+                    macAddress,
+                    serialNumber: filterDevice[0]['VirtualParameters']['getSerialNumber']?.['_value'],
+                    memberId: memberId,
+                    vendorId: getMember.vendorId,
+                    deviceId: filterDevice[0]['_id'],
+                })
+            } else {
+                await DeviceAcs.update({
+                    SSID: memberName ?? filterDevice[0]['InternetGatewayDevice']['LANDevice']['1']['WLANConfiguration']['1']['SSID']?.['_value'],
+                    macAddress,
+                    serialNumber: filterDevice[0]['VirtualParameters']['getSerialNumber']?.['_value'],
+                    memberId: memberId,
+                    vendorId: getMember.vendorId,
+                    deviceId: filterDevice[0]['_id'],
+                }, {
+                    where: {
+                        id: getAcsOld.id
+                    }
+                })
+            }
 
             return res.json({
                 success: true,
-                data: createDevice,
+                data: getAcsOld,
                 message: "Device berhasil di tambahkan"
             })
         } else {
@@ -543,7 +540,6 @@ export const deleteDevice = async (req, res) => {
             }
         })
 
-        const getMember = await Member.findByPk(getDevice.memberId)
         const getCompany = await CompanyInformation.findOne({
             where: {
                 userId: req.userId
@@ -643,14 +639,23 @@ export const getConfig = async (req, res) => {
 }
 
 function timeout(ms) {
-  return new Promise((_, reject) => {
-    setTimeout(() => reject(new Error(`Timeout ${ms}ms`)), ms);
-  });
+    return new Promise((_, reject) => {
+        setTimeout(() => reject(new Error(`Timeout ${ms}ms`)), ms);
+    });
 }
 
 export const saveConfig = async (req, res) => {
+    let isRes = false
     try {
         const { url, jwtToken } = req.body
+
+        if (url.includes('http://203.194.112.96:7557')) {
+            return res.status(400).json({
+                success: false,
+                message: "Tidak di izinkan"
+            })
+        }
+
         VendorConfigAcs.build({ url }).validate()
 
         const getCompany = await CompanyInformation.findOne({
@@ -692,31 +697,10 @@ export const saveConfig = async (req, res) => {
             }
         })
 
-        // return res.json(getConfig)
-
         let limit = 2
         if (getPackage.package.slug != 'free') {
             limit = getPackage.maxCustomer
         }
-
-        const getMember = await Member.findAll({
-            where: {
-                status: 1,
-            },
-            attributes: ['id', 'customerCode', 'username', 'vendorId'],
-            include: [{
-                model: Users,
-
-            }, {
-                model: Vendor,
-                required: true,
-                where: {
-                    userId: req.userId
-                }
-            }],
-            limit,
-            order: [['createdAt', 'DESC']]
-        })
 
         const acsModule = new GenieACSHelper(url, "");
 
@@ -730,30 +714,38 @@ export const saveConfig = async (req, res) => {
             data: getByUsername,
             message: "Data berhasil diambil"
         });
+        isRes = true
+
 
         try {
-            for (let i = 0; i < getMember.length; i++) {
-                await new Promise(resolve => setTimeout(resolve, 1000))
-                const item = getMember[i];
+            for (let i = 0; i < getByUsername.length; i++) {
+                const item = getByUsername[i];
                 if (getByUsername.length > 0) {
-                    let filterDeviceByUser = getByUsername.find(vals => vals['VirtualParameters']?.['pppoeUsername']?.['_value'] == item.username)
-                    let memberName = item.user?.['name']
-                    if (filterDeviceByUser) {
-                        const getBefore = await DeviceAcs.findOne({
+                    const getBefore = await DeviceAcs.findOne({
+                        where: {
+                            deviceId: item['_id'],
+                        }
+                    })
+                    if (!getBefore) {
+                        await DeviceAcs.create({
+                            SSID: item['InternetGatewayDevice']?.['LANDevice']['1']['WLANConfiguration']['1']['SSID']?.['_value'],
+                            macAddress: item['VirtualParameters']?.['PonMac']?.['_value'] || null,
+                            serialNumber: item['VirtualParameters']?.['getSerialNumber']?.['_value'] || null,
+                            deviceId: item['_id'],
+                            companyInformationId: getCompany.id
+                        })
+                    } else {
+                        await DeviceAcs.update({
+                            SSID: item['InternetGatewayDevice']?.['LANDevice']['1']['WLANConfiguration']['1']['SSID']?.['_value'],
+                            macAddress: item['VirtualParameters']?.['PonMac']?.['_value'] || null,
+                            serialNumber: item['VirtualParameters']?.['getSerialNumber']?.['_value'] || null,
+                            deviceId: item['_id'],
+                            companyInformationId: getCompany.id
+                        }, {
                             where: {
-                                memberId: item.id,
+                                id: getBefore.id
                             }
                         })
-                        if (!getBefore) {
-                            await DeviceAcs.create({
-                                SSID: memberName ?? filterDeviceByUser['InternetGatewayDevice']['LANDevice']['1']['WLANConfiguration']['1']['SSID']?.['_value'],
-                                macAddress: filterDeviceByUser['VirtualParameters']['PonMac']?.['_value'] || null,
-                                serialNumber: filterDeviceByUser['VirtualParameters']['getSerialNumber']?.['_value'] || null,
-                                memberId: item.id,
-                                vendorId: item.vendorId,
-                                deviceId: filterDeviceByUser['_id'],
-                            })
-                        }
                     }
                 }
             }
@@ -778,21 +770,23 @@ export const saveConfig = async (req, res) => {
                 }
             }))
         }
-        if (validateData.length > 0) {
-            return res.status(400).json({
-                success: false,
-                message: 'Validasi gagal',
-                errors: validateData
-            })
-        } else {
-            return res.status(400).json({
-                success: false,
-                data: {
-                    rows: [],
-                    count: 0
-                },
-                message: error.toString(),
-            })
+        if (!isRes) {
+            if (validateData.length > 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Validasi gagal',
+                    errors: validateData
+                })
+            } else {
+                return res.status(400).json({
+                    success: false,
+                    data: {
+                        rows: [],
+                        count: 0
+                    },
+                    message: error.toString(),
+                })
+            }
         }
     }
 }
