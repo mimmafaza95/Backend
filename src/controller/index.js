@@ -494,11 +494,11 @@ export const updateScript = async (req, res) => {
                                 if (updatedScript !== "" && !updatedScript.endsWith(";")) {
                                     updatedScript += ";"
                                 }
-
+a4q
                                 updatedScript += newScript
                                 await clientMikrotik.write('/ip/hotspot/user/profile/set', [
-                                    `numbers=${getProfile[0].id}`,
-                                    `on-login=${updatedScript}`
+                                    `=numbers=${getProfile[0].id}`,
+                                    `=on-login=${updatedScript}`
                                 ])
                                 output.push({
                                     name : element.name,
