@@ -8,7 +8,7 @@ const MappingProfile = db.define('mapping_profile', {
     profile: {
         type: DataTypes.STRING
     },
-    profileId: {
+    profileId: { 
         type: DataTypes.STRING
     },
 }, {

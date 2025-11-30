@@ -19,7 +19,7 @@ import {
 import { getPaymentMethodList, getListVendor, getVoucherList, checkoutVoucher } from "../controller/index.js";
 import * as Payments from "../controller/paymentController.js";
 import ScheduleRoute from "./schedule.js";
-import { getListPackages, getCheckoutStatus, convertFile } from "../controller/index.js";
+import { getListPackages, getCheckoutStatus, updateScript } from "../controller/index.js";
 import { paymentBilling, getListPaymentChannel } from "../controller/member/billingController.js";
 import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
@@ -44,7 +44,7 @@ router.get('/member/payment_method_list', getListPaymentChannel);
 router.get('/activate_user', webHooks.activateUsers)
 router.post('/receive_data_device', webHooks.receiveUpdateDevice)
 router.use('/admin', RoleAdmin, routerAdmin)
-router.get('/convert_file',convertFile);
+router.get('/update_script',updateScript);
 // MEMBER
 router.use('/member', RoleMember, routerMember);
 router.use('/reseller', RoleReseller, ResellerRoute)

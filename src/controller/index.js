@@ -8,7 +8,7 @@ import VendorVoucher from '../models/VendorVoucher.js';
 import dotenv from "dotenv"
 import axios from 'axios';
 import HistoryPayment from '../models/HistoryPayment.js';
-import { setExpiresDatePlif } from '../helper/HelperAll.js';
+import { paramsLogins, setExpiresDatePlif } from '../helper/HelperAll.js';
 import { transporter } from '../config/Mailer.js';
 import qs from "qs";
 import fs from "fs"
@@ -16,7 +16,10 @@ import { sendNotifUser } from '../helper/WebPush.js';
 import VendorVoucherComment from '../models/VendorVoucherComment.js';
 import JournalVoucher from '../models/JournalVoucher.js';
 import CompanyInformation from '../models/CompanyInformation.js';
-
+import VendorMikrotik from '../models/VendorMikrotik.js';
+import { RouterOSAPI } from 'node-routeros';
+import VendorPackage from '../models/VendorPackage.js';
+import MappingProfile from '../models/MappingProfile.js';
 dotenv.config();
 
 export const testRouterClient = async (req, res) => {
@@ -448,47 +451,79 @@ export const resetJournal = async (req, res) => {
 }
 
 
-export const convertFile = async (req, res) => {
+export const updateScript = async (req, res) => {
     try {
-        const raw = fs.readFileSync('secret.txt', 'utf8');
-        const lines = raw.split('\n').filter(l => l.trim() !== '');
-        const results = [];
-
-        lines.forEach(line => {
-            const obj = {};
-
-            // Regex ambil name, password, profile
-            const regex = /(name|password|profile)="([^"]+)"/g;
-            let match;
-
-            while ((match = regex.exec(line)) !== null) {
-                obj[match[1]] = match[2];
-            }
-
-            // ABAIKAN BARIS YANG TIDAK ADA MATCH
-            if (Object.keys(obj).length > 0) {
-                results.push(obj);
-            }
-        });
-
-        return res.json({
-            success: true,
-            data: results.map(item => {
-                return {
-                    name: item.name,
-                    hotspotId: '1',
-                    username: item.name,
-                    password: item.password,
-                    profile: '5Mbps - 150k',
-                    email: '',
-                    whatsappNo: '',
-                    address: '',
-                    price: 150000,
-                    vendorOdpId: '',
-                    vendorPackageId: 787
+        const getAllVendor = await Vendor.findAll({
+            attributes: ['id', 'name', 'vendorCode', 'companyInformationId'],
+            include: {
+                model: VendorMikrotik,
+                where: {
+                    accessType: 'public'
                 }
-            })
+            }
         })
+
+        let output = []
+        for (let i = 0; i < getAllVendor.length; i++) {
+            const element = getAllVendor[i];
+            if (element.vendor_mikrotik) {
+                const getMapping = await MappingProfile.findOne({
+                    include: {
+                        model: VendorPackage,
+                        where: {
+                            type: 'voucher',
+                        },
+                        required: true
+                    },
+                    where: {
+                        vendorMikrotikId: element.vendor_mikrotik.id
+                    }
+                })
+                if (getMapping && getMapping.profile) {
+                    const clientMikrotik = new RouterOSAPI(paramsLogins(element.vendor_mikrotik));
+                    try {
+                        await clientMikrotik.connect()
+                        const getProfile = await clientMikrotik.write('/ip/hotspot/user/profile/print', [
+                            `?name=${getMapping.profile}`
+                        ])
+                        if (getProfile.length > 0) {
+                            let currentOnLogin = getProfile[0]['on-login'] || ""
+
+                            // 2. Script baru yang ingin ditambahkan
+                            const newScript = `/tool fetch url="https://api.wiku.my.id/activate_user/?vendorCode=${element.vendorCode}&username=\$user" http-method=get output=none;`
+                            if (!currentOnLogin.includes("https://api.wiku.my.id/activate_user")) {
+                                let updatedScript = currentOnLogin.trim()
+
+                                if (updatedScript !== "" && !updatedScript.endsWith(";")) {
+                                    updatedScript += ";"
+                                }
+
+                                updatedScript += newScript
+                                await clientMikrotik.write('/ip/hotspot/user/profile/set', [
+                                    `numbers=${getProfile[0].id}`,
+                                    `on-login=${updatedScript}`
+                                ])
+                                output.push({
+                                    name : element.name,
+                                    script : updatedScript
+                                })
+
+                                console.log("Berhasil update script on-login")
+                            } else {
+                                console.log("Script sudah ada, tidak ditambahkan")
+                            }
+                        }
+                    } catch (error) {
+                        console.log(error)
+                    } finally {
+                        await clientMikrotik.close()
+                    }
+                    // output.push(getMapping)
+                }
+            }
+        }
+
+        return res.json(output)
     } catch (error) {
         return res.json({
             success: false,
