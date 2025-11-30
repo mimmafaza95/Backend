@@ -457,9 +457,6 @@ export const updateScript = async (req, res) => {
             attributes: ['id', 'name', 'vendorCode', 'companyInformationId'],
             include: {
                 model: VendorMikrotik,
-                where: {
-                    accessType: 'public'
-                }
             }
         })
 
