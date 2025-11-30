@@ -86,6 +86,10 @@ export const listMember = async (req, res) => {
             }, {
                 model: MemberAttachment,
                 required: false
+            },{
+                model: VendorRegion,
+                as : 'vendorRegion',
+                required: false
             }],
             order: [[sortKey, sortOrder]],
         }
