@@ -86,9 +86,9 @@ export const listMember = async (req, res) => {
             }, {
                 model: MemberAttachment,
                 required: false
-            },{
+            }, {
                 model: VendorRegion,
-                as : 'vendorRegion',
+                as: 'vendorRegion',
                 required: false
             }],
             order: [[sortKey, sortOrder]],
@@ -1023,6 +1023,15 @@ export const updateMember = async (req, res) => {
                 name: name
             }, {
                 where: {
+                    memberId: Number(id)
+                }
+            })
+
+            await HistoryPayment.update({
+                amount: price,
+            }, {
+                where: {
+                    status: 'PENDING',
                     memberId: Number(id)
                 }
             })
