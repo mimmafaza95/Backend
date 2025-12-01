@@ -36,7 +36,8 @@ export const listMember = async (req, res) => {
             vendorMikrotikId = null,
             sortKey = 'createdAt',
             sortOrder = 'DESC',
-            isOdp = null
+            isOdp = null,
+            vendorPackageId = null
         } = req.query
 
         let whereData = {
@@ -102,6 +103,12 @@ export const listMember = async (req, res) => {
                 whereCondition.where['vendorOdpId'] = {
                     [Op.not]: null
                 }
+            }
+        }
+
+        if(vendorPackageId){
+            whereData['vendorPackageId'] = {
+                [Op.in] : vendorPackageId.toString().split(',')
             }
         }
 

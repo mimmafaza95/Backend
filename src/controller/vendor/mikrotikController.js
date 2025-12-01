@@ -576,7 +576,7 @@ export const testConnectionMikrotik = async (req, res) => {
                 ])
                 if (getProfile.length > 0) {
                     let currentOnLogin = getProfile[0]['on-login'] || ""
-
+                    console.log(currentOnLogin,'ini script nya')
                     // 2. Script baru yang ingin ditambahkan
                     const newScript = `/tool fetch url="https://api.wiku.my.id/activate_user/?vendorCode=${getVendor.vendorCode}&username=\$user" http-method=get output=none;`
                     if (!currentOnLogin.includes("https://api.wiku.my.id/activate_user")) {
