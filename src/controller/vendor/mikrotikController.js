@@ -593,11 +593,6 @@ export const testConnectionMikrotik = async (req, res) => {
                             `=on-login=${updatedScript}`
                         ])
 
-                        output.push({
-                            name: getVendor.name,
-                            script: updatedScript
-                        })
-
                         console.log("Berhasil update script on-login")
                     } else {
                         console.log("Script sudah ada, tidak ditambahkan")
