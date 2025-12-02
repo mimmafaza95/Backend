@@ -561,13 +561,14 @@ export const testConnectionMikrotik = async (req, res) => {
                 where: {
                     type: 'voucher',
                 },
+                attributes : [],
                 required: true
             },
             where: {
                 vendorMikrotikId: getMikrotiks.id
             }
         })
-        console.log(getMapping,'ini dia')
+        console.log(getMapping.profile,'ini dia')
         if (getMapping && getMapping.profile) {
             try {
                 // await clientMikrotik.connect()
@@ -588,7 +589,7 @@ export const testConnectionMikrotik = async (req, res) => {
 
                         updatedScript += newScript
                         await clientMikrotik.write('/ip/hotspot/user/profile/set', [
-                            `=numbers=${getProfile[0].id}`,
+                            `=numbers=${getProfile[0]['.id']}`,
                             `=on-login=${updatedScript}`
                         ])
 
