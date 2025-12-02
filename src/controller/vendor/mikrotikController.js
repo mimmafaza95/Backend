@@ -555,7 +555,7 @@ export const testConnectionMikrotik = async (req, res) => {
         await clientMikrotik.connect()
         const identity = await clientMikrotik.write('/system/identity/print');
         const getRouterBoar = await clientMikrotik.write('/system/resource/print')
-        const getMapping = await MappingProfile.findOne({
+        const getMapping = await MappingProfile.findAll({
             include: {
                 model: VendorPackage,
                 where: {
@@ -568,39 +568,42 @@ export const testConnectionMikrotik = async (req, res) => {
                 vendorMikrotikId: getMikrotiks.id
             }
         })
-        console.log(getMapping.profile,'ini dia')
-        if (getMapping && getMapping.profile) {
-            try {
-                // await clientMikrotik.connect()
-                const getProfile = await clientMikrotik.write('/ip/hotspot/user/profile/print', [
-                    `?name=${getMapping.profile}`
-                ])
-                if (getProfile.length > 0) {
-                    let currentOnLogin = getProfile[0]['on-login'] || ""
-                    console.log(currentOnLogin,'ini script nya')
-                    // 2. Script baru yang ingin ditambahkan
-                    const newScript = `/tool fetch url="https://api.wiku.my.id/activate_user/?vendorCode=${getVendor.vendorCode}&username=\$user" http-method=get output=none;`
-                    if (!currentOnLogin.includes("https://api.wiku.my.id/activate_user")) {
-                        let updatedScript = currentOnLogin.trim()
-
-                        if (updatedScript !== "" && !updatedScript.endsWith(";")) {
-                            updatedScript += ";"
+        for (let i = 0; i < getMapping.length; i++) {
+            const element = getMapping[i];
+            if (element && element.profile) {
+                try {
+                    // await clientMikrotik.connect()
+                    const getProfile = await clientMikrotik.write('/ip/hotspot/user/profile/print', [
+                        `?name=${element.profile}`
+                    ])
+                    if (getProfile.length > 0) {
+                        let currentOnLogin = getProfile[0]['on-login'] || ""
+                        console.log(currentOnLogin,'ini script nya')
+                        // 2. Script baru yang ingin ditambahkan
+                        const newScript = `/tool fetch url="https://api.wiku.my.id/activate_user/?vendorCode=${getVendor.vendorCode}&username=\$user" http-method=get output=none;`
+                        if (!currentOnLogin.includes("https://api.wiku.my.id/activate_user")) {
+                            let updatedScript = currentOnLogin.trim()
+    
+                            if (updatedScript !== "" && !updatedScript.endsWith(";")) {
+                                updatedScript += ";"
+                            }
+    
+                            updatedScript += newScript
+                            await clientMikrotik.write('/ip/hotspot/user/profile/set', [
+                                `=numbers=${getProfile[0]['.id']}`,
+                                `=on-login=${updatedScript}`
+                            ])
+    
+                            console.log("Berhasil update script on-login")
+                        } else {
+                            console.log("Script sudah ada, tidak ditambahkan")
                         }
-
-                        updatedScript += newScript
-                        await clientMikrotik.write('/ip/hotspot/user/profile/set', [
-                            `=numbers=${getProfile[0]['.id']}`,
-                            `=on-login=${updatedScript}`
-                        ])
-
-                        console.log("Berhasil update script on-login")
-                    } else {
-                        console.log("Script sudah ada, tidak ditambahkan")
                     }
+                } catch (error) {
+                    console.log(error)
                 }
-            } catch (error) {
-                console.log(error)
             }
+            
         }
 
         await clientMikrotik.close()

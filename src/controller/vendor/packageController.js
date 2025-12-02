@@ -121,8 +121,6 @@ export const createPackage = async (req, res) => {
             })
         }
 
-
-
         const savePackage = await VendorPackage.create({
             name,
             packageType,
