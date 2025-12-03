@@ -2,12 +2,10 @@ import VendorMikrotik from "../../models/VendorMikrotik.js"
 import { cekPackagesVendors, decryptData, generateRandomString, encryptData, encryptSession, generateCodeCustomer } from "../../helper/HelperAll.js"
 import * as Sentry from "@sentry/node";
 import Vendor from "../../models/Vendor.js";
-import VendorBilling from "../../models/VendorBilling.js";
 import { RouterOSAPI } from 'node-routeros';
 import UserPermissions from "../../models/UserPermissions.js";
-import { Op, where } from "sequelize";
+import { Op } from "sequelize";
 import dotenv from "dotenv"
-import fs from "fs"
 import VendorSubscription from "../../models/VendorSubscription.js";
 import Package from "../../models/Package.js";
 import { createUserSecret, deleteUserSecret, getListUserSecret } from "../../helper/userSecret.js";
@@ -359,17 +357,6 @@ export const mikrotikConfigUpdate = async (req, res) => {
             })
         }
 
-        const getPackage = await VendorSubscription.findOne({
-            where: {
-                userId: req.userId,
-            },
-            attributes: ['id'],
-            include: {
-                model: Package,
-                attributes: ['name', 'slug'],
-            }
-        })
-
         let identity = [
             {
                 name: null
@@ -425,13 +412,6 @@ export const mikrotikConfigUpdate = async (req, res) => {
             payload['password'] = encryptData(password)
         }
 
-        // await Vendor.update({
-        //     name: payload.name
-        // }, {
-        //     where: {
-        //         vendorMikrotikId: Number(mikrotikId)
-        //     }
-        // })
 
         await VendorMikrotik.update(payload, {
             where: {

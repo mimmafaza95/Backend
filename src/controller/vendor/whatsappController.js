@@ -292,30 +292,57 @@ export const addDeviceWa = async (req, res) => {
 export const updateDevice = async (req, res) => {
     try {
         const id = req.params.id
-        const { name, deviceType, token } = req.body
+        let { name, deviceType, token } = req.body
         const getWa = await WhatsappModule.findByPk(id)
-        if (deviceType == 'wiku') {
-            const options = {
-                method: "PUT",
-                url: `${process.env.HOST_BACKEND_WHATSAPP}/device_update`,
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: getWa.token
-                },
-                data: {
-                    name,
-                }
+       
+        const checkDevice = await axios.request({
+            method: "GET",
+            url: `${process.env.HOST_BACKEND_WHATSAPP}/device_get`,
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: getWa.token
             }
-            await axios.request(options).then(response => {
-                console.log(response, 'hasil update')
-            })
+        })
+
+        if (deviceType == 'wiku') {
+            if (checkDevice.data?.data) {
+                const options = {
+                    method: "PUT",
+                    url: `${process.env.HOST_BACKEND_WHATSAPP}/device_update`,
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: getWa.token
+                    },
+                    data: {
+                        name,
+                    }
+                }
+                await axios.request(options).then(response => {
+                    console.log(response, 'hasil update')
+                })
+            } else {
+                token = generateRandomString(20)
+                const options = {
+                    method: "POST",
+                    url: `${process.env.HOST_BACKEND_WHATSAPP}/device_create`,
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    data: {
+                        name,
+                        number : getWa.number,
+                        token: token
+                    }
+                }
+                await axios.request(options)
+            }
         }
 
         await WhatsappModule.update({
             name: name,
             userId: req.userId,
             token,
-            status : deviceType == 'fonnte' ? 1 : 0,
+            status: deviceType == 'fonnte' ? 1 : 0,
             deviceType
         }, {
             where: {
@@ -354,7 +381,7 @@ export const deleteDevice = async (req, res) => {
         const waId = req.params.id
 
         const getWa = await WhatsappModule.findByPk(waId)
-        
+
         if (getWa.deviceType == 'wiku') {
             const options = {
                 method: "DELETE",

@@ -1,13 +1,14 @@
 import { Op } from "sequelize"
 import VendorPackage from "../../models/VendorPackage.js"
 import * as Sentry from "@sentry/node";
-import { convertTimeString } from "../../helper/HelperAll.js";
 import Member from "../../models/Member.js";
 import Vendor from "../../models/Vendor.js";
 import MappingProfile from "../../models/MappingProfile.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import AccountList from "../../models/AccountList.js";
+import { RouterOSAPI } from 'node-routeros';
+import { decryptData } from "../../helper/HelperAll.js";
 
 export const getPackageList = async (req, res) => {
     try {
@@ -166,6 +167,7 @@ export const createPackage = async (req, res) => {
 }
 
 export const updatePackage = async (req, res) => {
+    let isRess = false
     try {
         // return res.json(req.body)
         const { name, packageType, price, type, mappingProfile } = req.body
@@ -191,6 +193,98 @@ export const updatePackage = async (req, res) => {
                 success: false,
                 message: "Nama paket sudah terdaftar sebelumnya."
             })
+        }
+
+        await VendorPackage.update({
+            name,
+            packageType,
+            price,
+            type
+        }, {
+            where: {
+                id: req.params.id
+            }
+        })
+
+        await MappingProfile.destroy({
+            where: {
+                vendorPackageId: req.params.id
+            }
+        })
+
+        res.status(201).json({
+            success: true,
+            message: "Paket berhasil di ubah"
+        })
+        isRess = true
+
+        if (packageType != 'static') {
+            await MappingProfile.bulkCreate(mappingProfile.map(item => {
+                return {
+                    vendorPackageId: req.params.id,
+                    profile: item.profile,
+                    profileId: item.profileId,
+                    vendorMikrotikId: item.vendorMikrotikId
+                }
+            }).filter(val => val.profile != ""))
+
+            for (let i = 0; i < mappingProfile.length; i++) {
+                const element = mappingProfile[i];
+                console.log(element, 'ini element')
+                const getMikrotik = await VendorMikrotik.findOne({
+                    where: {
+                        id: element.vendorMikrotikId
+                    }
+                })
+
+                if (element.profile) {
+                    const clientMikrotik = new RouterOSAPI({
+                        host: decryptData(getMikrotik.host),
+                        port: decryptData(getMikrotik.port),
+                        user: decryptData(getMikrotik.username),
+                        password: decryptData(getMikrotik.password),
+                        logging: true
+                    });
+
+                    const getAllMember = await Member.findAll({
+                        where: {
+                            vendorPackageId: req.params.id
+                        },
+                        include: {
+                            model: Vendor,
+                            required: true,
+                            where: {
+                                vendorMikrotikId: getMikrotik.id
+                            }
+                        }
+                    })
+
+                    await clientMikrotik.connect()
+                    for (let k = 0; k < getAllMember.length; k++) {
+                        const item = getAllMember[k];
+                        try {
+                            if (item.profile != element.profile) {
+                                if (item.memberType == 'hotspot') {
+                                    await clientMikrotik.write('/ip/hotspot/user/set', [
+                                        `=numbers=${item.hotspotId}`,
+                                        `=profile=${element.profile}`
+                                    ])
+                                }
+                                if (item.memberType == 'ppoe') {
+                                    await clientMikrotik.write('/ppp/secret/set', [
+                                        `=numbers=${item.hotspotId}`,
+                                        `=profile=${element.profile}`
+                                    ])
+                                }
+                                console.log('ini dia masuk update ', element.profile)
+                            }
+                        } catch (error) {
+                            console.log(error)
+                        }
+                    }
+                    await clientMikrotik.close()
+                }
+            }
         }
 
         if (getPackage) {
@@ -221,9 +315,9 @@ export const updatePackage = async (req, res) => {
                             }
                         })
                         await AccountList.update({
-                            profile : findProfile.profile
-                        },{
-                            where : {
+                            profile: findProfile.profile
+                        }, {
+                            where: {
                                 memberId: element.id
                             }
                         })
@@ -237,9 +331,9 @@ export const updatePackage = async (req, res) => {
                         })
 
                         await AccountList.update({
-                            profile : findProfile?.profile
-                        },{
-                            where : {
+                            profile: findProfile?.profile
+                        }, {
+                            where: {
                                 memberId: element.id
                             }
                         })
@@ -247,59 +341,27 @@ export const updatePackage = async (req, res) => {
                 }
             }
         }
-
-
-        await VendorPackage.update({
-            name,
-            packageType,
-            price,
-            type
-        }, {
-            where: {
-                id: req.params.id
-            }
-        })
-
-        await MappingProfile.destroy({
-            where: {
-                vendorPackageId: req.params.id
-            }
-        })
-
-        if (packageType != 'static') {
-            await MappingProfile.bulkCreate(mappingProfile.map(item => {
-                return {
-                    vendorPackageId: req.params.id,
-                    profile: item.profile,
-                    profileId: item.profileId,
-                    vendorMikrotikId: item.vendorMikrotikId
-                }
-            }).filter(val => val.profile != ""))
-        }
-
-        return res.status(201).json({
-            success: true,
-            message: "Paket berhasil di ubah"
-        })
     } catch (error) {
         console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        if (error['name'] === 'SequelizeValidationError') {
-            return res.status(400).json({
-                success: false,
-                message: error['name'],
-                error: error.errors.map(item => {
-                    return {
-                        message: item.message,
-                        path: item.path
-                    }
+        if (!isRess) {
+            Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+            if (error['name'] === 'SequelizeValidationError') {
+                return res.status(400).json({
+                    success: false,
+                    message: error['name'],
+                    error: error.errors.map(item => {
+                        return {
+                            message: item.message,
+                            path: item.path
+                        }
+                    })
                 })
-            })
-        } else {
-            return res.status(400).json({
-                success: false,
-                message: error.toString(),
-            })
+            } else {
+                return res.status(400).json({
+                    success: false,
+                    message: error.toString(),
+                })
+            }
         }
     }
 }
