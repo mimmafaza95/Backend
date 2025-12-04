@@ -932,33 +932,16 @@ export const approvePayment = async (req, res) => {
                 });
 
                 try {
-                    if (getMember.memberType === 'hotspot') {
-                        await clientMikrotik.connect()
-                        const getUser = await clientMikrotik.write('/ip/hotspot/user/print', [
-                            `=name=${getMember.username}`,
-                        ]);
-                        if (getUser.length > 0) {
-                            await clientMikrotik.write('/ip/hotspot/user/set', [
-                                `=numbers=${getUser[0]['.id']}`,
-                                `=mac-address=00:00:00:00:00:00`,
-                            ]);
-                        }
-                        await clientMikrotik.close()
-                    }
-
-                    if (getMember.memberType === 'ppoe') {
-                        await clientMikrotik.connect()
-                        const getUser = await clientMikrotik.write('/ppp/secret/print', [
-                            `=name=${getMember.username}`,
-                        ]);
-                        if (getUser.length > 0) {
-                            await clientMikrotik.write('/ppp/secret/set', [
-                                `=numbers=${getUser[0]['.id']}`,
-                                `=profile=${getMember.profile}`,
-                            ]);
-                        }
-                        await clientMikrotik.close()
-                    }
+                    await clientMikrotik.connect()
+                    await isolateCustomer({
+                        clientMikrotik: clientMikrotik,
+                        getMember: getMember,
+                        connectionType: getMember?.['memberType'],
+                        redirectUrl: '203.194.112.96',
+                        isolir: false,
+                        isDisabled: false
+                    });
+                    await clientMikrotik.close()
                 } catch (error) {
                     console.log(error)
                 }

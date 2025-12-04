@@ -1,7 +1,7 @@
 import HistoryPayment from "../models/HistoryPayment.js";
 import { Op } from "sequelize";
 import { RouterOSAPI } from "node-routeros";
-import { createJournalData, decryptData, decryptSession, encryptData, formatUptime, generateRandomString } from "../helper/HelperAll.js";
+import { createJournalData, decryptData, decryptSession, encryptData, formatUptime, generateRandomString, isolateCustomer } from "../helper/HelperAll.js";
 import { transporter } from "../config/Mailer.js";
 import { setExpiresDatePlif, parseTypePaymentStatus, sendNotification, parsePaymentId } from "../helper/HelperAll.js";
 import dotenv from "dotenv";
@@ -1330,24 +1330,16 @@ async function changeMemberActive(member) {
                     logging: true
                 });
 
-                if (member.memberType === 'hotspot') {
-                    await clientMikrotik.connect()
-                    await clientMikrotik.write('/ip/hotspot/user/set', [
-                        `=numbers=${member.hotspotId}`,
-                        `=mac-address=00:00:00:00:00:00`,
-                    ]);
-                    await clientMikrotik.close()
-                }
-
-                if (member.memberType === 'ppoe') {
-                    await clientMikrotik.connect()
-                    await clientMikrotik.write('/ppp/secret/set', [
-                        `=numbers=${member.hotspotId}`,
-                        `=profile=${member.profile}`,
-                    ]);
-                    await clientMikrotik.close()
-                }
-
+                await clientMikrotik.connect()
+                await isolateCustomer({
+                    clientMikrotik: clientMikrotik,
+                    getMember: member,
+                    connectionType: member?.['memberType'],
+                    redirectUrl: '203.194.112.96',
+                    isolir: false,
+                    isDisabled: false
+                });
+                await clientMikrotik.close()
                 await Member.update({
                     isolir: false
                 }, {
