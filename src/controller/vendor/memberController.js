@@ -37,7 +37,8 @@ export const listMember = async (req, res) => {
             sortKey = 'createdAt',
             sortOrder = 'DESC',
             isOdp = null,
-            vendorPackageId = null
+            vendorPackageId = null,
+            vendorRegionId = null
         } = req.query
 
         let whereData = {
@@ -106,12 +107,16 @@ export const listMember = async (req, res) => {
             }
         }
 
-        if(vendorPackageId){
+        if (vendorPackageId) {
             whereData['vendorPackageId'] = {
-                [Op.in] : vendorPackageId.toString().split(',')
+                [Op.in]: vendorPackageId.toString().split(',')
             }
         }
-
+        if (vendorRegionId) {
+            whereData['vendorRegionId'] = {
+                [Op.in]: vendorRegionId.toString().split(',')
+            }
+        }
         if (page != null) {
             whereCondition['limit'] = Number(pageSize)
             whereCondition['offset'] = (Number(page) - 1) * Number(pageSize)
