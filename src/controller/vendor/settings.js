@@ -562,20 +562,27 @@ export const getBufferLogo = async (req, res) => {
         })
 
         const defaultImageUrl = vendor.vendorLogo ?? `${process.env.HOST_FRONTEND}/img/wiku.png`;
-        
-        const response = await fetch(defaultImageUrl);
-        if (!response.ok) {
-            throw new Error('Failed to fetch default image');
-        }
-        const arrayBuffer = await response.arrayBuffer();
-        const buffer = Buffer.from(arrayBuffer);
+        if (vendor.vendorLogo) {
+            const response = await fetch(defaultImageUrl);
+            if (!response.ok) {
+                throw new Error('Failed to fetch default image');
+            }
+            const arrayBuffer = await response.arrayBuffer();
+            const buffer = Buffer.from(arrayBuffer);
 
-        const base64Image = buffer.toString('base64');
-        const dataUrl = `data:image/png;base64,${base64Image}`;
-        return res.json({
-            success: true,
-            data: dataUrl
-        })
+            const base64Image = buffer.toString('base64');
+            const dataUrl = `data:image/png;base64,${base64Image}`;
+            return res.json({
+                success: true,
+                data: dataUrl
+            })
+        } else {
+            return res.json({
+                success: true,
+                data: null
+            })
+        }
+
     } catch (error) {
         return res.json({
             success: false,
@@ -590,19 +597,19 @@ export const updatePermissionVendor = async (req, res) => {
         const getListPermission = await UserPermissions.findAll({
             include: {
                 model: Users,
-                where : {
-                    role : 'vendor',
-                    userId : null
+                where: {
+                    role: 'vendor',
+                    userId: null
                 }
             }
         })
 
         await UserPermissions.update({
-            name : listPermission.toString()
-        },{
-            where : {
-                id : {
-                    [Op.in] : getListPermission.map(item => item.id)
+            name: listPermission.toString()
+        }, {
+            where: {
+                id: {
+                    [Op.in]: getListPermission.map(item => item.id)
                 }
             }
         })
@@ -622,11 +629,11 @@ export const updatePermissionVendor = async (req, res) => {
 }
 
 
-export const deleteAccount = async(req, res) => {
+export const deleteAccount = async (req, res) => {
     try {
         await Users.destroy({
-            where : {
-                id : req.userId
+            where: {
+                id: req.userId
             }
         })
 
@@ -705,7 +712,7 @@ const listPermission = [
     "vendor_voucher_delete",
     "voucher_transaction",
     "approve_payment_voucher",
- 
+
     "voucher_reseller_index",
     "voucher_reseller_create",
     "voucher_reseller_update",
@@ -740,6 +747,6 @@ const listPermission = [
     "vendor_journal_update",
     "vendor_journal_delete",
 
-    
+
     "vendor_finance_index"
 ]
