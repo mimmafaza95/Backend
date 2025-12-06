@@ -250,43 +250,43 @@ async function verifyUser(server, msg, rinfo) {
 
                 if (cekMember.member && cekMember.member?.['memberType'] == 'ppoe') {
                     let profiles = cekMember.member.isolir ? "SUSPEND" : cekMember.profile.toString()
-                    // const vendorId = Buffer.alloc(4);      // 4 byte vendor ID
-                    // vendorId.writeUInt32BE(14988);         // 14988 = Mikrotik
-                    // console.log('masuk ke member ppoe')
-                    // const groupValue = Buffer.from(profiles, "utf8");
-                    // const vendorType = Buffer.from([3]);   // 1 = Mikrotik-Group
-                    // const vendorLen = Buffer.from([groupValue.length + 2]); // type(1)+len(1)+value
-                    // const mikrotikGroupVsa = Buffer.concat([vendorId, vendorType, vendorLen, groupValue]);
-
-                    const vendorId = Buffer.alloc(4);
-                    vendorId.writeUInt32BE(14988);  // MikroTik vendor ID
-
-                    // Tentukan Mikrotik-Group (Vendor-Type = 3)
-                    const vendorType = Buffer.from([3]);
-
-                    // Value = nama profile, misal "SUSPEND" atau "UNLIMITED"
+                    const vendorId = Buffer.alloc(4);      // 4 byte vendor ID
+                    vendorId.writeUInt32BE(14988);         // 14988 = Mikrotik
+                    console.log('masuk ke member ppoe')
                     const groupValue = Buffer.from(profiles, "utf8");
+                    const vendorType = Buffer.from([3]);   // 1 = Mikrotik-Group
+                    const vendorLen = Buffer.from([groupValue.length + 2]); // type(1)+len(1)+value
+                    const mikrotikGroupVsa = Buffer.concat([vendorId, vendorType, vendorLen, groupValue]);
 
-                    // Vendor-Length = value length + 2 (type + length)
-                    const vendorLength = Buffer.from([groupValue.length + 2]);
+                    // const vendorId = Buffer.alloc(4);
+                    // vendorId.writeUInt32BE(14988);  // MikroTik vendor ID
 
-                    // Payload VSA
-                    const vendorPayload = Buffer.concat([vendorId, vendorType, vendorLength, groupValue]);
+                    // // Tentukan Mikrotik-Group (Vendor-Type = 3)
+                    // const vendorType = Buffer.from([3]);
 
-                    // Sekarang buat ATTRIBUTE TYPE=26 RADIUS
-                    const radiusVSALength = Buffer.from([vendorPayload.length + 2]);  // +2 untuk type+length
+                    // // Value = nama profile, misal "SUSPEND" atau "UNLIMITED"
+                    // const groupValue = Buffer.from(profiles, "utf8");
 
-                    const radiusVSA = Buffer.concat([
-                        Buffer.from([26]),          // RADIUS Type 26 (Vendor-Specific)
-                        radiusVSALength,            // Total Length
-                        vendorPayload               // Isi VSA
-                    ]);
+                    // // Vendor-Length = value length + 2 (type + length)
+                    // const vendorLength = Buffer.from([groupValue.length + 2]);
+
+                    // // Payload VSA
+                    // const vendorPayload = Buffer.concat([vendorId, vendorType, vendorLength, groupValue]);
+
+                    // // Sekarang buat ATTRIBUTE TYPE=26 RADIUS
+                    // const radiusVSALength = Buffer.from([vendorPayload.length + 2]);  // +2 untuk type+length
+
+                    // const radiusVSA = Buffer.concat([
+                    //     Buffer.from([26]),          // RADIUS Type 26 (Vendor-Specific)
+                    //     radiusVSALength,            // Total Length
+                    //     vendorPayload               // Isi VSA
+                    // ]);
 
                     parameters['attributes'] = [
                         ["User-Name", username],
                         ["Service-Type", "Framed-User"],
                         ["Framed-Protocol", "PPP"],
-                        ["Vendor-Specific", radiusVSA],
+                        ["Vendor-Specific", mikrotikGroupVsa],
                     ];
                 } else {
                     parameters['attributes'] = [
