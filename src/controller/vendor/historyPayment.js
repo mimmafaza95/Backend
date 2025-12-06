@@ -9,7 +9,6 @@ import { createJournalData, decryptData, generateInvoiceIDCustomer } from "../..
 import { RouterOSAPI } from 'node-routeros';
 import RekeningVendor from "../../models/RekeningVendor.js"
 import WhatsappModule from "../../models/WhatsappModule.js"
-import axios from "axios"
 import LogActivity from "../../models/LogActivity.js"
 import Vendor from "../../models/Vendor.js"
 import JournalVoucher from "../../models/JournalVoucher.js"
@@ -711,31 +710,18 @@ export const updateInvoice = async (req, res) => {
             }
         })
 
-        if (journal) {
-            await JournalVoucher.update({
-                totalDebit: amount,
-                totalCredit: amount
-            }, {
-                where: {
-                    id: journal.id
+        let accountNo = '101'
+        let getCOa = journal.journal_voucher_details.find(val => val.amountType == 'DEBIT')
+        if(getCOa){
+            const getCoaAccount = await ChartOfAccount.findOne({
+                where : {
+                    id : getCOa.chartOfAccountId
                 }
             })
-            for (let i = 0; i < journal.journal_voucher_details.length; i++) {
-                let dataEdit = {
-                    debit: amount
-                }
-                if (journal.journal_voucher_details[i].amountType == 'CREDIT') {
-                    dataEdit = {
-                        credit: amount
-                    }
-                }
-                await JournalVoucherDetail.update(dataEdit, {
-                    where: {
-                        id: journal.journal_voucher_details[i].id
-                    }
-                })
-            }
+            accountNo = getCoaAccount.accountNo
         }
+
+        await createJournalData(getLastPayment, getLastPayment.vendorId, 'CSB', accountNo, '301', 'in')
 
         await HistoryPayment.update(dataUpdate, {
             where: {

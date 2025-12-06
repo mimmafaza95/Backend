@@ -450,78 +450,39 @@ export const resetJournal = async (req, res) => {
     }
 }
 
-
-export const updateScript = async (req, res) => {
+export const updateJournal = async(req, res) => {
     try {
-        const getAllVendor = await Vendor.findAll({
-            attributes: ['id', 'name', 'vendorCode', 'companyInformationId'],
-            include: {
-                model: VendorMikrotik,
-            }
+        const getJourl = await JournalVoucher.findAll({
+            include : {
+                model : HistoryPayment,
+                attributes : ['id','invoiceId'],
+                required: true
+            },
+            attributes : ['id','invoiceId'],
+            where : {
+                transactionType : {
+                    [Op.not] : 'JV'
+                },
+            },
+
         })
-
-        let output = []
-        for (let i = 0; i < getAllVendor.length; i++) {
-            const element = getAllVendor[i];
-            if (element.vendor_mikrotik) {
-                const getMapping = await MappingProfile.findOne({
-                    include: {
-                        model: VendorPackage,
-                        where: {
-                            type: 'voucher',
-                        },
-                        required: true
-                    },
-                    where: {
-                        vendorMikrotikId: element.vendor_mikrotik.id
-                    }
-                })
-                if (getMapping && getMapping.profile) {
-                    const clientMikrotik = new RouterOSAPI(paramsLogins(element.vendor_mikrotik));
-                    try {
-                        await clientMikrotik.connect()
-                        const getProfile = await clientMikrotik.write('/ip/hotspot/user/profile/print', [
-                            `?name=${getMapping.profile}`
-                        ])
-                        if (getProfile.length > 0) {
-                            let currentOnLogin = getProfile[0]['on-login'] || ""
-
-                            // 2. Script baru yang ingin ditambahkan
-                            const newScript = `/tool fetch url="https://api.wiku.my.id/activate_user/?vendorCode=${element.vendorCode}&username=\$user" http-method=get output=none;`
-                            if (!currentOnLogin.includes("https://api.wiku.my.id/activate_user")) {
-                                let updatedScript = currentOnLogin.trim()
-
-                                if (updatedScript !== "" && !updatedScript.endsWith(";")) {
-                                    updatedScript += ";"
-                                }
-
-                                updatedScript += newScript
-                                await clientMikrotik.write('/ip/hotspot/user/profile/set', [
-                                    `=numbers=${getProfile[0].id}`,
-                                    `=on-login=${updatedScript}`
-                                ])
-                                output.push({
-                                    name : element.name,
-                                    script : updatedScript
-                                })
-
-                                console.log("Berhasil update script on-login")
-                            } else {
-                                console.log("Script sudah ada, tidak ditambahkan")
-                            }
-                        }
-                    } catch (error) {
-                        console.log(error)
-                    } finally {
-                        await clientMikrotik.close()
-                    }
-                    // output.push(getMapping)
+        for (let i = 0; i < getJourl.length; i++) {
+            const element = getJourl[i];
+            await JournalVoucher.update({
+                invoiceId : element.history_payment.invoiceId
+            },{
+                where : {
+                    id : element.id
                 }
-            }
+            })
         }
-
-        return res.json(output)
+        
+        return res.json({
+            success: true
+        })
     } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
         return res.json({
             success: false,
             message: error.toString()

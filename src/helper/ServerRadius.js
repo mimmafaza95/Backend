@@ -158,7 +158,6 @@ async function addAccounting(server, msg, rinfo) {
 async function verifyUser(server, msg, rinfo) {
     try {
         var username, password, packet;
-        console.log(rinfo, 'ini masuk radius')
         const getRadius = await VendorRadius.findOne({
             where: {
                 mikrotikIp: rinfo.address
@@ -172,7 +171,8 @@ async function verifyUser(server, msg, rinfo) {
             },
             raw: true,
             nest: true
-        })
+        });
+        
         if (getRadius) {
             packet = radius.decode({
                 packet: msg,
@@ -217,8 +217,8 @@ async function verifyUser(server, msg, rinfo) {
 
             if (cekMember) {
                 if (packet.attributes?.['CHAP-Challenge'] && packet.attributes['CHAP-Password']) {
-                    const valid = verifyChap(cekMember.password , packet.attributes['CHAP-Password'] , packet.attributes?.['CHAP-Challenge'])
-                    console.log(valid,'ini valid')
+                    const valid = verifyChap(cekMember.password, packet.attributes['CHAP-Password'], packet.attributes?.['CHAP-Challenge'])
+                    console.log(valid, 'ini valid')
                 }
 
                 password = cekMember.password
@@ -232,7 +232,7 @@ async function verifyUser(server, msg, rinfo) {
                         .update(Buffer.concat([ids, userPassword, chapChallenge]))
                         .digest();
                     console.log(receivedHash.equals(calculatedHash.slice(1)), 'apakah ini benar')
-                     
+
                     if (receivedHash.equals(calculatedHash.slice(1))) {
                         password = cekMember.password
                         if (cekMember.voucher_generator) {
@@ -250,19 +250,43 @@ async function verifyUser(server, msg, rinfo) {
 
                 if (cekMember.member && cekMember.member?.['memberType'] == 'ppoe') {
                     let profiles = cekMember.member.isolir ? "SUSPEND" : cekMember.profile.toString()
-                    const vendorId = Buffer.alloc(4);      // 4 byte vendor ID
-                    vendorId.writeUInt32BE(14988);         // 14988 = Mikrotik
-                    console.log('masuk ke member ppoe')
+                    // const vendorId = Buffer.alloc(4);      // 4 byte vendor ID
+                    // vendorId.writeUInt32BE(14988);         // 14988 = Mikrotik
+                    // console.log('masuk ke member ppoe')
+                    // const groupValue = Buffer.from(profiles, "utf8");
+                    // const vendorType = Buffer.from([3]);   // 1 = Mikrotik-Group
+                    // const vendorLen = Buffer.from([groupValue.length + 2]); // type(1)+len(1)+value
+                    // const mikrotikGroupVsa = Buffer.concat([vendorId, vendorType, vendorLen, groupValue]);
+
+                    const vendorId = Buffer.alloc(4);
+                    vendorId.writeUInt32BE(14988);  // MikroTik vendor ID
+
+                    // Tentukan Mikrotik-Group (Vendor-Type = 3)
+                    const vendorType = Buffer.from([3]);
+
+                    // Value = nama profile, misal "SUSPEND" atau "UNLIMITED"
                     const groupValue = Buffer.from(profiles, "utf8");
-                    const vendorType = Buffer.from([3]);   // 1 = Mikrotik-Group
-                    const vendorLen = Buffer.from([groupValue.length + 2]); // type(1)+len(1)+value
-                    const mikrotikGroupVsa = Buffer.concat([vendorId, vendorType, vendorLen, groupValue]);
+
+                    // Vendor-Length = value length + 2 (type + length)
+                    const vendorLength = Buffer.from([groupValue.length + 2]);
+
+                    // Payload VSA
+                    const vendorPayload = Buffer.concat([vendorId, vendorType, vendorLength, groupValue]);
+
+                    // Sekarang buat ATTRIBUTE TYPE=26 RADIUS
+                    const radiusVSALength = Buffer.from([vendorPayload.length + 2]);  // +2 untuk type+length
+
+                    const radiusVSA = Buffer.concat([
+                        Buffer.from([26]),          // RADIUS Type 26 (Vendor-Specific)
+                        radiusVSALength,            // Total Length
+                        vendorPayload               // Isi VSA
+                    ]);
 
                     parameters['attributes'] = [
                         ["User-Name", username],
                         ["Service-Type", "Framed-User"],
                         ["Framed-Protocol", "PPP"],
-                        ["Vendor-Specific", mikrotikGroupVsa],
+                        ["Vendor-Specific", radiusVSA],
                     ];
                 } else {
                     parameters['attributes'] = [
@@ -315,7 +339,7 @@ async function verifyUser(server, msg, rinfo) {
 
 function verifyChap(userPassword, chapPassword, chapChallenge) {
     if (!chapPassword || chapPassword.length !== 17) {
-        console.log("CHAP-Password length invalid:", chapPassword?.length , chapPassword);
+        console.log("CHAP-Password length invalid:", chapPassword?.length, chapPassword);
         return false;
     }
 

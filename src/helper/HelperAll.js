@@ -553,36 +553,82 @@ export const createJournalData = async (getHistoryPayment, vendorId, transType, 
     if (getHistoryPayment?.['description']) {
       parseType['description'] = getHistoryPayment?.['description'] ?? null
     }
-
-    const createJournal = await JournalVoucher.create({
-      number: `${transType}-${generateJournalNumber()}`,
-      transactionType: transType,
-      transactionTypeName: parseType?.['transactionTypeName'] ?? null,
-      referenceTable: 'history_payment',
-      usedFor,
-      referenceId: getHistoryPayment.id,
-      transDate: DateTime.now().setZone(getVEndor.timeZone).toFormat('yyyy-MM-dd'),
-      totalDebit: getHistoryPayment.amount,
-      totalCredit: getHistoryPayment.amount,
-      description: parseType?.['description'] ?? null,
-      vendorId: vendorId
+    const getJournal = await JournalVoucher.findOne({
+      where: {
+        referenceId: getHistoryPayment.id
+      }
     })
+    if (getJournal) {
+      await JournalVoucher.update({
+        transactionType: transType,
+        transactionTypeName: parseType?.['transactionTypeName'] ?? null,
+        referenceTable: 'history_payment',
+        usedFor,
+        referenceId: getHistoryPayment.id,
+        transDate: DateTime.now().setZone(getVEndor.timeZone).toFormat('yyyy-MM-dd'),
+        totalDebit: getHistoryPayment.amount,
+        totalCredit: getHistoryPayment.amount,
+        description: parseType?.['description'] ?? null,
+        vendorId: vendorId
+      }, {
+        where: {
+          id: getJournal.id
+        }
+      })
 
-    let bulkSaveDetail = [
-      {
-        journalVoucherId: createJournal.id,
-        chartOfAccountId: coaBalance.id,
-        amountType: 'DEBIT',
-        debit: getHistoryPayment.amount,
-      },
-      {
-        journalVoucherId: createJournal.id,
-        chartOfAccountId: coaPiutang.id,
-        amountType: 'CREDIT',
-        credit: getHistoryPayment.amount,
-      },
-    ]
-    await JournalVoucherDetail.bulkCreate(bulkSaveDetail)
+      await JournalVoucherDetail.destroy({
+        where: {
+          journalVoucherId: getJournal.id
+        }
+      })
+      
+      let bulkSaveDetail = [
+        {
+          journalVoucherId: getJournal.id,
+          chartOfAccountId: coaBalance.id,
+          amountType: 'DEBIT',
+          debit: getHistoryPayment.amount,
+        },
+        {
+          journalVoucherId: getJournal.id,
+          chartOfAccountId: coaPiutang.id,
+          amountType: 'CREDIT',
+          credit: getHistoryPayment.amount,
+        },
+      ]
+
+      await JournalVoucherDetail.bulkCreate(bulkSaveDetail)
+    } else {
+      const createJournal = await JournalVoucher.create({
+        number: `${transType}-${generateJournalNumber()}`,
+        transactionType: transType,
+        transactionTypeName: parseType?.['transactionTypeName'] ?? null,
+        referenceTable: 'history_payment',
+        usedFor,
+        referenceId: getHistoryPayment.id,
+        transDate: DateTime.now().setZone(getVEndor.timeZone).toFormat('yyyy-MM-dd'),
+        totalDebit: getHistoryPayment.amount,
+        totalCredit: getHistoryPayment.amount,
+        description: parseType?.['description'] ?? null,
+        vendorId: vendorId
+      })
+
+      let bulkSaveDetail = [
+        {
+          journalVoucherId: createJournal.id,
+          chartOfAccountId: coaBalance.id,
+          amountType: 'DEBIT',
+          debit: getHistoryPayment.amount,
+        },
+        {
+          journalVoucherId: createJournal.id,
+          chartOfAccountId: coaPiutang.id,
+          amountType: 'CREDIT',
+          credit: getHistoryPayment.amount,
+        },
+      ]
+      await JournalVoucherDetail.bulkCreate(bulkSaveDetail)
+    }
   }
 
   return {
@@ -728,7 +774,7 @@ export const isolateCustomer = async (req) => {
         if (isDisabled) {
           uriMikrotik = '/ip/hotspot/user/disable'
         }
-        
+
         await clientMikrotik.write(uriMikrotik, [
           `=numbers=${getUserHotspot.length > 0 ? getUserHotspot[0]['.id'] : getMember.hotspotId}`
         ]);
@@ -761,7 +807,7 @@ export const isolateCustomer = async (req) => {
         } else {
           dataUpdates.push(`=profile=${getMember.profile}`)
         }
-        console.log(dataUpdates,'ini data update')
+        console.log(dataUpdates, 'ini data update')
         await clientMikrotik.write('/ppp/secret/set', dataUpdates);
 
         let usriMikrotik = '/ppp/secret/enable'

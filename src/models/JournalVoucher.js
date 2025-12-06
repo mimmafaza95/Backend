@@ -42,6 +42,9 @@ const JournalVoucher = db.define('journal_voucher', {
       }
     }
   },
+  invoiceId : {
+    type: DataTypes.STRING
+  },
 }, {
   freezeTableName: true
 })

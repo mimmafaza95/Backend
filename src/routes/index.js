@@ -16,10 +16,10 @@ import {
      readNotification,
      readALlNotification
 } from "../controller/authentication.js";
-import { getPaymentMethodList, getListVendor, getVoucherList, checkoutVoucher } from "../controller/index.js";
+import { getPaymentMethodList, getListVendor, getVoucherList, checkoutVoucher , updateJournal } from "../controller/index.js";
 import * as Payments from "../controller/paymentController.js";
 import ScheduleRoute from "./schedule.js";
-import { getListPackages, getCheckoutStatus, updateScript } from "../controller/index.js";
+import { getListPackages, getCheckoutStatus } from "../controller/index.js";
 import { paymentBilling, getListPaymentChannel } from "../controller/member/billingController.js";
 import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
@@ -51,8 +51,7 @@ router.use('/reseller', RoleReseller, ResellerRoute)
 // VENDOR
 router.use('/vendor', verifyToken, RoleVendor, routeVendor);
 router.post('/update_image_profile', verifyToken, updateImageProfile);
-// router.put('/vendor/mikrotik/set_active/:id', verifyToken, chageActive);
-
+router.get('/update_journal', updateJournal)
 
 // OTHER
 router.post('/payment/receive_notif', Payments.receiveNotif);

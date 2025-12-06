@@ -109,6 +109,7 @@ export const getJournal = async (req, res) => {
                 },
                 [Op.or]: {
                     number: { [Op.like]: `%${search}%` },
+                    invoiceId: { [Op.like]: `%${search}%` },
                     description: { [Op.like]: `%${search}%` },
                 }
             };
