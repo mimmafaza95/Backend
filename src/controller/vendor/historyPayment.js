@@ -692,6 +692,7 @@ export const updateInvoice = async (req, res) => {
         if (status == 'SUCCESS') {
             dataUpdate['adminFee'] = 0
         } else {
+            dataUpdate['adminFee'] = 3000
             await JournalVoucher.destroy({
                 where: {
                     referenceId: paymentId,
@@ -710,18 +711,22 @@ export const updateInvoice = async (req, res) => {
             }
         })
 
-        let accountNo = '101'
-        let getCOa = journal.journal_voucher_details.find(val => val.amountType == 'DEBIT')
-        if(getCOa){
-            const getCoaAccount = await ChartOfAccount.findOne({
-                where : {
-                    id : getCOa.chartOfAccountId
+        if(status == 'SUCCESS'){
+            let accountNo = '101'
+            if(journal){
+                let getCOa = journal?.journal_voucher_details.find(val => val.amountType == 'DEBIT') ?? null
+                if(getCOa){
+                    const getCoaAccount = await ChartOfAccount.findOne({
+                        where : {
+                            id : getCOa.chartOfAccountId
+                        }
+                    })
+                    accountNo = getCoaAccount.accountNo
                 }
-            })
-            accountNo = getCoaAccount.accountNo
+                await createJournalData(getLastPayment, getLastPayment.vendorId, 'CSB', accountNo, '301', 'in')
+            }
         }
-
-        await createJournalData(getLastPayment, getLastPayment.vendorId, 'CSB', accountNo, '301', 'in')
+        
 
         await HistoryPayment.update(dataUpdate, {
             where: {
