@@ -238,6 +238,7 @@ router.get('/genieacs/get_config',AcsController.getConfig);
 router.post('/genieacs/save_config',AcsController.saveConfig);
 router.get('/genieacs/device_reboot/:id',AcsController.rebootDevices);
 router.get('/genieacs/member_avalable_list',AcsController.getMemberAvalilable)
+
 // Report
 router.post('/report/profit_loss',Reports.getProfitLoss)
 router.post('/report/cash_flow',Reports.getCashFlow)

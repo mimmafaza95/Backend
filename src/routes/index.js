@@ -16,7 +16,7 @@ import {
      readNotification,
      readALlNotification
 } from "../controller/authentication.js";
-import { getPaymentMethodList, getListVendor, getVoucherList, checkoutVoucher , updateJournal } from "../controller/index.js";
+import { getPaymentMethodList, getListVendor, getVoucherList, checkoutVoucher , updateSubs } from "../controller/index.js";
 import * as Payments from "../controller/paymentController.js";
 import ScheduleRoute from "./schedule.js";
 import { getListPackages, getCheckoutStatus } from "../controller/index.js";
@@ -24,9 +24,6 @@ import { paymentBilling, getListPaymentChannel } from "../controller/member/bill
 import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
 const router = express.Router();
-import VendorPackage from "../models/VendorPackage.js";
-import Vendor from "../models/Vendor.js";
-import MappingProfile from "../models/MappingProfile.js";
 
 router.get('/', (req, res) => {
      res.sendStatus(403);
@@ -51,7 +48,7 @@ router.use('/reseller', RoleReseller, ResellerRoute)
 // VENDOR
 router.use('/vendor', verifyToken, RoleVendor, routeVendor);
 router.post('/update_image_profile', verifyToken, updateImageProfile);
-router.get('/update_journal', updateJournal)
+router.get('/update_subs', updateSubs)
 
 // OTHER
 router.post('/payment/receive_notif', Payments.receiveNotif);

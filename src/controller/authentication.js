@@ -732,6 +732,7 @@ export const refreshTokenData = async (req, res) => {
 
                     if (dataUser) {
                         dataUser['vendorTypePackage'] = getPackages.slug
+                        dataUser['packageId'] = getPackages.id
                         dataUser = { ...dataUser, ...getVendorSubscribe.dataValues }
                     }
                 }

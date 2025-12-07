@@ -65,6 +65,10 @@ const VendorSubscription = db.define('vendor_subcription', {
     type: DataTypes.INTEGER,
     allowNull: true,
   },
+  price: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+  },
   listApiAcceptPayment: {
     type: DataTypes.STRING,
     defaultValue: 'default'

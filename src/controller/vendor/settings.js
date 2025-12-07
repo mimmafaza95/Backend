@@ -401,6 +401,7 @@ export const updatePackageVendor = async (req, res) => {
                             accessRadius: getPackageLast.accessRadius,
                             accessPushNotification: getPackageLast.accessPushNotification,
                             autoSuspend: getPackageLast.autoSuspend,
+                            price: getPackageLast.price,
                             isPaymentCustom: false,
                             listApiAcceptPayment: 'default,flip,midtrans,xendit,tripay',
                         })
@@ -509,6 +510,7 @@ export const updatePackageVendor = async (req, res) => {
                     accessRadius: getPackage.accessRadius,
                     autoSuspend: getPackage.autoSuspend,
                     maxSmtp: getPackage.maxSmtp,
+                    price: getPackage.price,
                     listApiAcceptPayment: 'default,flip,midtrans,xendit,tripay',
                     isPaymentCustom: false,
                 })

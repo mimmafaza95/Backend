@@ -8,18 +8,14 @@ import VendorVoucher from '../models/VendorVoucher.js';
 import dotenv from "dotenv"
 import axios from 'axios';
 import HistoryPayment from '../models/HistoryPayment.js';
-import { paramsLogins, setExpiresDatePlif } from '../helper/HelperAll.js';
+import { setExpiresDatePlif } from '../helper/HelperAll.js';
 import { transporter } from '../config/Mailer.js';
 import qs from "qs";
-import fs from "fs"
 import { sendNotifUser } from '../helper/WebPush.js';
 import VendorVoucherComment from '../models/VendorVoucherComment.js';
 import JournalVoucher from '../models/JournalVoucher.js';
 import CompanyInformation from '../models/CompanyInformation.js';
-import VendorMikrotik from '../models/VendorMikrotik.js';
-import { RouterOSAPI } from 'node-routeros';
-import VendorPackage from '../models/VendorPackage.js';
-import MappingProfile from '../models/MappingProfile.js';
+import VendorSubscription from '../models/VendorSubscription.js';
 dotenv.config();
 
 export const testRouterClient = async (req, res) => {
@@ -180,8 +176,6 @@ export const getVoucherList = async (req, res) => {
                 attributes: ['id', 'name', 'address']
             }
         })
-
-        // return res.json(getVendor)
 
         let totalSold = await HistoryPayment.count({
             where: {
@@ -450,33 +444,24 @@ export const resetJournal = async (req, res) => {
     }
 }
 
-export const updateJournal = async(req, res) => {
+export const updateSubs = async(req, res) => {
     try {
-        const getJourl = await JournalVoucher.findAll({
+        const getSubs = await VendorSubscription.findAll({
             include : {
-                model : HistoryPayment,
-                attributes : ['id','invoiceId'],
-                required: true
-            },
-            attributes : ['id','invoiceId'],
-            where : {
-                transactionType : {
-                    [Op.not] : 'JV'
-                },
-            },
-
+                model : Package
+            }
         })
-        for (let i = 0; i < getJourl.length; i++) {
-            const element = getJourl[i];
-            await JournalVoucher.update({
-                invoiceId : element.history_payment.invoiceId
+        for (let i = 0; i < getSubs.length; i++) {
+            const element = getSubs[i];
+            await VendorSubscription.update({
+                price : element.package.price
             },{
                 where : {
                     id : element.id
                 }
             })
         }
-        
+
         return res.json({
             success: true
         })

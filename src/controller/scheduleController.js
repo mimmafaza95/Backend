@@ -69,24 +69,20 @@ export const scheduleVendorSubscription = async (req, res) => {
             for (let i = 0; i < getSubscript.length; i++) {
                 try {
                     if (DateTime.fromISO(getSubscript[i].endDate).plus({ days: 5 }).toFormat('yyyy-LL-dd') == tanggalSekarang.toFormat('yyyy-LL-dd')) {
-                        const getVendor = await Vendor.findAll({
+                        const getCompany = await CompanyInformation.findOne({
                             where: {
                                 userId: getSubscript[i].userId
                             }
                         })
 
-                        if (getVendor.length > 0) {
-                            for (let vd = 0; vd < getVendor.length; vd++) {
-                                if (vd != 0) {
-                                    await Vendor.update({
-                                        status: 0
-                                    }, {
-                                        where: {
-                                            id: getVendor[vd].id
-                                        }
-                                    })
+                        if (getCompany.length > 0) {
+                            await CompanyInformation.update({
+                                status: 0
+                            }, {
+                                where: {
+                                    id: getCompany.id
                                 }
-                            }
+                            })
                         }
 
                         const transports = transporter(process.env.SMTP_HOST, process.env.SMTP_USERNAME, process.env.SMTP_PASSWORD, process.env.SMTP_PORT)
@@ -189,7 +185,7 @@ export const reminderVendor = async (req, res) => {
                                 step: "2",
                                 sender_name: getSubscript[i].user.name,
                                 sender_email: getSubscript[i].user.email,
-                                amount: getSubscript[i].package.price,
+                                amount: getSubscript[i].price,
                                 expired_date: tanggalSekarang.plus({ days: 30 }).toFormat('yyyy-LL-dd HH:mm'),
                                 is_address_required: 0,
                                 is_phone_number_required: 0,
@@ -306,12 +302,12 @@ export const scheduleBillingMember = async (req, res) => {
                 ],
                 include: {
                     model: Users,
-                    required : true,
-                    include : {
-                        require : true,
-                        model : CompanyInformation,
-                        where : {
-                            status : 1
+                    required: true,
+                    include: {
+                        require: true,
+                        model: CompanyInformation,
+                        where: {
+                            status: 1
                         }
                     }
                 }
@@ -389,7 +385,7 @@ export const scheduleBillingMember = async (req, res) => {
                                     }
                                 }
                             })
-                            
+
                             const createInvoice = await HistoryPayment.create({
                                 memberId: itemMember.id,
                                 userId: itemMember.userId,
@@ -408,12 +404,12 @@ export const scheduleBillingMember = async (req, res) => {
                                 referencePayment: getInvoice ? getInvoice.id : null
                             })
 
-                            if(getInvoice){
+                            if (getInvoice) {
                                 await HistoryPayment.update({
-                                    status : 'CANCEL'
-                                },{
-                                    where : {
-                                        id : getInvoice.id
+                                    status: 'CANCEL'
+                                }, {
+                                    where: {
+                                        id: getInvoice.id
                                     }
                                 })
                             }
