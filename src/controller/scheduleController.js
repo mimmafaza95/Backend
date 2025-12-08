@@ -159,11 +159,16 @@ export const reminderVendor = async (req, res) => {
                 order: [['createdAt', 'DESC']]
             })
 
+            let output = []
             for (let i = 0; i < getSubscript.length; i++) {
                 try {
                     // return res.json(getSubscript[i].endDate)
                     if (getSubscript[i].endDate == tanggalSekarang.toFormat('yyyy-LL-dd')) {
-                        // return res.json(getSubscript[i].endDate)
+                        output.push({
+                            endDate :  getSubscript[i].endDate,
+                            sekarang : tanggalSekarang.toFormat('yyyy-LL-dd'),
+                            name : getSubscript[i].user.name
+                        })
                         const invoiceId = generateInvoiceID()
                         const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`)
                         let baseURrl = process.env.NODE_ENV == 'development' ?
@@ -181,7 +186,7 @@ export const reminderVendor = async (req, res) => {
                             },
                             data: qs.stringify({
                                 title: invoiceId,
-                                type: "SINGLE",
+                                type: "MULTIPLE",
                                 step: "2",
                                 sender_name: getSubscript[i].user.name,
                                 sender_email: getSubscript[i].user.email,
@@ -257,6 +262,11 @@ export const reminderVendor = async (req, res) => {
                     throw error
                 }
             }
+
+            return res.json({
+                success: true,
+                data : output
+            })
         } else {
             return res.status(403).json({
                 success: false,
