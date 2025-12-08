@@ -155,7 +155,7 @@ export const reminderVendor = async (req, res) => {
                 where: {
                     status: 'active',
                 },
-                attributes: ['id', 'startDate', 'endDate', 'status', 'paymentStatus', 'userId','amount'],
+                attributes: ['id', 'startDate', 'endDate', 'status', 'paymentStatus', 'userId','price'],
                 order: [['createdAt', 'DESC']]
             })
 
