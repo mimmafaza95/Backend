@@ -532,6 +532,7 @@ export const checkSuspendMemberJob = async (req, res) => {
                             [Op.in]: getAllVendor.map(item => item.id)
                         },
                         status: 1,
+                        autoSuspend : true,
                         isolir: false
                     },
                     include: [
