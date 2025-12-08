@@ -78,6 +78,7 @@ const allowedOrigins = [
   process.env.HOST_FRONTEND,
   process.env.HOST_BACKEND_WHATSAPP,
   'capacitor://localhost',
+  'http://localhost:5173',
   'http://100.125.9.103:5173',
   "http://localhost",
   "ionic://localhost"
