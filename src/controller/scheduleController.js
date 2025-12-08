@@ -186,7 +186,7 @@ export const reminderVendor = async (req, res) => {
                             },
                             data: qs.stringify({
                                 title: invoiceId,
-                                type: "MULTIPLE",
+                                type: "SINGLE",
                                 step: "2",
                                 sender_name: getSubscript[i].user.name,
                                 sender_email: getSubscript[i].user.email,
