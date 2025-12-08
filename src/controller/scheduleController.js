@@ -593,7 +593,7 @@ export const checkSuspendMemberJob = async (req, res) => {
                                     }
                                 }
 
-                                await createJobsSuspendMember({
+                                createJobsSuspendMember({
                                     tgl_tagihan_awal: null,
                                     tgl_tagihan_akhir: null,
                                     itemMember: memberData,

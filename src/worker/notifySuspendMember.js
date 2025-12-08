@@ -76,7 +76,7 @@ SuspendMember.process(async (job) => {
         contact: company.email
     };
 
-    if (itemMember.autoSuspend) {
+    if (itemMember.autoSuspend && billingData.autoSuspend) {
         if (billingData.isEmail) {
             const smtpData = await VendorSmtp.findOne({
                 where: {
