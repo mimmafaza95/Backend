@@ -187,6 +187,9 @@ export const listMember = async (req, res) => {
                 .setLocale('id')
                 .plus({ days: getBilling.numberOfDaySuspend })
                 .toFormat('dd');
+            if(!element.billingDate){
+                data.rows[i].dataValues['billingDate'] = getBilling.billingDate
+            }
         }
 
         return res.json({
