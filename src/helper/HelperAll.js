@@ -788,26 +788,11 @@ export const isolateCustomer = async (req) => {
           `?name=${getMember.username}`
         ]);
 
-        console.log(getPPPUser,'ini user nya')
         for (let i = 0; i < getPPPUser.length; i++) {
           const activeId = getPPPUser[i]['.id'];
-          const userName = getPPPUser[i]['name']; // IP PPPoE client
           await clientMikrotik.write('/ppp/active/remove', [
             `=.id=${activeId}`
           ]);
-
-          // Pastikan IP ada sebelum cek queue
-          if (userName) {
-            let getQueues = await clientMikrotik.write('/queue/simple/print', [
-              `?target~<pppoe-${userName}>`
-            ]);
-            console.log(getQueues,'ini dapat queues nya')
-            for (let k = 0; k < getQueues.length; k++) {
-              await clientMikrotik.write('/queue/simple/remove', [
-                `=.id=${getQueues[k]['.id']}`
-              ]);
-            }
-          }
         }
 
 

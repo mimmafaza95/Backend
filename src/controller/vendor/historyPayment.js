@@ -908,7 +908,7 @@ export const approvePayment = async (req, res) => {
 
             await createJournalData(getHistoryPayment, getMember.vendorId, 'CSB', coaDebit.accountNo, '301', 'in')
 
-            if (getMember?.['isolir'] && !getMember?.['useRadius']) {
+            if (getMember?.['isolir']) {
                 const getMikrotikConfig = await VendorMikrotik.findOne({
                     where: {
                         id: Number(getMember.vendor.vendorMikrotikId)
@@ -938,7 +938,7 @@ export const approvePayment = async (req, res) => {
                     console.log(error)
                 }
             }
-            
+
             await Member.update({
                 isolir: false
             }, {
