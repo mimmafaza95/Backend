@@ -711,14 +711,14 @@ export const updateInvoice = async (req, res) => {
             }
         })
 
-        if(status == 'SUCCESS'){
+        if (status == 'SUCCESS') {
             let accountNo = '101'
-            if(journal){
+            if (journal) {
                 let getCOa = journal?.journal_voucher_details.find(val => val.amountType == 'DEBIT') ?? null
-                if(getCOa){
+                if (getCOa) {
                     const getCoaAccount = await ChartOfAccount.findOne({
-                        where : {
-                            id : getCOa.chartOfAccountId
+                        where: {
+                            id: getCOa.chartOfAccountId
                         }
                     })
                     accountNo = getCoaAccount.accountNo
@@ -726,7 +726,7 @@ export const updateInvoice = async (req, res) => {
                 await createJournalData(getLastPayment, getLastPayment.vendorId, 'CSB', accountNo, '301', 'in')
             }
         }
-        
+
 
         await HistoryPayment.update(dataUpdate, {
             where: {
@@ -907,7 +907,8 @@ export const approvePayment = async (req, res) => {
             }
 
             await createJournalData(getHistoryPayment, getMember.vendorId, 'CSB', coaDebit.accountNo, '301', 'in')
-            if (getMember?.['isolir'] && !getMember?.['useRadius']) {
+
+            if (getMember?.['isolir']) {
                 const getMikrotikConfig = await VendorMikrotik.findOne({
                     where: {
                         id: Number(getMember.vendor.vendorMikrotikId)
@@ -936,16 +937,17 @@ export const approvePayment = async (req, res) => {
                 } catch (error) {
                     console.log(error)
                 }
-
-                await Member.update({
-                    isolir: false
-                }, {
-                    where: {
-                        id: getMember.id
-                    }
-                })
             }
+
+            await Member.update({
+                isolir: false
+            }, {
+                where: {
+                    id: getMember.id
+                }
+            })
         }
+
 
         let getUser = null
         if (req['userChildId']) {

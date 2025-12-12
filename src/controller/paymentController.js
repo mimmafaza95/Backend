@@ -1314,6 +1314,14 @@ async function changeMemberActive(member) {
             }
         })
 
+        await Member.update({
+            isolir: false
+        }, {
+            where: {
+                id: member.id
+            }
+        })
+
         if (getVendor.vendorMikrotikId) {
             const getMikrotikConfig = await VendorMikrotik.findOne({
                 where: {
