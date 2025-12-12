@@ -783,22 +783,38 @@ export const isolateCustomer = async (req) => {
 
         break;
 
-      case 'ppoe': // PPPoE
+      case 'ppoe':
         const getPPPUser = await clientMikrotik.write('/ppp/active/print', [
           `?name=${getMember.username}`
-        ])
+        ]);
 
         for (let i = 0; i < getPPPUser.length; i++) {
+          const activeId = getPPPUser[i]['.id'];
+          const userIP = getPPPUser[i]['address']; // IP PPPoE client
           await clientMikrotik.write('/ppp/active/remove', [
-            `=.id=${getPPPUser[i]['.id']}`
-          ])
+            `=.id=${activeId}`
+          ]);
+
+          // Pastikan IP ada sebelum cek queue
+          if (userIP) {
+            let getQueues = await clientMikrotik.write('/queue/simple/print', [
+              `?target~${userIP}`
+            ]);
+            console.log(getQueues,'dapat nih queues')
+            for (let k = 0; k < getQueues.length; k++) {
+              await clientMikrotik.write('/queue/simple/remove', [
+                `=.id=${getQueues[k]['.id']}`
+              ]);
+            }
+          }
         }
+
 
         const getUser = await clientMikrotik.write('/ppp/secret/print', [
           `?name=${getMember.username}`
         ])
 
-        if (getUser.length > 0) {
+        if (!getMember.useRadius) {
           let dataUpdates = [
             `=numbers=${getUser.length > 0 ? getUser[0]['.id'] : getMember.hotspotId}`
           ]
@@ -808,7 +824,6 @@ export const isolateCustomer = async (req) => {
           } else {
             dataUpdates.push(`=profile=${getMember.profile}`)
           }
-          console.log(dataUpdates, 'ini data update')
           await clientMikrotik.write('/ppp/secret/set', dataUpdates);
 
           let usriMikrotik = '/ppp/secret/enable'
