@@ -1321,6 +1321,14 @@ async function changeMemberActive(member) {
                 }
             })
 
+            await Member.update({
+                isolir: false
+            }, {
+                where: {
+                    id: member.id
+                }
+            })
+
             if (getMikrotikConfig) {
                 const clientMikrotik = new RouterOSAPI({
                     host: decryptData(getMikrotikConfig.host),
@@ -1340,13 +1348,6 @@ async function changeMemberActive(member) {
                     isDisabled: false
                 });
                 await clientMikrotik.close()
-                await Member.update({
-                    isolir: false
-                }, {
-                    where: {
-                        id: member.id
-                    }
-                })
             }
         }
     } catch (error) {

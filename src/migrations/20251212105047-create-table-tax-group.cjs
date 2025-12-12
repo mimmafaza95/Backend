@@ -3,31 +3,26 @@
 /** @type {import('sequelize-cli').Migration} */
 module.exports = {
   async up(queryInterface, Sequelize) {
-    await queryInterface.createTable('member_tax', {
+    await queryInterface.createTable('tax_group', {
       id: {
         type: Sequelize.INTEGER,
         allowNull: false,
         autoIncrement: true,
         primaryKey: true,
       },
-      taxName: {
+      name: {
         type: Sequelize.STRING,
         allowNull: true
       },
-      taxPercentage: {
-        type: Sequelize.FLOAT
+      isActive: {
+        type: Sequelize.BOOLEAN,
+        allowNull: true
       },
-      taxAmount: {
-        type: Sequelize.DECIMAL(15, 2)
-      },
-      taxModuleId: {
-        type: Sequelize.INTEGER,
-      },
-      memberId: {
+      companyInformationId: {
         type: Sequelize.INTEGER,
         allowNull: false,
         references: {
-          model: 'member',
+          model: 'company_information',
           key: 'id',
         },
         onDelete: 'CASCADE',
@@ -45,6 +40,6 @@ module.exports = {
   },
 
   async down(queryInterface, Sequelize) {
-    await queryInterface.dropTable('member_tax');
+    await queryInterface.dropTable('tax_group');
   }
 };
