@@ -22,7 +22,6 @@ import { deleteFileFromFirebase, uploadFileFireBase } from "../../config/FireBas
 import MemberAttachment from "../../models/MemberAttachment.js";
 import VendorRegion from "../../models/VendorRegion.js";
 import VendorBilling from "../../models/VendorBilling.js";
-import MemberTax from "../../models/MemberTax.js";
 import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
 import TaxModule from "../../models/TaxModule.js";
 
@@ -94,9 +93,6 @@ export const listMember = async (req, res) => {
             }, {
                 model: VendorRegion,
                 as: 'vendorRegion',
-                required: false
-            }, {
-                model: MemberTax,
                 required: false
             }],
             order: [[sortKey, sortOrder]],
