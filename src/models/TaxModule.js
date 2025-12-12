@@ -26,11 +26,16 @@ const TaxModule = db.define('tax_module', {
         type: DataTypes.TEXT('long'),
         allowNull: true
     },
+    showInvoice: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue : false
+    },
 },{
     freezeTableName: true
 })
 
-
+ 
 TaxModule.belongsTo(User,{ onDelete : "CASCADE"});
 User.hasMany(TaxModule);
 

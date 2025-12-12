@@ -41,6 +41,10 @@ const HistoryPayment = db.define('history_payment', {
       }
     }
   },
+  totalAmount : {
+    type : DataTypes.FLOAT,
+    defaultValue: 0,
+  },
   status: {
     type: DataTypes.STRING
   },

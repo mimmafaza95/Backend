@@ -22,6 +22,9 @@ import { deleteFileFromFirebase, uploadFileFireBase } from "../../config/FireBas
 import MemberAttachment from "../../models/MemberAttachment.js";
 import VendorRegion from "../../models/VendorRegion.js";
 import VendorBilling from "../../models/VendorBilling.js";
+import MemberTax from "../../models/MemberTax.js";
+import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
+import TaxModule from "../../models/TaxModule.js";
 
 dotenv.config();
 
@@ -91,6 +94,9 @@ export const listMember = async (req, res) => {
             }, {
                 model: VendorRegion,
                 as: 'vendorRegion',
+                required: false
+            }, {
+                model: MemberTax,
                 required: false
             }],
             order: [[sortKey, sortOrder]],
@@ -187,7 +193,7 @@ export const listMember = async (req, res) => {
                 .setLocale('id')
                 .plus({ days: getBilling.numberOfDaySuspend })
                 .toFormat('dd');
-            if(!element.billingDate){
+            if (!element.billingDate) {
                 data.rows[i].dataValues['billingDate'] = getBilling.billingDate
             }
         }
@@ -268,7 +274,8 @@ export const createMember = async (req, res) => {
         nik,
         latitude,
         autoSuspend,
-        longitude
+        longitude,
+        taxable
     } = req.body
 
     try {
@@ -276,7 +283,7 @@ export const createMember = async (req, res) => {
         const files = req.files || {};
         const { imageHomeFile, ...docs } = files;
         const documentListData = parseDocumentList(req.body)
-        // return res.json(documentListData)
+        const memberTax = parseMemberTax(req.body)
 
         const documentList = Object.keys(docs)
             .filter((key) => key.startsWith("documentList"))
@@ -511,7 +518,8 @@ export const createMember = async (req, res) => {
             vendorRegionId: vendorRegionId,
             nik: nik,
             latitude: latitude,
-            longitude: longitude
+            longitude: longitude,
+            taxable : taxable == 'true'
         }
 
         if (imageHomeFile) {
@@ -552,6 +560,13 @@ export const createMember = async (req, res) => {
             }
         }
 
+        if (memberTax.length > 0) {
+            await MemberTax.bulkCreate(memberTax.map(item => {
+                let taxAmount = parseFloat(price) * (parseFloat(item.taxPercentage) / 100)
+                return { ...item, ...{ memberId: createMembers.id , taxAmount } }
+            }))
+        }
+
         const cekRekening = await RekeningVendor.findOne({
             where: {
                 userId: req.userId
@@ -574,7 +589,7 @@ export const createMember = async (req, res) => {
             })
         }
 
-        await HistoryPayment.create({
+        const createPayment = await HistoryPayment.create({
             invoiceId: await generateInvoiceIDCustomer(),
             paymentId: null,
             paymentMethod: null,
@@ -589,6 +604,22 @@ export const createMember = async (req, res) => {
             memberId: createMembers.id,
             vendorId: getVendor.id,
         });
+
+        if (memberTax.length > 0) {
+            for (let i = 0; i < memberTax.length; i++) {
+                const item = memberTax[i];
+                const getTaxModule = await TaxModule.findByPk(item.taxModuleId)
+                let taxAmount = parseFloat(price) * (parseFloat(item.taxPercentage) / 100)
+                await HistoryPaymentDetail.create({
+                    title : item.taxName,
+                    amount : taxAmount,
+                    inclusiveTax : item.inclusiveTax,
+                    historyPaymentId : createPayment.id,
+                    taxModuleId : item.taxModuleId,
+                    showInvoice : getTaxModule.showInvoice
+                })
+            }
+        }
 
         if (memberType == 'ppoe' && vendorOdpId && ODP) {
             const getOdp = await VendorOdp.findByPk(Number(vendorOdpId))
@@ -679,6 +710,32 @@ function parseDocumentList(body) {
     return documentList
 }
 
+function parseMemberTax(body) {
+    const memberTax = [];
+
+    Object.keys(body).forEach((key) => {
+        const match = key.match(/^memberTax\[(\d+)\]\[(.+)\]$/);
+        if (match) {
+            const index = parseInt(match[1], 10);
+            const field = match[2];
+
+            if (!memberTax[index]) {
+                memberTax[index] = {};
+            }
+            if (field == 'taxModuleId') {
+                memberTax[index][field] = Number(body[key]);
+            } else if (field == 'inclusiveTax' || field == 'taxable') {
+                memberTax[index][field] = body[key] == 'true' ? true : false;
+            } else if (field == 'taxPercentage') {
+                memberTax[index][field] = parseFloat(body[key]);
+            } else {
+                memberTax[index][field] = body[key];
+            }
+        }
+    })
+
+    return memberTax
+}
 
 export const disabledMember = async (req, res) => {
     try {

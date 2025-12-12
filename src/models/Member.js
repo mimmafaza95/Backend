@@ -109,6 +109,10 @@ const Member = db.define('member', {
     autoSuspend: {
         type: DataTypes.BOOLEAN,
         defaultValue: true
+    },
+    taxable: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: false
     }
 }, {
     freezeTableName: true
