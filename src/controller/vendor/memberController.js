@@ -1426,17 +1426,16 @@ export const updateIsolir = async (req, res) => {
             logging: true
         });
         try {
-            if (!getMember?.['useRadius']) {
-                await clientMikrotik.connect()
-                await isolateCustomer({
-                    clientMikrotik: clientMikrotik,
-                    getMember: getMember,
-                    connectionType: getMember?.['memberType'],
-                    redirectUrl: '203.194.112.96',
-                    isolir: isolir,
-                    isDisabled: false
-                });
-            }
+            
+            await clientMikrotik.connect()
+            await isolateCustomer({
+                clientMikrotik: clientMikrotik,
+                getMember: getMember,
+                connectionType: getMember?.['memberType'],
+                redirectUrl: '203.194.112.96',
+                isolir: isolir,
+                isDisabled: false
+            });
 
             await Member.update({
                 isolir: isolir
