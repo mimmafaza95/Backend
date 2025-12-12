@@ -564,7 +564,7 @@ export const createJournalData = async (getHistoryPayment, vendorId, transType, 
         transactionTypeName: parseType?.['transactionTypeName'] ?? null,
         referenceTable: 'history_payment',
         usedFor,
-        invoiceId : getHistoryPayment.invoiceId,
+        invoiceId: getHistoryPayment.invoiceId,
         referenceId: getHistoryPayment.id,
         transDate: DateTime.now().setZone(getVEndor.timeZone).toFormat('yyyy-MM-dd'),
         totalDebit: getHistoryPayment.amount,
@@ -582,7 +582,7 @@ export const createJournalData = async (getHistoryPayment, vendorId, transType, 
           journalVoucherId: getJournal.id
         }
       })
-      
+
       let bulkSaveDetail = [
         {
           journalVoucherId: getJournal.id,
@@ -606,7 +606,7 @@ export const createJournalData = async (getHistoryPayment, vendorId, transType, 
         transactionTypeName: parseType?.['transactionTypeName'] ?? null,
         referenceTable: 'history_payment',
         usedFor,
-        invoiceId : getHistoryPayment.invoiceId,
+        invoiceId: getHistoryPayment.invoiceId,
         referenceId: getHistoryPayment.id,
         transDate: DateTime.now().setZone(getVEndor.timeZone).toFormat('yyyy-MM-dd'),
         totalDebit: getHistoryPayment.amount,
@@ -788,45 +788,45 @@ export const isolateCustomer = async (req) => {
           `?name=${getMember.username}`
         ])
 
+        for (let i = 0; i < getPPPUser.length; i++) {
+          await clientMikrotik.write('/ppp/active/remove', [
+            `=.id=${getPPPUser[i]['.id']}`
+          ])
+        }
+
         const getUser = await clientMikrotik.write('/ppp/secret/print', [
           `?name=${getMember.username}`
         ])
 
-        let dataUpdates = [
-          `=numbers=${getUser.length > 0 ? getUser[0]['.id'] : getMember.hotspotId}`
-        ]
-
-        if (getPPPUser.length > 0) {
-          for (let i = 0; i < getPPPUser.length; i++) {
-            await clientMikrotik.write('/ppp/active/remove', [
-              `=.id=${getPPPUser[i]['.id']}`
-            ])
-          }
-        }
-
-        if (isolir) {
-          dataUpdates.push(`=profile=SUSPEND`)
-        } else {
-          dataUpdates.push(`=profile=${getMember.profile}`)
-        }
-        console.log(dataUpdates, 'ini data update')
-        await clientMikrotik.write('/ppp/secret/set', dataUpdates);
-
-        let usriMikrotik = '/ppp/secret/enable'
-        if (isDisabled) {
-          usriMikrotik = '/ppp/secret/disable'
-        }
-
         if (getUser.length > 0) {
-          for (let i = 0; i < getUser.length; i++) {
+          let dataUpdates = [
+            `=numbers=${getUser.length > 0 ? getUser[0]['.id'] : getMember.hotspotId}`
+          ]
+
+          if (isolir) {
+            dataUpdates.push(`=profile=SUSPEND`)
+          } else {
+            dataUpdates.push(`=profile=${getMember.profile}`)
+          }
+          console.log(dataUpdates, 'ini data update')
+          await clientMikrotik.write('/ppp/secret/set', dataUpdates);
+
+          let usriMikrotik = '/ppp/secret/enable'
+          if (isDisabled) {
+            usriMikrotik = '/ppp/secret/disable'
+          }
+
+          if (getUser.length > 0) {
+            for (let i = 0; i < getUser.length; i++) {
+              await clientMikrotik.write(usriMikrotik, [
+                `=numbers=${getUser[i]['.id']}`
+              ]);
+            }
+          } else {
             await clientMikrotik.write(usriMikrotik, [
-              `=numbers=${getUser[i]['.id']}`
+              `=numbers=${getMember.hotspotId}`
             ]);
           }
-        } else {
-          await clientMikrotik.write(usriMikrotik, [
-            `=numbers=${getMember.hotspotId}`
-          ]);
         }
         break;
 
