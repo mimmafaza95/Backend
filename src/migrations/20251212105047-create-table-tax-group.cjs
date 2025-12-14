@@ -18,6 +18,11 @@ module.exports = {
         type: Sequelize.BOOLEAN,
         allowNull: true
       },
+      isDefault : {
+        type : Sequelize.BOOLEAN,
+        allowNull : false,
+        defaultValue : false
+      },
       companyInformationId: {
         type: Sequelize.INTEGER,
         allowNull: false,

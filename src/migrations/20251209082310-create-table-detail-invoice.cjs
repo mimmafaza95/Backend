@@ -22,21 +22,8 @@ module.exports = {
         type : Sequelize.TEXT,
         allowNull: true
       },
-      showInvoice : {
-        type : Sequelize.BOOLEAN
-      },
       inclusiveTax : {
         type : Sequelize.BOOLEAN
-      },
-      taxModuleId : {
-        type: Sequelize.INTEGER,
-        allowNull: true,
-        references : {
-          model : 'tax_module',
-          key : 'id'
-        },
-        onDelete : 'SET NULL',
-        onUpdate : 'CASCADE'
       },
       historyPaymentId: {
         type: Sequelize.INTEGER,

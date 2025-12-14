@@ -14,7 +14,7 @@ module.exports = {
         type: Sequelize.INTEGER,
         allowNull: false,
         references: {
-          model: 'company_information',
+          model: 'tax_module',
           key: 'id',
         },
         onDelete: 'CASCADE',
@@ -29,6 +29,13 @@ module.exports = {
         },
         onDelete: 'CASCADE',
         onUpdate: 'CASCADE'
+      },
+      sequence : {
+        type: Sequelize.INTEGER,
+        allowNull : true
+      },
+      showInvoice : {
+        type : Sequelize.BOOLEAN
       },
       createdAt: {
         allowNull: false,

@@ -1,11 +1,23 @@
-import TaxModule from "../../models/TaxModule"
+import { handleError } from "../../helper/HelperAll.js"
+import ChartOfAccount from "../../models/ChartOfAccount.js"
+import TaxModule from "../../models/TaxModule.js"
 
 export const getTaxList = async (req, res) => {
     try {
-        const taxData = await TaxModule.findAll({
-            where: {
-                userId: req.userId
-            },
+        const taxData = await TaxModule.findAndCountAll({
+            include: [
+                {
+                    model: ChartOfAccount,
+                    as: 'expense_account',
+                    attributes : ['id','accountNo','accountName','accountType','description']
+                },
+                {
+                    model: ChartOfAccount,
+                    as: 'liability_account',
+                    attributes : ['id','accountNo','accountName','accountType','description']
+                }
+            ],
+            order : [['id','DESC']]
         })
 
         return res.json({
@@ -13,47 +25,116 @@ export const getTaxList = async (req, res) => {
             data: taxData
         })
     } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
+        return handleError(res, error);
     }
 }
 
 export const createTax = async (req, res) => {
     try {
-        req.body['userId'] = Number(req.userId)
-        await TaxModule.create(req.body)
+        const {
+            name,
+            percentage,
+            code,
+            calculationType,
+            formula,
+            description,
+            expenseCoaId,
+            liabilityCoaId
+        } = req.body
+
+        await TaxModule.build({ name, code, percentage, calculationType, formula, description }).validate();
+
+        const create = await TaxModule.create({
+            name,
+            percentage,
+            code,
+            calculationType,
+            formula,
+            description,
+            expenseCoaId,
+            liabilityCoaId
+        })
+
         return res.json({
             success: true,
-            data : [],
-            message: "Pengaturan Pajak Berhasil Di Ubah"
+            message: "Pengaturan Pajak Berhasil Di buat",
+            data: create,
         })
     } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        let validateData = []
-        if (error['name'] === 'SequelizeValidationError') {
-            validateData = validateData.concat(error.errors.map(item => {
-                return {
-                    message: item.message,
-                    path: item.path
+        return handleError(res, error);
+    }
+}
+
+export const updateTax = async (req, res) => {
+    try {
+        const taxId = req.params.id
+        const {
+            name,
+            percentage,
+            isActive,
+            calculationType,
+            formula,
+            code,
+            description,
+            expenseCoaId,
+            liabilityCoaId
+        } = req.body
+
+        await TaxModule.build({ name,code, percentage, calculationType, formula, description }).validate();
+
+        await TaxModule.update({
+            name,
+            isActive,
+            percentage,
+            code,
+            calculationType,
+            formula,
+            description,
+            expenseCoaId,
+            liabilityCoaId
+        }, {
+            where: {
+                id: taxId
+            }
+        })
+
+        const getTax = await TaxModule.findByPk(taxId)
+
+        return res.json({
+            success: true,
+            message: "Pengaturan Pajak Berhasil Di Ubah",
+            data: getTax,
+        })
+    } catch (error) {
+        return handleError(res, error);
+    }
+}
+
+
+export const deleteTax = async (req, res) => {
+    try {
+        const taxId = req.params.id
+
+        const getTax = await TaxModule.findByPk(taxId)
+        if(getTax){
+            await TaxModule.destroy({
+                where : {
+                    id : taxId
                 }
-            }))
-        }
-        if (validateData.length > 0) {
-            return res.status(400).json({
-                success: false,
-                message: error['name'] ?? '',
-                error: validateData
             })
-        } else {
-            return res.status(400).json({
+
+            return res.json({
+                success: true,
+                message : "Pajak berhasil di hapus"
+            })
+        }else{
+            return res.json({
                 success: false,
-                message: error.toString(),
+                message : "Pajak tidak di temukan"
             })
         }
+        
+    } catch (error) {
+        return handleError(res, error);
     }
 }

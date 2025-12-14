@@ -998,3 +998,38 @@ export const formatUptime = (limit) => {
 
   return ""
 }
+
+
+export const handleError = (res, error) => {
+  console.log(error);
+
+  // Kirim ke Sentry
+  try {
+    Sentry.captureException(
+      error?.response ? JSON.stringify(error.response.data) : error
+    );
+  } catch (e) {
+    console.log("Sentry error:", e);
+  }
+
+  console.log(error?.name)
+  // Handle Sequelize Validation Error
+  if (error?.name === 'SequelizeValidationError' || error?.name == 'SequelizeUniqueConstraintError') {
+    const validateData = error.errors.map(item => ({
+      message: item.message,
+      path: item.path
+    }));
+
+    return res.status(400).json({
+      success: false,
+      message: 'validation_error',
+      error: validateData
+    });
+  }
+
+  // Default error response
+  return res.status(500).json({
+    success: false,
+    message: error?.message || error.toString(),
+  });
+};

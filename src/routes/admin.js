@@ -10,6 +10,7 @@ import * as VoucherController from "../controller/admin/voucherOnline.js";
 import * as Vouchers from "../controller/vendor/voucherController.js"
 import * as LogController from "../controller/admin/LogActivityController.js";
 import * as Payments from "../controller/admin/HistoryPaymentController.js";
+import * as TaxController from "../controller/admin/taxController.js"
 
 const router = express.Router();
 
@@ -49,5 +50,13 @@ router.get('/voucher/resend_voucher/:id',Vouchers.sendVoucher);
 
 router.get('/log_activity',LogController.getLogActivity)
 router.post('/log_activity/delete',LogController.deleteLog)
+
+router.get('/tax/list', TaxController.getTaxList);
+router.post('/tax/create',TaxController.createTax);
+router.put('/tax/update/:id',TaxController.updateTax);
+router.delete('/tax/delete/:id',TaxController.deleteTax);
+
+
+
 // router.get()
 export default router;

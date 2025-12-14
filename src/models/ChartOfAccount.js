@@ -11,8 +11,12 @@ const ChartOfAccount = db.define('chart_of_account', {
         validate: {
             notEmpty: {
                 msg: 'Number wajib di isi',
-            }
-        }
+            },
+        },
+        unique: {
+            args: true,
+            msg: 'Nomor akun sudah terdaftar!'
+        },
     },
     accountName: {
         type: DataTypes.STRING,
@@ -33,10 +37,10 @@ const ChartOfAccount = db.define('chart_of_account', {
     description: {
         type: DataTypes.TEXT('long'),
     },
-},{
+}, {
     freezeTableName: true
 })
 
-ChartOfAccount.belongsTo(ChartOfAccount,{onDelete : "CASCADE"});
-ChartOfAccount.belongsTo(Users, { onDelete : "CASCADE"});
+ChartOfAccount.belongsTo(ChartOfAccount, { onDelete: "CASCADE" });
+ChartOfAccount.belongsTo(Users, { onDelete: "CASCADE" });
 export default ChartOfAccount;
