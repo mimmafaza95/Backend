@@ -22,17 +22,17 @@ export const getListBot = async (req, res) => {
         } = req.query
 
         const getCompany = await CompanyInformation.findOne({
-            where : {
-                userId : req.userId
+            where: {
+                userId: req.userId
             }
         })
         let whereCondition = {
-            companyInformationId : getCompany.id
+            companyInformationId: getCompany.id
         }
 
         if (search) {
             whereCondition = {
-                companyInformationId : getCompany.id,
+                companyInformationId: getCompany.id,
                 [Op.or]: {
                     title: {
                         [Op.like]: `%${search}%`
@@ -67,8 +67,8 @@ export const createBroadcast = async (req, res) => {
         const { title, memberListId, message, targetAll, whatsappModuleId, autoSend } = req.body
 
         const getCompany = await CompanyInformation.findOne({
-            where : {
-                userId : req.userId
+            where: {
+                userId: req.userId
             }
         })
         let bodyCreate = {
@@ -291,10 +291,13 @@ export const sendMessageBot = async (req, res) => {
 
             if (getModule.status == 1) {
                 for (let i = 0; i < bagiArrays.length; i++) {
-                    createJobsWhatsappBroadcast({
-                        token : getModule.token,
-                        body: bagiArrays[i]
-                    })
+                    for (let k = 0; k < bagiArrays[i].length; k++) {
+                        await new Promise(resolve, () => setTimeout(resolve, 300))
+                        createJobsWhatsappBroadcast({
+                            token: getModule.token,
+                            body: [bagiArrays[i][k]]
+                        })
+                    }
                 }
 
                 if (fromType === 'backend') {

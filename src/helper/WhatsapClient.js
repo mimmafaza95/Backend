@@ -71,26 +71,27 @@ class WhatsappClient {
       console.log(getDevice, 'ini dapat gaes')
       if (getDevice) {
         if (getDevice.deviceType == 'wiku') {
-          const options = {
-            method: "POST",
-            url: `${process.env.HOST_BACKEND_WHATSAPP}/send_message`,
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: sessionId
-            },
-            data: {
-              target: target.map(item => {
-                return {
-                  number: this.convertToInternationalFormat(item.number),
-                  message: item.message
-                }
-              })
-            }
-          }
+          console.log(target,'ini target')
+          // const options = {
+          //   method: "POST",
+          //   url: `${process.env.HOST_BACKEND_WHATSAPP}/send_message`,
+          //   headers: {
+          //     "Content-Type": "application/json",
+          //     Authorization: sessionId
+          //   },
+          //   data: {
+          //     target: target.map(item => {
+          //       return {
+          //         number: this.convertToInternationalFormat(item.number),
+          //         message: item.message
+          //       }
+          //     })
+          //   }
+          // }
 
-          await axios.request(options).then(response => {
-            console.log(response.data, 'hasil response')
-          })
+          // await axios.request(options).then(response => {
+          //   console.log(response.data, 'hasil response')
+          // })
         }
 
         if (getDevice.deviceType == 'fonnte') {
