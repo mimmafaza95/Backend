@@ -1011,7 +1011,7 @@ export const handleError = (res, error) => {
   } catch (e) {
     console.log("Sentry error:", e);
   }
-
+ 
   console.log(error?.name)
   // Handle Sequelize Validation Error
   if (error?.name === 'SequelizeValidationError' || error?.name == 'SequelizeUniqueConstraintError') {

@@ -1,70 +1,63 @@
 import { DataTypes } from "sequelize";
 import db from "../config/database.js";
-import ChartOfAccount from "./ChartOfAccount.js";
+import CompanyInformation from "./CompanyInformation.js";
 
-const TaxModule = db.define('tax_module', {
-    name: {
-        type: DataTypes.STRING,
-        allowNull: false,
-        validate: {
-            notEmpty: {
-                msg: "Nama Wajib Di Isi"
-            }
-        }
+const TaxMasters = db.define('tax_masters', {
+    description: {
+        type: DataTypes.STRING(150),
+        allowNull: false
     },
-    code: {
-        type: DataTypes.STRING,
-        allowNull: true,
-        validate: {
-            notEmpty: {
-                msg: "Kode Wajib Di Isi"
-            }
-        }
-    },
+
+    /**
+     * ===== PPN =====
+     */
     percentage: {
-        type: DataTypes.FLOAT,
+        type: DataTypes.DECIMAL(6, 3),
         allowNull: false,
-        validate: {
-            notEmpty: {
-                msg: "Persentasi Wajib Di Isi"
-            }
-        }
+        comment: 'PPN percentage'
     },
-    calculationType: {
-        type: DataTypes.ENUM(['exclusive', 'inclusive', 'custom']),
+
+    /**
+     * ===== BHP & USO =====
+     * Ditanggung perusahaan
+     */
+    isBhpUso: {
+        type: DataTypes.BOOLEAN,
         allowNull: false,
-        validate: {
-            notEmpty: {
-                msg: "Tipe kalkulasi Wajib Di Isi"
-            }
-        }
+        defaultValue: false,
+        comment: 'Enable BHP and/or USO'
     },
-    formula: {
-        type: DataTypes.TEXT,
-        allowNull: true
+
+    bhpPercentage: {
+        type: DataTypes.DECIMAL(6, 3),
+        allowNull: true,
+        comment: 'BHP percentage (company expense)'
     },
+
+    usoPercentage: {
+        type: DataTypes.DECIMAL(6, 3),
+        allowNull: true,
+        comment: 'USO percentage (company expense)'
+    },
+
+    showBhpUso: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+        comment: 'Show BHP & USO in invoice'
+    },
+
     isActive: {
         type: DataTypes.BOOLEAN,
         allowNull: false,
         defaultValue: true
     },
-    description: {
-        type: DataTypes.TEXT('long'),
-        allowNull: true
-    },
-    
+
 }, {
     freezeTableName: true
 })
 
-TaxModule.belongsTo(ChartOfAccount, {
-    foreignKey : 'expenseCoaId',
-    as : 'expense_account',
-})
+TaxMasters.belongsTo(CompanyInformation, { onDelete: 'CASCADE' });
+CompanyInformation.hasMany(TaxMasters);
 
-TaxModule.belongsTo(ChartOfAccount, {
-    foreignKey : 'liabilityCoaId',
-    as : 'liability_account',
-})
-
-export default TaxModule;
+export default TaxMasters;

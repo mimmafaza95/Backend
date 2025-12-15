@@ -51,11 +51,6 @@ router.get('/voucher/resend_voucher/:id',Vouchers.sendVoucher);
 router.get('/log_activity',LogController.getLogActivity)
 router.post('/log_activity/delete',LogController.deleteLog)
 
-router.get('/tax/list', TaxController.getTaxList);
-router.post('/tax/create',TaxController.createTax);
-router.put('/tax/update/:id',TaxController.updateTax);
-router.delete('/tax/delete/:id',TaxController.deleteTax);
-
 
 
 // router.get()
