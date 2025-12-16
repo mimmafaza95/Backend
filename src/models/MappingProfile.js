@@ -7,13 +7,13 @@ import VendorMikrotik from "./VendorMikrotik.js";
 const MappingProfile = db.define('mapping_profile', {
     profile: {
         type: DataTypes.STRING
-    },
+    }, 
     profileId: { 
         type: DataTypes.STRING
     },
 }, {
     freezeTableName: true
-}) 
+})  
 
 MappingProfile.belongsTo(VendorPackage, { onDelete: 'CASCADE' });
 MappingProfile.belongsTo(VendorMikrotik, { onDelete : "CASCADE"});

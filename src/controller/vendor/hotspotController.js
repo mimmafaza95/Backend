@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/node";
 import { decryptData, paramsLogins, getDaysFromUptime } from '../../helper/HelperAll.js';
 import Member from '../../models/Member.js';
 import Vendor from '../../models/Vendor.js';
+import MappingProfile from '../../models/MappingProfile.js';
 
 
 export const getListUSer = async (req, res) => {
@@ -15,7 +16,7 @@ export const getListUSer = async (req, res) => {
             raw: true,
             nest: true
         })
-        const { profile = null, type } = req.query
+        let { profile = null, type, vendorPackageId = null } = req.query
         // return res.json(getMikrotikConfig)
         if (getMikrotikConfig) {
             const getVendor = await Vendor.findOne({
@@ -26,6 +27,19 @@ export const getListUSer = async (req, res) => {
             // return res.json(paramsLogins(getMikrotikConfig))
             const clientMikrotik = new RouterOSAPI(paramsLogins(getMikrotikConfig));
             // return res.json(clientMikrotik)
+            if (vendorPackageId) {
+                const getMappingProfile = await MappingProfile.findOne({
+                    where: {
+                        vendorPackageId: vendorPackageId,
+                        vendorMikrotikId: getMikrotikConfig.id
+                    }
+                })
+
+                if (getMappingProfile) {
+                    profile = getMappingProfile.profile
+                }
+            }
+
             try {
                 let filterProfile = []
                 if (profile) {
