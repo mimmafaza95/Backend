@@ -30,5 +30,5 @@ const HistoryPaymentDetail = db.define('history_payment_detail', {
 
 HistoryPaymentDetail.belongsTo(HistoryPayment, { onDelete : "CASCADE"});
 HistoryPayment.hasMany(HistoryPaymentDetail);
-HistoryPaymentDetail.belongsTo(TaxModule, { onDelete : 'SET NULL'})
+
 export default HistoryPaymentDetail;

@@ -27,6 +27,7 @@ import WhatsappClient from "../helper/WhatsapClient.js";
 import { sendNotifUser } from "../helper/WebPush.js";
 import WhatsappModule from "../models/WhatsappModule.js";
 import CompanyInformation from "../models/CompanyInformation.js";
+import HistoryPaymentDetail from "../models/HistoryPaymentDetail.js";
 
 dotenv.config();
 
@@ -1084,17 +1085,18 @@ export const checkPaymentStatus = async (req, res) => {
                         attributes: ['id', 'name', 'email'],
                     },
                 },
+                {
+                    model : HistoryPaymentDetail
+                }
             ],
-            raw: true,
-            nest: true,
         });
 
         if (!history) {
             return res.json({ success: false, message: 'Pembayaran tidak ditemukan' });
         }
 
-        history['monthYearview'] = DateTime.fromISO(history.monthYear).setLocale('id').toFormat('MMMM yyyy');
-        history['history'] = [];
+        history.dataValues['monthYearview'] = DateTime.fromISO(history.monthYear).setLocale('id').toFormat('MMMM yyyy');
+        history.dataValues['history'] = [];
 
         // Cek rantai referencePayment hingga 3 level
         let refId = history.referencePayment;
@@ -1107,7 +1109,7 @@ export const checkPaymentStatus = async (req, res) => {
             });
 
             if (!ref || ref.status === 'SUCCESS') break;
-            history['history'].push({
+            history.dataValues['history'].push({
                 monthYearView: DateTime.fromISO(ref.monthYear).setLocale('id').toFormat('MMMM yyyy'),
             });
             refId = ref.referencePayment;

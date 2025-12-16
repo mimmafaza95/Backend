@@ -528,109 +528,101 @@ export const dataPermissionLogin = () => {
 }
 
 
-export const createJournalData = async (getHistoryPayment, vendorId, transType, coaOne, coaTwo, usedFor = 'in') => {
-  const coaBalance = await ChartOfAccount.findOne({
-    where: {
-      accountNo: coaOne
-    }
-  })
-
-  const coaPiutang = await ChartOfAccount.findOne({
-    where: {
-      accountNo: coaTwo
-    }
-  })
-
+export const createJournalData = async (getHistoryPayment, vendorId, transType, detalJournal, usedFor = 'in') => {
   const getVEndor = await Vendor.findByPk(vendorId)
 
   if (transType == 'VO') {
     getHistoryPayment.amount = getHistoryPayment.amount - getHistoryPayment.adminFee
   }
 
-
-  if (coaBalance && coaPiutang) {
-    let parseType = parseTypeTrans(transType)
-    if (getHistoryPayment?.['description']) {
-      parseType['description'] = getHistoryPayment?.['description'] ?? null
+  let parseType = parseTypeTrans(transType)
+  if (getHistoryPayment?.['description']) {
+    parseType['description'] = getHistoryPayment?.['description'] ?? null
+  }
+  
+  const getJournal = await JournalVoucher.findOne({
+    where: {
+      referenceId: getHistoryPayment.id
     }
-    const getJournal = await JournalVoucher.findOne({
+  })
+
+  if (getJournal) {
+    await JournalVoucher.update({
+      transactionType: transType,
+      transactionTypeName: parseType?.['transactionTypeName'] ?? null,
+      referenceTable: 'history_payment',
+      usedFor,
+      invoiceId: getHistoryPayment.invoiceId,
+      referenceId: getHistoryPayment.id,
+      transDate: DateTime.now().setZone(getVEndor.timeZone).toFormat('yyyy-MM-dd'),
+      totalDebit: getHistoryPayment.amount,
+      totalCredit: getHistoryPayment.amount,
+      description: parseType?.['description'] ?? null,
+      vendorId: vendorId
+    }, {
       where: {
-        referenceId: getHistoryPayment.id
+        id: getJournal.id
       }
     })
-    if (getJournal) {
-      await JournalVoucher.update({
-        transactionType: transType,
-        transactionTypeName: parseType?.['transactionTypeName'] ?? null,
-        referenceTable: 'history_payment',
-        usedFor,
-        invoiceId: getHistoryPayment.invoiceId,
-        referenceId: getHistoryPayment.id,
-        transDate: DateTime.now().setZone(getVEndor.timeZone).toFormat('yyyy-MM-dd'),
-        totalDebit: getHistoryPayment.amount,
-        totalCredit: getHistoryPayment.amount,
-        description: parseType?.['description'] ?? null,
-        vendorId: vendorId
-      }, {
-        where: {
-          id: getJournal.id
-        }
-      })
 
-      await JournalVoucherDetail.destroy({
-        where: {
-          journalVoucherId: getJournal.id
-        }
-      })
+    await JournalVoucherDetail.destroy({
+      where: {
+        journalVoucherId: getJournal.id
+      }
+    })
 
-      let bulkSaveDetail = [
-        {
-          journalVoucherId: getJournal.id,
-          chartOfAccountId: coaBalance.id,
-          amountType: 'DEBIT',
-          debit: getHistoryPayment.amount,
-        },
-        {
-          journalVoucherId: getJournal.id,
-          chartOfAccountId: coaPiutang.id,
-          amountType: 'CREDIT',
-          credit: getHistoryPayment.amount,
-        },
-      ]
+    let detailJournalData = []
+    for (let i = 0; i < detalJournal.length; i++) {
+      const element = detalJournal[i];
 
-      await JournalVoucherDetail.bulkCreate(bulkSaveDetail)
-    } else {
-      const createJournal = await JournalVoucher.create({
-        number: `${transType}-${generateJournalNumber()}`,
-        transactionType: transType,
-        transactionTypeName: parseType?.['transactionTypeName'] ?? null,
-        referenceTable: 'history_payment',
-        usedFor,
-        invoiceId: getHistoryPayment.invoiceId,
-        referenceId: getHistoryPayment.id,
-        transDate: DateTime.now().setZone(getVEndor.timeZone).toFormat('yyyy-MM-dd'),
-        totalDebit: getHistoryPayment.amount,
-        totalCredit: getHistoryPayment.amount,
-        description: parseType?.['description'] ?? null,
-        vendorId: vendorId
-      })
-
-      let bulkSaveDetail = [
-        {
-          journalVoucherId: createJournal.id,
-          chartOfAccountId: coaBalance.id,
-          amountType: 'DEBIT',
-          debit: getHistoryPayment.amount,
-        },
-        {
-          journalVoucherId: createJournal.id,
-          chartOfAccountId: coaPiutang.id,
-          amountType: 'CREDIT',
-          credit: getHistoryPayment.amount,
-        },
-      ]
-      await JournalVoucherDetail.bulkCreate(bulkSaveDetail)
     }
+    let bulkSaveDetail = [
+      {
+        journalVoucherId: getJournal.id,
+        chartOfAccountId: coaBalance.id,
+        amountType: 'DEBIT',
+        debit: getHistoryPayment.amount,
+      },
+      {
+        journalVoucherId: getJournal.id,
+        chartOfAccountId: coaPiutang.id,
+        amountType: 'CREDIT',
+        credit: getHistoryPayment.amount,
+      },
+    ]
+
+    await JournalVoucherDetail.bulkCreate(bulkSaveDetail)
+  } else {
+    const createJournal = await JournalVoucher.create({
+      number: `${transType}-${generateJournalNumber()}`,
+      transactionType: transType,
+      transactionTypeName: parseType?.['transactionTypeName'] ?? null,
+      referenceTable: 'history_payment',
+      usedFor,
+      invoiceId: getHistoryPayment.invoiceId,
+      referenceId: getHistoryPayment.id,
+      transDate: DateTime.now().setZone(getVEndor.timeZone).toFormat('yyyy-MM-dd'),
+      totalDebit: getHistoryPayment.amount,
+      totalCredit: getHistoryPayment.amount,
+      description: parseType?.['description'] ?? null,
+      vendorId: vendorId
+    })
+
+    let bulkSaveDetail = [
+      {
+        journalVoucherId: createJournal.id,
+        chartOfAccountId: coaBalance.id,
+        amountType: 'DEBIT',
+        debit: getHistoryPayment.amount,
+      },
+      {
+        journalVoucherId: createJournal.id,
+        chartOfAccountId: coaPiutang.id,
+        amountType: 'CREDIT',
+        credit: getHistoryPayment.amount,
+      },
+    ]
+    await JournalVoucherDetail.bulkCreate(bulkSaveDetail)
   }
 
   return {
@@ -1011,7 +1003,7 @@ export const handleError = (res, error) => {
   } catch (e) {
     console.log("Sentry error:", e);
   }
- 
+
   console.log(error?.name)
   // Handle Sequelize Validation Error
   if (error?.name === 'SequelizeValidationError' || error?.name == 'SequelizeUniqueConstraintError') {

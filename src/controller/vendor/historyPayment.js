@@ -20,6 +20,7 @@ import WhatsappClient from "../../helper/WhatsapClient.js"
 import { isolateCustomer } from "../../helper/HelperAll.js"
 import CompanyInformation from "../../models/CompanyInformation.js"
 import VendorBilling from "../../models/VendorBilling.js"
+import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js"
 
 export const getHistoryPayment = async (req, res) => {
     const {
@@ -127,6 +128,8 @@ export const getHistoryPayment = async (req, res) => {
                     required: false,
                     attributes: ['imageProfile', 'id', 'name', 'email']
                 }
+            }, {
+                model: HistoryPaymentDetail
             }],
             order: [[sortKey, sortOrder]],
         }
@@ -361,6 +364,8 @@ export const detailInvoice = async (req, res) => {
                     required: false,
                     attributes: ['imageProfile', 'id', 'name', 'email']
                 }
+            }, {
+                model: HistoryPaymentDetail
             }],
         }
         // return res.json(allWhere)
@@ -905,8 +910,10 @@ export const approvePayment = async (req, res) => {
                     WhatsappClient.sendMessage(target, getDevice.token)
                 }
             }
-
-            await createJournalData(getHistoryPayment, getMember.vendorId, 'CSB', coaDebit.accountNo, '301', 'in')
+            //  coaDebit.accountNo, '301'
+            await createJournalData(getHistoryPayment, getMember.vendorId, 'CSB',[
+                
+            ], 'in')
 
             if (getMember?.['isolir']) {
                 const getMikrotikConfig = await VendorMikrotik.findOne({

@@ -24,6 +24,7 @@ import VendorRegion from "../../models/VendorRegion.js";
 import VendorBilling from "../../models/VendorBilling.js";
 import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
 import TaxModule from "../../models/TaxModule.js";
+import TaxMasters from "../../models/TaxModule.js";
 
 dotenv.config();
 
@@ -93,6 +94,9 @@ export const listMember = async (req, res) => {
             }, {
                 model: VendorRegion,
                 as: 'vendorRegion',
+                required: false
+            }, {
+                model: TaxMasters,
                 required: false
             }],
             order: [[sortKey, sortOrder]],
@@ -271,7 +275,9 @@ export const createMember = async (req, res) => {
         latitude,
         autoSuspend,
         longitude,
-        taxable
+        taxable,
+        inclusiveTax,
+        taxMasterId
     } = req.body
 
     try {
@@ -355,6 +361,13 @@ export const createMember = async (req, res) => {
             return res.json({
                 success: cekPermission.success,
                 message: cekPermission.message
+            })
+        }
+
+        if (taxable == 'true' && !taxMasterId) {
+            return res.json({
+                success: false,
+                message: "Tipe Pajak wajib di isi"
             })
         }
 
@@ -515,7 +528,9 @@ export const createMember = async (req, res) => {
             nik: nik,
             latitude: latitude,
             longitude: longitude,
-            taxable : taxable == 'true'
+            taxable: taxable == 'true',
+            inclusiveTax: inclusiveTax == 'true',
+            taxMasterId: taxMasterId ? Number(taxMasterId) : null
         }
 
         if (imageHomeFile) {
@@ -556,12 +571,6 @@ export const createMember = async (req, res) => {
             }
         }
 
-        if (memberTax.length > 0) {
-            await MemberTax.bulkCreate(memberTax.map(item => {
-                let taxAmount = parseFloat(price) * (parseFloat(item.taxPercentage) / 100)
-                return { ...item, ...{ memberId: createMembers.id , taxAmount } }
-            }))
-        }
 
         const cekRekening = await RekeningVendor.findOne({
             where: {
@@ -601,21 +610,67 @@ export const createMember = async (req, res) => {
             vendorId: getVendor.id,
         });
 
-        if (memberTax.length > 0) {
-            for (let i = 0; i < memberTax.length; i++) {
-                const item = memberTax[i];
-                const getTaxModule = await TaxModule.findByPk(item.taxModuleId)
-                let taxAmount = parseFloat(price) * (parseFloat(item.taxPercentage) / 100)
-                await HistoryPaymentDetail.create({
-                    title : item.taxName,
-                    amount : taxAmount,
-                    inclusiveTax : item.inclusiveTax,
-                    historyPaymentId : createPayment.id,
-                    taxModuleId : item.taxModuleId,
-                    showInvoice : getTaxModule.showInvoice
+        let totalAmount = parseFloat(price)
+        let taxAmount = 0
+        let historyDetail = []
+        if (taxable == 'true') {
+            let harga = parseFloat(price)
+            const getTax = await TaxMasters.findByPk(Number(taxMasterId))
+            if (getTax) {
+                if (inclusiveTax == 'true') {
+                    let dpp = harga * (1 + getTax.percentage / 100)
+                    taxAmount = dpp * (getTax.percentage / 100)
+                } else {
+                    taxAmount = harga * (getTax.percentage / 100)
+                    totalAmount += taxAmount
+                }
+
+                historyDetail.push({
+                    title: inclusiveTax == 'true' ?  `Termasuk PPN (${parseFloat(getTax.percentage)}%)` : `PPN (${parseFloat(getTax.percentage)}%)`,
+                    amount: taxAmount,
+                    description: getTax.description,
+                    inclusiveTax: inclusiveTax == 'true',
+                    historyPaymentId: createPayment.id,
+                    showInvoice: true
                 })
+
+                if (getTax.isBhpUso) {
+                    const taxBhp = harga * (getTax.bhpPercentage / 100)
+                    historyDetail.push({
+                        title: "Utang BHP",
+                        amount: taxBhp,
+                        description: getTax.description,
+                        inclusiveTax: false,
+                        historyPaymentId: createPayment.id,
+                        showInvoice: getTax.showBhpUso
+                    })
+
+                    const taxUso = harga * (getTax.usoPercentage / 100)
+                    historyDetail.push({
+                        title: "Utang USO",
+                        amount: taxUso,
+                        description: getTax.description,
+                        inclusiveTax: false,
+                        historyPaymentId: createPayment.id,
+                        showInvoice: getTax.showBhpUso
+                    })
+
+                }
             }
         }
+
+        await HistoryPayment.update({
+            totalAmount
+        }, {
+            where: {
+                id: createPayment.id
+            }
+        })
+
+        if (historyDetail.length > 0) {
+            await HistoryPaymentDetail.bulkCreate(historyDetail)
+        }
+
 
         if (memberType == 'ppoe' && vendorOdpId && ODP) {
             const getOdp = await VendorOdp.findByPk(Number(vendorOdpId))
@@ -805,7 +860,10 @@ export const updateMember = async (req, res) => {
         latitude,
         customerCode,
         autoSuspend,
-        longitude
+        longitude,
+        taxable,
+        inclusiveTax,
+        taxMasterId
     } = req.body
 
     // return res.json(req.body)
@@ -858,6 +916,13 @@ export const updateMember = async (req, res) => {
                     }
                 }
             })
+
+            if (taxable == 'true' && !taxMasterId) {
+                return res.json({
+                    success: false,
+                    message: "Tipe Pajak wajib di isi"
+                })
+            }
 
             if (getUser) {
                 return res.status(400).json({
@@ -974,7 +1039,10 @@ export const updateMember = async (req, res) => {
                 vendorRegionId: vendorRegionId,
                 nik: nik,
                 latitude: latitude,
-                longitude: longitude
+                longitude: longitude,
+                taxable: taxable == 'true',
+                inclusiveTax: inclusiveTax == 'true',
+                taxMasterId: taxMasterId ? Number(taxMasterId) : null
             }
 
             if (customerCode) {
@@ -1000,6 +1068,52 @@ export const updateMember = async (req, res) => {
                     id: Number(id)
                 }
             })
+
+            let totalAmount = parseFloat(price)
+            let taxAmount = 0
+            let historyDetail = []
+            if (taxable == 'true') {
+                let harga = parseFloat(price)
+                const getTax = await TaxMasters.findByPk(Number(taxMasterId))
+                if (getTax) {
+                    if (inclusiveTax == 'true') {
+                        let dpp = harga * (1 + getTax.percentage / 100)
+                        taxAmount = dpp * (getTax.percentage / 100)
+                    } else {
+                        taxAmount = harga * (getTax.percentage / 100)
+                        totalAmount += taxAmount
+                    }
+
+                    historyDetail.push({
+                        title: inclusiveTax == 'true' ?  `Termasuk PPN (${parseFloat(getTax.percentage)}%)` : `PPN (${parseFloat(getTax.percentage)}%)`,
+                        amount: taxAmount,
+                        description: getTax.description,
+                        inclusiveTax: inclusiveTax == 'true',
+                        showInvoice: true
+                    })
+
+                    if (getTax.isBhpUso) {
+                        const taxBhp = harga * (getTax.bhpPercentage / 100)
+                        historyDetail.push({
+                            title: "Utang BHP",
+                            amount: taxBhp,
+                            description: getTax.description,
+                            inclusiveTax: false,
+                            showInvoice: getTax.showBhpUso
+                        })
+
+                        const taxUso = harga * (getTax.usoPercentage / 100)
+                        historyDetail.push({
+                            title: "Utang USO",
+                            amount: taxUso,
+                            description: getTax.description,
+                            inclusiveTax: false,
+                            showInvoice: getTax.showBhpUso
+                        })
+
+                    }
+                }
+            }
 
             if (vendorOdpId) {
                 const getOdp = await VendorOdp.findByPk(Number(vendorOdpId))
@@ -1095,14 +1209,42 @@ export const updateMember = async (req, res) => {
                 }
             })
 
+            const getHistorys = await HistoryPayment.findAll({
+                where: {
+                    status: 'PENDING',
+                    memberId: Number(id)
+                }
+            })
+
+
+            await HistoryPaymentDetail.destroy({
+                where: {
+                    historyPaymentId: {
+                        [Op.in]: getHistorys.map(item => item.id)
+                    }
+                }
+            })
+
+            if (historyDetail.length > 0) {
+                for (let i = 0; i < getHistorys.length; i++) {
+                    let bodyDetail = historyDetail.map(item => {
+                        return { ...item, ...{ historyPaymentId: getHistorys[i].id } }
+                    })
+                    await HistoryPaymentDetail.bulkCreate(bodyDetail)
+
+                }
+            }
+
             await HistoryPayment.update({
                 amount: price,
+                totalAmount: totalAmount
             }, {
                 where: {
                     status: 'PENDING',
                     memberId: Number(id)
                 }
             })
+
 
             await Users.update({
                 name: name,
@@ -1479,7 +1621,7 @@ export const updateIsolir = async (req, res) => {
             logging: true
         });
         try {
-            
+
             await clientMikrotik.connect()
             await isolateCustomer({
                 clientMikrotik: clientMikrotik,

@@ -5,6 +5,7 @@ import Vendor from "./Vendor.js";
 import VendorPackage from "./VendorPackage.js";
 import VendorOdp from "./vendorOdp.js";
 import VendorRegion from "./VendorRegion.js";
+import TaxMasters from "./TaxModule.js";
 
 const Member = db.define('member', {
     customerCode: {
@@ -113,7 +114,11 @@ const Member = db.define('member', {
     taxable: {
         type: DataTypes.BOOLEAN,
         defaultValue: false
-    }
+    },
+    inclusiveTax: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: false
+    },
 }, {
     freezeTableName: true
 })
@@ -133,5 +138,6 @@ VendorOdp.hasMany(Member);
 VendorRegion.hasMany(Member, { as: 'members', foreignKey: 'vendorRegionId' });
 Member.belongsTo(VendorRegion, { as: 'vendorRegion', foreignKey: 'vendorRegionId' });
 
-
+Member.belongsTo(TaxMasters, { onDelete : 'SET NULL'})
+TaxMasters.hasMany(Member);
 export default Member;

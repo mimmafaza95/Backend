@@ -3,7 +3,7 @@
 /** @type {import('sequelize-cli').Migration} */
 module.exports = {
   async up(queryInterface, Sequelize) {
-    await queryInterface.addColumn('member', 'taxMastersId', {
+    await queryInterface.addColumn('member', 'taxMasterId', {
       type: Sequelize.BIGINT,
       allowNull: true,
       references: {

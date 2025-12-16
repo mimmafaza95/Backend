@@ -16,13 +16,15 @@ import {
      readNotification,
      readALlNotification
 } from "../controller/authentication.js";
-import { getPaymentMethodList, getListVendor, getVoucherList, checkoutVoucher , updateSubs } from "../controller/index.js";
+import { getPaymentMethodList, getListVendor, getVoucherList, checkoutVoucher, updateSubs } from "../controller/index.js";
 import * as Payments from "../controller/paymentController.js";
 import ScheduleRoute from "./schedule.js";
 import { getListPackages, getCheckoutStatus } from "../controller/index.js";
 import { paymentBilling, getListPaymentChannel } from "../controller/member/billingController.js";
 import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
+import HistoryPayment from "../models/HistoryPayment.js";
+
 const router = express.Router();
 
 router.get('/', (req, res) => {
@@ -41,7 +43,8 @@ router.get('/member/payment_method_list', getListPaymentChannel);
 router.get('/activate_user', webHooks.activateUsers)
 router.post('/receive_data_device', webHooks.receiveUpdateDevice)
 router.use('/admin', RoleAdmin, routerAdmin)
-// router.get('/update_script',updateScript);
+
+
 // MEMBER
 router.use('/member', RoleMember, routerMember);
 router.use('/reseller', RoleReseller, ResellerRoute)
@@ -86,7 +89,7 @@ router.post('/subs', async (req, res) => {
 
 router.post('/user_subscribe', async (req, res) => {
      try {
-          const { subscription , userId , type} = req.body;
+          const { subscription, userId, type } = req.body;
           const getDcm = await UserSubscribtion.findOne({
                where: {
                     userId: Number(req.body.userId),
@@ -94,7 +97,7 @@ router.post('/user_subscribe', async (req, res) => {
                }
           })
           console.log(req.body)
-          if(userId){
+          if (userId) {
                if (!getDcm) {
                     await UserSubscribtion.create({
                          userId: Number(req.body.userId),
@@ -123,6 +126,34 @@ router.post('/user_subscribe', async (req, res) => {
           })
      }
 });
+
+router.get('/update_total_amount', async (req, res) => {
+     try {
+          const getHistory = await HistoryPayment.findAll()
+
+          for (let i = 0; i < getHistory.length; i++) {
+               const element = getHistory[i];
+               if (!element.totalAmount) {
+                    await HistoryPayment.update({
+                         totalAmount: element.amount
+                    }, {
+                         where: {
+                              id: element.id
+                         }
+                    })
+               }
+          }
+
+          return res.json({
+               success: true
+          })
+     } catch (error) {
+          return res.json({
+               success: false,
+               message: error.toString()
+          })
+     }
+})
 
 
 export default router;
