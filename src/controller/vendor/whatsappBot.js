@@ -260,7 +260,7 @@ export const sendMessageBot = async (req, res) => {
                     }
                 }
             }
-
+            
             const getMember = await Member.findAll({
                 where: whereCondition,
                 include: [{
@@ -272,6 +272,8 @@ export const sendMessageBot = async (req, res) => {
                 raw: true,
                 nest: true
             })
+
+            console.log(getMember.map(item => item.id),'list member')
 
             const dataNomor = getMember.map(item => {
                 return {
