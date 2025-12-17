@@ -240,7 +240,17 @@ export const sendMessageBot = async (req, res) => {
                 },
             })
 
-            let whereCondition = {}
+            const getVendorAll = await Vendor.findAll({
+                where: {
+                    companyInformationId: getBot.companyInformationId
+                }
+            })
+
+            let whereCondition = {
+                vendorId: {
+                    [Op.in]: getVendorAll.map(item => item.id)
+                }
+            }
 
             if (!getBot.targetAll) {
                 let listId = getBot.memberListId.split(',').map(item => Number(item))
@@ -253,10 +263,12 @@ export const sendMessageBot = async (req, res) => {
 
             const getMember = await Member.findAll({
                 where: whereCondition,
-                include: {
+                include: [{
                     model: Users,
                     required: true
-                },
+                }, {
+                    model: Ven
+                }],
                 raw: true,
                 nest: true
             })
