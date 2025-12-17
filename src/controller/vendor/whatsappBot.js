@@ -240,7 +240,17 @@ export const sendMessageBot = async (req, res) => {
                 },
             })
 
-            let whereCondition = {}
+            const getVendorAll = await Vendor.findAll({
+                where: {
+                    companyInformationId: getBot.companyInformationId
+                }
+            })
+
+            let whereCondition = {
+                vendorId: {
+                    [Op.in]: getVendorAll.map(item => item.id)
+                }
+            }
 
             if (!getBot.targetAll) {
                 let listId = getBot.memberListId.split(',').map(item => Number(item))
@@ -255,13 +265,15 @@ export const sendMessageBot = async (req, res) => {
 
             const getMember = await Member.findAll({
                 where: whereCondition,
-                include: {
+                include: [{
                     model: Users,
                     required: true
-                },
+                }],
                 raw: true,
                 nest: true
             })
+
+            console.log(getMember.map(item => item.id), 'list member')
 
             const dataNomor = getMember.map(item => {
                 return {
@@ -271,15 +283,18 @@ export const sendMessageBot = async (req, res) => {
                 }
             })
 
-            let target = dataNomor.map(item => {
-                let replacements = {
+            let target = dataNomor.filter(items => items.number).map(item => {
+                const replacements = {
                     nama_pelanggan: item.name,
                     kode_pelanggan: item.customerCode
                 }
-                let dataMessage = `${getBot.message}`
-                dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, function (match, key) {
-                    return replacements[key] || match;
-                });
+
+                // paksa jadi string kosong jika null / undefined
+                let dataMessage = String(getBot?.message ?? '')
+
+                dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, (match, key) => {
+                    return replacements[key] ?? match
+                })
 
                 return {
                     number: formatNumber(item.number),
@@ -287,16 +302,18 @@ export const sendMessageBot = async (req, res) => {
                 }
             })
 
+            console.log(target,'ini target')
+
             let bagiArrays = bagiArray(target, 50)
 
             if (getModule.status == 1) {
                 for (let i = 0; i < bagiArrays.length; i++) {
                     for (let k = 0; k < bagiArrays[i].length; k++) {
-                        await new Promise(resolve => setTimeout(resolve, 300))
                         createJobsWhatsappBroadcast({
                             token: getModule.token,
                             body: [bagiArrays[i][k]]
                         })
+                        await new Promise(resolve => setTimeout(resolve, 3000))
                     }
                 }
 
@@ -367,12 +384,17 @@ function bagiArray(array, ukuran) {
 }
 
 function formatNumber(number) {
-    let cleaned = number.replace(/\D/g, '');
+    if (!number) return null; // ⬅️ PENTING
+
+    let cleaned = String(number).replace(/\D/g, '');
+
     if (cleaned.startsWith('62')) {
         cleaned = '0' + cleaned.slice(2);
     } else if (cleaned.startsWith('0')) {
+        // sudah benar
     } else {
         cleaned = '0' + cleaned;
     }
+
     return cleaned;
 }
