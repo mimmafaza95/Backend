@@ -157,7 +157,7 @@ export const getJournal = async (req, res) => {
                 },
                 {
                     model: HistoryPayment,
-                    attributes: ['id', 'invoiceId'],
+                    attributes: ['id', 'invoiceId','totalAmount'],
                     required: false
                 },
                 {
@@ -172,9 +172,9 @@ export const getJournal = async (req, res) => {
         })
 
         for (let i = 0; i < listJv.length; i++) {
-            let getDebit = listJv[i].journal_voucher_details.find(val => val.amountType == 'DEBIT')
-            if (getDebit) {
-                listJv[i].dataValues['debitAccount'] = getDebit.chart_of_account?.['accountName']
+            let getHistory = listJv[i].history_payment
+            if(getHistory){
+                listJv[i].dataValues['cashAmount'] = getHistory.totalAmount
             }
         }
 

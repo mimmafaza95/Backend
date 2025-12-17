@@ -72,6 +72,7 @@ export const activateUsers = async (req, res) => {
                             referenceId: getUsers?.['id'] || null,
                             payload: JSON.stringify({ accountId: getUsers?.['id'] || username }),
                             amount: getUsers.voucher_generator?.['resellerId'] ? getUsers.voucher_generator.resellerPrice : getUsers.voucher_generator.price,
+                            totalAmount: getUsers.voucher_generator?.['resellerId'] ? getUsers.voucher_generator.resellerPrice : getUsers.voucher_generator.price,
                             adminFee: 0,
                             vendorId: getVendor.id,
                             userId: getUsers.voucher_generator?.['resellerId'] ? getUsers.voucher_generator.resellerId : getUsers.voucher_generator.userId
@@ -139,6 +140,7 @@ export const activateUsers = async (req, res) => {
                                         referenceId: null,
                                         payload: JSON.stringify({ accountId: username }),
                                         amount: getPackage.price,
+                                        totalAmount: getPackage.price,
                                         adminFee: 0,
                                         vendorId: getVendor.id,
                                         userId: getVendor.userId

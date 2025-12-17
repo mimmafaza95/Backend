@@ -14,6 +14,7 @@ import JournalVoucherDetail from "../models/JournalVoucherDetail.js";
 import WhatsappModule from "../models/WhatsappModule.js";
 import jsdom from "jsdom";
 import * as Sentry from "@sentry/node";
+import { Op } from "sequelize";
 
 dotenv.config();
 
@@ -528,105 +529,224 @@ export const dataPermissionLogin = () => {
 }
 
 
-export const createJournalData = async (getHistoryPayment, vendorId, transType, detalJournal, usedFor = 'in') => {
-  const getVEndor = await Vendor.findByPk(vendorId)
+export const createJournalData = async (
+  historyPayment,
+  vendorId,
+  transType,
+  coaCash,     // contoh: '101'
+  coaRevenue,  // contoh: '301'
+  usedFor = 'in'
+) => {
+  try {
+    const vendor = await Vendor.findByPk(vendorId)
+    if (!vendor) throw new Error('Vendor not found')
 
-  if (transType == 'VO') {
-    getHistoryPayment.amount = getHistoryPayment.amount - getHistoryPayment.adminFee
-  }
+    // =========================
+    // 1️⃣ HITUNG ANGKA DASAR
+    // =========================
 
-  let parseType = parseTypeTrans(transType)
-  if (getHistoryPayment?.['description']) {
-    parseType['description'] = getHistoryPayment?.['description'] ?? null
-  }
-  
-  const getJournal = await JournalVoucher.findOne({
-    where: {
-      referenceId: getHistoryPayment.id
+    let cashAmount = Number(historyPayment.totalAmount)   // uang masuk ke kas
+    let revenueAmount = Number(historyPayment.amount)     // DPP (net revenue)
+
+    if (!cashAmount || !revenueAmount) {
+      throw new Error('Invalid payment amount')
     }
-  })
 
-  if (getJournal) {
-    await JournalVoucher.update({
+    // =========================
+    // 2️⃣ SUSUN DETAIL JURNAL
+    // =========================
+
+    if (transType == 'VO') {
+      cashAmount -= historyPayment.adminFee
+    }
+
+    const journalDetails = []
+
+    // 🔹 Kas / Bank (Asset)
+    journalDetails.push({
+      accountNo: coaCash,
+      amountType: 'DEBIT',
+      amount: cashAmount
+    })
+
+    if (transType == 'VO') {
+      journalDetails.push({
+        accountNo: '413',
+        amountType: 'DEBIT',
+        amount: historyPayment.adminFee
+      })
+    }
+
+    // 🔹 Pendapatan (Income)
+    journalDetails.push({
+      accountNo: coaRevenue,
+      amountType: 'CREDIT',
+      amount: revenueAmount
+    })
+
+
+    // =========================
+    // 3️⃣ PAJAK & BEBAN
+    // =========================
+
+    for (const item of historyPayment?.history_payment_details) {
+
+      const amount = Number(item.amount)
+      if (!amount) continue
+
+      // 🔸 PPN
+      if (item.title?.includes('PPN')) {
+        journalDetails.push({
+          accountNo: '202', // Hutang PPN
+          amountType: 'CREDIT',
+          amount
+        })
+        if (item.inclusiveTax) {
+          journalDetails[1].amount -= amount
+        }
+      }
+
+      // 🔸 BHP
+      if (item.title?.includes('BHP')) {
+        journalDetails.push(
+          {
+            accountNo: '5101', // Beban BHP
+            amountType: 'DEBIT',
+            amount
+          },
+          {
+            accountNo: '2102', // Hutang BHP
+            amountType: 'CREDIT',
+            amount
+          }
+        )
+      }
+
+      // 🔸 USO
+      if (item.title?.includes('USO')) {
+        journalDetails.push(
+          {
+            accountNo: '5102', // Beban USO
+            amountType: 'DEBIT',
+            amount
+          },
+          {
+            accountNo: '2103', // Hutang USO
+            amountType: 'CREDIT',
+            amount
+          }
+        )
+      }
+    }
+
+    // =========================
+    // 4️⃣ VALIDASI SEIMBANG
+    // =========================
+
+    let totalDebit = 0
+    let totalCredit = 0
+
+    for (const row of journalDetails) {
+      if (row.amountType === 'DEBIT') totalDebit += row.amount
+      else totalCredit += row.amount
+    }
+
+    totalDebit = Number(totalDebit.toFixed(2))
+    totalCredit = Number(totalCredit.toFixed(2))
+
+    if (totalDebit !== totalCredit) {
+      console.log(`Journal not balanced. Debit=${totalDebit}, Credit=${totalCredit}`)
+      throw new Error(
+        `Journal not balanced. Debit=${totalDebit}, Credit=${totalCredit}`
+      )
+    }
+
+    // =========================
+    // 5️⃣ AMBIL COA SEKALI (ANTI N+1)
+    // =========================
+
+    const coaNumbers = [...new Set(journalDetails.map(i => i.accountNo))]
+
+    const coaList = await ChartOfAccount.findAll({
+      where: { accountNo: { [Op.in]: coaNumbers } }
+    })
+
+    const coaMap = {}
+    coaList.forEach(c => coaMap[c.accountNo] = c)
+
+    // =========================
+    // 6️⃣ CREATE / UPDATE JOURNAL
+    // =========================
+
+    const parseType = parseTypeTrans(transType)
+
+    const journalPayload = {
       transactionType: transType,
-      transactionTypeName: parseType?.['transactionTypeName'] ?? null,
+      transactionTypeName: parseType?.transactionTypeName ?? null,
       referenceTable: 'history_payment',
+      referenceId: historyPayment.id,
+      invoiceId: historyPayment.invoiceId,
       usedFor,
-      invoiceId: getHistoryPayment.invoiceId,
-      referenceId: getHistoryPayment.id,
-      transDate: DateTime.now().setZone(getVEndor.timeZone).toFormat('yyyy-MM-dd'),
-      totalDebit: getHistoryPayment.amount,
-      totalCredit: getHistoryPayment.amount,
-      description: parseType?.['description'] ?? null,
-      vendorId: vendorId
-    }, {
+      transDate: DateTime.now()
+        .setZone(vendor.timeZone)
+        .toFormat('yyyy-MM-dd'),
+      totalDebit,
+      totalCredit,
+      description: historyPayment.description ?? parseType?.description ?? null,
+      vendorId
+    }
+
+    let journal = await JournalVoucher.findOne({
       where: {
-        id: getJournal.id
+        referenceTable: 'history_payment',
+        referenceId: historyPayment.id
       }
     })
 
-    await JournalVoucherDetail.destroy({
-      where: {
-        journalVoucherId: getJournal.id
-      }
-    })
+    if (!journal) {
+      journal = await JournalVoucher.create({
+        number: `${transType}-${generateJournalNumber()}`,
+        ...journalPayload
+      })
+    } else {
+      await journal.update(journalPayload)
 
-    let detailJournalData = []
-    for (let i = 0; i < detalJournal.length; i++) {
-      const element = detalJournal[i];
-
+      await JournalVoucherDetail.destroy({
+        where: { journalVoucherId: journal.id }
+      })
     }
-    let bulkSaveDetail = [
-      {
-        journalVoucherId: getJournal.id,
-        chartOfAccountId: coaBalance.id,
-        amountType: 'DEBIT',
-        debit: getHistoryPayment.amount,
-      },
-      {
-        journalVoucherId: getJournal.id,
-        chartOfAccountId: coaPiutang.id,
-        amountType: 'CREDIT',
-        credit: getHistoryPayment.amount,
-      },
-    ]
 
-    await JournalVoucherDetail.bulkCreate(bulkSaveDetail)
-  } else {
-    const createJournal = await JournalVoucher.create({
-      number: `${transType}-${generateJournalNumber()}`,
-      transactionType: transType,
-      transactionTypeName: parseType?.['transactionTypeName'] ?? null,
-      referenceTable: 'history_payment',
-      usedFor,
-      invoiceId: getHistoryPayment.invoiceId,
-      referenceId: getHistoryPayment.id,
-      transDate: DateTime.now().setZone(getVEndor.timeZone).toFormat('yyyy-MM-dd'),
-      totalDebit: getHistoryPayment.amount,
-      totalCredit: getHistoryPayment.amount,
-      description: parseType?.['description'] ?? null,
-      vendorId: vendorId
-    })
+    // =========================
+    // 7️⃣ SIMPAN DETAIL JURNAL
+    // =========================
 
-    let bulkSaveDetail = [
-      {
-        journalVoucherId: createJournal.id,
-        chartOfAccountId: coaBalance.id,
-        amountType: 'DEBIT',
-        debit: getHistoryPayment.amount,
-      },
-      {
-        journalVoucherId: createJournal.id,
-        chartOfAccountId: coaPiutang.id,
-        amountType: 'CREDIT',
-        credit: getHistoryPayment.amount,
-      },
-    ]
-    await JournalVoucherDetail.bulkCreate(bulkSaveDetail)
-  }
+    const detailPayload = journalDetails.map(row => ({
+      journalVoucherId: journal.id,
+      chartOfAccountId: coaMap[row.accountNo]?.id,
+      amountType: row.amountType,
+      debit: row.amountType === 'DEBIT' ? row.amount : 0,
+      credit: row.amountType === 'CREDIT' ? row.amount : 0
+    }))
 
-  return {
-    success: true
+    await JournalVoucherDetail.bulkCreate(detailPayload)
+
+    // =========================
+    // 8️⃣ DONE
+    // =========================
+
+    return {
+      success: true,
+      journalId: journal.id,
+      cashAmount,
+      totalDebit,
+      totalCredit
+    }
+  } catch (error) {
+    console.log(error)
+    return {
+      success: false,
+      message: error.toString()
+    }
   }
 }
 

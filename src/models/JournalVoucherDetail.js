@@ -13,7 +13,7 @@ const JournalVoucherDetail = db.define('journal_voucher_detail', {
     credit: {
         type: DataTypes.DECIMAL(15, 2)
     },
-    description: {
+    description: { 
         type: DataTypes.TEXT('long')
     },
 }, {

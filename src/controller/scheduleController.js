@@ -400,6 +400,7 @@ export const scheduleBillingMember = async (req, res) => {
                                 memberId: itemMember.id,
                                 userId: itemMember.userId,
                                 amount: getInvoice ? parseFloat(getInvoice.amount) + parseFloat(itemMember.price) : itemMember.price,
+                                totalAmount: getInvoice ? parseFloat(getInvoice.amount) + parseFloat(itemMember.price) : itemMember.price,
                                 paymentMethod: null,
                                 title: `Tagihan bulan ${DateTime.now().setZone(timeZone).toLocaleString({ month: 'long', year: 'numeric' })}`,
                                 paymentUrl: null,

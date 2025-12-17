@@ -602,6 +602,7 @@ export const createMember = async (req, res) => {
             name: name,
             paymentType: 'payment_subscription',
             amount: price,
+            totalAmount: price,
             adminFee: adminFee,
             description: 'Tagihan Internet ' + name,
             status: 'PENDING',
@@ -617,16 +618,19 @@ export const createMember = async (req, res) => {
             let harga = parseFloat(price)
             const getTax = await TaxMasters.findByPk(Number(taxMasterId))
             if (getTax) {
-                if (inclusiveTax == 'true') {
-                    let dpp = harga * (1 + getTax.percentage / 100)
-                    taxAmount = dpp * (getTax.percentage / 100)
+                const taxRate = getTax.percentage / 100
+                if (inclusiveTax === true || inclusiveTax === 'true') {
+                    const dpp = +(harga / (1 + taxRate)).toFixed(2)
+                    taxAmount = +(harga - dpp).toFixed(2)
+                    console.log(taxAmount,'ini tax amount')
+                    totalAmount = harga
                 } else {
-                    taxAmount = harga * (getTax.percentage / 100)
-                    totalAmount += taxAmount
+                    taxAmount = +(harga * taxRate).toFixed(2)
+                    totalAmount = +(harga + taxAmount).toFixed(2)
                 }
 
                 historyDetail.push({
-                    title: inclusiveTax == 'true' ?  `Termasuk PPN (${parseFloat(getTax.percentage)}%)` : `PPN (${parseFloat(getTax.percentage)}%)`,
+                    title: inclusiveTax == 'true' ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)` : `PPN (${parseFloat(getTax.percentage)}%)`,
                     amount: taxAmount,
                     description: getTax.description,
                     inclusiveTax: inclusiveTax == 'true',
@@ -1076,16 +1080,19 @@ export const updateMember = async (req, res) => {
                 let harga = parseFloat(price)
                 const getTax = await TaxMasters.findByPk(Number(taxMasterId))
                 if (getTax) {
-                    if (inclusiveTax == 'true') {
-                        let dpp = harga * (1 + getTax.percentage / 100)
-                        taxAmount = dpp * (getTax.percentage / 100)
+                    const taxRate = getTax.percentage / 100
+                    if (inclusiveTax === true || inclusiveTax === 'true') {
+                        const dpp = +(harga / (1 + taxRate)).toFixed(2)
+                        taxAmount = +(harga - dpp).toFixed(2)
+                        totalAmount = harga
+                        console.log(taxAmount,'ini tax amount')
                     } else {
-                        taxAmount = harga * (getTax.percentage / 100)
-                        totalAmount += taxAmount
+                        taxAmount = +(harga * taxRate).toFixed(2)
+                        totalAmount = +(harga + taxAmount).toFixed(2)
                     }
 
                     historyDetail.push({
-                        title: inclusiveTax == 'true' ?  `Termasuk PPN (${parseFloat(getTax.percentage)}%)` : `PPN (${parseFloat(getTax.percentage)}%)`,
+                        title: inclusiveTax == 'true' ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)` : `PPN (${parseFloat(getTax.percentage)}%)`,
                         amount: taxAmount,
                         description: getTax.description,
                         inclusiveTax: inclusiveTax == 'true',
@@ -1546,6 +1553,7 @@ export const bulkSaveMember = async (req, res) => {
                 name: item.name,
                 paymentType: 'payment_subscription',
                 amount: item.price,
+                totalAmount: item.price,
                 adminFee: adminFee,
                 description: 'Tagihan Internet ' + item.name,
                 status: 'PENDING',

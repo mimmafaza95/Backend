@@ -159,155 +159,206 @@ export const getProfitLoss = async (req, res) => {
 
 
 export const getCashFlow = async (req, res) => {
-    const { startDate, endDate, vendorId } = req.body;
+  const { startDate, endDate, vendorId } = req.body;
 
-    try {
-        const start = DateTime.fromISO(startDate).startOf('month').toFormat('yyyy-MM-dd');
-        const end = DateTime.fromISO(endDate).endOf('month').toFormat('yyyy-MM-dd');
+  try {
+    const start = DateTime.fromISO(startDate)
+      .startOf('month')
+      .toFormat('yyyy-MM-dd');
 
-        // 1. Perhitungan Laba/Rugi Bersih
-        const incomeExpense = await JournalVoucherDetail.findAll({
-            attributes: [
-                [Sequelize.col("chart_of_account.accountType"), "accountType"],
-                [Sequelize.fn("SUM", Sequelize.col("credit")), "totalCredit"],
-                [Sequelize.fn("SUM", Sequelize.col("debit")), "totalDebit"]
-            ],
-            include: [
-                {
-                    model: ChartOfAccount,
-                    attributes: [],
-                    required: true
-                },
-                {
-                    model: JournalVoucher,
-                    attributes: [],
-                    where: {
-                        ...(vendorId ? { vendorId: { [Op.in]: vendorId } } : {}), 
-                        transDate: { [Op.between]: [start, end] }
-                    },
-                    required: true
-                }
-            ],
-            where: {
-                "$chart_of_account.accountType$": { [Op.in]: ["Pendapatan", "Beban"] }
-            },
-            group: ["chart_of_account.accountType"],
-            raw: true
-        });
+    const end = DateTime.fromISO(endDate)
+      .endOf('month')
+      .toFormat('yyyy-MM-dd');
 
-        let netIncome = 0;
-        incomeExpense.forEach(item => {
-            if (item.accountType === "Pendapatan") {
-                netIncome += parseFloat(item.totalCredit || 0);
-            } else if (item.accountType === "Beban") {
-                netIncome -= parseFloat(item.totalDebit || 0);
-            }
-        });
-
-        // 2. Perubahan Aset & Kewajiban
-        const nonCashAdjustments = await JournalVoucherDetail.findAll({
-            attributes: [
-                [Sequelize.col("chart_of_account.accountName"), "accountName"],
-                [Sequelize.col("chart_of_account.accountType"), "accountType"],
-                [Sequelize.fn("SUM", Sequelize.col("credit")), "totalCredit"],
-                [Sequelize.fn("SUM", Sequelize.col("debit")), "totalDebit"]
-            ],
-            include: [
-                {
-                    model: ChartOfAccount,
-                    attributes: [],
-                    required: true
-                },
-                {
-                    model: JournalVoucher,
-                    attributes: [],
-                    where: {
-                        ...(vendorId ? { vendorId: { [Op.in]: vendorId } } : {}),
-                        transDate: { [Op.between]: [start, end] }
-                    },
-                    required: true
-                }
-            ],
-            where: {
-                "$chart_of_account.accountType$": { [Op.in]: ["Aset", "Kewajiban"] }
-            },
-            group: ["chart_of_account.accountName", "chart_of_account.accountType"],
-            raw: true
-        });
-
-        let adjustments = { "Aset": [], "Kewajiban": [] };
-        let totals = { "Aset": 0, "Kewajiban": 0 };
-
-        nonCashAdjustments.forEach(item => {
-            let debit = parseFloat(item.totalDebit || 0);
-            let credit = parseFloat(item.totalCredit || 0);
-            let amount = item.accountType === "Aset" ? (debit - credit) : (credit - debit);
-
-            if (!adjustments[item.accountType]) {
-                adjustments[item.accountType] = [];
-            }
-
-            adjustments[item.accountType].push({
-                accountName: item.accountName,
-                amount,
-                accountType: item.accountType,
-                isTotal: false,
-                isBold: false
-            });
-
-            totals[item.accountType] += amount;
-        });
-
-        let cashFlowReport = [
-            { accountName: "Laba/Rugi Bersih", amount: netIncome, isBold: true, isTotal: true }
-        ];
-
-        // 3. Tambahkan Aset
-        if (adjustments["Aset"].length > 0) {
-            cashFlowReport.push({
-                accountName: "Aset",
-                amount: "",
-                accountType: "Aset",
-                isTotal: false,
-                isBold: true
-            });
-            cashFlowReport = cashFlowReport.concat(adjustments["Aset"]);
-            cashFlowReport.push({ accountName: "Total Aset", amount: totals["Aset"], isBold: true, isTotal: true });
+    /* =====================================================
+     * 1. LABA / RUGI BERSIH
+     * ===================================================== */
+    const incomeExpense = await JournalVoucherDetail.findAll({
+      attributes: [
+        [Sequelize.col('chart_of_account.accountType'), 'accountType'],
+        [Sequelize.fn('SUM', Sequelize.col('debit')), 'totalDebit'],
+        [Sequelize.fn('SUM', Sequelize.col('credit')), 'totalCredit']
+      ],
+      include: [
+        {
+          model: ChartOfAccount,
+          attributes: [],
+          required: true
+        },
+        {
+          model: JournalVoucher,
+          attributes: [],
+          required: true,
+          where: {
+            ...(vendorId ? { vendorId: { [Op.in]: vendorId } } : {}),
+            transDate: { [Op.between]: [start, end] }
+          }
         }
-
-        // 4. Tambahkan Kewajiban
-        if (adjustments["Kewajiban"].length > 0) {
-            cashFlowReport.push({
-                accountName: "Kewajiban",
-                amount: "",
-                accountType: "Kewajiban",
-                isTotal: false,
-                isBold: true
-            });
-            cashFlowReport = cashFlowReport.concat(adjustments["Kewajiban"]);
-            cashFlowReport.push({ accountName: "Total Kewajiban", amount: totals["Kewajiban"], isBold: true, isTotal: true });
+      ],
+      where: {
+        '$chart_of_account.accountType$': {
+          [Op.in]: ['Pendapatan', 'Beban']
         }
+      },
+      group: ['chart_of_account.accountType'],
+      raw: true
+    });
 
-        // 5. Ambil hanya Kas & Bank dari Aset untuk Saldo Akhir Kas
-        let saldoKas = adjustments["Aset"]
-            .filter(item => item.accountType === "Aset")
-            .reduce((total, item) => total + item.amount, 0);
-
-        let saldoAkhirKas = saldoKas;
-
-        cashFlowReport.push({
-            accountName: "Saldo Akhir Kas",
-            amount: saldoAkhirKas,
-            isTotal: true,
-            isBold: true
-        });
-
-        return res.json({ success: true, data: cashFlowReport });
-
-    } catch (error) {
-        console.error("Error fetching cash flow report:", error);
-        return res.status(500).json({ success: false, error: error.toString() });
+    let netIncome = 0;
+    for (const row of incomeExpense) {
+      if (row.accountType === 'Pendapatan') {
+        netIncome += Number(row.totalCredit || 0);
+      }
+      if (row.accountType === 'Beban') {
+        netIncome -= Number(row.totalDebit || 0);
+      }
     }
+
+    /* =====================================================
+     * 2. ASET & KEWAJIBAN (KAS SAJA)
+     * ===================================================== */
+    const assetLiability = await JournalVoucherDetail.findAll({
+      attributes: [
+        [Sequelize.col('chart_of_account.accountName'), 'accountName'],
+        [Sequelize.col('chart_of_account.accountType'), 'accountType'],
+        [Sequelize.fn('SUM', Sequelize.col('debit')), 'totalDebit'],
+        [Sequelize.fn('SUM', Sequelize.col('credit')), 'totalCredit']
+      ],
+      include: [
+        {
+          model: ChartOfAccount,
+          attributes: [],
+          required: true
+        },
+        {
+          model: JournalVoucher,
+          attributes: [],
+          required: true,
+          where: {
+            ...(vendorId ? { vendorId: { [Op.in]: vendorId } } : {}),
+            transDate: { [Op.between]: [start, end] }
+          }
+        }
+      ],
+      where: {
+        '$chart_of_account.accountType$': {
+          [Op.in]: ['Aset', 'Kewajiban']
+        }
+      },
+      group: [
+        'chart_of_account.accountName',
+        'chart_of_account.accountType'
+      ],
+      raw: true
+    });
+
+    let assets = [];
+    let liabilities = [];
+    let totalAsset = 0;
+    let totalLiability = 0;
+
+    for (const row of assetLiability) {
+      const debit = Number(row.totalDebit || 0);
+      const credit = Number(row.totalCredit || 0);
+
+      if (row.accountType === 'Aset') {
+        const amount = debit - credit;
+
+        assets.push({
+          accountName: row.accountName,
+          amount,
+          accountType: 'Aset',
+          isTotal: false,
+          isBold: false
+        });
+
+        totalAsset += amount;
+      }
+
+      if (row.accountType === 'Kewajiban') {
+        const amount = credit - debit;
+
+        liabilities.push({
+          accountName: row.accountName,
+          amount,
+          accountType: 'Kewajiban',
+          isTotal: false,
+          isBold: false
+        });
+
+        totalLiability += amount;
+      }
+    }
+
+    /* =====================================================
+     * 3. SUSUN OUTPUT SESUAI FORMAT
+     * ===================================================== */
+    const result = [];
+
+    // Laba Rugi Bersih
+    result.push({
+      accountName: 'Laba/Rugi Bersih',
+      amount: netIncome,
+      isBold: true,
+      isTotal: true
+    });
+
+    // ASET
+    result.push({
+      accountName: 'Aset',
+      amount: '',
+      accountType: 'Aset',
+      isTotal: false,
+      isBold: true
+    });
+
+    result.push(...assets);
+
+    result.push({
+      accountName: 'Total Aset',
+      amount: totalAsset,
+      isBold: true,
+      isTotal: true
+    });
+
+    // KEWAJIBAN
+    result.push({
+      accountName: 'Kewajiban',
+      amount: '',
+      accountType: 'Kewajiban',
+      isTotal: false,
+      isBold: true
+    });
+
+    result.push(...liabilities);
+
+    result.push({
+      accountName: 'Total Kewajiban',
+      amount: totalLiability,
+      isBold: true,
+      isTotal: true
+    });
+
+    // SALDO AKHIR KAS
+    result.push({
+      accountName: 'Saldo Akhir Kas',
+      amount: totalAsset,
+      isBold: true,
+      isTotal: true
+    });
+
+    return res.json({
+      success: true,
+      data: result
+    });
+
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({
+      success: false,
+      message: err.message
+    });
+  }
 };
 
 

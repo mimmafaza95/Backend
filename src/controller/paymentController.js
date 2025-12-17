@@ -101,6 +101,7 @@ export const paymentVoucer = async (req, res) => {
                     paymentMethod: 'QRIS',
                     profile: getProfile.profile,
                     amount: parseFloat(response.data.amount),
+                    totalAmount: parseFloat(response.data.amount),
                     description: getProfile['name'] ?? '',
                     paymentUrl: response.data.payment_url,
                     status: response.data.bill_payment.status,
@@ -344,9 +345,13 @@ export const receiveNotif = async (req, res) => {
                     where: {
                         invoiceId: parseDataPayment.invoiceId
                     },
-                    raw: true,
-                    nest: true
+                    include : [
+                        {
+                            model : HistoryPaymentDetail
+                        }
+                    ]
                 })
+
                 if (getPaymentList) {
                     if (responseStatus == 'SUCCESS' && getPaymentList?.['status'] !== 'SUCCESS') {
                         let dataUpdate = {
@@ -555,37 +560,40 @@ Selamat menggunakan internet! 😊`
                                     ]
 
                                     await WhatsappClient.sendMessage(target, tokenDevices)
-
-                                    const transports = transporter(process.env.SMTP_HOST, process.env.SMTP_USERNAME, process.env.SMTP_PASSWORD, process.env.SMTP_PORT)
-                                    transports.sendMail({
-                                        from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
-                                        to: dataUsers.email,
-                                        cc: getUser?.['email'] ?? '',
-                                        subject: 'Pembelian voucher',
-                                        context: {
-                                            title: "Pembayaran Berhasil",
-                                            name: dataUsers.name,
-                                            vendorName: vendor.name,
-                                            invoice_id: getPaymentList.invoiceId,
-                                            payment_type: getPaymentList?.['paymentMethod'] ?? 'QRIS',
-                                            harga: new Intl.NumberFormat('id-ID', {
-                                                style: 'currency',
-                                                currency: 'IDR',
-                                                maximumFractionDigits: 0
-                                            }).format(getPaymentList.amount),
-                                            tanggal: new Intl.DateTimeFormat('id-ID', {
-                                                day: 'numeric',
-                                                month: 'long',
-                                                year: 'numeric',
-                                                hour: '2-digit',
-                                                minute: '2-digit'
-                                            }).format(getPaymentList.updatedAt),
-                                            username: voucher.isUsername ? username : null,
-                                            password: voucher.isPassword ? password : null,
-                                            status: 'Berhasil',
-                                        },
-                                        template: 'notif_order', // html body
-                                    });
+                                    try {
+                                        const transports = transporter(process.env.SMTP_HOST, process.env.SMTP_USERNAME, process.env.SMTP_PASSWORD, process.env.SMTP_PORT)
+                                        transports.sendMail({
+                                            from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
+                                            to: dataUsers.email,
+                                            cc: getUser?.['email'] ?? '',
+                                            subject: 'Pembelian voucher',
+                                            context: {
+                                                title: "Pembayaran Berhasil",
+                                                name: dataUsers.name,
+                                                vendorName: vendor.name,
+                                                invoice_id: getPaymentList.invoiceId,
+                                                payment_type: getPaymentList?.['paymentMethod'] ?? 'QRIS',
+                                                harga: new Intl.NumberFormat('id-ID', {
+                                                    style: 'currency',
+                                                    currency: 'IDR',
+                                                    maximumFractionDigits: 0
+                                                }).format(getPaymentList.amount),
+                                                tanggal: new Intl.DateTimeFormat('id-ID', {
+                                                    day: 'numeric',
+                                                    month: 'long',
+                                                    year: 'numeric',
+                                                    hour: '2-digit',
+                                                    minute: '2-digit'
+                                                }).format(getPaymentList.updatedAt),
+                                                username: voucher.isUsername ? username : null,
+                                                password: voucher.isPassword ? password : null,
+                                                status: 'Berhasil',
+                                            },
+                                            template: 'notif_order', // html body
+                                        });
+                                    } catch (error) {
+                                        console.log(error)
+                                    }
 
                                     sendNotification({
                                         title: 'Pembelian Voucher',
@@ -597,6 +605,7 @@ Selamat menggunakan internet! 😊`
                                     })
 
                                     await createJournalData(getPaymentList, vendor.id, 'VO', '105', '303', 'in')
+
                                     const message = {
                                         icon: 'success',
                                         title: 'Pembelian Voucher Baru',
@@ -605,6 +614,7 @@ Selamat menggunakan internet! 😊`
                                         isStore: true,
                                         store: ['vendor/getSummaryData', 'vendor/getLogActivity', 'getNotification'],
                                     };
+
                                     await sendNotifUser([vendor.userId], message)
 
                                     await HistoryPayment.update({
@@ -820,7 +830,6 @@ async function velidatePayment(req) {
             success: false
         }
         if (from === 'flip') {
-            const tokenKey = encryptData(process.env.API_TOKEN_FLIP)
             let baseURrl = process.env.NODE_ENV == 'development' ?
                 `https://bigflip.id/big_sandbox_api/v2/pwf/${paymentId}/bill` :
                 `https://bigflip.id/api/v2/pwf/${paymentId}/bill`;
@@ -834,6 +843,7 @@ async function velidatePayment(req) {
             };
 
             const getDetail = await axios.get(baseURrl, config)
+            console.log(getDetail.data,'ini detail')
             if (getDetail.data) {
                 let parseStatuses = parseTypePaymentStatus(from, { data: JSON.stringify(getDetail.data) })
                 output['success'] = getDetail.data.title === invoiceId
@@ -1086,7 +1096,7 @@ export const checkPaymentStatus = async (req, res) => {
                     },
                 },
                 {
-                    model : HistoryPaymentDetail
+                    model: HistoryPaymentDetail
                 }
             ],
         });

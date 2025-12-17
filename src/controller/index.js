@@ -309,6 +309,7 @@ export const checkoutVoucher = async (req, res) => {
                     referenceId: voucher.id,
                     paymentType: 'purchase_voucher',
                     amount: voucher.price,
+                    totalAmount: voucher.price,
                     description: '',
                     adminFee: adminFee,
                     status: 'PENDING',

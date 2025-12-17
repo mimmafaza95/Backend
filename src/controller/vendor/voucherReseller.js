@@ -173,6 +173,7 @@ export const generateVoucher = async (req, res) => {
                 paymentType: 'generate_voucher_reseller',
                 paymentMethod: null,
                 amount: totalPrice,
+                totalAmount: totalPrice,
                 adminFee: adminFee,
                 referenceId: create.id,
                 userId: getUser ? getUser.id : req.userId,

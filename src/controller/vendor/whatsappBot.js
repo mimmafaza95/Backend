@@ -240,9 +240,7 @@ export const sendMessageBot = async (req, res) => {
                 },
             })
 
-            let whereCondition = {
-                vendorId: getBot.vendorId
-            }
+            let whereCondition = {}
 
             if (!getBot.targetAll) {
                 let listId = getBot.memberListId.split(',').map(item => Number(item))
@@ -252,6 +250,8 @@ export const sendMessageBot = async (req, res) => {
                     }
                 }
             }
+
+            console.log(listId,'ini dia ')
 
             const getMember = await Member.findAll({
                 where: whereCondition,

@@ -1,6 +1,7 @@
 import ChartOfAccount from "../../models/ChartOfAccount.js";
 import * as Sentry from "@sentry/node";
 import { Op } from "sequelize";
+import JournalVoucherDetail from "../../models/JournalVoucherDetail.js";
 
 // READ - List Chart of Accounts
 export const listCoa = async (req, res) => {
@@ -49,7 +50,7 @@ export const listCoa = async (req, res) => {
             order: [[orderBy, shortBy]],
         };
 
-        if(accountType){
+        if (accountType) {
             whereAll.where['accountType'] = accountType
         }
 
@@ -90,9 +91,9 @@ export const createCoa = async (req, res) => {
         })
         // return res.json(checkCoa)
         if (checkCoa) {
-            return res.status(404).json({
+            return res.status(400).json({
                 success: false,
-                message: "Data sudah ada",
+                message: "Data rekening sudah ada",
             });
         }
 
@@ -172,10 +173,26 @@ export const updateCoa = async (req, res) => {
         });
 
         if (!coa) {
-            return res.status(404).json({
+            return res.status(400).json({
                 success: false,
                 message: "Data tidak ditemukan",
             });
+        }
+
+        const getCoaMore = await ChartOfAccount.findOne({
+            where: {
+                accountNo: accountNo,
+                id: {
+                    [Op.not]: req.params.id
+                }
+            }
+        })
+
+        if (getCoaMore) {
+            return res.status(400).json({
+                success: false,
+                message: 'Data rekening sudah terdaftar sebelumnya.'
+            })
         }
 
         await ChartOfAccount.build({ accountNo, accountName, accountType }).validate();
@@ -223,6 +240,19 @@ export const deleteCoa = async (req, res) => {
             return res.status(404).json({
                 success: false,
                 message: "Data tidak ditemukan",
+            });
+        }
+
+        const getJournal = await JournalVoucherDetail.findOne({
+            where: {
+                chartOfAccountId: coa.id
+            }
+        })
+
+        if (getJournal) {
+            return res.status(404).json({
+                success: false,
+                message: "Tidak dapat di hapus karna sudah terhubung dengan transaksi",
             });
         }
 

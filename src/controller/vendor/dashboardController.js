@@ -261,6 +261,7 @@ export const requestWithdraw = async (req, res) => {
                 paymentType: 'withdraw',
                 paymentMethod: "Transfer",
                 amount: amount,
+                totalAmount: amount,
                 vendorId: getVendor.id,
                 adminFee: 0,
                 userId: req.userId

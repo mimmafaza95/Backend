@@ -602,6 +602,7 @@ export const createInvoice = async (req, res) => {
                 description: `Tagihan Internet ${name}`,
                 name,
                 amount,
+                totalAmount : amount,
                 memberId,
                 adminFee,
                 approveBy: null,
@@ -881,13 +882,19 @@ export const approvePayment = async (req, res) => {
             where: {
                 id: paymentId
             },
-            raw: true,
-            nest: true
+            include: [
+                {
+                    model: HistoryPaymentDetail
+                }
+            ]
         })
 
-        getHistoryPayment['description'] = description
+        getHistoryPayment.dataValues['description'] = description
+        // return res.json(getHistoryPayment)
         const coaDebit = await ChartOfAccount.findByPk(chartOfAccountId)
 
+
+        // return res.json(datas)
         if (getHistoryPayment) {
             const getMember = await Member.findOne({
                 where: {
@@ -910,11 +917,9 @@ export const approvePayment = async (req, res) => {
                     WhatsappClient.sendMessage(target, getDevice.token)
                 }
             }
-            //  coaDebit.accountNo, '301'
-            await createJournalData(getHistoryPayment, getMember.vendorId, 'CSB',[
-                
-            ], 'in')
 
+            await createJournalData(getHistoryPayment, getMember.vendorId, 'CSB', coaDebit.accountNo, '301', 'in')
+           
             if (getMember?.['isolir']) {
                 const getMikrotikConfig = await VendorMikrotik.findOne({
                     where: {
