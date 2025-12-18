@@ -14,7 +14,14 @@ export const SuspendMember = new Queue('SuspendMember', {
 export const createJobsSuspendMember = (body) => {
     try {
         SuspendMember.add(body,
-            { attempts: 3, backoff: 5000 }
+            {
+                delay: 180000,
+                attempts: 3,
+                backoff: {
+                    type: 'exponential',
+                    delay: 60000
+                }
+            }
         );
         return {
             success: true,
