@@ -195,7 +195,7 @@ export const paymentBilling = async (req, res) => {
         const parmas = {
             vendor: vendor,
             members: history.member,
-            amount: history.amount + history.adminFee,
+            amount: history.totalAmount + history.adminFee,
             akhirBulan: akhirBulan - Number(tglSekarang),
             history: history,
             paymentMethod,

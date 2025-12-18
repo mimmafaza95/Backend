@@ -79,7 +79,7 @@ export const getJournal = async (req, res) => {
             sortOrder = 'DESC',
             sortKey = 'createdAt',
             chartOfAccountId = null,
-            mikrotikId = null
+            mikrotikId = null,
         } = req.query
 
         let whereVendor = {
@@ -197,7 +197,7 @@ export const getJournal = async (req, res) => {
 
 
 export const createJournal = async (req, res) => {
-    const { number, transDate, description, journal_voucher_details, credit, debit, usedFor, mikrotikId } = req.body
+    const { number, transDate, description, journal_voucher_details, credit, debit, usedFor, mikrotikId , journalVersion } = req.body
     let validateData = []
     try {
         // return res.json(req.body)
@@ -282,7 +282,8 @@ export const createJournal = async (req, res) => {
             description: description,
             totalDebit: debit,
             totalCredit: credit,
-            vendorId: getVendor.id
+            vendorId: getVendor.id,
+            journalVersion
         })
 
         journal_voucher_details.forEach(item => {
@@ -327,7 +328,7 @@ export const createJournal = async (req, res) => {
 
 
 export const updateJournal = async (req, res) => {
-    const { number, transDate, description, journal_voucher_details, credit, debit, usedFor } = req.body
+    const { number, transDate, description, journal_voucher_details, credit, debit, usedFor , journalVersion } = req.body
     const journalId = req.params.id
     let validateData = []
     try {
@@ -392,6 +393,7 @@ export const updateJournal = async (req, res) => {
             description: description,
             totalDebit: debit,
             usedFor,
+            journalVersion,
             totalCredit: credit,
         }, {
             where: {

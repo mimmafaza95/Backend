@@ -622,7 +622,7 @@ export const createMember = async (req, res) => {
                 if (inclusiveTax === true || inclusiveTax === 'true') {
                     const dpp = +(harga / (1 + taxRate)).toFixed(2)
                     taxAmount = +(harga - dpp).toFixed(2)
-                    console.log(taxAmount,'ini tax amount')
+                    console.log(taxAmount, 'ini tax amount')
                     totalAmount = harga
                 } else {
                     taxAmount = +(harga * taxRate).toFixed(2)
@@ -1085,7 +1085,7 @@ export const updateMember = async (req, res) => {
                         const dpp = +(harga / (1 + taxRate)).toFixed(2)
                         taxAmount = +(harga - dpp).toFixed(2)
                         totalAmount = harga
-                        console.log(taxAmount,'ini tax amount')
+                        console.log(taxAmount, 'ini tax amount')
                     } else {
                         taxAmount = +(harga * taxRate).toFixed(2)
                         totalAmount = +(harga + taxAmount).toFixed(2)

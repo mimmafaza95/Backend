@@ -307,13 +307,14 @@ export const sendMessageBot = async (req, res) => {
             let bagiArrays = bagiArray(target, 50)
 
             if (getModule.status == 1) {
+                const delay = ms => new Promise(res => setTimeout(res, ms))
                 for (let i = 0; i < bagiArrays.length; i++) {
                     for (let k = 0; k < bagiArrays[i].length; k++) {
                         createJobsWhatsappBroadcast({
                             token: getModule.token,
                             body: [bagiArrays[i][k]]
                         })
-                        await new Promise(resolve => setTimeout(resolve, 3000))
+                        await delay(3000)
                     }
                 }
 

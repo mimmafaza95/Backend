@@ -21,6 +21,7 @@ import { isolateCustomer } from "../../helper/HelperAll.js"
 import CompanyInformation from "../../models/CompanyInformation.js"
 import VendorBilling from "../../models/VendorBilling.js"
 import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js"
+import TaxMasters from "../../models/TaxModule.js"
 
 export const getHistoryPayment = async (req, res) => {
     const {
@@ -509,7 +510,6 @@ export const createInvoice = async (req, res) => {
         const getMember = await Member.findByPk(memberId)
 
         if (createAll) {
-
             const getHistory = await HistoryPayment.findAll({
                 include: {
                     model: Member,
@@ -541,7 +541,6 @@ export const createInvoice = async (req, res) => {
                 }
             })
 
-            let bodyBulkCreate = []
             for (let i = 0; i < getAllMember.length; i++) {
                 const getHistorys = await HistoryPayment.findOne({
                     where: {
@@ -566,6 +565,7 @@ export const createInvoice = async (req, res) => {
                     monthYear: monthsYears,
                     status: 'PENDING'
                 }
+
                 if (getHistorys && cancelAll) {
                     body['amount'] += getHistorys.amount
                     body['referencePayment'] = getHistorys.id
@@ -575,10 +575,72 @@ export const createInvoice = async (req, res) => {
                         where: { id: getHistorys.id }
                     })
                 }
-                bodyBulkCreate.push(body)
+
+                const create = await HistoryPayment.create(body)
+
+                let totalAmount = parseFloat(price)
+                let taxAmount = 0
+                let historyDetail = []
+                if (getAllMember[i].taxable) {
+                    let harga = parseFloat(getAllMember[i].price)
+                    const getTax = await TaxMasters.findByPk(Number(getAllMember[i].taxMasterId))
+                    if (getTax) {
+                        const taxRate = getTax.percentage / 100
+                        if (getMember.inclusiveTax) {
+                            const dpp = +(harga / (1 + taxRate)).toFixed(2)
+                            taxAmount = +(harga - dpp).toFixed(2)
+                            totalAmount = harga
+                        } else {
+                            taxAmount = +(harga * taxRate).toFixed(2)
+                            totalAmount = +(harga + taxAmount).toFixed(2)
+                        }
+
+                        historyDetail.push({
+                            title: getMember.inclusiveTax ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)` : `PPN (${parseFloat(getTax.percentage)}%)`,
+                            amount: taxAmount,
+                            description: getTax.description,
+                            inclusiveTax: getMember.inclusiveTax,
+                            showInvoice: true
+                        })
+
+                        if (getTax.isBhpUso) {
+                            const taxBhp = harga * (getTax.bhpPercentage / 100)
+                            historyDetail.push({
+                                title: "Utang BHP",
+                                amount: taxBhp,
+                                description: getTax.description,
+                                inclusiveTax: false,
+                                showInvoice: getTax.showBhpUso
+                            })
+
+                            const taxUso = harga * (getTax.usoPercentage / 100)
+                            historyDetail.push({
+                                title: "Utang USO",
+                                amount: taxUso,
+                                description: getTax.description,
+                                inclusiveTax: false,
+                                showInvoice: getTax.showBhpUso
+                            })
+                        }
+                    }
+                }
+
+                await HistoryPayment.update({
+                    totalAmount
+                }, {
+                    where: {
+                        id: create.id
+                    }
+                })
+
+                if (historyDetail.length > 0) {
+                    let bodyDetail = historyDetail.map(item => {
+                        return { ...item, ...{ historyPaymentId: create.id } }
+                    })
+                    await HistoryPaymentDetail.bulkCreate(bodyDetail)
+                }
             }
-            // return res.json(bodyBulkCreate)
-            await HistoryPayment.bulkCreate(bodyBulkCreate)
+
         } else {
             const getHistory = await HistoryPayment.findOne({
                 where: {
@@ -595,14 +657,14 @@ export const createInvoice = async (req, res) => {
             }
 
             const invoiceId = await generateInvoiceIDCustomer()
-            await HistoryPayment.create({
+            const create = await HistoryPayment.create({
                 invoiceId,
                 title: `Tagihan Bulan ${DateTime.fromISO(monthYear).toFormat('LL-yyyy')}`,
                 paymentType: 'payment_subscription',
                 description: `Tagihan Internet ${name}`,
                 name,
                 amount,
-                totalAmount : amount,
+                totalAmount: amount,
                 memberId,
                 adminFee,
                 approveBy: null,
@@ -610,6 +672,69 @@ export const createInvoice = async (req, res) => {
                 monthYear: DateTime.fromISO(monthYear).toFormat('yyyy-MM'),
                 status: 'PENDING'
             });
+
+            let totalAmount = parseFloat(amount)
+            let taxAmount = 0
+            let historyDetail = []
+
+            if (getMember.taxable) {
+                let harga = parseFloat(amount)
+                const getTax = await TaxMasters.findByPk(Number(getMember.taxMasterId))
+                if (getTax) {
+                    const taxRate = getTax.percentage / 100
+                    if (getMember.inclusiveTax) {
+                        const dpp = +(harga / (1 + taxRate)).toFixed(2)
+                        taxAmount = +(harga - dpp).toFixed(2)
+                        totalAmount = harga
+                    } else {
+                        taxAmount = +(harga * taxRate).toFixed(2)
+                        totalAmount = +(harga + taxAmount).toFixed(2)
+                    }
+
+                    historyDetail.push({
+                        title: getMember.inclusiveTax ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)` : `PPN (${parseFloat(getTax.percentage)}%)`,
+                        amount: taxAmount,
+                        description: getTax.description,
+                        inclusiveTax: getMember.inclusiveTax,
+                        showInvoice: true
+                    })
+
+                    if (getTax.isBhpUso) {
+                        const taxBhp = harga * (getTax.bhpPercentage / 100)
+                        historyDetail.push({
+                            title: "Utang BHP",
+                            amount: taxBhp,
+                            description: getTax.description,
+                            inclusiveTax: false,
+                            showInvoice: getTax.showBhpUso
+                        })
+
+                        const taxUso = harga * (getTax.usoPercentage / 100)
+                        historyDetail.push({
+                            title: "Utang USO",
+                            amount: taxUso,
+                            description: getTax.description,
+                            inclusiveTax: false,
+                            showInvoice: getTax.showBhpUso
+                        })
+                    }
+                }
+            }
+
+            await HistoryPayment.update({
+                totalAmount
+            }, {
+                where: {
+                    id: create.id
+                }
+            })
+
+            if (historyDetail.length > 0) {
+                let bodyDetail = historyDetail.map(item => {
+                    return { ...item, ...{ historyPaymentId: create.id } }
+                })
+                await HistoryPaymentDetail.bulkCreate(bodyDetail)
+            }
         }
 
         return res.json({
@@ -617,6 +742,7 @@ export const createInvoice = async (req, res) => {
             message: 'Invoice berhasil di buat'
         })
     } catch (error) {
+        console.log(error)
         Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
         if (error['name'] === 'SequelizeValidationError') {
             validateData = validateData.concat(error.errors.map(item => {
@@ -919,7 +1045,7 @@ export const approvePayment = async (req, res) => {
             }
 
             await createJournalData(getHistoryPayment, getMember.vendorId, 'CSB', coaDebit.accountNo, '301', 'in')
-           
+
             if (getMember?.['isolir']) {
                 const getMikrotikConfig = await VendorMikrotik.findOne({
                     where: {

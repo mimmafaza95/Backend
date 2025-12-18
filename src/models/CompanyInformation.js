@@ -14,7 +14,7 @@ const CompanyInformation = db.define('company_information', {
         msg: 'Nama bisnis wajib di isi'
       }
     }
-  },
+  }, 
   email: { 
     type: DataTypes.STRING, 
     validate: {

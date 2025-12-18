@@ -4,8 +4,8 @@ import dotenv from "dotenv";
 dotenv.config();
 
 export const WhatsappBroadcast = new Queue('WhatsappBroadcast', {
-    redis: { 
-        host: '127.0.0.1', 
+    redis: {
+        host: '127.0.0.1',
         port: 6379,
     }
 });
@@ -13,9 +13,16 @@ export const WhatsappBroadcast = new Queue('WhatsappBroadcast', {
 
 export const createJobsWhatsappBroadcast = (body) => {
     try {
-        console.log(body,'masuk ke sini')
+        console.log(body, 'masuk ke sini')
         WhatsappBroadcast.add(body,
-            { attempts: 3, backoff: 5000 }
+            {
+                delay: 180000,
+                attempts: 3,
+                backoff: {
+                    type: 'exponential',
+                    delay: 60000
+                }
+            }
         );
         return {
             success: true,

@@ -45,6 +45,7 @@ export const getListUSer = async (req, res) => {
                 if (profile) {
                     filterProfile.push(`?profile=${profile}`)
                 }
+                
                 let users = []
                 await clientMikrotik.connect();
 

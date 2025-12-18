@@ -10,11 +10,11 @@ const JournalVoucher = db.define('journal_voucher', {
   number: {
     type: DataTypes.STRING
   },
-  totalDebit : {
-    type: DataTypes.DECIMAL(15,2)
+  totalDebit: {
+    type: DataTypes.DECIMAL(15, 2)
   },
-  totalCredit : {
-    type: DataTypes.DECIMAL(15,2)
+  totalCredit: {
+    type: DataTypes.DECIMAL(15, 2)
   },
   referenceTable: {
     type: DataTypes.STRING
@@ -25,10 +25,10 @@ const JournalVoucher = db.define('journal_voucher', {
   referenceId: {
     type: DataTypes.INTEGER
   },
-  transactionType : {
-    type : DataTypes.ENUM(['CSB','VO','VG','VR','JV','VS'])
+  transactionType: {
+    type: DataTypes.ENUM(['CSB', 'VO', 'VG', 'VR', 'JV', 'VS'])
   },
-  transactionTypeName : {
+  transactionTypeName: {
     type: DataTypes.STRING
   },
   description: {
@@ -36,22 +36,27 @@ const JournalVoucher = db.define('journal_voucher', {
   },
   transDate: {
     type: DataTypes.DATEONLY,
-    validate : {
-      notEmpty : {
-        msg : 'Tanggal wajib di isi'
+    validate: {
+      notEmpty: {
+        msg: 'Tanggal wajib di isi'
       }
     }
   },
-  invoiceId : {
+  invoiceId: {
     type: DataTypes.STRING
   },
+  journalVersion: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false
+  }
 }, {
   freezeTableName: true
 })
 
 JournalVoucher.belongsTo(Vendor, { onDelete: 'SET NULL' });
 Vendor.hasMany(JournalVoucher);
-JournalVoucher.belongsTo(Users,{ onDelete : "SET NULL" });
+JournalVoucher.belongsTo(Users, { onDelete: "SET NULL" });
 Users.hasMany(JournalVoucher);
-JournalVoucher.belongsTo(HistoryPayment, { foreignKey : 'referenceId'});
+JournalVoucher.belongsTo(HistoryPayment, { foreignKey: 'referenceId' });
 export default JournalVoucher;

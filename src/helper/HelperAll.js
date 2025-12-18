@@ -728,6 +728,16 @@ export const createJournalData = async (
       credit: row.amountType === 'CREDIT' ? row.amount : 0
     }))
 
+    if (detailPayload.length > 2) {
+      await JournalVoucher.update({
+        journalVersion: true
+      }, {
+        where: {
+          id: journal.id
+        }
+      })
+    }
+
     await JournalVoucherDetail.bulkCreate(detailPayload)
 
     // =========================

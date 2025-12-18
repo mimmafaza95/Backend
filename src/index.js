@@ -9,7 +9,7 @@ import compression from "compression";
 import { createServer } from "http";
 import * as Sentry from "@sentry/node"
 import rateLimit from "express-rate-limit";
-import { startRadiusServer, startAccounting } from "./helper/ServerRadius.js";
+import { startRadiusServer } from "./helper/ServerRadius.js";
 import OnlineUsers from "./helper/UserOnline.js";
 import SocketManager from "./helper/Socket-io.js"
 

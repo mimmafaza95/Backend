@@ -445,26 +445,56 @@ export const resetJournal = async (req, res) => {
     }
 }
 
-export const updateSubs = async(req, res) => {
+export const updateSubs = async (req, res) => {
     try {
         const getSubs = await VendorSubscription.findAll({
-            include : {
-                model : Package
+            include: {
+                model: Package
             }
         })
         for (let i = 0; i < getSubs.length; i++) {
             const element = getSubs[i];
             await VendorSubscription.update({
-                price : element.package.price
-            },{
-                where : {
-                    id : element.id
+                price: element.package.price
+            }, {
+                where: {
+                    id: element.id
                 }
             })
         }
 
         return res.json({
             success: true
+        })
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.json({
+            success: false,
+            message: error.toString()
+        })
+    }
+}
+
+export const getCompanyInfo = async (req, res) => {
+    try {
+        const companyCode = req.params.id
+        const getCompany = await CompanyInformation.findOne({
+            where: {
+                vendorCode: companyCode
+            }
+        })
+        
+        if(!getCompany){
+            return res.json({
+                success : false,
+                message : "Data tidak di temukan"
+            })
+        }
+
+        return res.json({
+            success: true,
+            data : getCompany
         })
     } catch (error) {
         console.log(error)

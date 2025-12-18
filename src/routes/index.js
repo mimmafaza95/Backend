@@ -19,7 +19,7 @@ import {
 import { getPaymentMethodList, getListVendor, getVoucherList, checkoutVoucher, updateSubs } from "../controller/index.js";
 import * as Payments from "../controller/paymentController.js";
 import ScheduleRoute from "./schedule.js";
-import { getListPackages, getCheckoutStatus } from "../controller/index.js";
+import { getListPackages, getCheckoutStatus , getCompanyInfo } from "../controller/index.js";
 import { paymentBilling, getListPaymentChannel } from "../controller/member/billingController.js";
 import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
@@ -69,6 +69,8 @@ router.get('/payment_method_list', getPaymentMethodList)
 router.get('/vendor_list', getListVendor);
 router.get('/account_list/:id', getVoucherList);
 router.post('/voucher_checkout', checkoutVoucher);
+
+router.get('/company_info/:id', getCompanyInfo)
 
 router.post('/subs', async (req, res) => {
      try {
