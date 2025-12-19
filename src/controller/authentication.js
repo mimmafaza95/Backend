@@ -223,9 +223,184 @@ export const Login = async (req, res) => {
             response['serviceType'] = member?.['memberType']
         }
 
-        // if (sessionToken) {
-        //     response['sessionToken'] = sessionToken
-        // }
+
+        return res.json(response)
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        if (error['name'] === 'SequelizeValidationError') {
+            return res.status(400).json({
+                success: false,
+                message: error['name'],
+                error: error.errors
+            })
+        } else {
+            return res.status(400).json({
+                success: false,
+                message: "Login gagal",
+            })
+        }
+    }
+}
+
+export const MemberLogin = async (req, res) => {
+    let { email, password, select_by, credential } = req.body
+    try {
+        let cekUser = null
+        let validateError = []
+        console.log(req.body, 'ini req')
+
+        if (select_by && select_by == 'login') {
+            if (!email) {
+                validateError.push({
+                    message: 'ID Pelanggan atau email wajib di isi',
+                    path: 'email'
+                })
+            }
+            if (!password) {
+                validateError.push({
+                    message: 'Password wajib di isi',
+                    path: 'password'
+                })
+            }
+
+        }
+
+        if (select_by && select_by != 'login') {
+            const clientGoogle = new OAuth2Client(process.env.APP_GOOGLE_CLIENT_SECRET);
+            const ticket = await clientGoogle.verifyIdToken({
+                idToken: credential,
+                audience: process.env.APP_GOOGLE_CLIENT_ID,
+            });
+            let payloadUser = ticket.getPayload()
+            if (payloadUser) {
+                email = payloadUser.email
+            }
+        }
+
+        if (!select_by && !email) {
+            validateError.push({
+                message: 'ID Pelanggan atau email wajib di isi',
+                path: 'email'
+            })
+        }
+
+        if (validateError.length > 0) {
+            return res.json({
+                success: false,
+                error: validateError
+            })
+        }
+        cekUser = await Users.findOne({
+            where: {
+                email: email
+            }
+        })
+
+        // return res.json(cekUser)
+        if (!cekUser) {
+            const getMember = await Member.findOne({
+                where: {
+                    customerCode: email
+                }
+            })
+            if (!getMember) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'SequelizeValidationError',
+                    error: [{
+                        message: "Akun tidak di temukan",
+                        path: "email"
+                    }]
+                })
+            } else {
+                cekUser = await Users.findByPk(getMember.userId)
+            }
+        }
+
+        if (!cekUser.accessToken) {
+            const accessToken = jwt.sign({
+                userId: cekUser.id,
+                name: cekUser.name,
+                email: cekUser.email,
+                role: cekUser.role,
+                vendorId: cekUser.role == 'vendor' ? vendorData.id : null
+            }, process.env.ACCESS_TOKEN_SECRET);
+            await Users.update({
+                accessToken: accessToken
+            }, {
+                where: {
+                    id: cekUser.id
+                }
+            });
+        }
+
+        if (select_by === 'login') {
+            const compare = await bcrypt.compare(password, cekUser.password)
+            if (!compare) {
+                return res.json({
+                    success: false,
+                    message: "Password salah",
+                    error: [{
+                        message: "Password salah",
+                        path: "password"
+                    }]
+                })
+            }
+        }
+
+        let redirect = 'member_dashboard'
+
+        if (cekUser.role != 'member') {
+            return res.json({
+                success: false,
+                message: "Akun tidak di temukan"
+            })
+        }
+
+        if (!cekUser.verifiedAt) {
+            let codeOTP = generateCodeOTP(4)
+            const verifyToken = jwt.sign({ otp: codeOTP }, process.env.ACCESS_TOKEN_SECRET, {
+                expiresIn: '1m'
+            });
+
+            await Users.update({
+                verifyToken: verifyToken
+            }, {
+                where: {
+                    id: cekUser.id
+                }
+            })
+
+            const transports = transporter(process.env.SMTP_HOST, process.env.SMTP_USERNAME, process.env.SMTP_PASSWORD, process.env.SMTP_PORT, process.env.SMTP_SECURITY)
+            transports.sendMail({
+                from: `Wiku ${process.env.SMTP_USERNAME}`,
+                to: cekUser.email,
+                subject: 'Verifikasi Akun Anda',
+                context: {
+                    name: cekUser.name || null,
+                    otp: codeOTP
+                },
+                template: 'verify_email',
+            });
+            redirect = 'bussiness_form_otp'
+        }
+
+        let response = {
+            success: true,
+            redirect: redirect,
+            message: "Login berhasil",
+            userId: cekUser.id,
+            accessToken: cekUser.accessToken,
+        }
+
+        const member = await Member.findOne({
+            where: {
+                userId: cekUser.id
+            }
+        })
+        response['serviceType'] = member?.['memberType']
+
         return res.json(response)
     } catch (error) {
         console.log(error)

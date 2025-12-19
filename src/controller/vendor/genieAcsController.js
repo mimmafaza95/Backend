@@ -413,8 +413,8 @@ export const mappingRouterAcs = async (req, res) => {
                     macAddress,
                     serialNumber: filterDevice[0]['VirtualParameters']['getSerialNumber']?.['_value'],
                     memberId: memberId,
-                    vendorId: getMember.vendorId,
                     deviceId: filterDevice[0]['_id'],
+                    companyInformationId: getCompany.id
                 })
             } else {
                 await DeviceAcs.update({
@@ -422,8 +422,8 @@ export const mappingRouterAcs = async (req, res) => {
                     macAddress,
                     serialNumber: filterDevice[0]['VirtualParameters']['getSerialNumber']?.['_value'],
                     memberId: memberId,
-                    vendorId: getMember.vendorId,
                     deviceId: filterDevice[0]['_id'],
+                    companyInformationId: getCompany.id
                 }, {
                     where: {
                         id: getAcsOld.id

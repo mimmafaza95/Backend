@@ -234,6 +234,10 @@ export const detailMember = async (req, res) => {
                 {
                     model: Vendor,
                     attributes: ['id', 'name', 'vendorMikrotikId', 'vendorCode'],
+                    include : {
+                        model : VendorMikrotik,
+                        attributes : ['name'],
+                    }
                 },
                 {
                     model: AccountList,

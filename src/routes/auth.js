@@ -4,6 +4,7 @@ import { verifyToken } from "../middleware/verifyToken.js";
 const router = express.Router();
 
 router.post('/login',Auth.Login);
+router.post('/member/login',Auth.MemberLogin);
 router.post('/logout',verifyToken,Auth.LogOut)
 router.post('/register',Auth.Register);
 router.get('/check_verified',verifyToken,Auth.checkVerified)
