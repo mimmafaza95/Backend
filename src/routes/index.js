@@ -19,15 +19,18 @@ import {
 import { getPaymentMethodList, getListVendor, getVoucherList, checkoutVoucher, updateSubs } from "../controller/index.js";
 import * as Payments from "../controller/paymentController.js";
 import ScheduleRoute from "./schedule.js";
-import { getListPackages, getCheckoutStatus , getCompanyInfo } from "../controller/index.js";
+import { getListPackages, getCheckoutStatus, getCompanyInfo } from "../controller/index.js";
 import { paymentBilling, getListPaymentChannel } from "../controller/member/billingController.js";
 import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
 import HistoryPayment from "../models/HistoryPayment.js";
+import { listPermission } from "../config/listPermission.js";
 
 import DeviceAcs from "../models/DeviceAcs.js";
 import Member from "../models/Member.js";
 import Vendor from "../models/Vendor.js";
+import Users from "../models/Users.js";
+import UserPermissions from "../models/UserPermissions.js";
 const router = express.Router();
 
 router.get('/', (req, res) => {
@@ -198,5 +201,36 @@ router.get('/update_acs', async (req, res) => {
      }
 })
 
+
+router.get('/update_permission', async (req, res) => {
+     try {
+          const getAlluser = await Users.findAll({
+               where: {
+                    role: 'vendor',
+                    userId: null
+               }
+          })
+
+          for (let i = 0; i < getAlluser.length; i++) {
+               const element = getAlluser[i];
+               await UserPermissions.update({
+                    name: listPermission.toString()
+               }, {
+                    where: {
+                         userId: element.id
+                    }
+               })
+          }
+
+          return res.json({
+               success: true
+          })
+     } catch (error) {
+          return res.json({
+               success: false,
+               message: error.toString()
+          })
+     }
+})
 
 export default router;

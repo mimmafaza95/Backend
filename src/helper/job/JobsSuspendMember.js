@@ -19,7 +19,6 @@ export const createJobsSuspendMember = (body) => {
     try {
         SuspendMember.add(body,
             {
-                delay: 180000,
                 attempts: 3,
                 backoff: {
                     type: 'exponential',

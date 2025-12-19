@@ -286,7 +286,7 @@ export const MemberLogin = async (req, res) => {
         })
 
         
-        return res.json(cekUser)
+        // return res.json(cekUser)
         if (!cekUser) {
             const getMember = await Member.findOne({
                 where: {

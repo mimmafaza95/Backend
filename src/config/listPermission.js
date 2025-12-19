@@ -82,6 +82,11 @@
     "vendor_task_manajement_update",
     "vendor_task_manajement_delete",
 
+    "vendor_tax_index",
+    "vendor_tax_create",
+    "vendor_tax_update",
+    "vendor_tax_delete",
+
     "vendor_journal_index",
     "vendor_journal_create",
     "vendor_journal_update",

@@ -21,7 +21,6 @@ export const createJobsBilling = (body) => {
         billingQueue.add(
             { itemMember, billingData, billingDate },
             {
-                delay: 180000,
                 attempts: 3,
                 backoff: {
                     type: 'exponential',

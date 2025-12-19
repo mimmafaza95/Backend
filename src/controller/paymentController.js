@@ -410,7 +410,7 @@ export const receiveNotif = async (req, res) => {
                                     }
                                 })
 
-                                let balancePlus = getPaymentList.amount - getPaymentList.adminFee
+                                let balancePlus = getPaymentList.totalAmount - getPaymentList.adminFee
 
                                 const getRekeneing = await Vendor.findOne({
                                     where: {
@@ -430,6 +430,7 @@ export const receiveNotif = async (req, res) => {
 
                                 const username = generateVoucherReseller(voucher.voucherLength, voucher.combination, voucher.prefix);
                                 const password = generateVoucherReseller(voucher.voucherLength, voucher.combination, voucher.prefix);
+                                
                                 try {
                                     if (vendor.vendorMikrotikId) {
                                         const getMikrotikConfig = await VendorMikrotik.findOne({
