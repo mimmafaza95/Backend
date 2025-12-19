@@ -373,22 +373,15 @@ export const mappingRouterAcs = async (req, res) => {
         const acsModule = new GenieACSHelper(getAcsVendor?.['url'], getAcsVendor?.['jwtToken'])
 
         let filterDevice = []
-        const getByMac = await acsModule.getDevices(JSON.stringify({
+        filterDevice = await acsModule.getDevices(JSON.stringify({
             'VirtualParameters.PonMac': macAddress
         }))
-        if (getByMac.length > 0) {
-            filterDevice = getByMac.filter(item => {
-                return item['VirtualParameters'] && item['VirtualParameters']['pppoeUsername'] && item['VirtualParameters']['pppoeUsername']?.['_value']
-            })
-        } else {
-            const getBySerial = await acsModule.getDevices(JSON.stringify({
-                'DeviceID.SerialNumber': macAddress
+        if (filterDevice.length == 0) {
+            filterDevice = await acsModule.getDevices(JSON.stringify({
+                'VirtualParameters.getSerialNumber': macAddress
             }))
-            filterDevice = getBySerial.filter(item => {
-                return item['VirtualParameters'] && item['VirtualParameters']['pppoeUsername'] && item['VirtualParameters']['pppoeUsername']?.['_value']
-            })
         }
-
+        // return res.json(filterDevice)
         if (filterDevice.length > 0) {
             const getMember = await Member.findOne({
                 where: {
