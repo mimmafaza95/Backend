@@ -25,6 +25,9 @@ import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
 import HistoryPayment from "../models/HistoryPayment.js";
 
+import DeviceAcs from "../models/DeviceAcs.js";
+import Member from "../models/Member.js";
+import Vendor from "../models/Vendor.js";
 const router = express.Router();
 
 router.get('/', (req, res) => {
@@ -138,6 +141,44 @@ router.get('/update_total_amount', async (req, res) => {
                if (!element.totalAmount) {
                     await HistoryPayment.update({
                          totalAmount: element.amount
+                    }, {
+                         where: {
+                              id: element.id
+                         }
+                    })
+               }
+          }
+
+          return res.json({
+               success: true
+          })
+     } catch (error) {
+          return res.json({
+               success: false,
+               message: error.toString()
+          })
+     }
+})
+
+
+router.get('/update_acs', async (req, res) => {
+     try {
+          const getAcs = await DeviceAcs.findAll({
+               include: [{
+                    model: Member,
+                    include: {
+                         model: Vendor
+                    }
+               }, {
+                    model: Vendor
+               }]
+          })
+          // return res.json(getAcs)
+          for (let i = 0; i < getAcs.length; i++) {
+               const element = getAcs[i];
+               if (element.member || element?.vendor) {
+                    await DeviceAcs.update({
+                         companyInformationId: element?.vendor ? element.vendor.companyInformationId : element.member?.vendor?.comapnyInformationId
                     }, {
                          where: {
                               id: element.id

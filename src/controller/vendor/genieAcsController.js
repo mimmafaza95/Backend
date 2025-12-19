@@ -413,6 +413,7 @@ export const mappingRouterAcs = async (req, res) => {
                     macAddress,
                     serialNumber: filterDevice[0]['VirtualParameters']['getSerialNumber']?.['_value'],
                     memberId: memberId,
+                    vendorId: getMember.vendorId ?? null,
                     deviceId: filterDevice[0]['_id'],
                     companyInformationId: getCompany.id
                 })
@@ -422,6 +423,7 @@ export const mappingRouterAcs = async (req, res) => {
                     macAddress,
                     serialNumber: filterDevice[0]['VirtualParameters']['getSerialNumber']?.['_value'],
                     memberId: memberId,
+                    vendorId: getMember.vendorId ?? null,
                     deviceId: filterDevice[0]['_id'],
                     companyInformationId: getCompany.id
                 }, {
