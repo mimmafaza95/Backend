@@ -372,8 +372,8 @@ export const mappingRouterAcs = async (req, res) => {
 
         const acsModule = new GenieACSHelper(getAcsVendor?.['url'], getAcsVendor?.['jwtToken'])
 
-        let filterDevice = []
-        filterDevice = await acsModule.getDevices(JSON.stringify({
+
+        let filterDevice = await acsModule.getDevices(JSON.stringify({
             'VirtualParameters.PonMac': macAddress
         }))
         if (filterDevice.length == 0) {
