@@ -7,6 +7,10 @@ export const billingQueue = new Queue('billingQueue', {
     redis: {
         host: '127.0.0.1',
         port: 6379,
+    },
+    limiter: {
+        max: 1,        // maksimal 1 job
+        duration: 120000  // per 120 detik (2 menit)
     }
 });
 
@@ -17,7 +21,6 @@ export const createJobsBilling = (body) => {
         billingQueue.add(
             { itemMember, billingData, billingDate },
             {
-                delay: 180000,
                 attempts: 3,
                 backoff: {
                     type: 'exponential',
