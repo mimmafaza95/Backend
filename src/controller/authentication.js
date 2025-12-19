@@ -244,44 +244,21 @@ export const Login = async (req, res) => {
 }
 
 export const MemberLogin = async (req, res) => {
-    let { email, password, select_by, credential } = req.body
+    let { email, password, vendorCode } = req.body
     try {
         let cekUser = null
         let validateError = []
-        console.log(req.body, 'ini req')
 
-        if (select_by && select_by == 'login') {
-            if (!email) {
-                validateError.push({
-                    message: 'ID Pelanggan atau email wajib di isi',
-                    path: 'email'
-                })
-            }
-            if (!password) {
-                validateError.push({
-                    message: 'Password wajib di isi',
-                    path: 'password'
-                })
-            }
-
-        }
-
-        if (select_by && select_by != 'login') {
-            const clientGoogle = new OAuth2Client(process.env.APP_GOOGLE_CLIENT_SECRET);
-            const ticket = await clientGoogle.verifyIdToken({
-                idToken: credential,
-                audience: process.env.APP_GOOGLE_CLIENT_ID,
-            });
-            let payloadUser = ticket.getPayload()
-            if (payloadUser) {
-                email = payloadUser.email
-            }
-        }
-
-        if (!select_by && !email) {
+        if (!email) {
             validateError.push({
                 message: 'ID Pelanggan atau email wajib di isi',
                 path: 'email'
+            })
+        }
+        if (!password) {
+            validateError.push({
+                message: 'Password wajib di isi',
+                path: 'password'
             })
         }
 
@@ -291,13 +268,25 @@ export const MemberLogin = async (req, res) => {
                 error: validateError
             })
         }
-        cekUser = await Users.findOne({
-            where: {
-                email: email
+
+        const getCompany = await CompanyInformation.findOne({
+            where : {
+                vendorCode : vendorCode
             }
         })
 
-        // return res.json(cekUser)
+
+        cekUser = await Users.findOne({
+            where: {
+                email: email
+            },
+            include : {
+                model : Member,
+            }
+        })
+
+        
+        return res.json(cekUser)
         if (!cekUser) {
             const getMember = await Member.findOne({
                 where: {
