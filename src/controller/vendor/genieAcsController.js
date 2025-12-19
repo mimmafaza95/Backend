@@ -382,7 +382,7 @@ export const mappingRouterAcs = async (req, res) => {
             })
         } else {
             const getBySerial = await acsModule.getDevices(JSON.stringify({
-                'VirtualParameters.getSerialNumber': macAddress
+                'DeviceID.SerialNumber': macAddress
             }))
             filterDevice = getBySerial.filter(item => {
                 return item['VirtualParameters'] && item['VirtualParameters']['pppoeUsername'] && item['VirtualParameters']['pppoeUsername']?.['_value']
