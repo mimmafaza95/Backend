@@ -16,13 +16,16 @@ import {
      readNotification,
      readALlNotification
 } from "../controller/authentication.js";
-import { getPaymentMethodList, getListVendor, getVoucherList, checkoutVoucher , updateSubs } from "../controller/index.js";
+import { getPaymentMethodList, getListVendor, getVoucherList, checkoutVoucher, updateSubs } from "../controller/index.js";
 import * as Payments from "../controller/paymentController.js";
 import ScheduleRoute from "./schedule.js";
 import { getListPackages, getCheckoutStatus } from "../controller/index.js";
 import { paymentBilling, getListPaymentChannel } from "../controller/member/billingController.js";
 import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
+import DeviceAcs from "../models/DeviceAcs.js";
+import Member from "../models/Member.js";
+import Vendor from "../models/Vendor.js";
 const router = express.Router();
 
 router.get('/', (req, res) => {
@@ -86,7 +89,7 @@ router.post('/subs', async (req, res) => {
 
 router.post('/user_subscribe', async (req, res) => {
      try {
-          const { subscription , userId , type} = req.body;
+          const { subscription, userId, type } = req.body;
           const getDcm = await UserSubscribtion.findOne({
                where: {
                     userId: Number(req.body.userId),
@@ -94,7 +97,7 @@ router.post('/user_subscribe', async (req, res) => {
                }
           })
           console.log(req.body)
-          if(userId){
+          if (userId) {
                if (!getDcm) {
                     await UserSubscribtion.create({
                          userId: Number(req.body.userId),
@@ -123,6 +126,44 @@ router.post('/user_subscribe', async (req, res) => {
           })
      }
 });
+
+
+router.get('/update_acs', async (req, res) => {
+     try {
+          const getAcs = await DeviceAcs.findAll({
+               include: [{
+                    model: Member,
+                    include: {
+                         model: Vendor
+                    }
+               }, {
+                    model: Vendor
+               }]
+          })
+          // return res.json(getAcs)
+          for (let i = 0; i < getAcs.length; i++) {
+               const element = getAcs[i];
+               if (element.member || element?.vendor) {
+                    await DeviceAcs.update({
+                         companyInformationId: element?.vendor ? element.vendor.companyInformationId : element.member?.vendor?.comapnyInformationId
+                    }, {
+                         where: {
+                              id: element.id
+                         }
+                    })
+               }
+          }
+
+          return res.json({
+               success: true
+          })
+     } catch (error) {
+          return res.json({
+               success: false,
+               message: error.toString()
+          })
+     }
+})
 
 
 export default router;
