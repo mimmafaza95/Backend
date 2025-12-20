@@ -816,6 +816,7 @@ export const updateInvoice = async (req, res) => {
 
         let dataUpdate = {
             amount,
+            totalAmount : amount,
             monthYear: monthsYears,
             status: status,
             approveBy: getUser ? getUser.name : 'admin'
