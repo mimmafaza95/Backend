@@ -9,9 +9,15 @@ import WhatsappModule from "../models/WhatsappModule.js";
 import HistoryPayment from "../models/HistoryPayment.js";
 import CompanyInformation from "../models/CompanyInformation.js";
 
+const starterWorkerList = new Set();
+
 export const startBillingMember = (companyId) => {
     const queue = getBillingQueue(companyId);
-    
+
+    if (starterWorkerList.has(companyId)) {
+        return; // ⬅️ SKIP
+    }
+
     queue.process(async (job) => {
         let { itemMember, billingData, billingDate } = job.data
         await new Promise((resolve) => setTimeout(resolve, 3000));
@@ -125,5 +131,7 @@ export const startBillingMember = (companyId) => {
 
         return replacements;
     })
+
+    starterWorkerList.add(companyId)
 }
 

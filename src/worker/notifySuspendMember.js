@@ -15,9 +15,13 @@ import Vendor from "../models/Vendor.js";
 import * as Sentry from "@sentry/node";
 
 dotenv.config();
+const starterWorkerList = new Set();
 
 export const startSuspendMember = (companyId) => {
     const queues = getSuspendMemberQueue(companyId)
+    if (starterWorkerList.has(companyId)) {
+        return; // ⬅️ SKIP
+    }
     queues.process(async (job) => {
         let { itemMember, billingData } = job.data
     
@@ -189,4 +193,6 @@ export const startSuspendMember = (companyId) => {
             }
         }
     })
+
+    starterWorkerList.add(companyId)
 }
