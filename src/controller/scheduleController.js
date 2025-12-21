@@ -29,6 +29,8 @@ import nodemailer from "nodemailer"
 import { createJobsBilling } from "../helper/job/JobsBilling.js";
 import { createJobsSuspendMember } from "../helper/job/JobsSuspendMember.js";
 import CompanyInformation from "../models/CompanyInformation.js";
+import TaxMasters from "../models/TaxModule.js";
+import HistoryPaymentDetail from "../models/HistoryPaymentDetail.js";
 
 // di jalankan 1 kali sehari setiap jam 1 malam
 export const scheduleVendorSubscription = async (req, res) => {
@@ -152,7 +154,7 @@ export const reminderVendor = async (req, res) => {
                 where: {
                     status: 'active',
                 },
-                attributes: ['id', 'startDate', 'endDate', 'status', 'paymentStatus', 'userId','price'],
+                attributes: ['id', 'startDate', 'endDate', 'status', 'paymentStatus', 'userId', 'price'],
                 order: [['createdAt', 'DESC']]
             })
 
@@ -162,9 +164,9 @@ export const reminderVendor = async (req, res) => {
                     // return res.json(getSubscript[i].endDate)
                     if (getSubscript[i].endDate == tanggalSekarang.toFormat('yyyy-LL-dd')) {
                         output.push({
-                            endDate :  getSubscript[i].endDate,
-                            sekarang : tanggalSekarang.toFormat('yyyy-LL-dd'),
-                            name : getSubscript[i].user.name
+                            endDate: getSubscript[i].endDate,
+                            sekarang: tanggalSekarang.toFormat('yyyy-LL-dd'),
+                            name: getSubscript[i].user.name
                         })
                         const invoiceId = generateInvoiceID()
                         const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`)
@@ -262,7 +264,7 @@ export const reminderVendor = async (req, res) => {
 
             return res.json({
                 success: true,
-                data : output
+                data: output
             })
         } else {
             return res.status(403).json({
@@ -397,7 +399,6 @@ export const scheduleBillingMember = async (req, res) => {
                                 memberId: itemMember.id,
                                 userId: itemMember.userId,
                                 amount: getInvoice ? parseFloat(getInvoice.amount) + parseFloat(itemMember.price) : itemMember.price,
-                                totalAmount: getInvoice ? parseFloat(getInvoice.amount) + parseFloat(itemMember.price) : itemMember.price,
                                 paymentMethod: null,
                                 title: `Tagihan bulan ${DateTime.now().setZone(timeZone).toLocaleString({ month: 'long', year: 'numeric' })}`,
                                 paymentUrl: null,
@@ -412,9 +413,75 @@ export const scheduleBillingMember = async (req, res) => {
                                 referencePayment: getInvoice ? getInvoice.id : null
                             })
 
+                            let totalAmount = parseFloat(price)
+                            let taxAmount = 0
+                            let historyDetail = []
+                            if (itemMember.taxable) {
+                                let harga = parseFloat(price)
+                                const getTax = await TaxMasters.findByPk(Number(itemMember.taxMasterId))
+                                if (getTax) {
+                                    const taxRate = getTax.percentage / 100
+                                    if (itemMember.inclusiveTax) {
+                                        const dpp = +(harga / (1 + taxRate)).toFixed(2)
+                                        taxAmount = +(harga - dpp).toFixed(2)
+                                        totalAmount = harga
+                                        console.log(taxAmount, 'ini tax amount')
+                                    } else {
+                                        taxAmount = +(harga * taxRate).toFixed(2)
+                                        totalAmount = +(harga + taxAmount).toFixed(2)
+                                    }
+
+                                    historyDetail.push({
+                                        title: itemMember.inclusiveTax ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)` : `PPN (${parseFloat(getTax.percentage)}%)`,
+                                        amount: taxAmount,
+                                        description: getTax.description,
+                                        inclusiveTax: itemMember.inclusiveTax,
+                                        showInvoice: true
+                                    })
+
+                                    if (getTax.isBhpUso) {
+                                        const taxBhp = harga * (getTax.bhpPercentage / 100)
+                                        historyDetail.push({
+                                            title: "Utang BHP",
+                                            amount: taxBhp,
+                                            description: getTax.description,
+                                            inclusiveTax: false,
+                                            showInvoice: getTax.showBhpUso
+                                        })
+
+                                        const taxUso = harga * (getTax.usoPercentage / 100)
+                                        historyDetail.push({
+                                            title: "Utang USO",
+                                            amount: taxUso,
+                                            description: getTax.description,
+                                            inclusiveTax: false,
+                                            showInvoice: getTax.showBhpUso
+                                        })
+
+                                    }
+                                }
+                            }
+
+                            if (historyDetail.length > 0) {
+                                for (let i = 0; i < getHistorys.length; i++) {
+                                    let bodyDetail = historyDetail.map(item => {
+                                        return { ...item, ...{ historyPaymentId: createInvoice.id } }
+                                    })
+                                    await HistoryPaymentDetail.bulkCreate(bodyDetail)
+                                }
+                            }
+
+                            await HistoryPayment.update({
+                                totalAmount
+                            },{
+                                where : {
+                                    id: createInvoice.id
+                                }
+                            })
+                            
                             if (getInvoice) {
                                 await HistoryPayment.update({
-                                    status: 'CANCEL'
+                                    status: 'CANCEL',
                                 }, {
                                     where: {
                                         id: getInvoice.id
@@ -443,7 +510,7 @@ export const scheduleBillingMember = async (req, res) => {
                                     }
                                 }
                                 createJobsBilling({
-                                    companyId : company.vendorCode,
+                                    companyId: company.vendorCode,
                                     billingDate,
                                     itemMember,
                                     billingData
@@ -531,7 +598,7 @@ export const checkSuspendMemberJob = async (req, res) => {
                             [Op.in]: getAllVendor.map(item => item.id)
                         },
                         status: 1,
-                        autoSuspend : true,
+                        autoSuspend: true,
                         isolir: false
                     },
                     include: [
@@ -593,7 +660,7 @@ export const checkSuspendMemberJob = async (req, res) => {
                                 }
 
                                 createJobsSuspendMember({
-                                    companyId : company.vendorCode,
+                                    companyId: company.vendorCode,
                                     itemMember: memberData,
                                     billingData
                                 });

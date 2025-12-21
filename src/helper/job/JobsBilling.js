@@ -1,6 +1,7 @@
 import Queue from "bull";
 import dotenv from "dotenv";
 import { registerQueue } from "./registerQueue.js";
+import { startBillingMember } from "../../worker/notifyBillingMember.js";
 dotenv.config();
 
 const billingQueues = new Map();
@@ -41,7 +42,7 @@ export const createJobsBilling = (body) => {
 
         const billingQueue = getBillingQueue(companyId);
 
-        startBillingWorker(companyId);
+        startBillingMember(companyId);
 
         const randomDelay = Math.floor(
             Math.random() * (180000 - 60000) + 60000 // 1–3 menit
