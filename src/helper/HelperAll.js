@@ -692,7 +692,7 @@ export const createJournalData = async (
         .toFormat('yyyy-MM-dd'),
       totalDebit,
       totalCredit,
-      description: historyPayment.description ?? parseType?.description ?? null,
+      description: parseType?.description ?? null,
       vendorId
     }
 
