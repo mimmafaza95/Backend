@@ -239,7 +239,7 @@ export const sendMessageBot = async (req, res) => {
                     id: getBot.whatsappModuleId
                 },
             })
-
+            const getCompany = await CompanyInformation.findByPk(getBot.companyInformationId)
             const getVendorAll = await Vendor.findAll({
                 where: {
                     companyInformationId: getBot.companyInformationId
@@ -260,8 +260,6 @@ export const sendMessageBot = async (req, res) => {
                     }
                 }
             }
-
-            console.log(listId,'ini dia ')
 
             const getMember = await Member.findAll({
                 where: whereCondition,
@@ -310,10 +308,13 @@ export const sendMessageBot = async (req, res) => {
                 const delay = ms => new Promise(res => setTimeout(res, ms))
                 for (let i = 0; i < bagiArrays.length; i++) {
                     for (let k = 0; k < bagiArrays[i].length; k++) {
+
                         createJobsWhatsappBroadcast({
+                            companyId: getCompany.vendorCode,
                             token: getModule.token,
                             body: [bagiArrays[i][k]]
                         })
+
                         await delay(3000)
                     }
                 }

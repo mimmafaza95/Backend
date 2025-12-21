@@ -1,32 +1,62 @@
 import Queue from "bull";
 import dotenv from "dotenv";
-
+import { registerQueue } from "./registerQueue.js";
+import { startWhatsappQueue } from "../../worker/whatsappBroadcast.js";
 dotenv.config();
 
-export const WhatsappBroadcast = new Queue('WhatsappBroadcast', {
-    redis: {
-        host: '127.0.0.1',
-        port: 6379,
-    },
-    limiter: {
-        max: 1,        // maksimal 1 job
-        duration: 120000  // per 120 detik (2 menit)
+const whatsappListQueues = new Map();
+export const getWhatsappQueue = (companyId) => {
+    if (!companyId) {
+        throw new Error('companyId wajib diisi');
     }
-});
+
+    if (!whatsappListQueues.has(companyId)) {
+        const queue = new Queue(`whatsappListQueue:${companyId}`, {
+            redis: {
+                host: '127.0.0.1',
+                port: 6379,
+            },
+            limiter: {
+                max: 1,
+                duration: 120000 // 2 menit per company
+            }
+        });
+
+        whatsappListQueues.set(companyId, queue);
+        registerQueue(queue)
+
+    }
+
+    return whatsappListQueues.get(companyId)
+
+}
 
 
 export const createJobsWhatsappBroadcast = (body) => {
     try {
-        console.log(body, 'masuk ke sini')
-        WhatsappBroadcast.add(body,
-            {
-                attempts: 3,
-                backoff: {
-                    type: 'exponential',
-                    delay: 60000
-                }
-            }
+        const { companyId } = body;
+
+        if (!companyId) {
+            throw new Error('companyId tidak boleh kosong');
+        }
+
+        const whatsappQueue = getWhatsappQueue(companyId);
+
+        startWhatsappQueue(companyId)
+
+        const randomDelay = Math.floor(
+            Math.random() * (180000 - 60000) + 60000 // 1–3 menit
         );
+
+        whatsappQueue.add(body, {
+            delay: randomDelay,         
+            attempts: 3,
+            backoff: {
+                type: 'exponential',
+                delay: 60000    
+            }
+        });
+
         return {
             success: true,
             message: 'Jobs berhasil di tambahkan'

@@ -13,16 +13,9 @@ import { startRadiusServer } from "./helper/ServerRadius.js";
 import OnlineUsers from "./helper/UserOnline.js";
 import SocketManager from "./helper/Socket-io.js"
 
-import './worker/notifyBillingMember.js';
-import './worker/notifySuspendMember.js';
-import './worker/whatsappBroadcast.js';
+import { setQueues , serverAdapter} from "./helper/job/bullBoard.js";
+import { setBullBoardSetter } from "./helper/job/registerQueue.js";
 
-import { createBullBoard } from '@bull-board/api';
-import { ExpressAdapter } from '@bull-board/express';
-import { billingQueue } from "./helper/job/JobsBilling.js";
-import { SuspendMember } from "./helper/job/JobsSuspendMember.js";
-import { WhatsappBroadcast } from "./helper/job/jobWhatsappBot.js";
-import { BullAdapter } from '@bull-board/api/bullAdapter.js';
 import basicAuthMiddleware from "./middleware/Queue.js";
 
 dotenv.config();
@@ -43,13 +36,7 @@ const server = createServer(app)
 
 SocketManager.init(server);
 
-const serverAdapter = new ExpressAdapter();
-serverAdapter.setBasePath('/admin/queues');
-
-createBullBoard({
-  queues: [new BullAdapter(billingQueue), new BullAdapter(SuspendMember) , new BullAdapter(WhatsappBroadcast)],
-  serverAdapter,
-});
+setBullBoardSetter(setQueues);
 
 app.use('/admin/queues', basicAuthMiddleware, serverAdapter.getRouter());
 

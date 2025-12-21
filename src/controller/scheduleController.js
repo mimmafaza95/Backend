@@ -19,16 +19,13 @@ import Package from "../models/Package.js"
 import { transporter } from "../config/Mailer.js"
 import axios from "axios"
 import VendorBilling from "../models/VendorBilling.js"
-import VendorSmtp from "../models/VendorSmtp.js";
 import HistoryPayment from "../models/HistoryPayment.js"
 import Member from "../models/Member.js"
 import * as Sentry from "@sentry/node";
 import { Op } from "sequelize";
-import VendorMikrotik from "../models/VendorMikrotik.js";
 import RekeningVendor from "../models/RekeningVendor.js";
 import WhatsappModule from "../models/WhatsappModule.js";
 import nodemailer from "nodemailer"
-import WhatsappClient from "../helper/WhatsapClient.js";
 import { createJobsBilling } from "../helper/job/JobsBilling.js";
 import { createJobsSuspendMember } from "../helper/job/JobsSuspendMember.js";
 import CompanyInformation from "../models/CompanyInformation.js";
@@ -446,6 +443,7 @@ export const scheduleBillingMember = async (req, res) => {
                                     }
                                 }
                                 createJobsBilling({
+                                    companyId : company.vendorCode,
                                     billingDate,
                                     itemMember,
                                     billingData
@@ -595,8 +593,7 @@ export const checkSuspendMemberJob = async (req, res) => {
                                 }
 
                                 createJobsSuspendMember({
-                                    tgl_tagihan_awal: null,
-                                    tgl_tagihan_akhir: null,
+                                    companyId : company.vendorCode,
                                     itemMember: memberData,
                                     billingData
                                 });

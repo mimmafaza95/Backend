@@ -1,26 +1,56 @@
 import Queue from "bull";
 import dotenv from "dotenv";
-
+import { registerQueue } from "./registerQueue.js";
 dotenv.config();
 
-export const billingQueue = new Queue('billingQueue', {
-    redis: {
-        host: '127.0.0.1',
-        port: 6379,
-    },
-    limiter: {
-        max: 1,        // maksimal 1 job
-        duration: 120000  // per 120 detik (2 menit)
+const billingQueues = new Map();
+
+export const getBillingQueue = (companyId) => {
+    if (!companyId) {
+        throw new Error('companyId wajib diisi');
     }
-});
+
+    if (!billingQueues.has(companyId)) {
+        const queue = new Queue(`billingQueue:${companyId}`, {
+            redis: {
+                host: '127.0.0.1',
+                port: 6379,
+            },
+            limiter: {
+                max: 1,
+                duration: 120000 // 2 menit PER COMPANY
+            }
+        });
+
+        billingQueues.set(companyId, queue);
+        registerQueue(queue)
+    }
+
+    return billingQueues.get(companyId);
+};
+
+
 
 export const createJobsBilling = (body) => {
     try {
-        const { itemMember, billingData, billingDate } = body;
-        console.log('Menambahkan job ke queue...');
+        const { companyId } = body;
+
+        if (!companyId) {
+            throw new Error('companyId wajib diisi');
+        }
+
+        const billingQueue = getBillingQueue(companyId);
+
+        startBillingWorker(companyId);
+
+        const randomDelay = Math.floor(
+            Math.random() * (180000 - 60000) + 60000 // 1–3 menit
+        );
+
         billingQueue.add(
-            { itemMember, billingData, billingDate },
+            body,
             {
+                delay: randomDelay,
                 attempts: 3,
                 backoff: {
                     type: 'exponential',
@@ -28,16 +58,17 @@ export const createJobsBilling = (body) => {
                 }
             }
         );
+
         return {
             success: true,
-            message: 'Jobs berhasil di tambahkan'
-        }
+            message: 'Job billing berhasil ditambahkan'
+        };
     } catch (error) {
-        console.log(error)
+        console.error('[createJobsBilling]', error);
         return {
             success: false,
-            message: error.toString()
-        }
+            message: error.message
+        };
     }
-}
+};
 

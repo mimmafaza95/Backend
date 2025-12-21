@@ -1,24 +1,55 @@
 import Queue from "bull";
 import dotenv from "dotenv";
-
+import { registerQueue } from "./registerQueue.js";
+import { startSuspendMember } from "../../worker/notifySuspendMember.js";
 dotenv.config();
 
-export const SuspendMember = new Queue('SuspendMember', {
-    redis: {
-        host: '127.0.0.1',
-        port: 6379,
-    },
-    limiter: {
-        max: 1,        // maksimal 1 job
-        duration: 120000  // per 120 detik (2 menit)
-    }
-});
+const suspendMemberQueues = new Map();
 
+export const getSuspendMemberQueue = (companyId) => {
+    if (!companyId) {
+        throw new Error('companyId wajib diisi');
+    }
+
+    if (!suspendMemberQueues.has(companyId)) {
+        const queue = new Queue(`SuspendMember:${companyId}`, {
+            redis: {
+                host: '127.0.0.1',
+                port: 6379,
+            },
+            limiter: {
+                max: 1,
+                duration: 120000 // 2 menit PER COMPANY
+            }
+        });
+
+        suspendMemberQueues.set(companyId, queue);
+        registerQueue(queue)
+    }
+
+    return suspendMemberQueues.get(companyId);
+};
 
 export const createJobsSuspendMember = (body) => {
     try {
-        SuspendMember.add(body,
+        const { companyId } = body;
+
+        if (!companyId) {
+            throw new Error('companyId tidak boleh kosong');
+        }
+
+        const suspendQueue = getSuspendMemberQueue(companyId);
+
+        startSuspendMember(companyId);
+
+        const randomDelay = Math.floor(
+            Math.random() * (180000 - 60000) + 60000 // 1–3 menit
+        );
+        
+        suspendQueue.add(
+            body,
             {
+                delay: randomDelay,
                 attempts: 3,
                 backoff: {
                     type: 'exponential',
@@ -26,15 +57,16 @@ export const createJobsSuspendMember = (body) => {
                 }
             }
         );
+
         return {
             success: true,
-            message: 'Jobs berhasil di tambahkan'
+            message: 'Job suspend member berhasil ditambahkan'
         }
     } catch (error) {
-        console.log(error)
+        console.log(error);
         return {
             success: false,
             message: error.toString()
         }
     }
-}
+};
