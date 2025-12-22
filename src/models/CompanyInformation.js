@@ -7,7 +7,7 @@ const CompanyInformation = db.define('company_information', {
   vendorCode: {
     type: DataTypes.STRING
   },
-  name: {
+  name: { 
     type: DataTypes.STRING,
     validate: {
       notEmpty: {

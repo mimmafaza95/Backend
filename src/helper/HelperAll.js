@@ -679,7 +679,9 @@ export const createJournalData = async (
     // =========================
 
     const parseType = parseTypeTrans(transType)
-
+    if (historyPayment?.['description']) {
+      parseType['description'] = historyPayment?.['description'] ?? null
+    }
     const journalPayload = {
       transactionType: transType,
       transactionTypeName: parseType?.transactionTypeName ?? null,
