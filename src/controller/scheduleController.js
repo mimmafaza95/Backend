@@ -413,11 +413,11 @@ export const scheduleBillingMember = async (req, res) => {
                                 referencePayment: getInvoice ? getInvoice.id : null
                             })
 
-                            let totalAmount = parseFloat(price)
+                            let totalAmount = parseFloat(itemMember.price)
                             let taxAmount = 0
                             let historyDetail = []
                             if (itemMember.taxable) {
-                                let harga = parseFloat(price)
+                                let harga = parseFloat(itemMember.price)
                                 const getTax = await TaxMasters.findByPk(Number(itemMember.taxMasterId))
                                 if (getTax) {
                                     const taxRate = getTax.percentage / 100

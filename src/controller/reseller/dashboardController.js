@@ -337,7 +337,12 @@ async function getVoucherActive(req) {
                 // return params
                 const clientMikrotik = new RouterOSAPI(params);
                 await clientMikrotik.connect()
-                const getVoucher = await clientMikrotik.write('/ip/hotspot/active/print')
+                let getVoucher = []
+                try {
+                    getVoucher = await clientMikrotik.write('/ip/hotspot/active/print')
+                } catch (error) {
+                    console.log(error)
+                }
                 await clientMikrotik.close();
                 if (getVoucher.length > 0) {
                     let dataFilter = getVoucher.filter(val => getVoucherList.includes(u => u.username == val['user']))

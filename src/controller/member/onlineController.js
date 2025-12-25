@@ -40,9 +40,15 @@ export const getUserOnline = async (req, res) => {
             if (getMember) {
                 await clientMikrotik.connect();
                 if (getMember.memberType === 'hotspot') {
-                    let getOnline = await clientMikrotik.write('/ip/hotspot/active/print', 
-                        ['?user=' + getMember.username]
-                    );
+                    let getOnline = []
+                    try {
+                        getOnline = await clientMikrotik.write('/ip/hotspot/active/print',
+                            ['?user=' + getMember.username]
+                        );
+                    } catch (error) {
+                        console.log(error)
+                    }
+
                     for (let i = 0; i < getOnline.length; i++) {
                         const getLeases = await clientMikrotik.write('/ip/dhcp-server/lease/print', ['?mac-address=' + getOnline[i]['mac-address']])
                         getOnline[i]['device'] = getLeases.length > 0 ? getLeases[0] : null
@@ -68,8 +74,14 @@ export const getUserOnline = async (req, res) => {
                 }
 
                 if (getMember.memberType === 'ppoe') {
-                    let getOnline = await clientMikrotik.write('/ppp/active/print',
-                    ['?name=' + getMember.username]);
+                    let getOnline = []
+
+                    try {
+                        getOnline = await clientMikrotik.write('/ppp/active/print',
+                        ['?name=' + getMember.username]);
+                    } catch (error) {
+                        console.log(error)
+                    }
 
                     return res.json({
                         success: true,
@@ -80,8 +92,14 @@ export const getUserOnline = async (req, res) => {
                 }
 
                 if (getMember.memberType === 'static') {
-                    let getOnline = await clientMikrotik.write('/ip/arp/print',
-                    ['?address=' + getMember.username]);
+                    let getOnline = []
+
+                    try {
+                      getOnline = await clientMikrotik.write('/ip/arp/print',
+                        ['?address=' + getMember.username]);
+                    } catch (error) {
+                        console.log(error)
+                    }
 
                     return res.json({
                         success: true,
@@ -142,7 +160,11 @@ export const deletUserOnline = async (req, res) => {
         });
         try {
             await clientMikrotik.connect();
-            await clientMikrotik.write('/ip/hotspot/active/remove', [`=.id=${hotspotId}`]);
+            try {
+                await clientMikrotik.write('/ip/hotspot/active/remove', [`=.id=${hotspotId}`]);
+            } catch (error) {
+                console.log(error)
+            }
             return res.json({
                 success: true,
                 message: "Akun berhasil di hapus",

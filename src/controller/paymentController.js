@@ -918,26 +918,6 @@ async function velidatePayment(req) {
     }
 }
 
-async function setPayVoucherMember() {
-    let username = generateRandomString(4);
-    let password = generateRandomString(4);
-    const clientMikrotik = new RouterOSAPI({
-        host: '171.0.0.1',
-        user: 'blowade',
-        password: 'Terbaik123',
-        logging: true
-    });
-    await clientMikrotik.connect()
-    await clientMikrotik.write('/ip/hotspot/user/add', [
-        `=name=${username}`,
-        `=password=${password}`,
-        `=profile=${getPaymentList.profile}`
-    ]);
-}
-
-
-
-
 
 async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
     let payloadData = JSON.parse(getPaymentList.payload)
