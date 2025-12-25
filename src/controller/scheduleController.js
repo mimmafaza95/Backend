@@ -463,13 +463,12 @@ export const scheduleBillingMember = async (req, res) => {
                             }
 
                             if (historyDetail.length > 0) {
-                                for (let i = 0; i < getHistorys.length; i++) {
-                                    let bodyDetail = historyDetail.map(item => {
-                                        return { ...item, ...{ historyPaymentId: createInvoice.id } }
-                                    })
-                                    await HistoryPaymentDetail.bulkCreate(bodyDetail)
-                                }
+                                let bodyDetail = historyDetail.map(item => {
+                                    return { ...item, ...{ historyPaymentId: createInvoice.id } }
+                                })
+                                await HistoryPaymentDetail.bulkCreate(bodyDetail)
                             }
+                            
 
                             await HistoryPayment.update({
                                 totalAmount
@@ -643,7 +642,7 @@ export const checkSuspendMemberJob = async (req, res) => {
                             ) {
                                 // Ambil history payment sebelumnya jika ada referencePayment
                                 let referenceIds = memberData.history_payments[0]?.referencePayment
-                                    ? memberData.history_payments[0].referencePayment?.toString().split(',').map(Number)
+                                    ? String(memberData.history_payments[0].referencePayment)?.split(',').map(Number)
                                     : [];
 
                                 if (referenceIds.length > 0) {
