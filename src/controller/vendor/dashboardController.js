@@ -522,101 +522,113 @@ export const getDiagram = async (req, res) => {
 
 
 export const getResouceMikrotik = async (req, res) => {
-    try {
-        let whereVendor = { userId: req.userId };
+  try {
+    const whereVendor = { userId: req.userId }
 
-        if (req.query.mikrotikId) {
-            whereVendor['vendorMikrotikId'] = {
-                [Op.in]: req.query.mikrotikId.split(',')
-            };
-        }
-
-        const getVendor = await Vendor.findAll({ where: whereVendor });
-
-        // gabungan hasil
-        let hotspotActive = [];
-        let pppoeActive = [];
-        let staticActive = [];
-
-        // helper filter reply
-        const cleanResponse = (data) => {
-            if (!Array.isArray(data)) return [];
-            return data.filter(r => r['!re'] !== '!empty');
-        };
-
-        for (const item of getVendor) {
-            try {
-                const getMikrotik = await VendorMikrotik.findByPk(item.vendorMikrotikId);
-                const client = new RouterOSAPI({
-                    host: decryptData(getMikrotik.host),
-                    port: decryptData(getMikrotik.port),
-                    user: decryptData(getMikrotik.username),
-                    password: decryptData(getMikrotik.password),
-                    timeout: 10000
-                });
-
-                await client.connect();
-
-                let hs = [], ppp = [], arp = [];
-
-                try {
-                    try {
-                        hs = await client.write('/ip/hotspot/active/print', []);
-                    } catch (e) {
-                        console.warn(`Hotspot query error @${item.vendorMikrotikId}:`, e.message);
-                        hs = [];
-                    }
-
-                    try {
-                        ppp = await client.write('/ppp/active/print');
-                    } catch (e) {
-                        console.warn(`PPP query error @${item.vendorMikrotikId}:`, e.message);
-                        ppp = [];
-                    }
-
-                    try {
-                        arp = await client.write('/ip/arp/print', []);
-                    } catch (e) {
-                        console.warn(`ARP query error @${item.vendorMikrotikId}:`, e.message);
-                        arp = [];
-                    }
-
-                } catch (err) {
-                    console.error(`General Mikrotik error @${item.vendorMikrotikId}:`, err.message);
-                } finally {
-                    try {
-                        await client.close();
-                    } catch (e) {
-                        console.warn(`Failed to close client @${item.vendorMikrotikId}:`, e.message);
-                    }
-                }
-
-
-                hotspotActive.push(...cleanResponse(hs).map(it => ({ ...it, vendorId: item.id, vendorMikrotikId: item.vendorMikrotikId })));
-                pppoeActive.push(...cleanResponse(ppp).map(it => ({ ...it, vendorId: item.id, vendorMikrotikId: item.vendorMikrotikId })));
-                staticActive.push(...cleanResponse(arp).map(it => ({ ...it, vendorId: item.id, vendorMikrotikId: item.vendorMikrotikId })));
-
-            } catch (err) {
-                console.error(`Error MikroTik ${item.vendorMikrotikId}:`, err.message);
-            }
-        }
-
-        return res.json({
-            success: true,
-            data: {},
-            hotspotActive: hotspotActive.length,
-            pppoeActive: pppoeActive.length,
-            hotspotActiveList: hotspotActive,
-            staticActiveList: staticActive,
-            ppoeActiveList: pppoeActive
-        });
-
-    } catch (error) {
-        console.error(error, 'ini dia error nya gaes');
-        return res.status(200).json({
-            success: false,
-            message: error.toString()
-        });
+    if (req.query.mikrotikId) {
+      whereVendor.vendorMikrotikId = {
+        [Op.in]: req.query.mikrotikId.split(',').map(Number)
+      }
     }
-};
+
+    const vendors = await Vendor.findAll({ where: whereVendor, raw: true })
+
+    let hotspotActive = []
+    let pppoeActive = []
+    let staticActive = []
+
+    const cleanResponse = (data) =>
+      Array.isArray(data) ? data.filter(r => r['!re'] !== '!empty') : []
+
+    for (const vendor of vendors) {
+      if (!vendor.vendorMikrotikId) continue
+
+      let client = null
+
+      try {
+        const mikrotik = await VendorMikrotik.findByPk(vendor.vendorMikrotikId, { raw: true })
+        if (!mikrotik) continue
+
+        client = new RouterOSAPI({
+          host: decryptData(mikrotik.host),
+          port: Number(decryptData(mikrotik.port)) || 8728,
+          user: decryptData(mikrotik.username),
+          password: decryptData(mikrotik.password),
+          timeout: 5000,
+          keepalive: false
+        })
+
+        await client.connect()
+
+        // =====================
+        // DETEKSI FEATURE
+        // =====================
+        let hasHotspot = true
+        try {
+          await client.write('/ip/hotspot/print')
+        } catch {
+          hasHotspot = false
+        }
+
+        // =====================
+        // QUERY AMAN
+        // =====================
+        if (hasHotspot) {
+          try {
+            const hs = await client.write('/ip/hotspot/active/print')
+            hotspotActive.push(
+              ...cleanResponse(hs).map(it => ({ ...it, vendorId: vendor.id }))
+            )
+          } catch (e) {
+            console.warn(`Hotspot active error @${vendor.vendorMikrotikId}`, e.message)
+          }
+        }
+
+        try {
+          const ppp = await client.write('/ppp/active/print')
+          pppoeActive.push(
+            ...cleanResponse(ppp).map(it => ({ ...it, vendorId: vendor.id }))
+          )
+        } catch (e) {
+          console.warn(`PPP active error @${vendor.vendorMikrotikId}`, e.message)
+        }
+
+        try {
+          const arp = await client.write('/ip/arp/print')
+          staticActive.push(
+            ...cleanResponse(arp).map(it => ({ ...it, vendorId: vendor.id }))
+          )
+        } catch (e) {
+          console.warn(`ARP error @${vendor.vendorMikrotikId}`, e.message)
+        }
+
+      } catch (err) {
+        console.error(`MikroTik ${vendor.vendorMikrotikId} error:`, err.message)
+      } finally {
+        if (client) {
+          try {
+            await client.close()
+          } catch {}
+        }
+      }
+    }
+
+    return res.json({
+      success: true,
+      hotspotActive: hotspotActive.length,
+      pppoeActive: pppoeActive.length,
+      hotspotActiveList: hotspotActive,
+      staticActiveList: staticActive,
+      pppoeActiveList: pppoeActive
+    })
+
+  } catch (error) {
+    console.error(error)
+    return res.status(500).json({
+      success: false,
+      message: 'Gagal mengambil resource MikroTik'
+    })
+  }
+}
+
 
