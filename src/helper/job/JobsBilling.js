@@ -45,7 +45,7 @@ export const createJobsBilling = (body) => {
         startBillingMember(companyId);
 
         const randomDelay = Math.floor(
-            Math.random() * (180000 - 60000) + 60000 // 1–3 menit
+            Math.random() * (120000 - 60000) + 60000 // 1–3 menit
         );
 
         billingQueue.add(
