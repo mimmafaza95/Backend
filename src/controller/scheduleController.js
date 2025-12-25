@@ -492,6 +492,7 @@ export const scheduleBillingMember = async (req, res) => {
                             itemMember.history_payments = [createInvoice.dataValues]
                         }
 
+                        console.log(itemMember, 'ini itemMember')
                         if (itemMember.history_payments.length > 0 && itemMember.status == 1) {
                             if (itemMember.history_payments[0].status == 'PENDING') {
                                 if (itemMember.history_payments.length > 0) {
