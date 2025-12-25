@@ -50,23 +50,35 @@ export const getListUSer = async (req, res) => {
                 await clientMikrotik.connect();
 
                 if (type === 'hotspot') {
-                    users = await clientMikrotik.write('/ip/hotspot/user/print', filterProfile);
+                    try {
+                        users = await clientMikrotik.write('/ip/hotspot/user/print', filterProfile);
+                    } catch (error) {
+                        users = []
+                    }
                 }
 
                 if (type === 'ppoe') {
-                    users = await clientMikrotik.write('/ppp/secret/print', filterProfile);
+                    try {
+                        users = await clientMikrotik.write('/ppp/secret/print', filterProfile);
+                    } catch (error) {
+                        users = []
+                    }
                 }
 
                 if (type === 'static') {
-                    let getList = await clientMikrotik.write('/ip/arp/print', filterProfile);
-                    users = getList.map(item => {
-                        return {
-                            name: item.address,
-                            profile: null,
-                            password: null,
-                            ['.id']: null
-                        }
-                    })
+                    try {
+                        let getList = await clientMikrotik.write('/ip/arp/print', filterProfile);
+                        users = getList.map(item => {
+                            return {
+                                name: item.address,
+                                profile: null,
+                                password: null,
+                                ['.id']: null
+                            }
+                        })
+                    } catch (error) {
+                       users = []     
+                    }
                 }
                 return res.json({
                     success: true,

@@ -40,21 +40,34 @@ export const getUserList = async (req, res) => {
             await clientMikrotik.connect();
             if (!getMember.useRadius) {
                 if (getMember.memberType == 'hotspot') {
-                    output = await clientMikrotik.write('/ip/hotspot/user/print',
-                        [`?name=${getMember.username}`]
-                    );
+                    try {
+                        output = await clientMikrotik.write('/ip/hotspot/user/print',
+                            [`?name=${getMember.username}`]
+                        );
+                    } catch (error) {
+                        console.log(error)
+                        output = []
+                    }
                 }
 
                 if (getMember.memberType == 'ppoe') {
-                    output = await clientMikrotik.write('/ppp/secret/print',
-                        [`?name=${getMember.username}`]
-                    );
+                    try {
+                        output = await clientMikrotik.write('/ppp/secret/print',
+                            [`?name=${getMember.username}`]
+                        );
+                    } catch (error) {
+                        output = []
+                    }
                 }
 
                 if (getMember.memberType == 'static') {
-                    output = await clientMikrotik.write('/ip/arp/print',
-                        [`?address=${getMember.username}`]
-                    );
+                    try {
+                        output = await clientMikrotik.write('/ip/arp/print',
+                            [`?address=${getMember.username}`]
+                        );
+                    } catch (error) {
+                        output = []
+                    }
                 }
             }
             return res.json({
