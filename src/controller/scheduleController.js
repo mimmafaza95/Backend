@@ -322,11 +322,6 @@ export const scheduleBillingMember = async (req, res) => {
                 }
             });
 
-            res.json({
-                success: true,
-                billings
-            })
-
             for (let i = 0; i < billings.length; i++) {
                 const billingData = billings[i].dataValues
                 const company = await CompanyInformation.findOne({
@@ -468,16 +463,16 @@ export const scheduleBillingMember = async (req, res) => {
                                 })
                                 await HistoryPaymentDetail.bulkCreate(bodyDetail)
                             }
-                            
+
 
                             await HistoryPayment.update({
                                 totalAmount
-                            },{
-                                where : {
+                            }, {
+                                where: {
                                     id: createInvoice.id
                                 }
                             })
-                            
+
                             if (getInvoice) {
                                 await HistoryPayment.update({
                                     status: 'CANCEL',
@@ -520,6 +515,11 @@ export const scheduleBillingMember = async (req, res) => {
                     }
                 }
             }
+
+            return res.json({
+                success: true,
+            })
+
         } else {
             return res.status(403).json({
                 success: false,
