@@ -545,8 +545,8 @@ export const createJournalData = async (
     // 1️⃣ HITUNG ANGKA DASAR
     // =========================
 
-    let cashAmount = Number(historyPayment.totalAmount)   // uang masuk ke kas
-    let revenueAmount = Number(historyPayment.amount)     // DPP (net revenue)
+    let cashAmount = parseFloat(historyPayment.totalAmount)   // uang masuk ke kas
+    let revenueAmount = parseFloat(historyPayment.amount)     // DPP (net revenue)
 
     if (!cashAmount || !revenueAmount) {
       throw new Error('Invalid payment amount')
@@ -557,7 +557,7 @@ export const createJournalData = async (
     // =========================
 
     if (transType == 'VO') {
-      cashAmount -= historyPayment.adminFee
+      cashAmount -= parseFloat(historyPayment.adminFee || 0)
     }
 
     const journalDetails = []
@@ -573,7 +573,7 @@ export const createJournalData = async (
       journalDetails.push({
         accountNo: '413',
         amountType: 'DEBIT',
-        amount: historyPayment.adminFee
+        amount: parseFloat(historyPayment.adminFee || 0)
       })
     }
 
@@ -584,12 +584,7 @@ export const createJournalData = async (
       amount: revenueAmount
     })
 
-
-    // =========================
-    // 3️⃣ PAJAK & BEBAN
-    // =========================
-
-    for (const item of historyPayment?.history_payment_details) {
+    for (const item of historyPayment?.history_payment_details || []) {
 
       const amount = Number(item.amount)
       if (!amount) continue
@@ -599,10 +594,10 @@ export const createJournalData = async (
         journalDetails.push({
           accountNo: '202', // Hutang PPN
           amountType: 'CREDIT',
-          amount
+          amount: parseFloat(amount)
         })
         if (item.inclusiveTax) {
-          journalDetails[1].amount -= amount
+          journalDetails[1].amount -= parseFloat(amount)
         }
       }
 
@@ -628,12 +623,12 @@ export const createJournalData = async (
           {
             accountNo: '5102', // Beban USO
             amountType: 'DEBIT',
-            amount
+            amount: parseFloat(amount)
           },
           {
             accountNo: '2103', // Hutang USO
             amountType: 'CREDIT',
-            amount
+            amount: parseFloat(amount)
           }
         )
       }
