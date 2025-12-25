@@ -577,7 +577,7 @@ export const getResouceMikrotik = async (req, res) => {
           try {
             const hs = await client.write('/ip/hotspot/active/print')
             hotspotActive.push(
-              ...cleanResponse(hs).map(it => ({ ...it, vendorId: vendor.id }))
+              ...cleanResponse(hs).map(it => ({ ...it, vendorId: vendor.id , vendorMikrotikId : mikrotik.id }))
             )
           } catch (e) {
             console.warn(`Hotspot active error @${vendor.vendorMikrotikId}`, e.message)
@@ -587,7 +587,7 @@ export const getResouceMikrotik = async (req, res) => {
         try {
           const ppp = await client.write('/ppp/active/print')
           pppoeActive.push(
-            ...cleanResponse(ppp).map(it => ({ ...it, vendorId: vendor.id }))
+            ...cleanResponse(ppp).map(it => ({ ...it, vendorId: vendor.id, vendorMikrotikId : mikrotik.id }))
           )
         } catch (e) {
           console.warn(`PPP active error @${vendor.vendorMikrotikId}`, e.message)
@@ -596,7 +596,7 @@ export const getResouceMikrotik = async (req, res) => {
         try {
           const arp = await client.write('/ip/arp/print')
           staticActive.push(
-            ...cleanResponse(arp).map(it => ({ ...it, vendorId: vendor.id }))
+            ...cleanResponse(arp).map(it => ({ ...it, vendorId: vendor.id , vendorMikrotikId : mikrotik.id }))
           )
         } catch (e) {
           console.warn(`ARP error @${vendor.vendorMikrotikId}`, e.message)
