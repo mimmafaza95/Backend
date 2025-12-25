@@ -503,128 +503,115 @@ export const deleteMikrotik = async (req, res) => {
 }
 
 export const testConnectionMikrotik = async (req, res) => {
-    const mikrpotikId = req.params.id
-    try {
-        const getMikrotiks = await VendorMikrotik.findOne({
-            where: {
-                id: mikrpotikId
-            },
-            raw: true,
-            nest: true
-        })
+  const mikrotikId = req.params.id
+  let clientMikrotik = null
 
-        if (!getMikrotiks) {
-            return res.status(404).json({
-                success: false,
-                message: 'Mikrotik tidak di temukan'
-            })
-        }
-        const getVendor = await Vendor.findOne({
-            where : {
-                vendorMikrotikId : getMikrotiks.id
-            }
-        })
-        const clientMikrotik = new RouterOSAPI({
-            host: decryptData(getMikrotiks.host),
-            port: decryptData(getMikrotiks.port),
-            user: decryptData(getMikrotiks.username),
-            password: decryptData(getMikrotiks.password),
-            logging: true
-        });
-
-        await clientMikrotik.connect()
-        const identity = await clientMikrotik.write('/system/identity/print');
-        const getRouterBoar = await clientMikrotik.write('/system/resource/print')
-        const getMapping = await MappingProfile.findAll({
-            include: {
-                model: VendorPackage,
-                where: {
-                    type: 'voucher',
-                },
-                attributes : [],
-                required: true
-            },
-            where: {
-                vendorMikrotikId: getMikrotiks.id
-            }
-        })
-        for (let i = 0; i < getMapping.length; i++) {
-            const element = getMapping[i];
-            if (element && element.profile) {
-                try {
-                    // await clientMikrotik.connect()
-                    const getProfile = await clientMikrotik.write('/ip/hotspot/user/profile/print', [
-                        `?name=${element.profile}`
-                    ])
-                    if (getProfile.length > 0) {
-                        let currentOnLogin = getProfile[0]['on-login'] || ""
-                        console.log(currentOnLogin,'ini script nya')
-                        // 2. Script baru yang ingin ditambahkan
-                        const newScript = `/tool fetch url="https://api.wiku.my.id/activate_user/?vendorCode=${getVendor.vendorCode}&username=\$user" http-method=get output=none;`
-                        if (!currentOnLogin.includes("https://api.wiku.my.id/activate_user")) {
-                            let updatedScript = currentOnLogin.trim()
-    
-                            if (updatedScript !== "" && !updatedScript.endsWith(";")) {
-                                updatedScript += ";"
-                            }
-    
-                            updatedScript += newScript
-                            await clientMikrotik.write('/ip/hotspot/user/profile/set', [
-                                `=numbers=${getProfile[0]['.id']}`,
-                                `=on-login=${updatedScript}`
-                            ])
-    
-                            console.log("Berhasil update script on-login")
-                        } else {
-                            console.log("Script sudah ada, tidak ditambahkan")
-                        }
-                    }
-                } catch (error) {
-                    console.log(error)
-                }
-            }
-            
-        }
-
-        await clientMikrotik.close()
-        if (identity.length > 0) {
-            await VendorMikrotik.update({
-                name: identity[0]['name'],
-                model: getRouterBoar[0]['board-name']
-            }, {
-                where: {
-                    id: mikrpotikId
-                }
-            })
-
-            // await Vendor.update({
-            //     name: identity[0]['name']
-            // }, {
-            //     where: {
-            //         vendorMikrotikId: Number(mikrpotikId)
-            //     }
-            // })
-            return res.json({
-                success: true,
-                message: `Koneksi berhasil ke ${identity[0]['name']}`,
-                data: {
-                    name: identity[0]['name'],
-                }
-            })
-        } else {
-            return res.status(400).json({
-                success: false,
-                message: 'Koneksi gagal, silahkan periksa kembali konfigurasi anda'
-            })
-        }
-
-    } catch (error) {
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.status(400).json({
-            success: false,
-            message: error.toString(),
-        })
+  try {
+    const getMikrotiks = await VendorMikrotik.findByPk(mikrotikId, { raw: true })
+    if (!getMikrotiks) {
+      return res.status(404).json({
+        success: false,
+        message: 'Mikrotik tidak ditemukan'
+      })
     }
+
+    const getVendor = await Vendor.findOne({
+      where: { vendorMikrotikId: getMikrotiks.id },
+      raw: true
+    })
+
+    clientMikrotik = new RouterOSAPI({
+      host: decryptData(getMikrotiks.host),
+      port: Number(decryptData(getMikrotiks.port)) || 8728,
+      user: decryptData(getMikrotiks.username),
+      password: decryptData(getMikrotiks.password),
+      timeout: 5000,
+      keepalive: false,
+      logging: false
+    })
+
+    // 🔑 CONNECT (AMAN)
+    await clientMikrotik.connect()
+
+    const [identity] = await clientMikrotik.write('/system/identity/print')
+    const [resource] = await clientMikrotik.write('/system/resource/print')
+
+    // =========================
+    // MAPPING PROFILE (AMAN)
+    // =========================
+    const mappings = await MappingProfile.findAll({
+      include: {
+        model: VendorPackage,
+        where: { type: 'voucher' },
+        attributes: [],
+        required: true
+      },
+      where: { vendorMikrotikId: getMikrotiks.id },
+      raw: true
+    })
+
+    for (const map of mappings || []) {
+      if (!map.profile) continue
+
+      try {
+        const profiles = await clientMikrotik.write(
+          '/ip/hotspot/user/profile/print',
+          [`?name=${map.profile}`]
+        )
+
+        if (!profiles?.length) continue
+
+        const profile = profiles[0]
+        const currentScript = profile['on-login'] || ''
+        const newScript =
+          `/tool fetch url="https://api.wiku.my.id/activate_user/?vendorCode=${getVendor?.vendorCode}&username=\\$user" http-method=get output=none;`
+
+        if (!currentScript.includes('activate_user')) {
+          let updated = currentScript.trim()
+          if (updated && !updated.endsWith(';')) updated += ';'
+          updated += newScript
+
+          await clientMikrotik.write('/ip/hotspot/user/profile/set', [
+            `=numbers=${profile['.id']}`,
+            `=on-login=${updated}`
+          ])
+        }
+      } catch (err) {
+        console.error(`Profile ${map.profile} error:`, err.message)
+      }
+    }
+
+    // =========================
+    // UPDATE DB
+    // =========================
+    await VendorMikrotik.update({
+      name: identity?.name ?? null,
+      model: resource?.['board-name'] ?? null
+    }, {
+      where: { id: mikrotikId }
+    })
+
+    return res.json({
+      success: true,
+      message: `Koneksi berhasil ke ${identity?.name}`,
+      data: { name: identity?.name }
+    })
+
+  } catch (error) {
+    console.error('Mikrotik connection error:', error)
+    Sentry.captureException(error)
+    return res.status(400).json({
+      success: false,
+      message: 'Gagal koneksi ke MikroTik. Periksa IP, port, user, atau firewall.'
+    })
+  } finally {
+    // 🔥 INI PALING PENTING
+    if (clientMikrotik) {
+      try {
+        await clientMikrotik.close()
+      } catch (_) {}
+    }
+  }
 }
 
 
