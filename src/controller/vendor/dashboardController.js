@@ -586,6 +586,7 @@ export const getResouceMikrotik = async (req, res) => {
 
         try {
           const ppp = await client.write('/ppp/active/print')
+          console.log(ppp,'ini dia ada padahal')
           pppoeActive.push(
             ...ppp.map(it => ({ ...it, vendorId: vendor.id, vendorMikrotikId : mikrotik.id }))
           )
