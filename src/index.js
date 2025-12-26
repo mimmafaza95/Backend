@@ -49,7 +49,7 @@ Sentry.init({
 
 app.use(Sentry.Handlers.requestHandler());
 app.use(Sentry.Handlers.tracingHandler());
-app.use(express.urlencoded({ limit: '50mb', extended: true }));
+
 
 try {
   db.authenticate();
@@ -94,7 +94,6 @@ setInterval(() => {
 
 
 app.use(cookieParser());
-app.use(express.json({ limit: '50mb' }));
 
 app.use(
   fileupload({
@@ -103,6 +102,9 @@ app.use(
     createParentPath: true,
   })
 );
+
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 app.use(router);
 

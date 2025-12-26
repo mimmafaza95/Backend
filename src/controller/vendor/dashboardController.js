@@ -587,7 +587,7 @@ export const getResouceMikrotik = async (req, res) => {
         try {
           const ppp = await client.write('/ppp/active/print')
           pppoeActive.push(
-            ...cleanResponse(ppp).map(it => ({ ...it, vendorId: vendor.id, vendorMikrotikId : mikrotik.id }))
+            ...ppp.map(it => ({ ...it, vendorId: vendor.id, vendorMikrotikId : mikrotik.id }))
           )
         } catch (e) {
           console.warn(`PPP active error @${vendor.vendorMikrotikId}`, e.message)
