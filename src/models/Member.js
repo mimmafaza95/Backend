@@ -119,6 +119,10 @@ const Member = db.define('member', {
         type: DataTypes.BOOLEAN,
         defaultValue: false
     },
+    isConnected: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: false
+    },
 }, {
     freezeTableName: true
 })

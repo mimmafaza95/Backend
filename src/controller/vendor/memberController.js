@@ -198,10 +198,52 @@ export const listMember = async (req, res) => {
             }
         }
 
+        let whereVendors = {
+            model: Vendor,
+            where: {
+                userId: req.userId
+            }
+        }
+
+        const countActiveMember = await Member.count({
+            where: {
+                isConnected: true,
+                status: 1
+            },
+            include: whereVendors
+        })
+
+        const countIsolir = await Member.count({
+            where: {
+                isolir: true,
+                status: 1
+            },
+            include: whereVendors
+        })
+
+        const countDisconnect = await Member.count({
+            where: {
+                isConnected: false,
+                status: 1
+            },
+            include: whereVendors
+        })
+
+        const countDisable = await Member.count({
+            where: {
+                status: 0
+            },
+            include: whereVendors
+        })
+
         return res.json({
             success: true,
             data: data,
             totalMember: countMember,
+            countActiveMember,
+            countIsolir,
+            countDisconnect,
+            countDisable,
             billingActive: getBilling?.['isActive'] || false,
         })
     } catch (error) {
@@ -234,9 +276,9 @@ export const detailMember = async (req, res) => {
                 {
                     model: Vendor,
                     attributes: ['id', 'name', 'vendorMikrotikId', 'vendorCode'],
-                    include : {
-                        model : VendorMikrotik,
-                        attributes : ['name'],
+                    include: {
+                        model: VendorMikrotik,
+                        attributes: ['name'],
                     }
                 },
                 {

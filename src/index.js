@@ -12,6 +12,7 @@ import rateLimit from "express-rate-limit";
 import { startRadiusServer } from "./helper/ServerRadius.js";
 import OnlineUsers from "./helper/UserOnline.js";
 import SocketManager from "./helper/Socket-io.js"
+import { startPollingMikrotik } from "./services/polling/mikrotikUser.js";
 
 import { setQueues , serverAdapter} from "./helper/job/bullBoard.js";
 import { setBullBoardSetter } from "./helper/job/registerQueue.js";
@@ -37,7 +38,7 @@ const server = createServer(app)
 SocketManager.init(server);
 
 setBullBoardSetter(setQueues);
-
+startPollingMikrotik()
 app.use('/admin/queues', basicAuthMiddleware, serverAdapter.getRouter());
 
 Sentry.init({
