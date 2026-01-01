@@ -8,7 +8,7 @@ import { decryptData } from "../../helper/HelperAll.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import Member from "../../models/Member.js";
 
-const POLL_INTERVAL = 1 * 30 * 1000
+const POLL_INTERVAL = 30 * 60 * 1000
 let isPolling = false
 const limit = pLimit(20)
 
@@ -115,7 +115,6 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
                             .filter(Boolean)
                     )
                 ]
-
                 updateDataMember({
                     listUsername: hsActive,
                     vendorId,
@@ -133,10 +132,9 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
                 const ppp = await client.write('/ppp/active/print')
 
                 pppActive = cleanResponse(ppp)
-                    .map(item => item['name'])
 
                 updateDataMember({
-                    listUsername: pppActive,
+                    listUsername: pppActive.map(item => item['name']),
                     vendorId,
                     mikrotikId,
                     memberType: 'ppoe',
@@ -151,9 +149,9 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
             let arpActive = []
             try {
                 const arp = await client.write('/ip/arp/print')
-                arpActive = cleanResponse(arp).map(item => item['address'])
+                arpActive = cleanResponse(arp)
                 updateDataMember({
-                    listUsername: arpActive,
+                    listUsername: arpActive.map(item => item['address']),
                     mikrotikId,
                     vendorId,
                     memberType: 'static',

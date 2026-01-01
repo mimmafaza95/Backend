@@ -453,3 +453,447 @@ export const startRadiusServer = () => {
         Sentry.captureException(error);
     }
 };
+
+
+
+// async function verifyUser(server, msg, rinfo) {
+//     try {
+//         var username, password, packet;
+//         console.log('=== RADIUS Request Received ===');
+//         console.log('Client IP:', rinfo.address);
+//         console.log('Client Port:', rinfo.port);
+//         console.log('Node.js Version:', process.version);
+        
+//         // Cari konfigurasi RADIUS berdasarkan IP client
+//         const getRadius = await VendorRadius.findOne({
+//             where: {
+//                 mikrotikIp: rinfo.address
+//             },
+//             include: {
+//                 model: Vendor,
+//                 required: true,
+//                 where: {
+//                     status: 1
+//                 }
+//             },
+//             raw: true,
+//             nest: true
+//         });
+        
+//         console.log('RADIUS Config Found:', !!getRadius);
+        
+//         if (!getRadius) {
+//             console.error('❌ No RADIUS configuration found for IP:', rinfo.address);
+            
+//             // Kirim Access-Reject dengan secret dummy
+//             try {
+//                 packet = radius.decode({
+//                     packet: msg,
+//                     secret: 'dummy'
+//                 });
+                
+//                 let parameters = {
+//                     packet,
+//                     code: 'Access-Reject',
+//                     secret: 'dummy'
+//                 };
+                
+//                 var response = radius.encode_response(parameters);
+//                 server.send(response, 0, response.length, rinfo.port, rinfo.address, function (err, bytes) {
+//                     if (err) {
+//                         console.error('Error sending reject response:', err);
+//                     }
+//                 });
+//             } catch (e) {
+//                 console.error('Error sending reject for unknown client:', e.message);
+//             }
+            
+//             return false;
+//         }
+        
+//         // Validasi shared secret
+//         if (!getRadius.secret || getRadius.secret.toString().trim() === '') {
+//             console.error('❌ Empty shared secret for vendor ID:', getRadius.vendorId);
+//             return false;
+//         }
+        
+//         const sharedSecret = getRadius.secret.toString().trim();
+//         console.log('Secret Length:', sharedSecret.length);
+//         console.log('Secret Preview:', sharedSecret.substring(0, 3) + '***');
+        
+//         // Decode RADIUS packet dengan error handling
+//         try {
+//             packet = radius.decode({
+//                 packet: msg,
+//                 secret: sharedSecret,
+//                 raw: true
+//             });
+            
+//             console.log('✓ Packet decoded successfully');
+//             console.log('Packet Code:', packet.code);
+//             console.log('Packet Identifier:', packet.identifier);
+            
+//         } catch (decodeError) {
+//             console.error('❌ DECODE ERROR:', decodeError.message);
+//             console.error('Error Details:', {
+//                 clientIp: rinfo.address,
+//                 vendorId: getRadius.vendorId,
+//                 secretLength: sharedSecret.length,
+//                 errorType: decodeError.constructor.name
+//             });
+            
+//             // Coba decode minimal untuk kirim reject
+//             try {
+//                 const rejectPacket = {
+//                     code: 'Access-Request',
+//                     identifier: msg[1],
+//                     authenticator: msg.slice(4, 20),
+//                     attributes: {}
+//                 };
+                
+//                 const rejectParams = {
+//                     packet: rejectPacket,
+//                     code: 'Access-Reject',
+//                     secret: sharedSecret
+//                 };
+                
+//                 const response = radius.encode_response(rejectParams);
+//                 server.send(response, 0, response.length, rinfo.port, rinfo.address);
+//                 console.log('Sent Access-Reject due to decode error');
+//             } catch (rejectError) {
+//                 console.error('Failed to send reject response:', rejectError.message);
+//             }
+            
+//             return false;
+//         }
+        
+//         // Hanya proses Access-Request
+//         if (packet.code !== 'Access-Request') {
+//             console.log('⚠ Ignoring non-Access-Request packet:', packet.code);
+//             return false;
+//         }
+        
+//         // Ekstrak username dan password
+//         username = packet.attributes['User-Name'];
+//         password = packet.attributes?.['User-Password'] || null;
+        
+//         console.log('Username:', username);
+//         console.log('Has Password:', !!password);
+        
+//         // Setup parameters untuk response
+//         let parameters = {
+//             packet,
+//             code: null,
+//             secret: sharedSecret
+//         };
+        
+//         if (!username) {
+//             console.error('❌ No username in request');
+//             parameters.code = 'Access-Reject';
+//             var response = radius.encode_response(parameters);
+//             server.send(response, 0, response.length, rinfo.port, rinfo.address);
+//             return false;
+//         }
+        
+//         // Cari member di database
+//         const cekMember = await AccountList.findOne({
+//             where: {
+//                 username: username,
+//                 vendorId: {
+//                     [Op.like]: `%${getRadius.vendorId}%`
+//                 }
+//             },
+//             include: [{
+//                 model: VoucherGenerator,
+//                 required: false
+//             }, {
+//                 model: Member,
+//                 required: false,
+//             }],
+//             raw: true,
+//             nest: true
+//         });
+        
+//         console.log('Member Found:', !!cekMember);
+        
+//         if (!cekMember) {
+//             console.log('❌ User not found:', username);
+//             parameters.code = 'Access-Reject';
+//             parameters.attributes = [
+//                 ["Reply-Message", "User not found"]
+//             ];
+//             var response = radius.encode_response(parameters);
+//             console.log('Sending Access-Reject for user:', username);
+//             server.send(response, 0, response.length, rinfo.port, rinfo.address);
+//             return false;
+//         }
+        
+//         console.log('Member Status:', cekMember.member?.status);
+//         console.log('Member Type:', cekMember.member?.memberType);
+//         console.log('Profile:', cekMember.profile);
+//         console.log('Member Isolir:', cekMember.member?.isolir);
+        
+//         // Proses Authentication
+//         let isAuthenticated = false;
+//         const vendorAttrs = packet.attributes['Vendor-Specific'] || {};
+        
+//         // MS-CHAPv2 Authentication (prioritas tertinggi)
+//         if (vendorAttrs['MS-CHAP2-Response']) {
+//             console.log('🔐 Using MS-CHAPv2 authentication');
+            
+//             try {
+//                 const msChapResponse = Buffer.isBuffer(vendorAttrs['MS-CHAP2-Response']) 
+//                     ? vendorAttrs['MS-CHAP2-Response']
+//                     : Buffer.from(vendorAttrs['MS-CHAP2-Response'], 'binary');
+//                 const challenge = Buffer.isBuffer(vendorAttrs['MS-CHAP-Challenge'])
+//                     ? vendorAttrs['MS-CHAP-Challenge']
+//                     : Buffer.from(vendorAttrs['MS-CHAP-Challenge'], 'binary');
+                
+//                 console.log('MS-CHAP2-Response length:', msChapResponse.length);
+//                 console.log('MS-CHAP-Challenge length:', challenge.length);
+//                 console.log('MS-CHAP2-Response (hex):', msChapResponse.toString('hex'));
+//                 console.log('MS-CHAP-Challenge (hex):', challenge.toString('hex'));
+                
+//                 // MS-CHAP2-Response format: Ident (1) + Flags (1) + Peer-Challenge (16) + Reserved (8) + NT-Response (24)
+//                 const peerChallenge = msChapResponse.slice(2, 18);
+//                 const ntResponse = msChapResponse.slice(26, 50);
+                
+//                 console.log('Peer-Challenge (hex):', peerChallenge.toString('hex'));
+//                 console.log('NT-Response (hex):', ntResponse.toString('hex'));
+                
+//                 // Gunakan password atau username sebagai fallback
+//                 const passwordToUse = cekMember.password || cekMember.username;
+//                 console.log('Using password/username for auth');
+                
+//                 isAuthenticated = verifyMSChapV2(
+//                     passwordToUse,
+//                     challenge,
+//                     peerChallenge,
+//                     ntResponse,
+//                     username
+//                 );
+                
+//                 if (isAuthenticated) {
+//                     console.log('✅ MS-CHAPv2 authentication successful');
+                    
+//                     // Generate MS-CHAP2-Success untuk response
+//                     const authResponse = generateAuthenticatorResponse(
+//                         passwordToUse,
+//                         ntResponse,
+//                         peerChallenge,
+//                         challenge,
+//                         username
+//                     );
+                    
+//                     const ident = msChapResponse[0];
+//                     const successMessage = `S=${authResponse.toString('hex').toUpperCase()}`;
+//                     const msChap2Success = Buffer.concat([
+//                         Buffer.from([ident]),
+//                         Buffer.from(successMessage, 'utf8')
+//                     ]);
+                    
+//                     console.log('MS-CHAP2-Success generated:', msChap2Success.toString('hex'));
+                    
+//                     // Tambahkan MS-CHAP2-Success sebagai Vendor-Specific attribute
+//                     const vendorId = Buffer.alloc(4);
+//                     vendorId.writeUInt32BE(311); // Microsoft vendor ID
+                    
+//                     const vendorType = Buffer.from([26]); // MS-CHAP2-Success type
+//                     const vendorLen = Buffer.from([msChap2Success.length + 2]);
+//                     const msChap2SuccessVsa = Buffer.concat([vendorId, vendorType, vendorLen, msChap2Success]);
+                    
+//                     parameters['msChap2SuccessVsa'] = msChap2SuccessVsa;
+//                 } else {
+//                     console.log('❌ MS-CHAPv2 authentication failed');
+//                 }
+//             } catch (mschapError) {
+//                 console.error('❌ Error in MS-CHAPv2 authentication:', mschapError.message);
+//                 console.error('Stack:', mschapError.stack);
+//                 isAuthenticated = false;
+//             }
+//         }
+//         // MS-CHAP Authentication
+//         else if (vendorAttrs['MS-CHAP-Response']) {
+//             console.log('🔐 Using MS-CHAP authentication');
+            
+//             try {
+//                 const msChapResponse = Buffer.isBuffer(vendorAttrs['MS-CHAP-Response'])
+//                     ? vendorAttrs['MS-CHAP-Response']
+//                     : Buffer.from(vendorAttrs['MS-CHAP-Response'], 'binary');
+//                 const challenge = Buffer.isBuffer(vendorAttrs['MS-CHAP-Challenge'])
+//                     ? vendorAttrs['MS-CHAP-Challenge']
+//                     : Buffer.from(vendorAttrs['MS-CHAP-Challenge'], 'binary');
+                
+//                 console.log('MS-CHAP-Response length:', msChapResponse.length);
+//                 console.log('MS-CHAP-Challenge length:', challenge.length);
+                
+//                 // MS-CHAP-Response format: Ident (1) + Flags (1) + LM-Response (24) + NT-Response (24)
+//                 const ntResponse = msChapResponse.slice(26, 50);
+                
+//                 const passwordToUse = cekMember.password || cekMember.username;
+                
+//                 isAuthenticated = verifyMSChap(
+//                     passwordToUse,
+//                     challenge,
+//                     ntResponse
+//                 );
+                
+//                 console.log(isAuthenticated ? '✅ MS-CHAP authentication successful' : '❌ MS-CHAP authentication failed');
+//             } catch (mschapError) {
+//                 console.error('❌ Error in MS-CHAP authentication:', mschapError.message);
+//                 console.error('Stack:', mschapError.stack);
+//                 isAuthenticated = false;
+//             }
+//         }
+//         // CHAP Authentication
+//         else if (packet.attributes?.['CHAP-Challenge'] && packet.attributes['CHAP-Password']) {
+//             console.log('🔐 Using CHAP authentication');
+            
+//             try {
+//                 const passwordToUse = cekMember.password || cekMember.username;
+                
+//                 isAuthenticated = verifyChap(
+//                     passwordToUse,
+//                     packet.attributes['CHAP-Password'],
+//                     packet.attributes['CHAP-Challenge']
+//                 );
+                
+//                 console.log(isAuthenticated ? '✅ CHAP authentication successful' : '❌ CHAP authentication failed');
+//             } catch (chapError) {
+//                 console.error('❌ Error in CHAP authentication:', chapError.message);
+//                 console.error('Stack:', chapError.stack);
+//                 isAuthenticated = false;
+//             }
+//         }
+//         // PAP Authentication (fallback)
+//         else if (password) {
+//             console.log('🔐 Using PAP authentication');
+//             isAuthenticated = (password === cekMember.password);
+//             console.log(isAuthenticated ? '✅ PAP authentication successful' : '❌ PAP authentication failed');
+//         } else {
+//             console.log('❌ No authentication method found');
+//         }
+        
+//         console.log('Final Authentication Result:', isAuthenticated);
+        
+//         // Update status untuk voucher generator
+//         if (isAuthenticated && cekMember.voucher_generator) {
+//             try {
+//                 await AccountList.update({
+//                     status: 1
+//                 }, {
+//                     where: {
+//                         id: cekMember.id
+//                     }
+//                 });
+//                 console.log('✓ Updated voucher generator status');
+//             } catch (updateError) {
+//                 console.error('Error updating voucher status:', updateError.message);
+//             }
+//         }
+        
+//         // Setup attributes berdasarkan member type
+//         if (cekMember.member && cekMember.member?.['memberType'] === 'ppoe') {
+//             console.log('Setting up PPPoE attributes');
+            
+//             let profiles = cekMember.member.isolir ? "SUSPEND" : cekMember.profile.toString();
+//             console.log('Profile:', profiles);
+            
+//             const vendorId = Buffer.alloc(4);
+//             vendorId.writeUInt32BE(14988); // MikroTik vendor ID
+            
+//             const groupValue = Buffer.from(profiles, "utf8");
+//             const vendorType = Buffer.from([3]); // Mikrotik-Group
+//             const vendorLen = Buffer.from([groupValue.length + 2]);
+//             const mikrotikGroupVsa = Buffer.concat([vendorId, vendorType, vendorLen, groupValue]);
+
+//             parameters['attributes'] = [
+//                 ["User-Name", username],
+//                 ["Service-Type", "Framed-User"],
+//                 ["Framed-Protocol", "PPP"],
+//                 ["Vendor-Specific", mikrotikGroupVsa],
+//             ];
+            
+//             // Tambahkan MS-CHAP2-Success jika ada
+//             if (parameters['msChap2SuccessVsa']) {
+//                 parameters['attributes'].push(["Vendor-Specific", parameters['msChap2SuccessVsa']]);
+//             }
+//         } else {
+//             console.log('Setting up Hotspot attributes');
+            
+//             parameters['attributes'] = [
+//                 ["User-Name", username],
+//                 ["Filter-Id", cekMember.profile.toString()],
+//             ];
+            
+//             // Tambahkan MS-CHAP2-Success jika ada
+//             if (parameters['msChap2SuccessVsa']) {
+//                 parameters['attributes'].push(["Vendor-Specific", parameters['msChap2SuccessVsa']]);
+//             }
+//         }
+        
+//         // Set response code
+//         if (isAuthenticated && cekMember.member?.status === 1) {
+//             parameters.code = 'Access-Accept';
+//             console.log('✅ Sending Access-Accept');
+//         } else {
+//             parameters.code = 'Access-Reject';
+//             const rejectReason = !isAuthenticated ? 'Invalid credentials' : 'Member inactive';
+//             parameters.attributes = parameters.attributes || [];
+//             parameters.attributes.push(["Reply-Message", rejectReason]);
+//             console.log('❌ Sending Access-Reject:', rejectReason);
+//         }
+        
+//         // Encode dan kirim response
+//         try {
+//             var response = radius.encode_response(parameters);
+//             console.log('Response packet size:', response.length, 'bytes');
+            
+//             server.send(response, 0, response.length, rinfo.port, rinfo.address, function (err, bytes) {
+//                 if (err) {
+//                     console.error('❌ Error sending response:', err);
+//                 } else {
+//                     console.log('✅ Response sent successfully:', bytes, 'bytes');
+//                 }
+//             });
+//         } catch (encodeError) {
+//             console.error('❌ Error encoding response:', encodeError.message);
+//             return false;
+//         }
+        
+//         console.log('=== Request Processing Complete ===\n');
+//         return true;
+        
+//     } catch (error) {
+//         console.error('❌❌❌ CRITICAL ERROR ❌❌❌');
+//         console.error('Error Message:', error.message);
+//         console.error('Error Stack:', error.stack);
+//         console.error('Client IP:', rinfo.address);
+//         console.error('Received raw packet length:', msg.length);
+//         console.error('Received raw packet (hex):', msg.toString('hex'));
+        
+//         // Coba kirim reject sebagai fallback
+//         try {
+//             const emergencyPacket = {
+//                 code: 'Access-Request',
+//                 identifier: msg[1] || 0,
+//                 authenticator: msg.slice(4, 20),
+//                 attributes: {}
+//             };
+            
+//             const emergencyParams = {
+//                 packet: emergencyPacket,
+//                 code: 'Access-Reject',
+//                 secret: 'emergency'
+//             };
+            
+//             const response = radius.encode_response(emergencyParams);
+//             server.send(response, 0, response.length, rinfo.port, rinfo.address);
+//             console.log('Sent emergency Access-Reject');
+//         } catch (emergencyError) {
+//             console.error('Failed to send emergency reject:', emergencyError.message);
+//         }
+        
+//         return false;
+//     }
+// }

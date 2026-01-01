@@ -41,7 +41,7 @@ const router = express.Router();
 // DASHBOARD
 router.get('/dashboard/summary', Dashboard.getBalanceSummary);
 router.get('/dashboard/diagram', Dashboard.getDiagram);
-router.get('/dashboard/resource_mikrotik',Dashboard.getResouceMikrotik);
+router.get('/dashboard/resource_mikrotik',Dashboard.getResourceMikrotik);
 router.post('/withdraw',Dashboard.requestWithdraw)
 router.get('/withdraw_history',Dashboard.historyWithdraw)
 router.get('/withdraw_history/:id',Dashboard.withdrawHistoryDetail)

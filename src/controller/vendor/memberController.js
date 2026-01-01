@@ -41,7 +41,9 @@ export const listMember = async (req, res) => {
             sortOrder = 'DESC',
             isOdp = null,
             vendorPackageId = null,
-            vendorRegionId = null
+            vendorRegionId = null,
+            isConnected = null,
+            status = null
         } = req.query
 
         let whereData = {
@@ -111,6 +113,14 @@ export const listMember = async (req, res) => {
                     [Op.not]: null
                 }
             }
+        }
+
+        if (isConnected) {
+            whereCondition.where['isConnected'] = isConnected == 'true'
+        }
+
+        if (status) {
+            whereCondition.where['status'] = Number(status)
         }
 
         if (vendorPackageId) {
@@ -188,11 +198,16 @@ export const listMember = async (req, res) => {
 
         for (let i = 0; i < data.rows.length; i++) {
             const element = data.rows[i];
-            let dateString = `${new Date().getFullYear()}-${new Date().getMonth()}-${element.billingDate || getBilling.billingDate}`
-            data.rows[i].dataValues['suspendDate'] = DateTime.fromISO(dateString)
-                .setLocale('id')
+            const date = DateTime.fromObject({
+                year: DateTime.now().year,
+                month: DateTime.now().month,
+                day: element.billingDate || getBilling.billingDate
+            })
+
+            data.rows[i].dataValues['suspendDate'] = date
                 .plus({ days: getBilling.numberOfDaySuspend })
-                .toFormat('dd');
+                .toFormat('dd')
+
             if (!element.billingDate) {
                 data.rows[i].dataValues['billingDate'] = getBilling.billingDate
             }

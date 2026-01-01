@@ -578,7 +578,7 @@ export const createInvoice = async (req, res) => {
 
                 const create = await HistoryPayment.create(body)
 
-                let totalAmount = parseFloat(price)
+                let totalAmount = parseFloat(getAllMember[i].price)
                 let taxAmount = 0
                 let historyDetail = []
                 if (getAllMember[i].taxable) {

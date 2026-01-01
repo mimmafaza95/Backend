@@ -6,7 +6,7 @@
   "scripts": {
     "build": "babel src -d build",
     "dev": "nodemon --exec babel-node --openssl-legacy-provider src/index.js > ./cek_value.log",
-    "start": "node build/index.js",
+    "start": "node build/index.js --openssl-legacy-provider",
     "test": "echo \"Error: no test specified\" && exit 1",
     "deploy": "./deploy.sh"
   },
