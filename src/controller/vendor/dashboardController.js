@@ -5,12 +5,9 @@ import HistoryPayment from "../../models/HistoryPayment.js"
 import { DateTime } from "luxon"
 import LogActivity from "../../models/LogActivity.js"
 import { col, fn, Op, Sequelize } from "sequelize"
-import RekeningVendor from "../../models/RekeningVendor.js"
-import { decryptData, generateInvoiceVendor } from "../../helper/HelperAll.js"
+import {  generateInvoiceVendor } from "../../helper/HelperAll.js"
 import WhatsappModule from "../../models/WhatsappModule.js"
 import Users from "../../models/Users.js"
-import VendorMikrotik from "../../models/VendorMikrotik.js"
-import { RouterOSAPI } from 'node-routeros';
 import { sendNotifUser } from "../../helper/WebPush.js"
 import { updateResourceMikrotik } from "../../services/polling/mikrotikUser.js"
 
@@ -644,7 +641,9 @@ export const getResourceMikrotik = async (req, res) => {
 
         for (let i = 0; i < vendors.length; i++) {
             const element = vendors[i];
-            await updateResourceMikrotik({ mikrotikId: element.vendorMikrotikId, vendorId: element.id })
+            if(element.vendorMikrotikId){
+                await updateResourceMikrotik({ mikrotikId: element.vendorMikrotikId, vendorId: element.id })
+            }
         }
 
         return res.json({
