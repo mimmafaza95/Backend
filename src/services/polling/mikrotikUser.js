@@ -167,7 +167,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
         }
 
     } catch (e) {
-        console.error(`[POLL] Mikrotik ${mikrotikId} fatal`, e.message)
+        console.error(`[POLL] Mikrotik ${mikrotikId} fatal`, e)
         return { mikrotikId, success: false }
 
     } finally {
