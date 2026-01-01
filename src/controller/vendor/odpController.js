@@ -41,7 +41,7 @@ export const getListODp = async (req, res) => {
             include: [
                 {
                     model: Member,
-                    attributes: ['customerCode','latitude','longitude','imageHome','username','memberType','vendorId','isolir'],
+                    attributes: ['customerCode','latitude','longitude','imageHome','username','memberType','vendorId','isolir','isConnected'],
                     required: false,
                     include: {
                         model: Users,
