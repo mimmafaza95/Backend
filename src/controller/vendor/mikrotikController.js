@@ -13,6 +13,7 @@ import VendorRadius from "../../models/VendorRadius.js"
 import CompanyInformation from "../../models/CompanyInformation.js";
 import MappingProfile from "../../models/MappingProfile.js";
 import VendorPackage from "../../models/VendorPackage.js";
+import Member from "../../models/Member.js";
 
 dotenv.config();
 
@@ -456,13 +457,32 @@ export const deleteMikrotik = async (req, res) => {
             }
         })
 
+        const getVendor = await Vendor.findOne({
+            where  :{
+                vendorMikrotikId: getMikrotiks.id
+            }
+        })
+
+        const getMember = await Member.findOne({
+            where : {
+                vendorId : getVendor.id
+            }
+        })
+
+        if(getMember){
+            return res.json({
+                success: false,
+                message: "Tidak bisa di hapus, karena masih ada pelanggan yang terhubung dengan mikrotik ini"
+            })
+        }
+
         await Vendor.destroy({
             where: {
                 vendorMikrotikId: getMikrotiks.id
             }
         })
 
-        deleteUserSecret(getMikrotiks.host)
+        deleteUserSecret(decryptData(getMikrotiks.host))
 
         const getPermission = await UserPermissions.findOne({
             where: {
