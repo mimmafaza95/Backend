@@ -31,248 +31,238 @@ dotenv.config();
 export const listMember = async (req, res) => {
     try {
         const {
-            page = null,
+            page,
             pageSize = 10,
-            search = null,
-            isolir = 'false',
-            field = null,
-            vendorMikrotikId = null,
+            search,
+            isolir,
+            field,
+            vendorMikrotikId,
             sortKey = 'createdAt',
             sortOrder = 'DESC',
-            isOdp = null,
-            vendorPackageId = null,
-            vendorRegionId = null,
-            isConnected = null,
-            status = null
+            isOdp,
+            vendorPackageId,
+            vendorRegionId,
+            isConnected,
+            status
         } = req.query
 
-        let whereData = {
-            '$vendor.userId$': req.userId,
+        /* ==============================
+         * 1. BASE WHERE (CENTRALIZED)
+         * ============================== */
+        const baseWhere = {}
+
+        if (status !== undefined) {
+            baseWhere.status = Number(status)
         }
 
-        const countMember = await Member.count({
-            include: {
-                model: Vendor,
-                required: true,
-                where: {
-                    userId: req.userId
-                }
-            }
-        })
-
-
-        if (vendorMikrotikId && vendorMikrotikId != 'Semua') {
-            whereData['$vendor.vendorMikrotikId$'] = vendorMikrotikId
+        if (isConnected !== undefined) {
+            baseWhere.isConnected = isConnected === 'true'
         }
 
-        let whereCondition = {
-            where: whereData,
-            include: [{
-                model: Users,
-                as: 'user',
-                attributes: [
-                    'name', 'email', 'imageProfile'
-                ],
-                required: true
-            }, {
-                model: VendorPackage,
-                required: false,
-                attributes: ['name', 'price']
-            }, {
-                model: VendorOdp,
-                required: false
-            }, {
-                model: Vendor,
-                required: true,
-                attributes: ['name', 'vendorMikrotikId'],
-                include: {
-                    model: VendorMikrotik,
-                    required: false,
-                    attributes: ['host_remote_router', 'name', 'id', 'dstPort']
-                }
-            }, {
-                model: MemberAttachment,
-                required: false
-            }, {
-                model: VendorRegion,
-                as: 'vendorRegion',
-                required: false
-            }, {
-                model: TaxMasters,
-                required: false
-            }],
-            order: [[sortKey, sortOrder]],
+        if (isolir !== undefined) {
+            baseWhere.isolir = isolir === 'true'
         }
-
-
-        if (isOdp) {
-            if (isOdp == 'false') {
-                whereCondition.where['vendorOdpId'] = null
-            } else {
-                whereCondition.where['vendorOdpId'] = {
-                    [Op.not]: null
-                }
-            }
-        }
-
-        if (isConnected) {
-            whereCondition.where['isConnected'] = isConnected == 'true'
-        }
-
-        if (status) {
-            whereCondition.where['status'] = Number(status)
-        }
-
-        if (isolir) {
-            whereCondition.where['isolir'] = isolir == 'true'
-        }
-
 
         if (vendorPackageId) {
-            whereData['vendorPackageId'] = {
+            baseWhere.vendorPackageId = {
                 [Op.in]: vendorPackageId.toString().split(',')
             }
         }
 
         if (vendorRegionId) {
-            whereData['vendorRegionId'] = {
+            baseWhere.vendorRegionId = {
                 [Op.in]: vendorRegionId.toString().split(',')
             }
         }
 
-        if (page != null) {
-            whereCondition['limit'] = Number(pageSize)
-            whereCondition['offset'] = (Number(page) - 1) * Number(pageSize)
+        if (isOdp === 'false') {
+            baseWhere.vendorOdpId = null
+        } else if (isOdp === 'true') {
+            baseWhere.vendorOdpId = { [Op.not]: null }
         }
 
-        const getPackageVendors = await VendorSubscription.findOne({
-            where: {
-                userId: req.userId
-            },
-            include: {
-                model: Package
-            }
-        })
+        /* ==============================
+         * 2. SEARCH
+         * ============================== */
+        if (search) {
+            baseWhere[Op.or] = [
+                { customerCode: { [Op.like]: `%${search}%` } },
+                { username: { [Op.like]: `%${search}%` } },
+                { whatsappNo: { [Op.like]: `%${search}%` } },
+                { profile: { [Op.like]: `%${search}%` } },
+                { '$user.name$': { [Op.like]: `%${search}%` } },
+                { '$user.email$': { [Op.like]: `%${search}%` } },
+                {
+                    memberType: {
+                        [Op.like]:
+                            `%${search.trim().toLowerCase() === 'pppoe'
+                                ? 'ppoe'
+                                : search}%`
+                    }
+                }
+            ]
+        }
 
-        if (!page && getPackageVendors && getPackageVendors.package?.['slug'] == 'free') {
-            whereCondition['limit'] = Number(getPackageVendors.maxCustomer)
+        /* ==============================
+         * 3. INCLUDE
+         * ============================== */
+        const include = [
+            {
+                model: Vendor,
+                required: true,
+                attributes: ['id', 'name', 'vendorMikrotikId'],
+                where: {
+                    userId: req.userId,
+                    ...(vendorMikrotikId && vendorMikrotikId !== 'Semua'
+                        ? { vendorMikrotikId }
+                        : {})
+                },
+                include: {
+                    model: VendorMikrotik,
+                    required: false,
+                    attributes: ['id', 'name', 'host_remote_router', 'dstPort']
+                }
+            },
+            {
+                model: Users,
+                as: 'user',
+                required: true,
+                attributes: ['name', 'email', 'imageProfile']
+            },
+            {
+                model: VendorPackage,
+                required: false,
+                attributes: ['name', 'price']
+            },
+            { model: VendorOdp, required: false },
+            { model: MemberAttachment, required: false },
+            { model: VendorRegion, as: 'vendorRegion', required: false },
+            { model: TaxMasters, required: false }
+        ]
+
+        /* ==============================
+         * 4. ORDER (SAFE)
+         * ============================== */
+        const allowedSort = ['createdAt', 'username', 'customerCode', 'billingDate']
+        const safeSortKey = allowedSort.includes(sortKey) ? sortKey : 'createdAt'
+        const safeSortOrder = sortOrder === 'ASC' ? 'ASC' : 'DESC'
+
+        /* ==============================
+         * 5. QUERY OPTIONS
+         * ============================== */
+        const queryOptions = {
+            where: baseWhere,
+            include,
+            order: [[safeSortKey, safeSortOrder]],
+            distinct: true
         }
 
         if (field) {
-            whereCondition['attributes'] = field.split(',')
+            queryOptions.attributes = field.split(',')
         }
 
-        if (search) {
-            whereData[Op.or] = {
-                customerCode: {
-                    [Op.like]: `%${search}%`
-                },
-                username: {
-                    [Op.like]: `%${search}%`
-                },
-                whatsappNo: {
-                    [Op.like]: `%${search}%`
-                },
-                profile: {
-                    [Op.like]: `%${search}%`
-                },
-                '$user.name$': {
-                    [Op.like]: `%${search}%`
-                },
-                '$user.email$': {
-                    [Op.like]: `%${search}%`
-                },
-                memberType: {
-                    [Op.like]: `%${search.trim().toLowerCase() == 'pppoe' ? 'ppoe' : search}%`
-                }
-            }
+        if (page) {
+            queryOptions.limit = Number(pageSize)
+            queryOptions.offset = (Number(page) - 1) * Number(pageSize)
         }
 
-        
-        const data = await Member.findAndCountAll(whereCondition)
-        const getBilling = await VendorBilling.findOne({
-            where: {
-                userId: req.userId
-            }
+        /* ==============================
+         * 6. FREE PACKAGE LIMIT
+         * ============================== */
+        const vendorSubscription = await VendorSubscription.findOne({
+            where: { userId: req.userId },
+            include: { model: Package }
         })
 
-        for (let i = 0; i < data.rows.length; i++) {
-            const element = data.rows[i];
-            const date = DateTime.fromObject({
-                year: DateTime.now().year,
-                month: DateTime.now().month,
-                day: element.billingDate || getBilling.billingDate
-            })
+        if (!page && vendorSubscription?.package?.slug === 'free') {
+            queryOptions.limit = vendorSubscription.maxCustomer
+        }
 
-            data.rows[i].dataValues['suspendDate'] = date
-                .plus({ days: getBilling.numberOfDaySuspend })
-                .toFormat('dd')
+        /* ==============================
+         * 7. MAIN QUERY
+         * ============================== */
+        const data = await Member.findAndCountAll(queryOptions)
 
-            if (!element.billingDate) {
-                data.rows[i].dataValues['billingDate'] = getBilling.billingDate
+        /* ==============================
+         * 8. BILLING LOGIC
+         * ============================== */
+        const billing = await VendorBilling.findOne({
+            where: { userId: req.userId }
+        })
+
+        if (billing) {
+            for (const row of data.rows) {
+                const billingDay = row.billingDate || billing.billingDate
+
+                const baseDate = DateTime.fromObject({
+                    year: DateTime.now().year,
+                    month: DateTime.now().month,
+                    day: billingDay
+                })
+
+                row.dataValues.billingDate = billingDay
+                row.dataValues.suspendDate = baseDate
+                    .plus({ days: billing.numberOfDaySuspend })
+                    .toFormat('dd')
             }
         }
 
-        let whereVendors = {
+        /* ==============================
+         * 9. SUMMARY COUNTS (FAST)
+         * ============================== */
+        const vendorInclude = {
             model: Vendor,
-            where: {
-                userId: req.userId
-            }
+            required: true,
+            where: { userId: req.userId }
         }
 
-        const countActiveMember = await Member.count({
-            where: {
-                isConnected: true,
-                status: 1,
-                isolir: false
-            },
-            include: whereVendors
-        })
+        const [
+            totalMember,
+            countActiveMember,
+            countIsolir,
+            countDisconnect,
+            countDisable
+        ] = await Promise.all([
+            Member.count({ include: vendorInclude }),
+            Member.count({
+                where: { status: 1, isConnected: true, isolir: false },
+                include: vendorInclude
+            }),
+            Member.count({
+                where: { status: 1, isolir: true },
+                include: vendorInclude
+            }),
+            Member.count({
+                where: { status: 1, isConnected: false, isolir: false },
+                include: vendorInclude
+            }),
+            Member.count({
+                where: { status: 0 },
+                include: vendorInclude
+            })
+        ])
 
-        const countIsolir = await Member.count({
-            where: {
-                isolir: true,
-                status: 1,
-            },
-            include: whereVendors
-        })
-
-        const countDisconnect = await Member.count({
-            where: {
-                isConnected: false,
-                status: 1,
-                isolir: false
-            },
-            include: whereVendors
-        })
-
-        const countDisable = await Member.count({
-            where: {
-                status: 0,
-            },
-            include: whereVendors
-        })
-
+        /* ==============================
+         * 10. RESPONSE
+         * ============================== */
         return res.json({
             success: true,
-            data: data,
-            totalMember: countMember,
+            data,
+            totalMember,
             countActiveMember,
             countIsolir,
             countDisconnect,
             countDisable,
-            billingActive: getBilling?.['isActive'] || false,
+            billingActive: billing?.isActive || false
         })
     } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
+        console.error(error)
+        return res.status(500).json({
             success: false,
-            message: error.toString()
+            message: error.message
         })
     }
 }
-
 
 export const detailMember = async (req, res) => {
     try {
