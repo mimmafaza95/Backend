@@ -275,6 +275,13 @@ export const MemberLogin = async (req, res) => {
             }
         })
 
+        if(!getCompany){
+            return res.json({
+                success : false,
+                message : "Perusahaan tidak di temukan"
+            })
+        }
+
 
         cekUser = await Users.findOne({
             where: {
@@ -293,6 +300,7 @@ export const MemberLogin = async (req, res) => {
                     customerCode: email
                 }
             })
+
             if (!getMember) {
                 return res.status(404).json({
                     success: false,
@@ -323,21 +331,19 @@ export const MemberLogin = async (req, res) => {
                 }
             });
         }
-
-        if (select_by === 'login') {
-            const compare = await bcrypt.compare(password, cekUser.password)
-            if (!compare) {
-                return res.json({
-                    success: false,
+        
+        const compare = await bcrypt.compare(password, cekUser.password)
+        if (!compare) {
+            return res.json({
+                success: false,
+                message: "Password salah",
+                error: [{
                     message: "Password salah",
-                    error: [{
-                        message: "Password salah",
-                        path: "password"
-                    }]
-                })
-            }
+                    path: "password"
+                }]
+            })
         }
-
+        
         let redirect = 'member_dashboard'
 
         if (cekUser.role != 'member') {

@@ -100,11 +100,12 @@ router.post('/user_subscribe', async (req, res) => {
           const { subscription, userId, type } = req.body;
           const getDcm = await UserSubscribtion.findOne({
                where: {
-                    userId: Number(req.body.userId),
-                    fcm: JSON.stringify(subscription)
+                    userId: Number(userId),
+                    fcm: JSON.stringify(subscription),
+                    type
                }
           })
-          console.log(req.body)
+
           if (userId) {
                if (!getDcm) {
                     await UserSubscribtion.create({
