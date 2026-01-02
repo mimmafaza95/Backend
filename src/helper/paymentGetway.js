@@ -115,7 +115,7 @@ export const setPaymentDefault = async (req) => {
             },
             data: qs.stringify({
                 title: history.invoiceId,
-                type: "SINGLE",
+                type: "MULTIPLE",
                 step: "2",
                 redirect_url: "https://wiku.my.id/member_payment?code=" + history.invoiceId,
                 sender_name: members.user.name,
