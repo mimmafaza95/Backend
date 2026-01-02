@@ -110,14 +110,14 @@ router.post('/user_subscribe', async (req, res) => {
                     await UserSubscribtion.create({
                          userId: Number(userId),
                          fcm: typeof subscription == 'string' ? subscription : JSON.stringify(subscription),
-                         fcmAuth: subscription['keys']['auth'],
+                         fcmAuth: subscription?.['keys']?.['auth'] || null,
                          type
                     })
                } else {
                     await UserSubscribtion.update({
                          userId: Number(userId),
                          fcm: typeof subscription == 'string' ? subscription : JSON.stringify(subscription),
-                         fcmAuth: subscription['keys']['auth'],
+                         fcmAuth: subscription?.['keys']?.['auth'] || null,
                          type
                     }, { where: { id: getFcm.id } })
                }
