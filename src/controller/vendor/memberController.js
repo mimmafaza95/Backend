@@ -223,7 +223,8 @@ export const listMember = async (req, res) => {
         const countActiveMember = await Member.count({
             where: {
                 isConnected: true,
-                status: 1
+                status: 1,
+                isolir: false
             },
             include: whereVendors
         })
@@ -231,7 +232,8 @@ export const listMember = async (req, res) => {
         const countIsolir = await Member.count({
             where: {
                 isolir: true,
-                status: 1
+                status: 1,
+                isConnected: true
             },
             include: whereVendors
         })
@@ -239,14 +241,15 @@ export const listMember = async (req, res) => {
         const countDisconnect = await Member.count({
             where: {
                 isConnected: false,
-                status: 1
+                status: 1,
+                isolir: false
             },
             include: whereVendors
         })
 
         const countDisable = await Member.count({
             where: {
-                status: 0
+                status: 0,
             },
             include: whereVendors
         })
