@@ -98,29 +98,28 @@ router.post('/subs', async (req, res) => {
 router.post('/user_subscribe', async (req, res) => {
      try {
           const { subscription, userId, type } = req.body;
-          const getDcm = await UserSubscribtion.findOne({
+          const getFcm = await UserSubscribtion.findOne({
                where: {
-                    userId: Number(userId),
                     fcm: JSON.stringify(subscription),
                     type
                }
           })
 
           if (userId) {
-               if (!getDcm) {
+               if (!getFcm) {
                     await UserSubscribtion.create({
-                         userId: Number(req.body.userId),
-                         fcm: JSON.stringify(subscription),
+                         userId: Number(userId),
+                         fcm: typeof subscription == 'string' ? subscription : JSON.stringify(subscription),
                          fcmAuth: subscription['keys']['auth'],
                          type
                     })
                } else {
                     await UserSubscribtion.update({
-                         userId: Number(req.body.userId),
-                         fcm: JSON.stringify(subscription),
+                         userId: Number(userId),
+                         fcm: typeof subscription == 'string' ? subscription : JSON.stringify(subscription),
                          fcmAuth: subscription['keys']['auth'],
                          type
-                    }, { where: { id: getDcm.id } })
+                    }, { where: { id: getFcm.id } })
                }
           }
           console.log('New Subscription:', userId, subscription);
