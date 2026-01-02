@@ -128,11 +128,13 @@ export const listMember = async (req, res) => {
                 [Op.in]: vendorPackageId.toString().split(',')
             }
         }
+
         if (vendorRegionId) {
             whereData['vendorRegionId'] = {
                 [Op.in]: vendorRegionId.toString().split(',')
             }
         }
+        
         if (page != null) {
             whereCondition['limit'] = Number(pageSize)
             whereCondition['offset'] = (Number(page) - 1) * Number(pageSize)
@@ -183,10 +185,6 @@ export const listMember = async (req, res) => {
 
         if (isolir === 'true') {
             whereCondition.where['isolir'] = true
-        }
-
-        if (isolir == 'disable') {
-            whereCondition.where['status'] = 0
         }
 
         const data = await Member.findAndCountAll(whereCondition)
