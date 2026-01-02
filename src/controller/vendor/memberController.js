@@ -123,6 +123,11 @@ export const listMember = async (req, res) => {
             whereCondition.where['status'] = Number(status)
         }
 
+        if (isolir) {
+            whereCondition.where['isolir'] = isolir == 'true'
+        }
+
+
         if (vendorPackageId) {
             whereData['vendorPackageId'] = {
                 [Op.in]: vendorPackageId.toString().split(',')
@@ -134,7 +139,7 @@ export const listMember = async (req, res) => {
                 [Op.in]: vendorRegionId.toString().split(',')
             }
         }
-        
+
         if (page != null) {
             whereCondition['limit'] = Number(pageSize)
             whereCondition['offset'] = (Number(page) - 1) * Number(pageSize)
@@ -183,10 +188,7 @@ export const listMember = async (req, res) => {
             }
         }
 
-        if (isolir === 'true') {
-            whereCondition.where['isolir'] = true
-        }
-
+        
         const data = await Member.findAndCountAll(whereCondition)
         const getBilling = await VendorBilling.findOne({
             where: {
