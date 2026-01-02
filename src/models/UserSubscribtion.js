@@ -10,6 +10,10 @@ const UserSubscribtion = db.define('user_subscribtion',{
     fcmAuth : {
         type : DataTypes.STRING,
         allowNull: true
+    },
+    type : {
+        type : DataTypes.STRING,
+        allowNull: true
     }
 },{
     freezeTableName: true
