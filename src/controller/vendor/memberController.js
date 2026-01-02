@@ -233,7 +233,6 @@ export const listMember = async (req, res) => {
             where: {
                 isolir: true,
                 status: 1,
-                isConnected: true
             },
             include: whereVendors
         })
