@@ -5,6 +5,8 @@ import { decryptData, paramsLogins, getDaysFromUptime } from '../../helper/Helpe
 import Member from '../../models/Member.js';
 import Vendor from '../../models/Vendor.js';
 import MappingProfile from '../../models/MappingProfile.js';
+import VendorPackage from '../../models/VendorPackage.js';
+import CompanyInformation from '../../models/CompanyInformation.js';
 
 
 export const getListUSer = async (req, res) => {
@@ -16,9 +18,20 @@ export const getListUSer = async (req, res) => {
             raw: true,
             nest: true
         })
+        const getCompany = await CompanyInformation.findOne({
+            where: {
+                userId: req.userId
+            }
+        })
+        const getPackage = await VendorPackage.findOne({
+            where: {
+                packageType: 'hotspot',
+                companyInformationId: getCompany.id
+            }
+        })
         let { profile = null, type, vendorPackageId = null } = req.query
-        // return res.json(getMikrotikConfig)
-        if (getMikrotikConfig) {
+
+        if (getMikrotikConfig && getPackage) {
             const getVendor = await Vendor.findOne({
                 where: {
                     vendorMikrotikId: getMikrotikConfig.id
@@ -45,7 +58,7 @@ export const getListUSer = async (req, res) => {
                 if (profile) {
                     filterProfile.push(`?profile=${profile}`)
                 }
-                
+
                 let users = []
                 await clientMikrotik.connect();
 
@@ -77,7 +90,7 @@ export const getListUSer = async (req, res) => {
                             }
                         })
                     } catch (error) {
-                       users = []     
+                        users = []
                     }
                 }
                 return res.json({
@@ -98,7 +111,9 @@ export const getListUSer = async (req, res) => {
                     message: error.toString()
                 })
             } finally {
-                await clientMikrotik.close();
+                if (clientMikrotik) {
+                    await clientMikrotik.close();
+                }
             }
         } else {
             return res.json({
@@ -473,6 +488,71 @@ export const getUserOnline = async (req, res) => {
         return res.json({
             success: false,
             message: "Server tidak di temukan"
+        })
+    }
+}
+
+
+export const getHotspotActiveList = async (req, res) => {
+    try {
+        const { id } = req.params
+
+        const getMikrotikConfig = await VendorMikrotik.findOne({
+            where: {
+                id: Number(id),
+                userId: req.userId
+            },
+            include: {
+                model: Vendor
+            }
+        })
+
+        const getCompany = await CompanyInformation.findOne({
+            where: {
+                userId: req.userId
+            }
+        })
+
+        const getProfileVoucher = await VendorPackage.findOne({
+            where: {
+                companyInformationId: getCompany.id,
+                packageType: 'hotspot'
+            }
+        })
+
+        if (getProfileVoucher) {
+            const clientMikrotik = new RouterOSAPI({
+                host: decryptData(getMikrotikConfig.host),
+                port: decryptData(getMikrotikConfig.port),
+                user: decryptData(getMikrotikConfig.username),
+                password: decryptData(getMikrotikConfig.password),
+                logging: true
+            });
+
+            await clientMikrotik.connect()
+            const getHotspot = await clientMikrotik.write('/ip/hotspot/active/print')
+            await clientMikrotik.close();
+
+            return res.json({
+                success: true,
+                data: getHotspot.map(item => {
+                    return { ...item, ...{ vendorId: getMikrotikConfig.vendor.id, vendorMikrotikId: getMikrotikConfig.id } }
+                })
+            })
+        } else {
+            return res.json({
+                success: false,
+                message: 'Anda belum memiliki paket hotspot',
+                data: []
+            })
+        }
+    } catch (error) {
+        console.log(error)
+        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        return res.json({
+            success: false,
+            message: error.toString(),
+            data: []
         })
     }
 }

@@ -94,6 +94,7 @@ router.delete('/user_hotspot/delete/:id', UserHotspot.deleteUser);
 router.get('/user_hotspot/server_profile',UserHotspot.getServerProfile);
 router.get('/user_hotspot/online_list/:id',UserHotspot.getUserOnline);
 router.put('/user_hotspot/online_list/delete/:id',UserHotspot.deletUserOnline);
+router.get('/user_hotspot/active_list/:id',UserHotspot.getHotspotActiveList);
 
 // MIKROTIK
 router.get('/mikrotik/list', getMikrotikConfig);
