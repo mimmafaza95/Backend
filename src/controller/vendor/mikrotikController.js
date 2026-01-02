@@ -590,7 +590,7 @@ export const testConnectionMikrotik = async (req, res) => {
           let updated = currentScript.trim()
           if (updated && !updated.endsWith(';')) updated += ';'
           updated += newScript
-
+            console.log(updated,'ini script baru')
           await clientMikrotik.write('/ip/hotspot/user/profile/set', [
             `=numbers=${profile['.id']}`,
             `=on-login=${updated}`
