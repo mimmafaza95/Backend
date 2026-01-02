@@ -578,13 +578,13 @@ export const testConnectionMikrotik = async (req, res) => {
           '/ip/hotspot/user/profile/print',
           [`?name=${map.profile}`]
         )
-
+        console.log(profiles,'ini ada profile')
         if (!profiles?.length) continue
 
         const profile = profiles[0]
         const currentScript = profile['on-login'] || ''
         const newScript =
-          `/tool fetch url="https://api.wiku.my.id/activate_user/?vendorCode=${getVendor?.vendorCode}&username=\\$user" http-method=get output=none;`
+          `/tool fetch url="https://api.wiku.my.id/activate_user/?vendorCode=${getVendor?.vendorCode}&username=$user" http-method=get output=none;`
 
         if (!currentScript.includes('activate_user')) {
           let updated = currentScript.trim()
