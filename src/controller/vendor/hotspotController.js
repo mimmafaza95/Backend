@@ -27,7 +27,7 @@ export const getListUSer = async (req, res) => {
 
         const getPackage = await VendorPackage.findOne({
             where: {
-                packageType: type,
+                packageType: req.query.type,
                 companyInformationId: getCompany.id
             }
         })
