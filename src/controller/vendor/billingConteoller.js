@@ -71,6 +71,7 @@ export const createBilling = async (req, res) => {
         }
 
         await VendorBilling.create(req.body);
+        
         return res.status(201).json({
             success: true,
             message: 'Konfigurasi penagihan berhasil di buat'

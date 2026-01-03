@@ -148,7 +148,7 @@ export const updateVendor = async (req, res) => {
 
         if (!getBilling) {
             await VendorBilling.create({
-                billingDate: '02',
+                billingDate: '15',
                 billingTime: '12:30',
                 isActive: false,
                 billingDate: null,
@@ -189,6 +189,24 @@ Salam hangat,
                 </div>`,
                 isEmail: false,
                 autoSuspend: false,
+                messageWhatsappIsolir : `Halo [nama_pelanggan],
+
+Kami ingin menginformasikan bahwa layanan internet Anda telah diisolir karena belum adanya pembayaran tagihan. berikut adalah rincian tagihan anda:
+
+📅 Periode Tagihan: [tanggal_tagihan]
+💻 ID Pelanggan: [id_pelanggan]
+💵 Jumlah Tagihan: [jumlah_tagihan]
+
+Pembayaran dapat dilakukan melalui link di bawah ini:
+
+💳 Link Pembayaran: [payment_link]
+
+Jika Anda telah melakukan pembayaran, abaikan pesan ini. Jika ada pertanyaan, jangan ragu untuk menghubungi kami melalui kontak berikut: [contact].
+
+Terima kasih telah menggunakan layanan internet kami! 🙏
+
+Salam hangat,
+*${name}*`,
                 numberOfDaySuspend: 1,
                 isWhatsapp: false,
                 userId: req.userId
