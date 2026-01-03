@@ -18,17 +18,20 @@ export const getListUSer = async (req, res) => {
             raw: true,
             nest: true
         })
+
         const getCompany = await CompanyInformation.findOne({
             where: {
                 userId: req.userId
             }
         })
+
         const getPackage = await VendorPackage.findOne({
             where: {
-                packageType: 'hotspot',
+                packageType: type,
                 companyInformationId: getCompany.id
             }
         })
+
         let { profile = null, type, vendorPackageId = null } = req.query
 
         if (getMikrotikConfig && getPackage) {
