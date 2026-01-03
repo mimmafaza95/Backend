@@ -481,8 +481,6 @@ export const receiveNotif = async (req, res) => {
                                         }
                                     }
 
-
-
                                     await LogActivity.create({
                                         title: `<span>Pembelian Voucher berhasil</span>`,
                                         method: 'SYSTEM',
@@ -593,6 +591,7 @@ Selamat menggunakan internet! 😊`
                                             template: 'notif_order', // html body
                                         });
                                     } catch (error) {
+                                        Sentry.captureException(error)
                                         console.log(error)
                                     }
 
@@ -626,7 +625,8 @@ Selamat menggunakan internet! 😊`
                                         }
                                     })
                                 } catch (error) {
-                                    console.log(error)
+                                    console.error(error)
+                                    Sentry.captureException(error)
                                     await LogActivity.create({
                                         title: `<span>Voucher Gagal di buat</span>`,
                                         method: 'SYSTEM',
