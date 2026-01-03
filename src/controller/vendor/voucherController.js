@@ -441,7 +441,6 @@ export const sendVoucher = async (req, res) => {
                 })
 
 
-
                 if (getMikrotikConfig && voucher) {
                     const username = generateVoucherReseller(voucher.voucherLength, voucher.combination, voucher.prefix);
                     const password = generateVoucherReseller(voucher.voucherLength, voucher.combination, voucher.prefix);
