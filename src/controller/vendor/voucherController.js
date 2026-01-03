@@ -5,7 +5,7 @@ import Vendor from "../../models/Vendor.js";
 import { Op, Sequelize } from "sequelize";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import { RouterOSAPI } from "node-routeros";
-import { decryptData } from "../../helper/HelperAll.js";
+import { decryptData, formatUptime } from "../../helper/HelperAll.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
 import VendorSubscription from "../../models/VendorSubscription.js";
 import Package from "../../models/Package.js";
@@ -89,7 +89,7 @@ export const voucherList = async (req, res) => {
 
 
 export const voucherCreate = async (req, res) => {
-    const { name, isUsername, isPassword, price, profile, description, prefix, voucherLength, combination, serverProfile, mikrotikId , limitUptime} = req.body
+    const { name, isUsername, isPassword, price, profile, description, prefix, voucherLength, combination, serverProfile, mikrotikId, limitUptime } = req.body
     let validate = []
     try {
         // return res.json(serverProfile)
@@ -168,7 +168,7 @@ export const voucherCreate = async (req, res) => {
 
 
 export const voucherUpdate = async (req, res) => {
-    const { name, isUsername, isPassword, price, profile, description, prefix, voucherLength, combination, serverProfile , limitUptime} = req.body
+    const { name, isUsername, isPassword, price, profile, description, prefix, voucherLength, combination, serverProfile, limitUptime } = req.body
     const voucherId = req.params.id
     let validate = []
     try {
@@ -330,7 +330,7 @@ export const historyTransaction = async (req, res) => {
             userId: req.userId
         }
 
-        if(req.query.mikrotikId){
+        if (req.query.mikrotikId) {
             whereVendor['vendorMikrotikId'] = req.query.mikrotikId
         }
         let history = await HistoryPayment.findAndCountAll({
@@ -469,6 +469,11 @@ export const sendVoucher = async (req, res) => {
                         parameterMkt.push(`=password=${password}`)
                     } else {
                         parameterMkt.push(`=password=${username}`)
+                    }
+
+                    if (voucher.limitUptime) {
+                        const uptimeFormatted = formatUptime(voucher.limitUptime);
+                        parameterMkt.push(`=limit-uptime=${uptimeFormatted}`);
                     }
 
                     // return res.json(dataUsers)
