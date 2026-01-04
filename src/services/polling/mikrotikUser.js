@@ -100,8 +100,17 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
             raw: true
         })
 
+        const getMemberAll = await Member.findAll({
+            where : {
+                vendorId
+            },
+            attributes : ['username'],
+            raw: true
+        })
+        
+
         const activeTypes = memberTypes.map(m => m.memberType)
-       
+
         if (activeTypes.includes('hotspot')) {
             let hsActive = []
             try {
@@ -139,7 +148,6 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
                     mikrotikId,
                     memberType: 'ppoe',
                 })
-                // 👉 update customer ppp online (bulk)
             } catch (error) {
                 console.log(error)
             }
@@ -148,10 +156,25 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
         if (activeTypes.includes('static')) {
             let arpActive = []
             try {
-                const arp = await client.write('/ip/arp/print')
-                arpActive = cleanResponse(arp)
+                for (const member of getMemberAll) {
+                    try {
+                        if(member.username){
+                            const ping = await client.write('/ping', {
+                                address: member.username,
+                                count: 2,
+                            })
+                            console.log(ping,'hasil ping')
+                            const res = cleanResponse(ping)
+                            if (res.length > 0) {
+                                arpActive.push(member.username)
+                            }
+                        }
+                    } catch (_) {
+                        // ping timeout → offline
+                    }
+                }
                 updateDataMember({
-                    listUsername: arpActive.map(item => item['address']),
+                    listUsername: arpActive,
                     mikrotikId,
                     vendorId,
                     memberType: 'static',
