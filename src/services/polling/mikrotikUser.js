@@ -101,13 +101,13 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
         })
 
         const getMemberAll = await Member.findAll({
-            where : {
+            where: {
                 vendorId
             },
-            attributes : ['username'],
+            attributes: ['username'],
             raw: true
         })
-        
+
 
         const activeTypes = memberTypes.map(m => m.memberType)
 
@@ -158,12 +158,16 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
             try {
                 for (const member of getMemberAll) {
                     try {
-                        if(member.username){
+                        if (member.username) {
                             const ping = await client.write('/ping', {
                                 address: member.username,
-                                count: 2,
+                                count: 1,
+                                interval: '300ms',
+                                timeout: '500ms',
+                                'do-not-resolve': 'yes',
                             })
-                            console.log(ping,'hasil ping')
+
+                            console.log(ping, 'hasil ping')
                             const res = cleanResponse(ping)
                             if (res.length > 0) {
                                 arpActive.push(member.username)
