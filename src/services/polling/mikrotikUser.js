@@ -161,7 +161,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
                 '=stats=yes',
                 '?dynamic=false',
             ])
-
+            console.log(getQueues,'hasil getQueues')
             try {
                 const results = await Promise.all(
                     getMemberAll.map(member =>
