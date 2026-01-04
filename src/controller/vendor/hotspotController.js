@@ -88,7 +88,7 @@ export const getListUSer = async (req, res) => {
                             return {
                                 name: item.address,
                                 profile: null,
-                                password: null,
+                                password: '1234',
                                 ['.id']: null
                             }
                         })
