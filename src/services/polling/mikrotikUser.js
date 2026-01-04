@@ -102,7 +102,8 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
 
         const getMemberAll = await Member.findAll({
             where: {
-                vendorId
+                vendorId,
+                memberType: 'static'
             },
             attributes: ['username'],
             raw: true
@@ -154,37 +155,53 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
         }
 
         if (activeTypes.includes('static')) {
-            let arpActive = []
-            try {
-                for (const member of getMemberAll) {
-                    try {
-                        if (member.username) {
-                            const ping = await client.write('/ping', {
-                                address: member.username,
-                                count: 1,
-                                interval: '300ms',
-                                timeout: '500ms',
-                                'do-not-resolve': 'yes',
-                            })
+            const limitStatic = pLimit(5) // maksimal 5 ping bersamaan
+            let onlineStatic = []
+            const getQueues = await client.write('/queue/simple/print', [
+                '=stats=yes',
+                '?dynamic=false',
+            ])
 
-                            console.log(ping, 'hasil ping')
-                            const res = cleanResponse(ping)
-                            if (res.length > 0) {
-                                arpActive.push(member.username)
+            try {
+                const results = await Promise.all(
+                    getMemberAll.map(member =>
+                        limitStatic(async () => {
+                            try {
+                                if (!member.username) return null
+                                let findAddress = getQueues.find(val => val.target.includes(member.username))
+                                console.log(findAddress, 'ini find address')
+                                if (findAddress) {
+                                    const { rx, tx } = parseQueueBytes(findAddress.bytes)
+                                    console.log(rx, tx ,'ini rx tx')
+                                    if ((rx + tx) > 0) {
+                                        return member.username
+                                    } else {
+                                        return false
+                                    }
+                                }
+                            } catch (error) {
+                                console.log(error)
+                                return null
                             }
-                        }
-                    } catch (_) {
-                        // ping timeout → offline
-                    }
-                }
-                updateDataMember({
-                    listUsername: arpActive,
+                        })
+                    )
+                )
+
+                onlineStatic = results.filter(Boolean)
+
+                await updateDataMember({
+                    listUsername: onlineStatic,
                     mikrotikId,
                     vendorId,
                     memberType: 'static',
                 })
+
+                console.log(
+                    `[STATIC] DONE → ONLINE ${onlineStatic.length}/${getMemberAll.length}`
+                )
+
             } catch (error) {
-                console.log(error)
+                console.log('[STATIC POLLING ERROR]', error)
             }
         }
 
@@ -233,3 +250,12 @@ const updateDataMember = async (req) => {
         }
     })
 }
+
+
+const parseQueueBytes = (bytes = '') => {
+    if (!bytes.includes('/')) return { rx: 0, tx: 0 }
+
+    const [rx, tx] = bytes.split('/').map(v => Number(v) || 0)
+    return { rx, tx }
+}
+
