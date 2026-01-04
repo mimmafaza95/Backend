@@ -86,10 +86,11 @@ export const getListUSer = async (req, res) => {
                         let getList = await clientMikrotik.write('/ip/arp/print', filterProfile);
                         users = getList.map(item => {
                             return {
-                                name: item.address,
-                                profile: null,
-                                password: null,
-                                ['.id']: null
+                                ...item, ...{
+                                    profile: null,
+                                    password: '1234',
+                                    ['.id']: null
+                                }
                             }
                         })
                     } catch (error) {
