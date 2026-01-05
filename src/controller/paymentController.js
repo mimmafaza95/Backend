@@ -345,9 +345,9 @@ export const receiveNotif = async (req, res) => {
                     where: {
                         invoiceId: parseDataPayment.invoiceId
                     },
-                    include : [
+                    include: [
                         {
-                            model : HistoryPaymentDetail
+                            model: HistoryPaymentDetail
                         }
                     ]
                 })
@@ -430,7 +430,7 @@ export const receiveNotif = async (req, res) => {
 
                                 const username = generateVoucherReseller(voucher.voucherLength, voucher.combination, voucher.prefix);
                                 const password = generateVoucherReseller(voucher.voucherLength, voucher.combination, voucher.prefix);
-                                
+
                                 try {
                                     if (vendor.vendorMikrotikId) {
                                         const getMikrotikConfig = await VendorMikrotik.findOne({
@@ -844,7 +844,7 @@ async function velidatePayment(req) {
             };
 
             const getDetail = await axios.get(baseURrl, config)
-            console.log(getDetail.data,'ini detail')
+            console.log(getDetail.data, 'ini detail')
             if (getDetail.data) {
                 let parseStatuses = parseTypePaymentStatus(from, { data: JSON.stringify(getDetail.data) })
                 output['success'] = getDetail.data.title === invoiceId
@@ -1224,7 +1224,6 @@ async function sendNotifMember(req) {
             isStore: true,
             store: ['vendor/getLogActivity', 'checkAuth', 'vendor/getWithdrawHistory', 'vendor/getSummaryData'],
         };
-
         await sendNotifUser([vendor.userId], message)
         sendNotification({
             title: `${member.user.name} melakukan pembayaran`,
@@ -1233,6 +1232,25 @@ async function sendNotifMember(req) {
             payload: JSON.stringify(historyPayment),
             route: '/vendor/history_payment/' + historyPayment.invoiceId,
             userId: vendor.userId
+        })
+
+
+        const messageMember = {
+            icon: 'success',
+            title: `Pembayaran Diterima`,
+            message: `Pembayaran ${historyPayment.invoiceId} Berhasil di terima.`,
+            type: 'notif',
+            isStore: false,
+            store: [],
+        };
+        await sendNotifUser([member.userId], messageMember)
+        sendNotification({
+            title: `Pembayaran ${historyPayment.invoiceId} Sukses`,
+            description: `Terimakasi ${member.user.name} telah melakukan pembayaran, silahkan lakukan pengecekan di menu riwayat transaksi atau klik notifikasi ini.`,
+            slug: 'payment_subscription',
+            payload: JSON.stringify(historyPayment),
+            route: '/member_payment?mobile=t&code=' + historyPayment.invoiceId,
+            userId: member.userId
         })
 
         const vendorBillings = await VendorBilling.findOne({

@@ -71,7 +71,7 @@ router.post('/notification/read_all', verifyToken, readALlNotification);
 
 router.get('/payment_method_list', getPaymentMethodList)
 
-// router.get('/test_client', verifyToken, testRouterClient);
+
 router.get('/vendor_list', getListVendor);
 router.get('/account_list/:id', getVoucherList);
 router.post('/voucher_checkout', checkoutVoucher);
@@ -163,74 +163,5 @@ router.get('/update_total_amount', async (req, res) => {
      }
 })
 
-
-router.get('/update_acs', async (req, res) => {
-     try {
-          const getAcs = await DeviceAcs.findAll({
-               include: [{
-                    model: Member,
-                    include: {
-                         model: Vendor
-                    }
-               }, {
-                    model: Vendor
-               }]
-          })
-          // return res.json(getAcs)
-          for (let i = 0; i < getAcs.length; i++) {
-               const element = getAcs[i];
-               if (element.member || element?.vendor) {
-                    await DeviceAcs.update({
-                         companyInformationId: element?.vendor ? element.vendor.companyInformationId : element.member?.vendor?.comapnyInformationId
-                    }, {
-                         where: {
-                              id: element.id
-                         }
-                    })
-               }
-          }
-
-          return res.json({
-               success: true
-          })
-     } catch (error) {
-          return res.json({
-               success: false,
-               message: error.toString()
-          })
-     }
-})
-
-
-router.get('/update_permission', async (req, res) => {
-     try {
-          const getAlluser = await Users.findAll({
-               where: {
-                    role: 'vendor',
-                    userId: null
-               }
-          })
-
-          for (let i = 0; i < getAlluser.length; i++) {
-               const element = getAlluser[i];
-               await UserPermissions.update({
-                    name: listPermission.toString()
-               }, {
-                    where: {
-                         userId: element.id
-                    }
-               })
-          }
-
-          return res.json({
-               success: true
-          })
-     } catch (error) {
-          return res.json({
-               success: false,
-               message: error.toString()
-          })
-     }
-})
 
 export default router;

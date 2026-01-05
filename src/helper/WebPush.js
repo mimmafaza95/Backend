@@ -1,5 +1,6 @@
 import webpush from "web-push";
 import UserSubscribtion from "../models/UserSubscribtion.js";
+import { sendPushNotification } from "./mobilePushNotif.js";
 import { Op } from "sequelize";
 
 const publicVapidKey = 'BEYTKdjxiujTu3FGRgBfO-GICjtxtXIxhabvEenKah_LBt5Q0lqjBkf1hFDZBE-n63ffcOpzSkclOfMrVV0Ohts';
@@ -16,7 +17,7 @@ export const sendNotifUser = async (userId, message) => {
         const getFcm = await UserSubscribtion.findAll({
             where: {
                 userId: {
-                    [Op.in] : userId
+                    [Op.in]: userId
                 }
             }
         })
@@ -24,19 +25,27 @@ export const sendNotifUser = async (userId, message) => {
         if (getFcm.length > 0) {
             for (let i = 0; i < getFcm.length; i++) {
                 const subscription = getFcm[i].fcm
-                await new Promise(resolve => setTimeout(resolve,1000))
+                await new Promise(resolve => setTimeout(resolve, 1000))
                 try {
-                    await webpush.sendNotification(JSON.parse(subscription), JSON.stringify(message), {
-                        TTL: 60,
-                        headers: {
-                            "Content-Type": "application/json"
-                        }
-                    })                
+
+                    if (getFcm[i].type == 'web') {
+                        await webpush.sendNotification(JSON.parse(subscription), JSON.stringify(message), {
+                            TTL: 60,
+                            headers: {
+                                "Content-Type": "application/json"
+                            }
+                        })
+                    }
+
+                    if (getFcm[i].type == 'android' || getFcm[i].type == 'ios') {
+                        await sendPushNotification(subscription, message?.title ?? 'Notifikasi', message?.message ?? 'Pesan baru')
+                    }
+
                 } catch (error) {
-                    console.log(error,'ini error notif')
+                    console.log(error, 'ini error notif')
                     await UserSubscribtion.destroy({
-                        where : {
-                            id : getFcm[i].id
+                        where: {
+                            id: getFcm[i].id
                         }
                     })
                 }
@@ -45,7 +54,7 @@ export const sendNotifUser = async (userId, message) => {
 
         return {
             success: true,
-            message : "Notif berhasil di kirim"
+            message: "Notif berhasil di kirim"
         }
     } catch (error) {
         console.log(error)

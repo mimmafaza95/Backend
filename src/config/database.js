@@ -8,7 +8,7 @@ const database = process.env.DATABASE_NAME
 const username = process.env.DATABASE_USERNAME
 const password = process.env.DATABASE_PASSWORD
 const port = process.env.DATABASE_PORT ?? ''
-
+ 
 const db = new Sequelize(database, username, password, {
     host: host,
     dialect: "mysql",
