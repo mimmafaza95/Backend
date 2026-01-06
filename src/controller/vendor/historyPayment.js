@@ -5,7 +5,7 @@ import { Op } from "sequelize"
 import Users from "../../models/Users.js"
 import VendorMikrotik from "../../models/VendorMikrotik.js"
 import { DateTime } from "luxon"
-import { createJournalData, decryptData, generateInvoiceIDCustomer } from "../../helper/HelperAll.js"
+import { createJournalData, decryptData, generateInvoiceIDCustomer, sendNotification } from "../../helper/HelperAll.js"
 import { RouterOSAPI } from 'node-routeros';
 import RekeningVendor from "../../models/RekeningVendor.js"
 import WhatsappModule from "../../models/WhatsappModule.js"
@@ -22,6 +22,7 @@ import CompanyInformation from "../../models/CompanyInformation.js"
 import VendorBilling from "../../models/VendorBilling.js"
 import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js"
 import TaxMasters from "../../models/TaxModule.js"
+import { sendNotifUser } from "../../helper/WebPush.js"
 
 export const getHistoryPayment = async (req, res) => {
     const {
@@ -1043,7 +1044,7 @@ export const approvePayment = async (req, res) => {
             await sendNotifUser([getMember.userId], messageMember)
             sendNotification({
                 title: `Pembayaran ${getHistoryPayment.invoiceId} Sukses`,
-                description: `Terimakasi <b>${getMember.user.name}</b> telah melakukan pembayaran, silahkan lakukan pengecekan di menu riwayat transaksi atau klik notifikasi ini.`,
+                description: `Terimakasi ${getMember.user.name} telah melakukan pembayaran, silahkan lakukan pengecekan di menu riwayat transaksi atau klik notifikasi ini.`,
                 slug: 'payment_subscription',
                 payload: JSON.stringify(getHistoryPayment),
                 route: '/member_payment?mobile=t&code=' + getHistoryPayment.invoiceId,
