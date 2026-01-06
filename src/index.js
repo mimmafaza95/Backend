@@ -13,7 +13,7 @@ import { startRadiusServer } from "./helper/ServerRadius.js";
 import OnlineUsers from "./helper/UserOnline.js";
 import SocketManager from "./helper/Socket-io.js"
 import { startPollingMikrotik } from "./services/polling/mikrotikUser.js";
-
+import { initActiveQueuesFromRedis } from "./worker/initBullQueue.js";
 import { setQueues , serverAdapter} from "./helper/job/bullBoard.js";
 import { setBullBoardSetter } from "./helper/job/registerQueue.js";
 
@@ -40,6 +40,7 @@ SocketManager.init(server);
 setBullBoardSetter(setQueues);
 startPollingMikrotik()
 app.use('/admin/queues', basicAuthMiddleware, serverAdapter.getRouter());
+initActiveQueuesFromRedis()
 
 Sentry.init({
   dsn: process.env.DSN_SENTRY,

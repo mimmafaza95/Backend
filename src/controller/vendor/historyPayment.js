@@ -1046,7 +1046,7 @@ export const approvePayment = async (req, res) => {
             await sendNotifUser([getMember.userId], messageMember)
             sendNotification({
                 title: `Pembayaran ${getHistoryPayment.invoiceId} Sukses`,
-                description: `Terimakasi <b>${getMember.user.name}</b> telah melakukan pembayaran, silahkan lakukan pengecekan di menu riwayat transaksi atau klik notifikasi ini.`,
+                description: `Terimakasi ${getMember.user.name} telah melakukan pembayaran, silahkan lakukan pengecekan di menu riwayat transaksi atau klik notifikasi ini.`,
                 slug: 'payment_subscription',
                 payload: JSON.stringify(getHistoryPayment),
                 route: '/member_payment?mobile=t&code=' + getHistoryPayment.invoiceId,

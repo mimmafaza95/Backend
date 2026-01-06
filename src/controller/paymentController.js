@@ -1234,7 +1234,6 @@ async function sendNotifMember(req) {
             userId: vendor.userId
         })
 
-
         const messageMember = {
             icon: 'success',
             title: `Pembayaran Diterima`,
