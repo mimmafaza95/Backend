@@ -1235,6 +1235,24 @@ async function sendNotifMember(req) {
             userId: vendor.userId
         })
 
+        const messageMember = {
+            icon: 'success',
+            title: `Pembayaran Diterima`,
+            message: `Pembayaran ${historyPayment.invoiceId} Berhasil di terima.`,
+            type: 'notif',
+            isStore: false,
+            store: [],
+        };
+        await sendNotifUser([member.userId], messageMember)
+        sendNotification({
+            title: `Pembayaran ${historyPayment.invoiceId} Sukses`,
+            description: `Terimakasi ${member.user.name} telah melakukan pembayaran, silahkan lakukan pengecekan di menu riwayat transaksi atau klik notifikasi ini.`,
+            slug: 'payment_subscription',
+            payload: JSON.stringify(historyPayment),
+            route: '/member_payment?mobile=t&code=' + historyPayment.invoiceId,
+            userId: member.userId
+        })
+
         const vendorBillings = await VendorBilling.findOne({
             where: {
                 vendorId: vendor.id
