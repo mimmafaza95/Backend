@@ -816,7 +816,7 @@ export const updateInvoice = async (req, res) => {
 
         let dataUpdate = {
             amount,
-            totalAmount : amount,
+            totalAmount: amount,
             monthYear: monthsYears,
             status: status,
             approveBy: getUser ? getUser.name : 'admin'
@@ -1030,6 +1030,24 @@ export const approvePayment = async (req, res) => {
                 include: {
                     model: Vendor
                 }
+            })
+
+            const messageMember = {
+                icon: 'success',
+                title: `Pembayaran Diterima`,
+                message: `Pembayaran ${getHistoryPayment.invoiceId} Berhasil di terima.`,
+                type: 'notif',
+                isStore: false,
+                store: [],
+            };
+            await sendNotifUser([getMember.userId], messageMember)
+            sendNotification({
+                title: `Pembayaran ${getHistoryPayment.invoiceId} Sukses`,
+                description: `Terimakasi <b>${getMember.user.name}</b> telah melakukan pembayaran, silahkan lakukan pengecekan di menu riwayat transaksi atau klik notifikasi ini.`,
+                slug: 'payment_subscription',
+                payload: JSON.stringify(getHistoryPayment),
+                route: '/member_payment?mobile=t&code=' + getHistoryPayment.invoiceId,
+                userId: getMember.userId
             })
 
             if (sendMessage && getMember && getMember?.['whatsappNo']) {
