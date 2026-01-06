@@ -1028,9 +1028,11 @@ export const approvePayment = async (req, res) => {
                 where: {
                     id: getHistoryPayment.memberId
                 },
-                include: {
+                include: [{
                     model: Vendor
-                }
+                },{
+                    model : Users
+                }]
             })
 
             const messageMember = {
