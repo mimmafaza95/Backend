@@ -51,9 +51,7 @@ export const getHistoryPayment = async (req, res) => {
         }
 
         const getVendor = await Vendor.findAll({
-            where: {
-                userId: req.userId
-            },
+            where: whereMikrotik,
             attributes: ['id']
         })
 
