@@ -93,7 +93,6 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
 
         await client.connect()
 
-
         const getMemberAll = await Member.findAll({
             where: {
                 vendorId,
@@ -208,67 +207,66 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
             }
         }
 
-
         if (activeTypes.includes('static')) {
-            const limitStatic = pLimit(5)
-
+            const limitStatic = pLimit(5) // maksimal 5 ping bersamaan
+            let onlineStatic = []
+            const getQueues = await client.write('/queue/simple/print', [
+                '=stats=yes',
+                '?dynamic=false',
+            ])
+            console.log(getQueues, 'hasil getQueues')
             try {
-                // 1. ambil queue stats
-                const queues = cleanResponse(
-                    await client.write('/queue/simple/print', [
-                        '=stats=yes',
-                        '?dynamic=false'
-                    ])
-                )
-
-                const staticMembers = getMemberAll.filter(
-                    m => m.memberType === 'static' && m.username
-                )
-
-                const onlineUsernames = []
-
-                await Promise.all(
-                    staticMembers.map(member =>
+                const results = await Promise.all(
+                    getMemberAll.map(member =>
                         limitStatic(async () => {
                             try {
-                                const queue = queues.find(q =>
-                                    q.target?.includes(member.username)
-                                )
-                                if (!queue) return
+                                if (!member.username) return null
+                                let findAddress = getQueues.find(val => val.target.includes(member.username))
+                                console.log(findAddress, 'ini find address')
+                                if (findAddress) {
+                                    const { rx, tx } = parseQueueBytes(findAddress.bytes)
+                                    await upsertMemberSession({
+                                        member,
+                                        memberType: 'static',
+                                        sessionKey: `static:${member.username}`,
+                                        sessionId: `static:${member.username}`,
+                                        ipAddress: member.username,
+                                        rxBytes: rx,
+                                        txBytes: tx,
+                                        uptime: null
+                                    })
 
-                                const { rx, tx } = parseQueueBytes(queue.bytes)
-
-                                if ((rx + tx) <= 0) return
-
-                                onlineUsernames.push(member.username)
-
-                                await upsertMemberSession({
-                                    member,
-                                    memberType: 'static',
-                                    sessionKey: `static:${member.username}`, // 🔑 STABIL
-                                    sessionId: `static:${member.username}`,
-                                    ipAddress: member.username,
-                                    rxBytes: rx,
-                                    txBytes: tx,
-                                    uptime: null
-                                })
-
-                            } catch (err) {
-                                console.error('[STATIC MEMBER ERROR]', err)
+                                    if ((rx + tx) > 0) {
+                                        return member.username
+                                    } else {
+                                        return false
+                                    }
+                                }
+                            } catch (error) {
+                                console.log(error)
+                                return null
                             }
                         })
                     )
                 )
 
+                onlineStatic = results.filter(Boolean)
+
+                await updateDataMember({
+                    listUsername: onlineStatic,
+                    mikrotikId,
+                    vendorId,
+                    memberType: 'static',
+                })
+
                 console.log(
-                    `[STATIC] DONE → ONLINE ${onlineUsernames.length}/${staticMembers.length}`
+                    `[STATIC] DONE → ONLINE ${onlineStatic.length}/${getMemberAll.length}`
                 )
 
             } catch (error) {
-                console.error('[STATIC POLLING ERROR]', error)
+                console.log('[STATIC POLLING ERROR]', error)
             }
         }
-
 
 
         return {

@@ -33,6 +33,17 @@ module.exports = {
         onDelete: 'CASCADE'
       },
 
+      memberId: {
+        type: Sequelize.INTEGER,
+        allowNull: true,
+        references: {
+          model: 'member',
+          key: 'id'
+        },
+        onUpdate: 'CASCADE',
+        onDelete: 'CASCADE'
+      },
+
       memberType: {
         type: Sequelize.ENUM('hotspot', 'ppoe', 'static', 'all'),
         allowNull: false,
@@ -55,6 +66,11 @@ module.exports = {
         comment: 'bytes atau jumlah session'
       },
 
+      thresholdType: {
+        type: Sequelize.STRING,
+        allowNull: false,
+      },
+
       durationSec: {
         type: Sequelize.INTEGER,
         allowNull: true,
@@ -74,6 +90,18 @@ module.exports = {
         defaultValue: false
       },
 
+      sendWhatsapp: {
+        type: Sequelize.BOOLEAN,
+        allowNull: false,
+        defaultValue: false
+      },
+
+      sendEmail: {
+        type: Sequelize.BOOLEAN,
+        allowNull: false,
+        defaultValue: false
+      },
+
       createdAt: {
         allowNull: false,
         type: Sequelize.DATE,
@@ -88,6 +116,7 @@ module.exports = {
     });
 
     await queryInterface.addIndex('member_alert_config', ['companyInformationId']);
+    await queryInterface.addIndex('member_alert_config', ['memberId']);
     await queryInterface.addIndex('member_alert_config', ['createdAt']);
 
   },
