@@ -24,13 +24,11 @@ import { paymentBilling, getListPaymentChannel } from "../controller/member/bill
 import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
 import HistoryPayment from "../models/HistoryPayment.js";
-import { listPermission } from "../config/listPermission.js";
-
-import DeviceAcs from "../models/DeviceAcs.js";
-import Member from "../models/Member.js";
 import Vendor from "../models/Vendor.js";
-import Users from "../models/Users.js";
-import UserPermissions from "../models/UserPermissions.js";
+import { encryptSession } from "../helper/HelperAll.js";
+import VendorMikrotik from "../models/VendorMikrotik.js";
+import { receiveDataQueues } from "../services/polling/receiveQueues.js";
+
 const router = express.Router();
 
 router.get('/', (req, res) => {
@@ -88,6 +86,48 @@ router.post('/subs', async (req, res) => {
           })
      } catch (error) {
           console.log(error)
+          return res.json({
+               success: false,
+               message: error.toString()
+          })
+     }
+})
+
+router.post('/monitoring_receive' , receiveDataQueues)
+
+router.get('/update_encrypt_session', async (req, res) => {
+     try {
+
+          const vendorList = await Vendor.findAll({
+               include: {
+                    model: VendorMikrotik,
+                    attributes: ['id', 'userId']
+               }
+          })
+
+          for (let i = 0; i < vendorList.length; i++) {
+               const item = vendorList[i]
+               if (item.vendor_mikrotik) {
+                    let dataSession = encryptSession(JSON.stringify({
+                         userId: item.vendor_mikrotik.userId,
+                         vendorId: item.id,
+                         mikrotikId : item.vendor_mikrotik.id,
+                         companyInformationId: item.companyInformationId
+                    }))
+                    await Vendor.update({
+                         sessionToken: dataSession
+                    }, {
+                         where: {
+                              id: item.id
+                         }
+                    })
+               }
+          }
+
+          return res.json({
+               success: true
+          })
+     } catch (error) {
           return res.json({
                success: false,
                message: error.toString()

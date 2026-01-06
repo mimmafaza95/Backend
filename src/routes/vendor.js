@@ -35,6 +35,7 @@ import * as coaController from "../controller/vendor/coaController.js";
 import * as LogMikrotik from "../controller/vendor/logMikrotik.js"
 import * as AcsController from "../controller/vendor/genieAcsController.js";
 import * as regionControllers from "../controller/vendor/regionController.js"
+import * as Monitoring from "../controller/vendor/memberMonitoring.js";
 
 const router = express.Router();
 
@@ -251,7 +252,8 @@ router.post('/tax/create',TaxController.createTax)
 router.put('/tax/update/:id',TaxController.updateTax)
 router.delete('/tax/delete/:id',TaxController.deleteTax)
 
-router.get('/olt/get',OltController.getOltData);
+router.get('/monitoring/get',Monitoring.getMemberMonitoringConfig);
+router.post('/monitoring/save',Monitoring.upsertMemberMonitoringConfig);
 
 
 export default router;

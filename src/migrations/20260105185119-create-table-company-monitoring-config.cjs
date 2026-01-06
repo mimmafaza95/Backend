@@ -11,7 +11,7 @@ module.exports = {
         allowNull: false
       },
 
-      companyInformationId : {
+      companyInformationId: {
         type: Sequelize.INTEGER,
         allowNull: false,
         references: {
@@ -22,22 +22,55 @@ module.exports = {
         onDelete: 'CASCADE'
       },
 
-      isActive : {
-        type: Sequelize.BOOLEAN,
-        allowNull: false,
-        defaultValue : false
+      whatsappModuleId : {
+        type: Sequelize.INTEGER,
+        allowNull: true,
+        references: {
+          model: 'whatsapp_module',
+          key: 'id'
+        },
+        onUpdate: 'CASCADE',
+        onDelete: 'SET NULL'
       },
 
-      isWhatsapp : {
-        type: Sequelize.BOOLEAN,
-        allowNull: false,
-        defaultValue : false
+      vendorsmtpId : {
+        type: Sequelize.INTEGER,
+        allowNull: true,
+        references: {
+          model: 'vendor_smtp',
+          key: 'id'
+        },
+        onUpdate: 'CASCADE',
+        onDelete: 'SET NULL'
       },
 
-      isEmail : {
+      isActive: {
         type: Sequelize.BOOLEAN,
         allowNull: false,
-        defaultValue : false
+        defaultValue: false
+      },
+
+      isWhatsapp: {
+        type: Sequelize.BOOLEAN,
+        allowNull: false,
+        defaultValue: false
+      },
+
+      isEmail: {
+        type: Sequelize.BOOLEAN,
+        allowNull: false,
+        defaultValue: false
+      },
+
+      scheduleInterval: {
+        type: Sequelize.INTEGER,
+        allowNull: false,
+        defaultValue: 5
+      },
+
+      isScriptInstalled: {
+        type: Sequelize.BOOLEAN,
+        defaultValue: false
       },
 
       createdAt: {
@@ -54,6 +87,8 @@ module.exports = {
     });
 
     await queryInterface.addIndex('member_monitoring_config', ['companyInformationId']);
+    await queryInterface.addIndex('member_monitoring_config', ['whatsappModuleId']);
+    await queryInterface.addIndex('member_monitoring_config', ['vendorsmtpId']);
   },
 
   async down(queryInterface, Sequelize) {
