@@ -939,7 +939,7 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
     })
 
     if (getPackages) {
-        await VendorSubscription.update({
+        let dataUpdate = {
             startDate: tanggalSekarang.toFormat('yyyy-LL-dd'),
             endDate: tanggalSekarang.plus({ days: 30 }).toFormat('yyyy-LL-dd'),
             status: 'active',
@@ -954,7 +954,13 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
             isPaymentCustom: getPackages.paymentCustom,
             userId: getPaymentList.user.id,
             packageId: payloadData.packageId,
-        }, {
+        }
+
+        if(getSubs.packageId != getPackages.id){
+            dataUpdate['price'] = getPackages.price
+        }
+        
+        await VendorSubscription.update(dataUpdate, {
             where: {
                 id: getPaymentList.vendorSubcriptionId
             }

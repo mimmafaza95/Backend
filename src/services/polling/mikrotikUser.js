@@ -288,7 +288,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
 
 
 const updateDataMember = async (req) => {
-    const { listUsername, vendorId, memberType, mikrotikId } = req
+    const { listUsername, vendorId, memberType } = req
 
     await Member.update({
         isConnected: true
