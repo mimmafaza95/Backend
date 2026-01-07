@@ -47,7 +47,7 @@ export const receiveDataQueues = async (req, res) => {
             if (!member) continue;
 
             logs.push({
-                memberId: member.id,
+                memberId: member.memberId,
                 memberType: member.memberType,
                 vendorMikrotikId: dataVendor.mikrotikId,
                 rxBytes: rx,
@@ -55,7 +55,7 @@ export const receiveDataQueues = async (req, res) => {
                 totalBytes: total
             });
         }
-
+        console.log(logs)
         if (logs.length > 0) {
             await MemberBandwidthLog.bulkCreate(logs);
         }

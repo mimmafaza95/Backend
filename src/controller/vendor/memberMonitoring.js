@@ -5,6 +5,8 @@ import Vendor from "../../models/Vendor.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import { RouterOSAPI } from "node-routeros";
 import dotenv from "dotenv"
+import WhatsappModule from "../../models/WhatsappModule.js";
+import VendorSmtp from "../../models/VendorSmtp.js";
 dotenv.config()
 export const upsertMemberMonitoringConfig = async (req, res) => {
     try {
@@ -103,10 +105,19 @@ export const getMemberMonitoringConfig = async (req, res) => {
         const getCompany = await CompanyInformation.findOne({
             where: { userId }
         })
+
         const config = await MemberMonitoringConfig.findOne({
             where: {
                 companyInformationId: getCompany.id
-            }
+            },
+            include : [
+                {
+                    model : WhatsappModule
+                },
+                {
+                    model : VendorSmtp
+                }
+            ]
         });
 
         return res.json({
@@ -183,13 +194,13 @@ export const installSchedulerToMikrotik = async (userId) => {
                 if (schedulers.length > 0) {
                     await client.write('/system/scheduler/set', [
                         '=numbers=' + schedulers[0]['.id'],
-                        '=interval=5m',
+                        '=interval=' + interval,
                         `=on-event=script-wiku-${item.vendor.vendorCode}`,
                     ]);
                 } else {
                     await client.write('/system/scheduler/add', [
                         `=name=monitoring-wiku-${item.vendor.vendorCode}`,
-                        '=interval=5m',
+                        '=interval=' + interval,
                         `=on-event=script-wiku-${item.vendor.vendorCode}`,
                         '=start-time=startup'
                     ]);
@@ -223,10 +234,12 @@ const generateMonitoringScript = (apiToken) => {
     return `
 :local endpoint "${endpoint}"
 :local token "${apiToken}"
-:local result ""
+:local json ""
+:local sep ""
 
 /queue simple
-:foreach q in=[print as-value] do={
+:foreach q in=[print stats as-value] do={
+
     :local name ($q->"name")
     :local target ($q->"target")
     :local maxLimit ($q->"max-limit")
@@ -234,22 +247,20 @@ const generateMonitoringScript = (apiToken) => {
     :local bytes ($q->"bytes")
     :local disabled ($q->"disabled")
 
-    :set result ($result . "{\\"name\\":\\"" . $name . "\\",\\"target\\":\\"" . $target . "\\",\\"maxLimit\\":\\"" . $maxLimit . "\\",\\"limitAt\\":\\"" . $limitAt . "\\",\\"bytes\\":\\"" . $bytes . "\\",\\"disabled\\":\\"" . $disabled . "\\"},")
+    :set json ($json . $sep . "{\\\"name\\\":\\\"" . $name . "\\\",\\\"target\\\":\\\"" . $target . "\\\",\\\"maxLimit\\\":\\\"" . $maxLimit . "\\\",\\\"limitAt\\\":\\\"" . $limitAt . "\\\",\\\"bytes\\\":\\\"" . $bytes . "\\\",\\\"disabled\\\":\\\"" . $disabled . "\\\"}")
+    :set sep ","
 }
 
-:if ([:len $result] > 0) do={
-    :set result [:pick $result 0 ([:len $result] - 1)]
-}
+:local data ("{\\\"queues\\\":[" . $json . "]}")
 
-:local data "{\\"queues\\":[" . $result . "]}"
-
-/tool fetch url=$endpoint \\
-    http-method=post \\
-    http-header-field=("Content-Type: application/json,Authorization:" . $token) \\
-    http-data=$data \\
+/tool fetch url=$endpoint \
+    http-method=post \
+    http-header-field=("Content-Type: application/json","Authorization:" . $token) \
+    http-data=$data \
     keep-result=no
 `;
 };
+
 
 const removeSchedulerFromMikrotik = () => {
     return true

@@ -162,12 +162,12 @@ export const reminderVendor = async (req, res) => {
             for (let i = 0; i < getSubscript.length; i++) {
                 try {
                     // return res.json(getSubscript[i].endDate)
+                    output.push({
+                        endDate: getSubscript[i].endDate,
+                        sekarang: tanggalSekarang.toFormat('yyyy-LL-dd'),
+                        name: getSubscript[i].user.name
+                    })
                     if (getSubscript[i].endDate == tanggalSekarang.toFormat('yyyy-LL-dd')) {
-                        output.push({
-                            endDate: getSubscript[i].endDate,
-                            sekarang: tanggalSekarang.toFormat('yyyy-LL-dd'),
-                            name: getSubscript[i].user.name
-                        })
                         const invoiceId = generateInvoiceID()
                         const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`)
                         let baseURrl = process.env.NODE_ENV == 'development' ?
