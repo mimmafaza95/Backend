@@ -176,6 +176,9 @@ export const reminderVendor = async (req, res) => {
                         
                         if(getSubscript[i].price == 0){
                             getSubscript.dataValues[i].price = getSubscript[i].package.price
+                            await VendorSubscription.update({
+                                price : getSubscript[i].package.price
+                            })
                         }
 
                         let config = {

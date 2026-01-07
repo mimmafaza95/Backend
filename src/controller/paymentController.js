@@ -345,9 +345,9 @@ export const receiveNotif = async (req, res) => {
                     where: {
                         invoiceId: parseDataPayment.invoiceId
                     },
-                    include : [
+                    include: [
                         {
-                            model : HistoryPaymentDetail
+                            model: HistoryPaymentDetail
                         }
                     ]
                 })
@@ -430,7 +430,7 @@ export const receiveNotif = async (req, res) => {
 
                                 const username = generateVoucherReseller(voucher.voucherLength, voucher.combination, voucher.prefix);
                                 const password = generateVoucherReseller(voucher.voucherLength, voucher.combination, voucher.prefix);
-                                
+
                                 try {
                                     if (vendor.vendorMikrotikId) {
                                         const getMikrotikConfig = await VendorMikrotik.findOne({
@@ -844,7 +844,7 @@ async function velidatePayment(req) {
             };
 
             const getDetail = await axios.get(baseURrl, config)
-            console.log(getDetail.data,'ini detail')
+            console.log(getDetail.data, 'ini detail')
             if (getDetail.data) {
                 let parseStatuses = parseTypePaymentStatus(from, { data: JSON.stringify(getDetail.data) })
                 output['success'] = getDetail.data.title === invoiceId
@@ -939,7 +939,7 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
     })
 
     if (getPackages) {
-        await VendorSubscription.update({
+        let dataUpdate = {
             startDate: tanggalSekarang.toFormat('yyyy-LL-dd'),
             endDate: tanggalSekarang.plus({ days: 30 }).toFormat('yyyy-LL-dd'),
             status: 'active',
@@ -954,7 +954,13 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
             isPaymentCustom: getPackages.paymentCustom,
             userId: getPaymentList.user.id,
             packageId: payloadData.packageId,
-        }, {
+        }
+
+        if(getSubs.packageId != getPackages.id){
+            dataUpdate['price'] = getPackages.price
+        }
+        
+        await VendorSubscription.update(dataUpdate, {
             where: {
                 id: getPaymentList.vendorSubcriptionId
             }
