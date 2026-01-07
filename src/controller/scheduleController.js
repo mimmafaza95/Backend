@@ -173,6 +173,10 @@ export const reminderVendor = async (req, res) => {
                         let baseURrl = process.env.NODE_ENV == 'development' ?
                             'https://bigflip.id/big_sandbox_api/v2/pwf/bill' :
                             'https://bigflip.id/api/v2/pwf/bill';
+                        
+                        if(getSubscript[i].price == 0){
+                            getSubscript.dataValues[i].price = getSubscript[i].package.price
+                        }
 
                         let config = {
                             method: 'POST',
