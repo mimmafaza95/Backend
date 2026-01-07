@@ -125,7 +125,6 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
                             .filter(Boolean)
                     )
                 ]
-                console.log(hsActive,'ini data aktif')
                 updateDataMember({
                     listUsername: hsActive,
                     vendorId,
