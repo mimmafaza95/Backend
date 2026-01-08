@@ -356,7 +356,7 @@ export const createMember = async (req, res) => {
                 nest: true
             })
 
-            if (ODP.portUsed >= ODP.portAvailable) {
+            if (ODP.portUsed >= ODP.totalPort) {
                 validateData.push({
                     message: "Port ODP sudah penuh",
                     path: 'vendorOdpId'
