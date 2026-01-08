@@ -24,20 +24,9 @@ module.exports = {
 
       companyInformationId: {
         type: Sequelize.INTEGER,
-        allowNull: true,
+        allowNull: false,
         references: {
           model: 'company_information',
-          key: 'id'
-        },
-        onUpdate: 'CASCADE',
-        onDelete: 'CASCADE'
-      },
-
-      memberId: {
-        type: Sequelize.INTEGER,
-        allowNull: true,
-        references: {
-          model: 'member',
           key: 'id'
         },
         onUpdate: 'CASCADE',
@@ -51,7 +40,12 @@ module.exports = {
       },
 
       metric: {
-        type: Sequelize.ENUM('rx', 'tx', 'total', 'session'),
+        type: Sequelize.ENUM(
+          'rx', 'tx', 'total',
+          'session', 'uptime', 'downtime', 'status',
+          'latency', 'packet_loss', 'jitter',
+          'signal', 'snr', 'ccq'
+        ),
         allowNull: false
       },
 
@@ -63,25 +57,26 @@ module.exports = {
       thresholdValue: {
         type: Sequelize.BIGINT,
         allowNull: false,
-        comment: 'bytes atau jumlah session'
+        comment: 'Selalu dalam satuan bytes / ms / count (tanpa unit)'
       },
 
       thresholdType: {
-        type: Sequelize.STRING,
+        type: Sequelize.ENUM('absolute', 'percentage', 'duration'),
         allowNull: false,
+        defaultValue: 'absolute'
       },
 
       durationSec: {
         type: Sequelize.INTEGER,
         allowNull: true,
-        comment: 'berapa detik kondisi harus terpenuhi (optional)'
+        comment: 'Berapa detik kondisi harus terpenuhi sebelum trigger'
       },
 
       cooldownSec: {
         type: Sequelize.INTEGER,
         allowNull: false,
         defaultValue: 3600,
-        comment: 'anti spam alert (detik)'
+        comment: 'Anti spam alert dalam detik'
       },
 
       isActive: {
@@ -102,6 +97,12 @@ module.exports = {
         defaultValue: false
       },
 
+      severity: {
+        type: Sequelize.ENUM('low', 'info', 'warning', 'critical'),
+        allowNull: false,
+        defaultValue: 'info'
+      },
+
       createdAt: {
         allowNull: false,
         type: Sequelize.DATE,
@@ -115,14 +116,35 @@ module.exports = {
       },
     });
 
+    // ================= INDEX =================
     await queryInterface.addIndex('member_alert_config', ['companyInformationId']);
-    await queryInterface.addIndex('member_alert_config', ['memberId']);
+    await queryInterface.addIndex('member_alert_config', ['scope']);
+    await queryInterface.addIndex('member_alert_config', ['metric']);
+    await queryInterface.addIndex('member_alert_config', ['isActive']);
     await queryInterface.addIndex('member_alert_config', ['createdAt']);
-
   },
 
   async down(queryInterface, Sequelize) {
     await queryInterface.dropTable('member_alert_config');
 
+    // drop enum (important for postgres, aman juga untuk mysql)
+    await queryInterface.sequelize.query(
+      'DROP TYPE IF EXISTS "enum_member_alert_config_scope";'
+    );
+    await queryInterface.sequelize.query(
+      'DROP TYPE IF EXISTS "enum_member_alert_config_memberType";'
+    );
+    await queryInterface.sequelize.query(
+      'DROP TYPE IF EXISTS "enum_member_alert_config_metric";'
+    );
+    await queryInterface.sequelize.query(
+      'DROP TYPE IF EXISTS "enum_member_alert_config_operator";'
+    );
+    await queryInterface.sequelize.query(
+      'DROP TYPE IF EXISTS "enum_member_alert_config_thresholdType";'
+    );
+    await queryInterface.sequelize.query(
+      'DROP TYPE IF EXISTS "enum_member_alert_config_severity";'
+    );
   }
 };

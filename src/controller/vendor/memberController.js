@@ -25,6 +25,7 @@ import VendorBilling from "../../models/VendorBilling.js";
 import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
 import TaxModule from "../../models/TaxModule.js";
 import TaxMasters from "../../models/TaxModule.js";
+import MemberSession from "../../models/MemberSession.js";
 
 dotenv.config();
 
@@ -137,7 +138,8 @@ export const listMember = async (req, res) => {
             { model: VendorOdp, required: false },
             { model: MemberAttachment, required: false },
             { model: VendorRegion, as: 'vendorRegion', required: false },
-            { model: TaxMasters, required: false }
+            { model: TaxMasters, required: false },
+            { model: MemberSession, required: false , attributes : ['id','memberType','ipAddress','rxBytes','txBytes','uptime']},
         ]
 
         /* ==============================
@@ -356,7 +358,7 @@ export const createMember = async (req, res) => {
                 nest: true
             })
 
-            if (ODP.portUsed >= ODP.portAvailable) {
+            if (ODP.portUsed >= ODP.totalPort) {
                 validateData.push({
                     message: "Port ODP sudah penuh",
                     path: 'vendorOdpId'

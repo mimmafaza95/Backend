@@ -1,4 +1,4 @@
-import { encryptSession, paramsLogins } from "../../helper/HelperAll.js";
+import { paramsLogins } from "../../helper/HelperAll.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import MemberMonitoringConfig from "../../models/MemberMonitoringConfig.js";
 import Vendor from "../../models/Vendor.js";
@@ -8,6 +8,7 @@ import dotenv from "dotenv"
 import WhatsappModule from "../../models/WhatsappModule.js";
 import VendorSmtp from "../../models/VendorSmtp.js";
 dotenv.config()
+
 export const upsertMemberMonitoringConfig = async (req, res) => {
     try {
         const userId = req.userId; // asumsi dari auth middleware
@@ -26,6 +27,20 @@ export const upsertMemberMonitoringConfig = async (req, res) => {
             return res.status(400).json({
                 success: false,
                 message: 'Company information not found in token'
+            });
+        }
+
+        if (isWhatsapp && !whatsappModuleId) {
+            return res.status(400).json({
+                success: false,
+                message: 'Whatsapp device wajib di isi'
+            });
+        }
+
+        if (isEmail && !vendorSmtpId) {
+            return res.status(400).json({
+                success: false,
+                message: 'SMTP wajib di isi'
             });
         }
 
@@ -81,11 +96,24 @@ export const upsertMemberMonitoringConfig = async (req, res) => {
             removeSchedulerFromMikrotik()
         }
 
+        const configData = await MemberMonitoringConfig.findOne({
+            where: {
+                companyInformationId: company.id
+            },
+            include: [
+                {
+                    model: WhatsappModule
+                },
+                {
+                    model: VendorSmtp
+                }
+            ]
+        });
 
         return res.json({
             success: true,
             message: 'Member monitoring config saved successfully',
-            data: config
+            data: configData
         });
 
     } catch (error) {
@@ -106,16 +134,34 @@ export const getMemberMonitoringConfig = async (req, res) => {
             where: { userId }
         })
 
+        const check = await MemberMonitoringConfig.findOne({
+            where: {
+                companyInformationId: getCompany.id
+            }
+        })
+
+        if (!check) {
+            await MemberMonitoringConfig.create({
+                companyInformationId: getCompany.id,
+                isActive: false,
+                isWhatsapp: false,
+                isEmail: false,
+                whatsappModuleId: null,
+                vendorSmtpId: null,
+                scheduleInterval: 15,
+            })
+        }
+
         const config = await MemberMonitoringConfig.findOne({
             where: {
                 companyInformationId: getCompany.id
             },
-            include : [
+            include: [
                 {
-                    model : WhatsappModule
+                    model: WhatsappModule
                 },
                 {
-                    model : VendorSmtp
+                    model: VendorSmtp
                 }
             ]
         });
@@ -225,18 +271,65 @@ export const installSchedulerToMikrotik = async (userId) => {
 
 
 const generateMonitoringScript = (apiToken) => {
-    let baseUrl = process.env.NODE_ENV == 'development'
-        ? 'http://171.0.90.153:5000'
-        : 'https://api.wiku.my.id';
+  let baseUrl = process.env.NODE_ENV == 'development'
+    ? 'http://203.194.112.96:5050'
+    : 'https://api.wiku.my.id';
 
-    const endpoint = `${baseUrl}/monitoring_receive`;
+  const endpoint = `${baseUrl}/monitoring_receive`;
 
-    return `
+  return `
 :local endpoint "${endpoint}"
 :local token "${apiToken}"
-:local json ""
-:local sep ""
+:local routerId [/system identity get name]
 
+:local pppJson ""
+:local pppSep ""
+
+:local hsJson ""
+:local hsSep ""
+
+:local qJson ""
+:local qSep ""
+
+# =========================
+# PPPoE ACTIVE (RAW)
+# =========================
+/ppp active
+:foreach p in=[print as-value] do={
+
+    :local name ($p->"name")
+    :local address ($p->"address")
+    :local uptime ($p->"uptime")
+    :local service ($p->"service")
+
+    :if ([:len $name] > 0) do={
+
+        :set pppJson ($pppJson . $pppSep . "{\\\"name\\\":\\\"" . $name . "\\\",\\\"address\\\":\\\"" . $address . "\\\",\\\"uptime\\\":\\\"" . $uptime . "\\\",\\\"service\\\":\\\"" . $service . "\\\"}")
+        :set pppSep ","
+    }
+}
+
+# =========================
+# HOTSPOT ACTIVE (RAW)
+# =========================
+/ip hotspot active
+:foreach h in=[print as-value] do={
+
+    :local user ($h->"user")
+    :local address ($h->"address")
+    :local mac ($h->"mac-address")
+    :local uptime ($h->"uptime")
+
+    :if ([:len $user] > 0) do={
+
+        :set hsJson ($hsJson . $hsSep . "{\\\"user\\\":\\\"" . $user . "\\\",\\\"address\\\":\\\"" . $address . "\\\",\\\"mac\\\":\\\"" . $mac . "\\\",\\\"uptime\\\":\\\"" . $uptime . "\\\"}")
+        :set hsSep ","
+    }
+}
+
+# =========================
+# QUEUE SIMPLE (RAW)
+# =========================
 /queue simple
 :foreach q in=[print stats as-value] do={
 
@@ -247,19 +340,37 @@ const generateMonitoringScript = (apiToken) => {
     :local bytes ($q->"bytes")
     :local disabled ($q->"disabled")
 
-    :set json ($json . $sep . "{\\\"name\\\":\\\"" . $name . "\\\",\\\"target\\\":\\\"" . $target . "\\\",\\\"maxLimit\\\":\\\"" . $maxLimit . "\\\",\\\"limitAt\\\":\\\"" . $limitAt . "\\\",\\\"bytes\\\":\\\"" . $bytes . "\\\",\\\"disabled\\\":\\\"" . $disabled . "\\\"}")
-    :set sep ","
+    :if ($bytes = "") do={ :set bytes "0/0" }
+
+    :if ([:len $name] > 0) do={
+
+        :set qJson ($qJson . $qSep . "{\\\"name\\\":\\\"" . $name . "\\\",\\\"target\\\":\\\"" . $target . "\\\",\\\"maxLimit\\\":\\\"" . $maxLimit . "\\\",\\\"limitAt\\\":\\\"" . $limitAt . "\\\",\\\"bytes\\\":\\\"" . $bytes . "\\\",\\\"disabled\\\":\\\"" . $disabled . "\\\"}")
+        :set qSep ","
+    }
 }
 
-:local data ("{\\\"queues\\\":[" . $json . "]}")
+# =========================
+# BUILD FINAL JSON
+# =========================
+:local data ("{\\\"routerIdentity\\\":\\\"" . $routerId . "\\\",\\\"pppoe\\\":[" . $pppJson . "],\\\"hotspot\\\":[" . $hsJson . "],\\\"queues\\\":[" . $qJson . "]}")
 
+# =========================
+# DEBUG (optional)
+# =========================
+#:log info $data
+
+# =========================
+# SEND TO API
+# =========================
 /tool fetch url=$endpoint \
-    http-method=post \
-    http-header-field=("Content-Type: application/json","Authorization:" . $token) \
-    http-data=$data \
-    keep-result=no
+ http-method=post \
+ http-header-field=("Content-Type: application/json","Authorization:" . $token) \
+ http-data=$data \
+ keep-result=no
 `;
 };
+
+
 
 
 const removeSchedulerFromMikrotik = () => {

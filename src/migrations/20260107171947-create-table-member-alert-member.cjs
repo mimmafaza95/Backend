@@ -1,9 +1,8 @@
 'use strict';
 
-/** @type {import('sequelize-cli').Migration} */
 module.exports = {
   async up(queryInterface, Sequelize) {
-    await queryInterface.createTable('user_alert_list', {
+    await queryInterface.createTable('member_alert_member', {
       id: {
         type: Sequelize.BIGINT,
         autoIncrement: true,
@@ -11,22 +10,22 @@ module.exports = {
         allowNull: false
       },
 
-      userId : {
-        type: Sequelize.INTEGER,
+      memberAlertConfigId: {
+        type: Sequelize.BIGINT,
         allowNull: false,
         references: {
-          model: 'users',
+          model: 'member_alert_config',
           key: 'id'
         },
         onUpdate: 'CASCADE',
         onDelete: 'CASCADE'
       },
 
-      memberAlertConfigId : {
-        type: Sequelize.BIGINT,
+      memberId: {
+        type: Sequelize.INTEGER,
         allowNull: false,
         references: {
-          model: 'member_alert_config',
+          model: 'member',
           key: 'id'
         },
         onUpdate: 'CASCADE',
@@ -43,14 +42,17 @@ module.exports = {
         allowNull: false,
         type: Sequelize.DATE,
         defaultValue: Sequelize.fn('NOW')
-      },
+      }
     });
 
-    await queryInterface.addIndex('user_alert_list', ['userId']);
-    await queryInterface.addIndex('user_alert_list', ['memberAlertConfigId']);
+    await queryInterface.addIndex('member_alert_member', ['memberAlertConfigId']);
+    await queryInterface.addIndex('member_alert_member', ['memberId']);
+    await queryInterface.addIndex('member_alert_member', ['memberAlertConfigId', 'memberId'], {
+      unique: true
+    });
   },
 
   async down(queryInterface, Sequelize) {
-    await queryInterface.dropTable('user_alert_list');
+    await queryInterface.dropTable('member_alert_member');
   }
 };

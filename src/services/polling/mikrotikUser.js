@@ -9,6 +9,8 @@ import VendorMikrotik from "../../models/VendorMikrotik.js";
 import Member from "../../models/Member.js";
 import MemberSession from "../../models/MemberSession.js";
 import * as Sentry from "@sentry/node";
+import MemberBandwidthLog from "../../models/MemberBandwidthLog.js";
+import MemberMonitoringConfig from "../../models/MemberMonitoringConfig.js";
 
 const POLL_INTERVAL = 30 * 60 * 1000
 let isPolling = false
@@ -29,9 +31,16 @@ export const startPollingMikrotik = async () => {
                 userId: {
                     [Op.in]: list.map(item => item.id)
                 }
+            },
+            include: {
+                model: MemberMonitoringConfig,
+                where: {
+                    isActive: false
+                },
+                required: false
             }
         })
-
+        console.log(getCompany,'ini dapat getCompany')
         const getListVendor = await Vendor.findAll({
             where: {
                 companyInformationId: {
@@ -222,9 +231,23 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
                             try {
                                 if (!member.username) return null
                                 let findAddress = getQueues.find(val => val.target.includes(member.username))
-                                console.log(findAddress, 'ini find address')
                                 if (findAddress) {
                                     const { rx, tx } = parseQueueBytes(findAddress.bytes)
+
+                                    const existingSession = await MemberSession.findOne({
+                                        where: {
+                                            memberId: member.id,
+                                            memberType: 'static'
+                                        },
+                                        attributes : ['createdAt','id']
+                                    });
+
+                                    let uptimeSec = 0;
+
+                                    if (existingSession && existingSession.createdAt) {
+                                        uptimeSec = Math.floor((Date.now() - new Date(existingSession.createdAt).getTime()) / 1000);
+                                    }
+
                                     await upsertMemberSession({
                                         member,
                                         memberType: 'static',
@@ -233,7 +256,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
                                         ipAddress: member.username,
                                         rxBytes: rx,
                                         txBytes: tx,
-                                        uptime: null
+                                        uptime: uptimeSec
                                     })
 
                                     if ((rx + tx) > 0) {

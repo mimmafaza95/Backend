@@ -1,6 +1,5 @@
 'use strict';
 
-/** @type {import('sequelize-cli').Migration} */
 module.exports = {
   async up(queryInterface, Sequelize) {
     await queryInterface.createTable('member_bandwidth_log', {
@@ -33,22 +32,88 @@ module.exports = {
           model: 'vendor_mikrotik',
           key: 'id'
         },
-        onDelete: 'CASCADE'
+        onDelete: 'SET NULL'
+      },
+
+      routerIdentity: {
+        type: Sequelize.STRING,
+        allowNull: true
+      },
+
+      source: {
+        type: Sequelize.ENUM('queue', 'hotspot', 'ppp'),
+        allowNull: false
+      },
+
+      username: {
+        type: Sequelize.STRING,
+        allowNull: true,
+        comment: 'hotspot/ppp username'
+      },
+
+      ipAddress: {
+        type: Sequelize.STRING,
+        allowNull: true
+      },
+
+      macAddress: {
+        type: Sequelize.STRING,
+        allowNull: true
+      },
+
+      sessionCount: {
+        type: Sequelize.INTEGER,
+        allowNull: true,
+        comment: 'khusus hotspot, jumlah device',
+        defaultValue: 0
+      },
+
+      uptimeSec: {
+        type: Sequelize.BIGINT,
+        allowNull: true,
+        comment: 'lama online dalam detik',
+        defaultValue: 0
       },
 
       rxBytes: {
         type: Sequelize.BIGINT,
-        allowNull: false
+        allowNull: false,
+        defaultValue: 0
       },
 
       txBytes: {
         type: Sequelize.BIGINT,
-        allowNull: false
+        allowNull: false,
+        defaultValue: 0
       },
 
       totalBytes: {
         type: Sequelize.BIGINT,
+        allowNull: false,
+        defaultValue: 0
+      },
+
+      rateRx: {
+        type: Sequelize.BIGINT,
+        allowNull: true,
+        comment: 'bps'
+      },
+
+      rateTx: {
+        type: Sequelize.BIGINT,
+        allowNull: true,
+        comment: 'bps'
+      },
+
+      isOnline: {
+        type: Sequelize.BOOLEAN,
         allowNull: true
+      },
+
+      rawData: {
+        type: Sequelize.JSON,
+        allowNull: true,
+        comment: 'raw payload dari mikrotik (debug & audit)'
       },
 
       createdAt: {
@@ -65,6 +130,7 @@ module.exports = {
     });
 
     await queryInterface.addIndex('member_bandwidth_log', ['memberId']);
+    await queryInterface.addIndex('member_bandwidth_log', ['memberType']);
     await queryInterface.addIndex('member_bandwidth_log', ['vendorMikrotikId']);
     await queryInterface.addIndex('member_bandwidth_log', ['createdAt']);
   },

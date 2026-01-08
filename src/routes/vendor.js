@@ -36,6 +36,7 @@ import * as LogMikrotik from "../controller/vendor/logMikrotik.js"
 import * as AcsController from "../controller/vendor/genieAcsController.js";
 import * as regionControllers from "../controller/vendor/regionController.js"
 import * as Monitoring from "../controller/vendor/memberMonitoring.js";
+import * as AlertConfig from "../controller/vendor/memberAlertConfigController.js"
 
 const router = express.Router();
 
@@ -57,6 +58,12 @@ router.put('/member/change_suspend/:id', Members.updateIsolir);
 router.put('/member/change_disable/:id', Members.disabledMember);
 router.post('/member/bulk_create',Members.bulkSaveMember);
 router.get('/member/remote_router/:id',Members.remoteRouterMember)
+
+router.get('/member/alert_config/list',AlertConfig.getMemberAlertConfigs);
+router.get('/member/alert_config/detail/:id',AlertConfig.getMemberAlertConfigById);
+router.post('/member/alert_config/create',AlertConfig.createMemberAlertConfig);
+router.put('/member/alert_config/update/:id',AlertConfig.updateMemberAlertConfig);
+router.delete('/member/alert_config/delete/:id',AlertConfig.deleteMemberAlertConfig);
 
 // TASK MANAGEMENT
 router.get('/task/group_list', Task.taskGroupList);
