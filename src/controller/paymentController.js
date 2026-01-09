@@ -690,14 +690,8 @@ Selamat menggunakan internet! 😊`
                             })
 
                             if (getPaymentList.paymentType === 'payment_subscription') {
-                                await Member.update({
-                                    isolir: false
-                                }, {
-                                    where: {
-                                        id: members.id
-                                    }
-                                })
-                                if (members && members.isolir && !members.useRadius) {
+
+                                if (members && members.isolir) {
                                     await changeMemberActive(members)
                                 }
 
@@ -1338,7 +1332,13 @@ async function changeMemberActive(member) {
             }
         })
 
-
+        await Member.update({
+            isolir: false
+        }, {
+            where: {
+                id: member.id
+            }
+        })
 
         if (getVendor.vendorMikrotikId) {
             const getMikrotikConfig = await VendorMikrotik.findOne({
