@@ -957,10 +957,10 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
             packageId: payloadData.packageId,
         }
 
-        if(getSubs.packageId != getPackages.id){
+        if (getSubs.packageId != getPackages.id) {
             dataUpdate['price'] = getPackages.price
         }
-        
+
         await VendorSubscription.update(dataUpdate, {
             where: {
                 id: getPaymentList.vendorSubcriptionId
@@ -1353,14 +1353,6 @@ async function changeMemberActive(member) {
             const getMikrotikConfig = await VendorMikrotik.findOne({
                 where: {
                     id: getVendor.vendorMikrotikId
-                }
-            })
-
-            await Member.update({
-                isolir: false
-            }, {
-                where: {
-                    id: member.id
                 }
             })
 
