@@ -13,13 +13,15 @@ const db = new Sequelize(database, username, password, {
     host: host,
     dialect: "mysql",
     port: port,
+    timezone: '+07:00', // WIB
     dialectOptions: {
-        charset: 'utf8mb4', // Menentukan charset untuk koneksi
+        charset: 'utf8mb4'
     },
     define: {
-        charset: 'utf8mb4',  // Charset default untuk semua model
-        collate: 'utf8mb4_unicode_ci', // Collation default untuk semua model
+        charset: 'utf8mb4',
+        collate: 'utf8mb4_unicode_ci',
     },
-})
+    logging: false
+});
 
 export default db; 

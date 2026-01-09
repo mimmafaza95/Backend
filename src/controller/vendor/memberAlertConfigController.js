@@ -1,7 +1,8 @@
 import CompanyInformation from "../../models/CompanyInformation.js";
 import MemberAlertConfig from "../../models/MemberAlertConfig.js";
-import MemberAlertList from "../../models/MemberAlertList.js";
+import MemberAlertRecipients from "../../models/MemberAlertRecipients.js";
 import MemberAlertMember from "../../models/MemberAlertMember.js";
+import { Op } from "sequelize";
 
 
 export const getMemberAlertConfigs = async (req, res) => {
@@ -46,7 +47,7 @@ export const getMemberAlertConfigs = async (req, res) => {
           attributes: ['id', 'memberId']
         },
         {
-          model : MemberAlertList,
+          model: MemberAlertRecipients,
           attributes: ['id', 'userId']
         }
       ],
@@ -64,7 +65,7 @@ export const getMemberAlertConfigs = async (req, res) => {
 
   } catch (error) {
     console.error('getMemberAlertConfigs error:', error);
-    res.status(500).json({ success : false, message: error.message });
+    res.status(500).json({ success: false, message: error.message });
   }
 };
 
@@ -95,9 +96,9 @@ export const getMemberAlertConfigById = async (req, res) => {
 
   } catch (error) {
     console.error('getMemberAlertConfigById error:', error);
-    res.status(500).json({ 
-      success : false,
-      message: error.message 
+    res.status(500).json({
+      success: false,
+      message: error.message
     });
   }
 };
@@ -111,6 +112,7 @@ export const createMemberAlertConfig = async (req, res) => {
       name,
       scope,
       memberIds = [], // array
+      recipientIds = [],
       memberType,
       metric,
       operator,
@@ -166,6 +168,17 @@ export const createMemberAlertConfig = async (req, res) => {
       await MemberAlertMember.bulkCreate(rows);
     }
 
+
+
+    if (recipientIds.length > 0) {
+      const rows = recipientIds.map(userId => ({
+        memberAlertConfigId: alert.id,
+        userId
+      }));
+
+      await MemberAlertRecipients.bulkCreate(rows);
+    }
+
     return res.json({
       success: true,
       message: 'Alert config created',
@@ -174,9 +187,9 @@ export const createMemberAlertConfig = async (req, res) => {
 
   } catch (error) {
     console.error('createMemberAlertConfig error:', error);
-    res.status(500).json({ 
-      success : false,
-      message: error.message 
+    res.status(500).json({
+      success: false,
+      message: error.message
     });
   }
 };
@@ -191,6 +204,7 @@ export const updateMemberAlertConfig = async (req, res) => {
       name,
       scope,
       memberIds = [],
+      recipientIds = [],
       memberType,
       metric,
       operator,
@@ -249,6 +263,21 @@ export const updateMemberAlertConfig = async (req, res) => {
       await MemberAlertMember.bulkCreate(rows);
     }
 
+    await MemberAlertRecipients.destroy({
+      where: {
+        memberAlertConfigId: alert.id
+      }
+    })
+
+    if (recipientIds.length > 0) {
+      const rows = recipientIds.map(userId => ({
+        memberAlertConfigId: alert.id,
+        userId
+      }));
+
+      await MemberAlertRecipients.bulkCreate(rows);
+    }
+
     res.json({
       success: true,
       message: 'Alert config updated',
@@ -257,9 +286,9 @@ export const updateMemberAlertConfig = async (req, res) => {
 
   } catch (error) {
     console.error('updateMemberAlertConfig error:', error);
-    res.status(500).json({ 
-      success : false,
-      message: error.message 
+    res.status(500).json({
+      success: false,
+      message: error.message
     });
   }
 };
@@ -283,9 +312,9 @@ export const deleteMemberAlertConfig = async (req, res) => {
 
   } catch (error) {
     console.error('deleteMemberAlertConfig error:', error);
-    res.status(500).json({ 
-      success : false,
-      message: error.message 
+    res.status(500).json({
+      success: false,
+      message: error.message
     });
   }
 };

@@ -264,7 +264,7 @@ export const updateVendorLogo = async (req, res) => {
             nest: true
         })
         // return res.json(cekImage)
-        if (cekImage.vendorLogo) {
+        if (cekImage && cekImage.vendorLogo) {
             let files = cekImage.vendorLogo.split('/')[5]
             await deleteFileFromFirebase(`profile/${files.split('?')[0]}`)
         }

@@ -1,5 +1,6 @@
 import HistoryPayment from "../models/HistoryPayment.js";
 import { Op } from "sequelize";
+import db from "../config/database.js";
 import { RouterOSAPI } from "node-routeros";
 import { createJournalData, decryptData, decryptSession, encryptData, formatUptime, generateRandomString, isolateCustomer } from "../helper/HelperAll.js";
 import { transporter } from "../config/Mailer.js";
@@ -690,7 +691,7 @@ Selamat menggunakan internet! 😊`
                             })
 
                             if (getPaymentList.paymentType === 'payment_subscription') {
-                                if (members && members.isolir && !members.useRadius) {
+                                if (members && members.isolir) {
                                     await changeMemberActive(members)
                                 }
 
@@ -1025,7 +1026,7 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
         subject: 'Pembayaran Berhasil',
         context: {
             title: "Pembelian Paket Berhasil",
-            text: `Terimakasi telah melakukan pembayaran berikut adalah detail transaksi anda`,
+            text: `Terimakasih telah melakukan pembayaran berikut adalah detail transaksi anda`,
             invoiceId: getPaymentList.invoiceId || null,
             name: getPaymentList.user.name || null,
             payment_type: paymentMethod || null,
@@ -1165,41 +1166,39 @@ export const checkPaymentStatus = async (req, res) => {
 };
 async function sendNotifMember(req) {
     const { memberId, historyPayment } = req
+    const t = await db.transaction()
+
     try {
         const member = await Member.findOne({
-            where: {
-                id: memberId
-            },
-            include: {
-                model: Users,
-                required: true
-            },
+            where: { id: memberId },
+            include: { model: Users, required: true },
             raw: true,
-            nest: true
+            nest: true,
+            transaction: t
         })
+
+        if (!member) throw new Error('Member tidak ditemukan')
 
         const vendor = await Vendor.findOne({
-            where: {
-                id: member.vendorId
-            },
+            where: { id: member.vendorId },
             raw: true,
-            nest: true
+            nest: true,
+            transaction: t
         })
 
-        const getRekeneing = await RekeningVendor.findOne({
-            where: {
-                userId: vendor.userId
-            }
+        if (!vendor) throw new Error('Vendor tidak ditemukan')
+
+        const getRekening = await RekeningVendor.findOne({
+            where: { userId: vendor.userId },
+            transaction: t
         })
 
-        if (getRekeneing.vendorPaymentType == 'default') {
-            await Vendor.update({
-                balance: parseFloat(vendor.balance) + parseFloat(historyPayment.amount)
-            }, {
-                where: {
-                    id: vendor.id
-                }
-            });
+        if (getRekening && getRekening.vendorPaymentType === 'default') {
+            await Vendor.increment('balance', {
+                by: parseFloat(historyPayment.amount),
+                where: { id: vendor.id },
+                transaction: t
+            })
         }
 
         await LogActivity.create({
@@ -1220,106 +1219,118 @@ async function sendNotifMember(req) {
             message: `Pembayaran ${historyPayment.invoiceId} berhasil`,
             action: 'payment_subscription',
             userId: vendor.userId
-        })
+        }, { transaction: t })
 
-        const message = {
+        await t.commit()
+
+        // ========== NOTIF VENDOR ==========
+        const messageVendor = {
             icon: 'success',
-            title: `Pembayaran Di Terima`,
+            title: `Pembayaran Diterima`,
             message: `${member.user.name} melakukan pembayaran`,
             type: 'notif',
             isStore: true,
             store: ['vendor/getLogActivity', 'checkAuth', 'vendor/getWithdrawHistory', 'vendor/getSummaryData'],
-        };
-        await sendNotifUser([vendor.userId], message)
-        sendNotification({
+        }
+
+        await sendNotifUser([vendor.userId], messageVendor)
+
+        await sendNotification({
             title: `${member.user.name} melakukan pembayaran`,
-            description: `Pembayaran ${historyPayment.invoiceId} berhasil di terima`,
+            description: `Pembayaran ${historyPayment.invoiceId} berhasil diterima`,
             slug: 'payment_subscription',
             payload: JSON.stringify(historyPayment),
             route: '/vendor/history_payment/' + historyPayment.invoiceId,
             userId: vendor.userId
         })
 
+        // ========== NOTIF MEMBER ==========
         const messageMember = {
             icon: 'success',
             title: `Pembayaran Diterima`,
-            message: `Pembayaran ${historyPayment.invoiceId} Berhasil di terima.`,
+            message: `Pembayaran ${historyPayment.invoiceId} berhasil diterima.`,
             type: 'notif',
             isStore: false,
             store: [],
-        };
+        }
+
         await sendNotifUser([member.userId], messageMember)
-        sendNotification({
+
+        await sendNotification({
             title: `Pembayaran ${historyPayment.invoiceId} Sukses`,
-            description: `Terimakasi ${member.user.name} telah melakukan pembayaran, silahkan lakukan pengecekan di menu riwayat transaksi atau klik notifikasi ini.`,
+            description: `Terima kasih ${member.user.name} telah melakukan pembayaran, silakan cek di menu riwayat transaksi.`,
             slug: 'payment_subscription',
             payload: JSON.stringify(historyPayment),
             route: '/member_payment?mobile=t&code=' + historyPayment.invoiceId,
             userId: member.userId
         })
 
+        // ========== EMAIL ==========
         const vendorBillings = await VendorBilling.findOne({
-            where: {
-                vendorId: vendor.id
-            },
+            where: { vendorId: vendor.id },
             raw: true,
             nest: true
         })
+
+        if (!vendorBillings) return { success: true }
 
         const smtpData = await VendorSmtp.findOne({
-            where: {
-                id: vendorBillings.vendorSmtpId,
-            },
+            where: { id: vendorBillings.vendorSmtpId },
             raw: true,
             nest: true
         })
 
-        if (smtpData) {
-            var replacements = {
-                nama_pelanggan: member.user.name,
-                id_pelanggan: member.customerCode,
-                jumlah_tagihan: new Intl.NumberFormat('id-ID', {
+        if (!smtpData) return { success: true }
+
+        const transports = transporter(
+            smtpData.host,
+            smtpData.email,
+            smtpData.password,
+            smtpData.port
+        )
+
+        transports.sendMail({
+            from: `${vendor.name} <${smtpData.email}>`,
+            to: member.user.email,
+            subject: 'Pembayaran Diterima',
+            context: {
+                vendorLogo: vendor.vendorLogo ?? `https://wiku.my.id/img/wiku.png`,
+                content: `
+                <div style="font-family: Arial, sans-serif;">
+                    <p style="text-align:center;font-size:10pt;">Layanan Internet ${vendor.name}</p>
+                    <p>Hallo, <strong>${member.user.name}</strong></p>
+                    <p>Terima kasih telah melakukan pembayaran. Berikut detail transaksi Anda:</p>
+                    <ul style="list-style:none;padding:0;font-size:14px;">
+                        <li><strong>Invoice:</strong> ${historyPayment.invoiceId}</li>
+                        <li><strong>Nama Pelanggan:</strong> ${member.user.name}</li>
+                        <li><strong>ID Pelanggan:</strong> ${member.customerCode}</li>
+                        <li><strong>Jumlah Tagihan:</strong> ${new Intl.NumberFormat('id-ID', {
                     style: 'currency',
                     currency: 'IDR',
                     maximumFractionDigits: 0
-                }).format(historyPayment.amount),
-                contact: vendor.email
-            };
-
-            const transports = transporter(smtpData.host, smtpData.email, smtpData.password, smtpData.port)
-            transports.sendMail({
-                from: `${vendor.name} <${smtpData.email}>`, // sender address
-                to: member.user.email, // list of receivers
-                subject: 'Pembayaran Diterima',
-                context: {
-                    vendorLogo: vendor.vendorLogo ?? `https://wiku.my.id/img/wiku.png`,
-                    content: `<div style="font-family: Arial, sans-serif;">
-                    <p style="text-align: center; line-height: 1;"><span style="color: #333333; background-color: #ffffff; font-size: 10pt;">Layanan Internet ${vendor.name}</span></p>
-                    <p style="line-height: 1; text-align: left;"><span style="background-color: #ffffff; color: #333333;">Hallo, </span><strong>${replacements.nama_pelanggan}</strong></p>
-                    <p style="margin: 0px 0px 10px; color: #333333; background-color: #ffffff;">Terimakasi telah melakukan pembayaran berikut adalah detail transaksi anda:</p>
-                    <ul style="list-style-type: none; padding: 0; font-size: 14px;">
-                    <li style="line-height: 1.5;"><strong>Invoice:</strong> ${historyPayment.invoiceId}</li>
-                    <li style="line-height: 1.5;"><strong>Nama Pelanggan:</strong> ${replacements.nama_pelanggan}</li>
-                    <li style="line-height: 1.5;"><strong>ID Pelanggan:</strong> ${replacements.id_pelanggan}</li>
-                    <li style="line-height: 1.5;"><strong>Jumlah Tagihan:</strong> ${replacements.jumlah_tagihan}</li>
+                }).format(historyPayment.amount)}</li>
                     </ul>
-                    <p style="font-size: 14px;">Terima kasih atas kepercayaan Anda menggunakan layanan kami.</p>
-                    <p style="font-size: 14px;">Salam hangat,<br /><strong>${vendor.name}</strong><br /><em>${vendor.email}</em></p>
-                    </div>`
-                },
-                template: 'reminder_member', // html body
-            });
-        }
+                    <p>Salam hangat,<br><strong>${vendor.name}</strong><br>${vendor.email}</p>
+                </div>
+                `
+            },
+            template: 'reminder_member'
+        })
+
+        return { success: true }
 
     } catch (error) {
-        console.log(error)
+        await t.rollback()
+        console.error(error)
         Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+
         return {
             success: false,
             message: error.toString()
         }
     }
 }
+
 
 
 async function changeMemberActive(member) {
@@ -1363,6 +1374,7 @@ async function changeMemberActive(member) {
                 });
 
                 await clientMikrotik.connect()
+
                 await isolateCustomer({
                     clientMikrotik: clientMikrotik,
                     getMember: member,
@@ -1371,6 +1383,7 @@ async function changeMemberActive(member) {
                     isolir: false,
                     isDisabled: false
                 });
+                
                 await clientMikrotik.close()
             }
         }
@@ -1460,7 +1473,7 @@ async function sendNotifyUser(historyPayment) {
                     content: `<div style="font-family: Arial, sans-serif;">
                     <p style="text-align: center; line-height: 1;"><span style="color: #333333; background-color: #ffffff; font-size: 10pt;">Pembelian Voucher Reseller</span></p>
                     <p style="line-height: 1; text-align: left;"><span style="background-color: #ffffff; color: #333333;">Hallo, </span><strong>${reseller.name}</strong></p>
-                    <p style="margin: 0px 0px 10px; color: #333333; background-color: #ffffff;">Terimakasi telah melakukan pembayaran berikut adalah detail transaksi anda:</p>
+                    <p style="margin: 0px 0px 10px; color: #333333; background-color: #ffffff;">Terimakasih telah melakukan pembayaran berikut adalah detail transaksi anda:</p>
                     <ul style="list-style-type: none; padding: 0; font-size: 14px;">
                     <li style="line-height: 1.5;"><strong>Deskripsi :</strong> ${historyPayment.title}</li>
                     <li style="line-height: 1.5;"><strong>Invoice:</strong> ${historyPayment.invoiceId}</li>

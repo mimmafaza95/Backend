@@ -29,7 +29,7 @@ import * as Journals from "../controller/vendor/journalController.js";
 import * as Reports  from "../controller/vendor/reportController.js";
 import * as Task from "../controller/vendor/taskController.js";
 import * as TaskStatus from "../controller/vendor/statusTaskController.js";
-import * as OltController from "../controller/vendor/oltController.js";
+import * as MemberDashboard from "../controller/vendor/memberDashboardController.js"
 import * as TaxController from "../controller/vendor/taxController.js";
 import * as coaController from "../controller/vendor/coaController.js";
 import * as LogMikrotik from "../controller/vendor/logMikrotik.js"
@@ -65,6 +65,8 @@ router.post('/member/alert_config/create',AlertConfig.createMemberAlertConfig);
 router.put('/member/alert_config/update/:id',AlertConfig.updateMemberAlertConfig);
 router.delete('/member/alert_config/delete/:id',AlertConfig.deleteMemberAlertConfig);
 
+router.get('/member/dashboard',MemberDashboard.getMonitoringDashboard)
+router.get('/member/dashboard/top_bandwidth_usage',MemberDashboard.getTopMemberUsage)
 // TASK MANAGEMENT
 router.get('/task/group_list', Task.taskGroupList);
 router.post('/task/group_create', Task.taskGroupCreate);

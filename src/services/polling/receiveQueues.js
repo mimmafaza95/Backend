@@ -3,7 +3,7 @@ import { decryptSession } from "../../helper/HelperAll.js";
 import Member from "../../models/Member.js";
 import MemberBandwidthLog from "../../models/MemberBandwidthLog.js";
 import MemberSession from "../../models/MemberSession.js";
-
+import { runMemberAlertEngine } from "../../helper/EngineAlert.js";
 export const receiveDataQueues = async (req, res) => {
     const authHeader = req.headers['authorization'];
 
@@ -14,8 +14,9 @@ export const receiveDataQueues = async (req, res) => {
                 message: 'Authorization header missing'
             });
         }
-
+        // return res.json(authHeader)
         const { queues = [], hotspot = [], pppoe = [], routerIdentity = null } = req.body;
+       
         const dataVendor = JSON.parse(decryptSession(authHeader));
         // =========================
         // LOAD ALL MEMBERS (SOURCE OF TRUTH)
@@ -250,7 +251,7 @@ export const receiveDataQueues = async (req, res) => {
             });
         }
 
-        console.log('READY TO INSERT:', logs);
+        // console.log('READY TO INSERT:', logs);
         // console.log(onlineIds, offlineIds ,'READY TO INSERT');
 
         await Member.update(
@@ -280,6 +281,7 @@ export const receiveDataQueues = async (req, res) => {
         // =========================
 
         await MemberBandwidthLog.bulkCreate(logs);
+        runMemberAlertEngine(logs, dataVendor.vendorId);
 
         return res.json({
             success: true,

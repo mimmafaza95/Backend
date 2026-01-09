@@ -3,7 +3,7 @@ import db from '../config/database.js';
 import MemberAlertConfig from './MemberAlertConfig.js';
 import Users from './Users.js';
 
-const MemberAlertList = db.define('member_alert_list', {
+const MemberAlertRecipients = db.define('member_alert_recipients', {
   id: {
     type: DataTypes.BIGINT,
     autoIncrement: true,
@@ -17,7 +17,7 @@ const MemberAlertList = db.define('member_alert_list', {
 
   userId: {
     type: DataTypes.INTEGER,
-    allowNull: false,
+    allowNull: false, 
   }
 
 }, {
@@ -25,16 +25,16 @@ const MemberAlertList = db.define('member_alert_list', {
   timestamps: true
 });
 
-MemberAlertList.belongsTo(MemberAlertConfig, {
+MemberAlertRecipients.belongsTo(MemberAlertConfig, {
   foreignKey: 'memberAlertConfigId',
 });
 
-MemberAlertConfig.hasMany(MemberAlertList, {
+MemberAlertConfig.hasMany(MemberAlertRecipients, {
   foreignKey: 'memberAlertConfigId',
 });
 
-MemberAlertList.belongsTo(Users, {
+MemberAlertRecipients.belongsTo(Users, {
   foreignKey: 'userId',
 });
 
-export default MemberAlertList;
+export default MemberAlertRecipients;

@@ -3,7 +3,7 @@
 /** @type {import('sequelize-cli').Migration} */
 module.exports = {
   async up(queryInterface, Sequelize) {
-    await queryInterface.createTable('member_alert_list', {
+    await queryInterface.createTable('member_alert_recipients', {
       id: {
         type: Sequelize.BIGINT,
         autoIncrement: true,
@@ -46,11 +46,11 @@ module.exports = {
       },
     });
 
-    await queryInterface.addIndex('member_alert_list', ['userId']);
-    await queryInterface.addIndex('member_alert_list', ['memberAlertConfigId']);
+    await queryInterface.addIndex('member_alert_recipients', ['userId']);
+    await queryInterface.addIndex('member_alert_recipients', ['memberAlertConfigId']);
   },
 
   async down(queryInterface, Sequelize) {
-    await queryInterface.dropTable('member_alert_list');
+    await queryInterface.dropTable('member_alert_recipients');
   }
 };
