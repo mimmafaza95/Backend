@@ -863,22 +863,35 @@ export const isolateCustomer = async (req) => {
         break;
 
       case 'hotspot': // Hotspot
-        const getUserHotspot = await clientMikrotik.write('/ip/hotspot/user/print', [
-          `?name=${getMember.username}`
-        ])
+        if (!getMember.useRadius) {
+          const getUserHotspot = await clientMikrotik.write('/ip/hotspot/user/print', [
+            `?name=${getMember.username}`
+          ])
 
-        let dataUpdate = [
-          `=numbers=${getUserHotspot.length > 0 ? getUserHotspot[0]['.id'] : getMember.hotspotId}`,
-          `=mac-address=${generateMacAddress()}`,
-        ]
+          let dataUpdate = [
+            `=numbers=${getUserHotspot.length > 0 ? getUserHotspot[0]['.id'] : getMember.hotspotId}`,
+            `=mac-address=${generateMacAddress()}`,
+          ]
 
-        if (!isolir) {
-          dataUpdate[1] = '=mac-address=00:00:00:00:00:00'
+          if (!isolir) {
+            dataUpdate[1] = '=mac-address=00:00:00:00:00:00'
+          }
+
+          await clientMikrotik.write('/ip/hotspot/user/set', dataUpdate);
+
+          let uriMikrotik = '/ip/hotspot/user/enable'
+          if (isDisabled) {
+            uriMikrotik = '/ip/hotspot/user/disable'
+          }
+
+          await clientMikrotik.write(uriMikrotik, [
+            `=numbers=${getUserHotspot.length > 0 ? getUserHotspot[0]['.id'] : getMember.hotspotId}`
+          ]);
+
         }
 
-        await clientMikrotik.write('/ip/hotspot/user/set', dataUpdate);
-
         await new Promise(resolve => setTimeout(resolve, 1000))
+
         const listActive = await clientMikrotik.write('/ip/hotspot/active/print', [
           `?user=${getMember.username}`
         ])
@@ -890,15 +903,6 @@ export const isolateCustomer = async (req) => {
             ])
           }
         }
-
-        let uriMikrotik = '/ip/hotspot/user/enable'
-        if (isDisabled) {
-          uriMikrotik = '/ip/hotspot/user/disable'
-        }
-
-        await clientMikrotik.write(uriMikrotik, [
-          `=numbers=${getUserHotspot.length > 0 ? getUserHotspot[0]['.id'] : getMember.hotspotId}`
-        ]);
 
         break;
 
