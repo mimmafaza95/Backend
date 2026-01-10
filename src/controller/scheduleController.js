@@ -178,6 +178,10 @@ export const reminderVendor = async (req, res) => {
                             getSubscript[i].dataValues.price = getSubscript[i].package.price
                             await VendorSubscription.update({
                                 price : getSubscript[i].package.price
+                            },{
+                                where : {
+                                    id : getSubscript[i].id
+                                }
                             })
                         }
 
