@@ -14,46 +14,23 @@ export const receiveDataQueues = async (req, res) => {
                 message: 'Authorization header missing'
             });
         }
-        // return res.json(authHeader)
-        const { queues = [], hotspot = [], pppoe = [], routerIdentity = null } = req.body;
+
+        const { queues = [], hotspotActive = [], hotspotUsers = [], pppoeActive = [],pppoeUsers = [], routerIdentity = null } = req.body;
        
         const dataVendor = JSON.parse(decryptSession(authHeader));
-        // =========================
-        // LOAD ALL MEMBERS (SOURCE OF TRUTH)
-        // =========================
+      
         const allMembers = await Member.findAll({
             where: { vendorId: dataVendor.vendorId },
             attributes: ['id', 'username', 'memberType']
         });
 
-        // =========================
-        // LOAD ALL SESSIONS (ONCE)
-        // =========================
-        const allSessions = await MemberSession.findAll({
-            attributes: ['memberId', 'ipAddress', 'uptime'],
-            include: {
-                model: Member,
-                where: {
-                    vendorId: dataVendor.vendorId,
-                }
-            }
-        });
-
-        const sessionByMemberId = {};
-        for (const s of allSessions) {
-            sessionByMemberId[s.memberId] = s;
-        }
-
-        // =========================
-        // BUILD ACTIVE MAPS
-        // =========================
         const pppoeMap = {};
-        for (const p of pppoe) {
+        for (const p of pppoeActive) {
             if (p.name) pppoeMap[p.name] = p;
         }
 
         const hotspotMap = {};
-        for (const h of hotspot) {
+        for (const h of hotspotActive) {
             if (h.user) hotspotMap[h.user] = h;
         }
 
@@ -74,9 +51,6 @@ export const receiveDataQueues = async (req, res) => {
             };
         }
 
-        // =========================
-        // MAIN LOOP (BASED ON MEMBER)
-        // =========================
         const logs = [];
         const onlineIds = [];
         const offlineIds = [];
@@ -93,19 +67,11 @@ export const receiveDataQueues = async (req, res) => {
             let source = null;
             let sessionCount = null;
 
-            const session = sessionByMemberId[member.id];
-
-            // =========================
-            // PPPoE
-            // =========================
             if (member.memberType === 'ppoe') {
                 const p = pppoeMap[member.username];
-                const session = sessionByMemberId[member.id];
                 source = 'ppp';
-
-                // ambil IP dari session dulu (fallback)
-                const ip = p?.address || session?.ipAddress || null;
-
+                const ip = p?.address || null;
+                macAddress = p?.mac || null;
                 const traffic = ip ? queueMap[ip] : null;
 
                 if (traffic) {
@@ -129,25 +95,13 @@ export const receiveDataQueues = async (req, res) => {
                 };
             }
 
-
-            // =========================
-            // HOTSPOT
-            // =========================
             if (member.memberType === 'hotspot') {
                 const h = hotspotMap[member.username];
-                const session = sessionByMemberId[member.id];
                 source = 'hotspot';
 
-
-                // =========================
-                // IP RESOLUTION (QUEUE FIRST, ACTIVE SECOND)
-                // =========================
-                const ip = h?.address || session?.ipAddress || null;
+                const ip = h?.address || null;
                 ipAddress = ip;
 
-                // =========================
-                // QUEUE (TRAFFIC)
-                // =========================
                 const traffic = ip ? queueMap[ip] : null;
 
                 if (traffic) {
@@ -160,45 +114,33 @@ export const receiveDataQueues = async (req, res) => {
                     totalBytes = 0;
                 }
 
-                // =========================
-                // ACTIVE HOTSPOT (STATUS)
-                // =========================
+                macAddress = h?.mac || null;
+                
                 if (h) {
                     isOnline = true;
-                    macAddress = h.mac || null;
                     sessionCount = parseInt(h.session || 1);
                     uptimeSec = parseUptimeToSec(h.uptime) || 0;
 
                     onlineIds.push(member.id);
                 } else {
                     isOnline = false;
-                    macAddress = null;
                     sessionCount = null;
-                    uptimeSec = parseUptimeToSec(session?.uptime) || 0;
 
                     offlineIds.push(member.id);
                 }
 
-                // =========================
-                // RAW DATA
-                // =========================
                 rawData = {
                     hotspot: h || null,
                     queue: traffic?.raw || null
                 };
             }
 
-
-            // =========================
-            // STATIC
-            // =========================
             if (member.memberType === 'static') {
                 const ip = member.username; // asumsi username = IP
                 const traffic = queueMap[ip];
 
                 source = 'queue';
                 ipAddress = ip;
-                uptimeSec = parseUptimeToSec(session?.uptime) || 0;
 
                 if (traffic) {
                     rxBytes = traffic.rxBytes;
@@ -226,10 +168,6 @@ export const receiveDataQueues = async (req, res) => {
                 }
             }
 
-
-            // =========================
-            // PUSH LOG (ONLINE & OFFLINE)
-            // =========================
             logs.push({
                 memberId: member.id,
                 vendorMikrotikId: dataVendor.mikrotikId,
@@ -251,7 +189,7 @@ export const receiveDataQueues = async (req, res) => {
             });
         }
 
-        // console.log('READY TO INSERT:', logs);
+        console.log('READY TO INSERT:', logs);
         // console.log(onlineIds, offlineIds ,'READY TO INSERT');
 
         await Member.update(
@@ -280,8 +218,8 @@ export const receiveDataQueues = async (req, res) => {
         // SAVE
         // =========================
 
-        await MemberBandwidthLog.bulkCreate(logs);
-        runMemberAlertEngine(logs, dataVendor.vendorId);
+        // await MemberBandwidthLog.bulkCreate(logs);
+        // runMemberAlertEngine(logs, dataVendor.vendorId);
 
         return res.json({
             success: true,

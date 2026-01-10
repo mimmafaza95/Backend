@@ -40,7 +40,7 @@ export const startPollingMikrotik = async () => {
                 required: false
             }
         })
-        console.log(getCompany,'ini dapat getCompany')
+        console.log(getCompany, 'ini dapat getCompany')
         const getListVendor = await Vendor.findAll({
             where: {
                 companyInformationId: {
@@ -115,9 +115,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
         if (activeTypes.includes('hotspot')) {
             let hsActive = []
             try {
-                await client.write('/ip/hotspot/print')
                 const hs = await client.write('/ip/hotspot/active/print')
-
                 hsActive = [
                     ...new Set(
                         cleanResponse(hs)
@@ -125,34 +123,6 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
                             .filter(Boolean)
                     )
                 ]
-
-                const activeMacs = []
-                for (const item of hs) {
-                    activeMacs.push(item['mac-address'])
-                    const member = getMemberAll.filter(val => val.memberType == 'hotspot').find(val => val.username == item.user)
-                    if (!member) continue
-                    await upsertMemberSession({
-                        member,
-                        memberType: 'hotspot',
-                        sessionKey: `mac:${item['mac-address']}`,
-                        sessionId: item['.id'],           // unik
-                        ipAddress: item.address,
-                        macAddress: item['mac-address'],
-                        uptime: item?.uptime ?? null,
-                        rxBytes: Number(item['bytes-in'] || 0),
-                        txBytes: Number(item['bytes-out'] || 0),
-                    })
-                }
-
-                for (const item of ppp) {
-                    const member = getMemberAll.filter(val => val.memberType == 'ppoe').find(val => val.username == item.name)
-                    if (!member) continue
-                    cleanupHotspotSessions({
-                        memberId: member.id,
-                        activeMacs
-                    })
-                }
-
                 updateDataMember({
                     listUsername: hsActive,
                     vendorId,
@@ -166,46 +136,11 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
 
         if (activeTypes.includes('ppoe')) {
             try {
-                // 1. PPP active (session info)
                 const pppActive = cleanResponse(
                     await client.write('/ppp/active/print')
                 )
-
-                // 2. PPPoE interfaces (traffic stats)
-                const pppInterfaces = cleanResponse(
-                    await client.write('/interface/print', [
-                        '?type=pppoe-in',
-                        '=stats=yes'
-                    ])
-                )
-
-                const activeUsernames = []
-
-                for (const ppp of pppActive) {
-                    const member = getMemberAll.find(
-                        m => m.memberType === 'ppoe' && m.username === ppp.name
-                    )
-                    if (!member) continue
-
-                    activeUsernames.push(member.username)
-
-                    const iface = pppInterfaces.find(i => i.name.includes(ppp.name))
-
-                    await upsertMemberSession({
-                        member,
-                        memberType: 'ppoe',
-                        sessionKey: `pppoe:${member.username}`, // 🔑 STABIL
-                        sessionId: ppp['.id'],
-                        ipAddress: ppp.address,
-                        macAddress: ppp['caller-id'],
-                        uptime: ppp.uptime,
-                        rxBytes: Number(iface?.['rx-byte'] || 0),
-                        txBytes: Number(iface?.['tx-byte'] || 0),
-                    })
-                }
-
                 await updateDataMember({
-                    listUsername: activeUsernames,
+                    listUsername: pppActive.map(item => item['name']),
                     vendorId,
                     mikrotikId,
                     memberType: 'ppoe'
@@ -223,7 +158,6 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
                 '=stats=yes',
                 '?dynamic=false',
             ])
-            console.log(getQueues, 'hasil getQueues')
             try {
                 const results = await Promise.all(
                     getMemberAll.map(member =>
@@ -233,32 +167,6 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
                                 let findAddress = getQueues.find(val => val.target.includes(member.username))
                                 if (findAddress) {
                                     const { rx, tx } = parseQueueBytes(findAddress.bytes)
-
-                                    const existingSession = await MemberSession.findOne({
-                                        where: {
-                                            memberId: member.id,
-                                            memberType: 'static'
-                                        },
-                                        attributes : ['createdAt','id']
-                                    });
-
-                                    let uptimeSec = 0;
-
-                                    if (existingSession && existingSession.createdAt) {
-                                        uptimeSec = Math.floor((Date.now() - new Date(existingSession.createdAt).getTime()) / 1000);
-                                    }
-
-                                    await upsertMemberSession({
-                                        member,
-                                        memberType: 'static',
-                                        sessionKey: `static:${member.username}`,
-                                        sessionId: `static:${member.username}`,
-                                        ipAddress: member.username,
-                                        rxBytes: rx,
-                                        txBytes: tx,
-                                        uptime: uptimeSec
-                                    })
-
                                     if ((rx + tx) > 0) {
                                         return member.username
                                     } else {
@@ -382,6 +290,7 @@ export const cleanupHotspotSessions = async ({
     memberId,
     activeMacs = []
 }) => {
+    console.log('ini masuk hapus')
     await MemberSession.destroy({
         where: {
             memberId,

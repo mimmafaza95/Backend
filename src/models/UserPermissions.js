@@ -12,7 +12,7 @@ const UserPermissions = db.define('user_permissions', {
         validate : {
             notEmpty : {
                 msg : "Akses mikrotik wajib di isi"
-            } 
+            }  
         }
     },
     whatsappNo : {

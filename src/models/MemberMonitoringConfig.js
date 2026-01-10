@@ -24,7 +24,7 @@ const MemberMonitoringConfig = db.define('member_monitoring_config', {
         type: DataTypes.INTEGER, // menit
         allowNull: false,
         defaultValue: 15
-    },
+    }, 
     
     // Status internal
     isScriptInstalled: {

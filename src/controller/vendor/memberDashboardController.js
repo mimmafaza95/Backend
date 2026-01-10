@@ -1,4 +1,5 @@
-import { Op, fn, col, literal, where } from 'sequelize';
+import { Op, fn, col, literal } from 'sequelize';
+import { DateTime } from 'luxon'
 import Member from '../../models/Member.js';
 import MemberBandwidthLog from '../../models/MemberBandwidthLog.js';
 import MemberAlertLog from '../../models/MemberAlertLog.js';
@@ -9,7 +10,7 @@ import MemberAlertMember from '../../models/MemberAlertMember.js';
 import MemberAlertRecipients from '../../models/MemberAlertRecipients.js';
 import CompanyInformation from '../../models/CompanyInformation.js';
 import Vendor from '../../models/Vendor.js';
-
+import moment from "moment"
 
 export const getMonitoringDashboard = async (req, res) => {
     try {
@@ -24,7 +25,7 @@ export const getMonitoringDashboard = async (req, res) => {
             return res.json({ success: false, message: 'Company not found' });
         }
 
-        const sinceDate = resolveDateRange(last);
+        let sinceDate = resolveDateRange(last);
 
         let vendorFilter = {};
         let memberIncludeForLog = [];
@@ -138,23 +139,119 @@ export const getMonitoringDashboard = async (req, res) => {
             }
         });
 
-        // ===============================
-        // 5. TRAFFIC AGGREGATE
-        // ===============================
-        const trafficAggregate = await MemberBandwidthLog.findAll({
-            attributes: [
-                [fn('DATE_FORMAT', col('member_bandwidth_log.createdAt'), '%H:00'), 'hour'],
+        let attributes = []
+        let group = []
+        let order = []
+
+        if (last === 'last_day') {
+            sinceDate = DateTime.now().minus({ days: 1 }).toJSDate()
+
+            attributes = [
+                [fn('DATE_FORMAT', col('member_bandwidth_log.createdAt'), '%H:00'), 'label'],
                 [fn('SUM', col('rxBytes')), 'download'],
                 [fn('SUM', col('txBytes')), 'upload']
-            ],
+            ]
+
+            group = [literal('label')]
+            order = [[literal('label'), 'ASC']]
+        }
+
+        if (last === 'last_week') {
+            sinceDate = DateTime.now().minus({ days: 6 }).startOf('day').toJSDate()
+
+            attributes = [
+                [fn('DATE', col('member_bandwidth_log.createdAt')), 'dateKey'],
+                [fn('SUM', col('rxBytes')), 'download'],
+                [fn('SUM', col('txBytes')), 'upload']
+            ]
+
+            group = [literal('dateKey')]
+            order = [[literal('dateKey'), 'ASC']]
+        }
+
+
+        const trafficRaw = await MemberBandwidthLog.findAll({
+            attributes,
             where: {
-                createdAt: { [Op.gte]: sinceDate }
+                createdAt: {
+                    [Op.gte]: sinceDate
+                }
             },
             include: memberIncludeForLog,
-            group: [literal('hour')],
-            order: [[literal('hour'), 'DESC']],
+            group,
+            order,
             raw: true
-        });
+        })
+
+        let trafficAggregate = []
+
+        if (last === 'last_week') {
+            const days = []
+
+            for (let i = 6; i >= 0; i--) {
+                const d = DateTime.now().minus({ days: i })
+                days.push({
+                    dateKey: d.toFormat('yyyy-LL-dd'),
+                    label: d.setLocale('id').toFormat('cccc'),
+                    download: 0,
+                    upload: 0
+                })
+            }
+
+            for (const row of trafficRaw) {
+                if (!row.dateKey) continue
+
+                const dateKey = DateTime
+                    .fromJSDate(new Date(row.dateKey))
+                    .toFormat('yyyy-LL-dd')
+
+                const idx = days.findIndex(d => d.dateKey === dateKey)
+                if (idx !== -1) {
+                    days[idx].download = Number(row.download || 0)
+                    days[idx].upload = Number(row.upload || 0)
+                }
+            }
+
+            trafficAggregate = days.map(d => ({
+                label: d.label,
+                download: d.download,
+                upload: d.upload
+            }))
+        } else {
+            const startOfHour = DateTime.now().startOf('hour').toJSDate()
+
+            const realtime = await MemberBandwidthLog.findOne({
+                attributes: [
+                    [fn('SUM', col('rxBytes')), 'download'],
+                    [fn('SUM', col('txBytes')), 'upload']
+                ],
+                where: {
+                    createdAt: {
+                        [Op.gte]: startOfHour
+                    }
+                },
+                include: memberIncludeForLog,
+                raw: true
+            })
+
+            const realtimeDownload = Number(realtime?.download || 0)
+            const realtimeUpload = Number(realtime?.upload || 0)
+
+            // mapping existing
+            trafficAggregate = trafficRaw.map(item => ({
+                label: item.label,
+                download: Number(item.download || 0),
+                upload: Number(item.upload || 0)
+            }))
+
+            // push realtime
+            trafficAggregate.push({
+                label: 'Sekarang',
+                download: realtimeDownload,
+                upload: realtimeUpload
+            })
+        }
+
 
         // ===============================
         // 6. PACKAGE DISTRIBUTION
@@ -214,11 +311,7 @@ export const getMonitoringDashboard = async (req, res) => {
                     avgBandwidthMbps: Number(avgBandwidthMbps),
                     criticalAlerts
                 },
-                trafficAggregate: trafficAggregate.map(item => ({
-                    hour: item.hour,
-                    download: Number(item.download || 0),
-                    upload: Number(item.upload || 0)
-                })),
+                trafficAggregate: trafficAggregate,
                 packageDistribution: packageDistributionWithPercent
             }
         });
@@ -329,7 +422,7 @@ export const getTopMemberUsage = async (req, res) => {
             include: [
                 {
                     model: Member,
-                    attributes: ['id', 'username', 'customerCode','isConnected'],
+                    attributes: ['id', 'username', 'customerCode', 'isConnected'],
                     where: vendorWhere,
                     required: true,
                     include: [
@@ -339,9 +432,9 @@ export const getTopMemberUsage = async (req, res) => {
                             required: false
                         },
                         {
-                            model : VendorPackage,
-                            attributes : ['name'],
-                            required : false
+                            model: VendorPackage,
+                            attributes: ['name'],
+                            required: false
                         }
                     ]
                 }

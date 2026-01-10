@@ -68,7 +68,7 @@ class WhatsappClient {
           token: sessionId
         }
       })
-      console.log(getDevice, 'ini dapat gaes')
+      
       if (getDevice) {
         if (getDevice.deviceType == 'wiku') {
           const options = {

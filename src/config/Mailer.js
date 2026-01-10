@@ -16,7 +16,7 @@ export const transporter = (host , username, password , port , security) => {
       user: username,
       pass: password,
     },
-  });
+  }); 
 
   mailers.use('compile', hbs({
     viewEngine: {
