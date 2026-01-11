@@ -142,18 +142,35 @@ function verifyMSChapV2(password, challenge, peerChallenge, response, username) 
 // Verify CHAP (existing function)
 function verifyChap(password, chapPassword, chapChallenge) {
     try {
-        const chapChallengeBuf = Buffer.from(chapChallenge, 'binary');
-        const chapPasswordBuf = Buffer.from(chapPassword, 'binary');
+        // chapPassword dan chapChallenge sudah dalam bentuk Buffer
+        // Tidak perlu konversi lagi
+        const chapPasswordBuf = chapPassword;
+        const chapChallengeBuf = chapChallenge;
+        
+        // Byte pertama adalah CHAP ID
         const chapId = chapPasswordBuf[0];
+        
+        // 16 byte berikutnya adalah hash yang diterima
         const receivedHash = chapPasswordBuf.slice(1);
         
+        console.log('CHAP ID:', chapId);
+        console.log('Received Hash:', receivedHash.toString('hex'));
+        console.log('Challenge:', chapChallengeBuf.toString('hex'));
+        console.log('Password:', password);
+        
+        // Hitung hash dengan MD5(ID + Password + Challenge)
         const calculatedHash = crypto.createHash('md5')
             .update(Buffer.from([chapId]))
-            .update(Buffer.from(password))
+            .update(Buffer.from(password, 'utf8')) // Pastikan encoding UTF-8
             .update(chapChallengeBuf)
             .digest();
         
-        return receivedHash.equals(calculatedHash);
+        console.log('Calculated Hash:', calculatedHash.toString('hex'));
+        
+        const isValid = receivedHash.equals(calculatedHash);
+        console.log('CHAP Valid:', isValid);
+        
+        return isValid;
     } catch (error) {
         console.error('Error verifying CHAP:', error);
         return false;
@@ -312,13 +329,17 @@ async function verifyUser(server, msg, rinfo) {
                 // CHAP Authentication
                 else if (packet.attributes?.['CHAP-Challenge'] && packet.attributes['CHAP-Password']) {
                     console.log('Using CHAP authentication');
+                    console.log('CHAP-Challenge (hex):', packet.attributes['CHAP-Challenge'].toString('hex'));
+                    console.log('CHAP-Password (hex):', packet.attributes['CHAP-Password'].toString('hex'));
+                    console.log('Username:', packet.attributes['User-Name']);
+                    console.log('Testing password:', cekMember.password || cekMember.username);
+                    
                     isAuthenticated = verifyChap(
                         cekMember.password || cekMember.username,
                         packet.attributes['CHAP-Password'],
                         packet.attributes['CHAP-Challenge']
                     );
                 }
-                // PAP Authentication (fallback)
                 else if (password) {
                     console.log('Using PAP authentication');
                     isAuthenticated = (password === cekMember.password);
@@ -365,25 +386,47 @@ async function verifyUser(server, msg, rinfo) {
                         ["Filter-Id", cekMember.profile.toString()],
                     ];
                     
-                    // Tambahkan MS-CHAP2-Success jika ada
                     if (parameters['msChap2SuccessVsa']) {
-                        parameters['attributes'].push(["Vendor-Specific", parameters['msChap2SuccessVsa']]);
+                        if (!parameters['attributes']['Vendor-Specific']) {
+                            parameters['attributes']['Vendor-Specific'] = [];
+                        }
+                        parameters['attributes']['Vendor-Specific'].push(parameters['msChap2SuccessVsa']);
                     }
                 }
 
-                // Set response code
-                if (isAuthenticated && cekMember.member.status == 1) {
-                    parameters.code = 'Access-Accept';
+                if (isAuthenticated) {
+                    const hasActiveMember = cekMember.member?.status === 1;
+                    const hasVoucher = Boolean(cekMember.voucher_generator);
+                    
+                    if (hasActiveMember || hasVoucher) {
+                        parameters.code = 'Access-Accept';
+                        // PERBAIKAN: Tambahkan identifier
+                        console.log(`✓ Access granted for ${packet.attributes['User-Name']}`);
+                    } else {
+                        parameters.code = 'Access-Reject';
+                        // PERBAIKAN: Tambahkan identifier
+                        console.log(`✗ Access denied: Inactive member for ${packet.attributes['User-Name']}`);
+                    }
                 } else {
                     parameters.code = 'Access-Reject';
+                    // PERBAIKAN: Tambahkan identifier
+                    console.log(`✗ Access denied: Authentication failed for ${packet.attributes['User-Name']}`);
                 }
             } else {
                 parameters.code = 'Access-Reject';
             }
-            
+
+            console.log('Final parameters before encode:', {
+                code: parameters.code,
+                identifier: parameters.identifier,
+                secret: '***hidden***',
+                attributes: parameters.attributes,
+                hasAuthenticator: !!parameters.authenticator
+            });
+
             console.log('parameters', parameters);
             var response = radius.encode_response(parameters);
-            console.log('Sending ' + parameters.code + ' for user ' + username);
+        
             
             server.send(response, 0, response.length, rinfo.port, rinfo.address, function (err, bytes) {
                 if (err) {
@@ -413,6 +456,153 @@ async function verifyUser(server, msg, rinfo) {
         console.error(`Received raw packet:`, msg);
     }
 }
+
+// async function verifyUser(server, msg, rinfo) {
+//     try {
+//         var username, password, packet;
+//         console.log(rinfo, 'ini masuk radius')
+//         const getRadius = await VendorRadius.findOne({
+//             where: {
+//                 mikrotikIp: rinfo.address
+//             },
+//             include: {
+//                 model: Vendor,
+//                 required: true,
+//                 where: {
+//                     status: 1
+//                 }
+//             },
+//             raw: true,
+//             nest: true
+//         })
+//         if (getRadius) {
+//             packet = radius.decode({
+//                 packet: msg,
+//                 secret: getRadius.secret.toString(),
+//                 raw: true
+//             });
+
+//             console.log(packet, 'ini packet nya')
+//             let parameters = {
+//                 packet,
+//                 code: null,
+//                 secret: getRadius.secret.toString()
+//             }
+
+//             if (packet.code != 'Access-Request') {
+//                 return;
+//             }
+
+//             username = packet.attributes['User-Name'];
+//             password = packet.attributes?.['User-Password'] || null;
+
+//             const cekMember = await AccountList.findOne({
+//                 where: {
+//                     username: username,
+//                     vendorId: {
+//                         [Op.like]: `%${getRadius.vendorId}%`
+//                     }
+//                 },
+//                 include: [{
+//                     model: VoucherGenerator,
+//                     required: false
+//                 }, {
+//                     model: Member,
+//                     required : false
+//                 }],
+//                 raw: true,
+//                 nest: true
+//             })
+
+//             console.log(username,cekMember,getRadius, 'ini cek member')
+
+//             if (cekMember) {
+//                 if (packet.attributes?.['CHAP-Challenge'] && packet.attributes['CHAP-Password']) {
+//                     const chapChallenge = Buffer.from(packet.attributes['CHAP-Challenge'], 'binary');
+//                     const chapPassword = Buffer.from(packet.attributes['CHAP-Password'], 'binary');
+//                     const ids = Buffer.from([chapPassword[0]]); // ID ada di byte pertama
+//                     const receivedHash = chapPassword.slice(2); // Hash mulai dari byte kedua
+//                     const userPassword = Buffer.from(cekMember.password || cekMember.username);
+//                     const calculatedHash = crypto.createHash('md5')
+//                         .update(Buffer.concat([ids, userPassword, chapChallenge]))
+//                         .digest();
+//                     console.log(receivedHash.equals(calculatedHash.slice(1)),'apakah ini benar')
+//                     if (receivedHash.equals(calculatedHash.slice(1))) {
+//                         password = cekMember.password
+//                         if (cekMember.voucher_generator) {
+//                             await AccountList.update({
+//                                 status: 1
+//                             }, {
+//                                 where: {
+//                                     id: cekMember.id
+//                                 }
+//                             })
+//                         }
+//                     }
+//                 }
+
+//                 if (cekMember.member && cekMember.member?.['memberType'] == 'ppoe') {
+//                     const vendorId = Buffer.alloc(4);      // 4 byte vendor ID
+//                     vendorId.writeUInt32BE(14988);         // 14988 = Mikrotik
+//                     console.log('masuk ke member ppoe')
+//                     const groupValue = Buffer.from(cekMember.profile.toString(), "utf8");
+//                     const vendorType = Buffer.from([3]);   // 1 = Mikrotik-Group
+//                     const vendorLen = Buffer.from([groupValue.length + 2]); // type(1)+len(1)+value
+//                     const mikrotikGroupVsa = Buffer.concat([vendorId, vendorType, vendorLen, groupValue]);
+
+//                     parameters['attributes'] = [
+//                         ["User-Name", username],
+//                         ["Service-Type", "Framed-User"],
+//                         ["Framed-Protocol", "PPP"],
+//                         ["Vendor-Specific", mikrotikGroupVsa],
+//                     ];
+//                 } else {
+//                     parameters['attributes'] = [
+//                         ["User-Name", username],
+//                         ["Filter-Id", cekMember.profile.toString()],
+//                     ];
+//                 }
+
+//                 if (username == cekMember.username && password == cekMember.password) {
+//                     parameters.code = 'Access-Accept';
+//                 } else {
+//                     parameters.code = 'Access-Reject';
+//                 }
+//             } else {
+//                 parameters.code = 'Access-Reject';
+//             }
+//             console.log('parameters', parameters)
+//             var response = radius.encode_response(parameters);
+//             console.log('Sending ' + parameters.code + ' for user ' + username);
+//             server.send(response, 0, response.length, rinfo.port, rinfo.address, function (err, bytes) {
+//                 if (err) {
+//                     console.log('Error sending response to ', rinfo);
+//                 }
+//             });
+//         } else {
+//             packet = radius.decode({
+//                 packet: msg,
+//                 secret: 'x'
+//             });
+//             let parameters = {
+//                 packet,
+//                 code: 'Access-Reject',
+//                 secret: 'x'
+//             }
+//             var response = radius.encode_response(parameters);
+//             server.send(response, 0, response.length, rinfo.port, rinfo.address, function (err, bytes) {
+//                 if (err) {
+//                     console.log('Error sending response to ', rinfo);
+//                 }
+//             });
+//         }
+//         return true
+//     } catch (error) {
+//         console.error(`Error processing packet: ${error}`);
+//         console.error(`Received raw packet:`, msg);
+//     }
+// }
+
 
 function debounce(func, wait) {
     let timeout;
