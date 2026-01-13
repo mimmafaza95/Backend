@@ -438,22 +438,21 @@ export const getMemberAlertLogs = async (req, res) => {
     }
 
     let vendorWhere = {};
-    if (mikrotikId) {
-      const vendor = await Vendor.findOne({
-        where: {
-          vendorMikrotikId: mikrotikId,
-          companyInformationId: company.id,
-        },
+    const vendor = await Vendor.findAll({
+      where: {
+        companyInformationId: company.id,
+      },
+    });
+
+    if (!vendor.length) {
+      return res.status(404).json({
+        success: false,
+        message: "Vendor not found",
       });
+    }
 
-      if (!vendor) {
-        return res.status(404).json({
-          success: false,
-          message: "Vendor not found",
-        });
-      }
-
-      vendorWhere.vendorId = vendor.id;
+    vendorWhere.vendorId = {
+      [Op.in]: vendor.map((item) => item.id),
     }
 
     let memberWhere = {
