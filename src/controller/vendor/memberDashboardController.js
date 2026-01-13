@@ -64,54 +64,44 @@ export const getMonitoringDashboard = async (req, res) => {
       attributes: [
         [fn("AVG", col("member_bandwidth_log.rateRx")), "avgRateRx"],
         [fn("AVG", col("member_bandwidth_log.rateTx")), "avgRateTx"],
-        [fn("AVG", col("member_bandwidth_log.rxBytes")), "avgRxBytes"],
-        [fn("AVG", col("member_bandwidth_log.txBytes")), "avgTxBytes"],
+        [fn("MAX", col("member_bandwidth_log.rateRx")), "maxRateRx"],
+        [fn("MAX", col("member_bandwidth_log.rateTx")), "maxRateTx"],
       ],
       where: { createdAt: { [Op.gte]: sinceDate } },
       include: memberIncludeForLog,
       raw: true,
     });
 
-    // Jika rate data ada, gunakan itu. Jika tidak, estimasi dari bytes.
-    let avgDownloadMbps, avgUploadMbps, avgBandwidthMbps;
+    // Helper function untuk format bandwidth
+    const formatBandwidth = (bps) => {
+      if (bps >= 1048576) {
+        // >= 1 Mbps
+        return { value: (bps / 1048576).toFixed(2), unit: "Mbps" };
+      } else if (bps >= 1024) {
+        // >= 1 Kbps
+        return { value: (bps / 1024).toFixed(2), unit: "Kbps" };
+      } else {
+        return { value: bps.toFixed(0), unit: "bps" };
+      }
+    };
 
-    const hasRateData =
-      Number(avgTraffic?.avgRateRx || 0) > 0 ||
-      Number(avgTraffic?.avgRateTx || 0) > 0;
+    const avgRateRxBps = Number(avgTraffic?.avgRateRx || 0);
+    const avgRateTxBps = Number(avgTraffic?.avgRateTx || 0);
+    const maxRateRxBps = Number(avgTraffic?.maxRateRx || 0);
+    const maxRateTxBps = Number(avgTraffic?.maxRateTx || 0);
+    const totalAvgBps = avgRateRxBps + avgRateTxBps;
 
-    if (hasRateData) {
-      // Convert bps to Mbps
-      avgDownloadMbps = (
-        Number(avgTraffic?.avgRateRx || 0) /
-        (1024 * 1024)
-      ).toFixed(2);
-      avgUploadMbps = (
-        Number(avgTraffic?.avgRateTx || 0) /
-        (1024 * 1024)
-      ).toFixed(2);
-      avgBandwidthMbps = (
-        (Number(avgTraffic?.avgRateRx || 0) +
-          Number(avgTraffic?.avgRateTx || 0)) /
-        (1024 * 1024)
-      ).toFixed(2);
-    } else {
-      // Fallback: estimasi dari rata-rata bytes * 8 (convert to bits) / 1024^2 (to Mbps)
-      // Ini adalah estimasi karena tidak ada data rate
-      avgDownloadMbps = (
-        (Number(avgTraffic?.avgRxBytes || 0) * 8) /
-        (1024 * 1024)
-      ).toFixed(2);
-      avgUploadMbps = (
-        (Number(avgTraffic?.avgTxBytes || 0) * 8) /
-        (1024 * 1024)
-      ).toFixed(2);
-      avgBandwidthMbps = (
-        ((Number(avgTraffic?.avgRxBytes || 0) +
-          Number(avgTraffic?.avgTxBytes || 0)) *
-          8) /
-        (1024 * 1024)
-      ).toFixed(2);
-    }
+    // Format untuk display
+    const avgDownload = formatBandwidth(avgRateRxBps);
+    const avgUpload = formatBandwidth(avgRateTxBps);
+    const avgBandwidth = formatBandwidth(totalAvgBps);
+    const maxDownload = formatBandwidth(maxRateRxBps);
+    const maxUpload = formatBandwidth(maxRateTxBps);
+
+    // Konversi ke Mbps untuk backward compatibility
+    const avgDownloadMbps = (avgRateRxBps / 1048576).toFixed(2);
+    const avgUploadMbps = (avgRateTxBps / 1048576).toFixed(2);
+    const avgBandwidthMbps = (totalAvgBps / 1048576).toFixed(2);
 
     const criticalAlerts = await MemberAlertLog.count({
       include: [
@@ -179,9 +169,16 @@ export const getMonitoringDashboard = async (req, res) => {
         summary: {
           totalBandwidth: totalBandwidthBytes,
           sessionActive: { active: activeMember, total: totalMember },
+          // Backward compatible (always in Mbps)
           avgBandwidthMbps: Number(avgBandwidthMbps),
           avgDownloadMbps: Number(avgDownloadMbps),
           avgUploadMbps: Number(avgUploadMbps),
+          // New format with auto unit (Mbps/Kbps/bps)
+          avgDownload,
+          avgUpload,
+          avgBandwidth,
+          maxDownload,
+          maxUpload,
           criticalAlerts,
         },
         trafficAggregate,

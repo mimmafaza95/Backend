@@ -5,6 +5,36 @@ import MemberBandwidthLog from "../../models/MemberBandwidthLog.js";
 import MemberSession from "../../models/MemberSession.js";
 import { runMemberAlertEngine } from "../../helper/EngineAlert.js";
 
+/**
+ * Parse rate string (e.g., "64.5kbps", "2.2Mbps", "936bps") to bps (bits per second)
+ * @param {string} rateStr - Rate string like "64.5kbps", "2.2Mbps", "0bps"
+ * @returns {number} Rate in bps
+ */
+const parseRateToBps = (rateStr) => {
+  if (!rateStr || typeof rateStr !== "string") return 0;
+
+  // Convert to lowercase for consistent matching
+  const str = rateStr.toLowerCase().trim();
+
+  // Extract numeric value (including decimals)
+  const numMatch = str.match(/^([\d.]+)/);
+  if (!numMatch) return 0;
+
+  const value = parseFloat(numMatch[1]);
+  if (isNaN(value)) return 0;
+
+  // Determine multiplier based on unit suffix
+  if (str.includes("gbps")) {
+    return Math.round(value * 1000000000); // Gbps to bps
+  } else if (str.includes("mbps")) {
+    return Math.round(value * 1000000); // Mbps to bps
+  } else if (str.includes("kbps")) {
+    return Math.round(value * 1000); // Kbps to bps
+  } else {
+    return Math.round(value); // Already in bps
+  }
+};
+
 export const receiveDataQueues = async (req, res) => {
   const authHeader = req.headers["authorization"];
 
@@ -18,7 +48,7 @@ export const receiveDataQueues = async (req, res) => {
 
     const { queues = [], routerIdentity } = req.body;
     const dataVendor = JSON.parse(decryptSession(authHeader));
-
+    console.log(queues, "ini queueus");
     const allMembers = await Member.findAll({
       where: { vendorId: dataVendor.vendorId },
       attributes: ["id", "username", "memberType"],
@@ -47,13 +77,13 @@ export const receiveDataQueues = async (req, res) => {
       const [rx, tx] = q.bytes.split("/").map((v) => parseInt(v || 0));
       if (isNaN(rx) || isNaN(tx)) continue;
 
-      // Parse rate (format: "rx/tx" in bps)
+      // Parse rate (format: "rx/tx" e.g. "64.5kbps/2.2Mbps")
       let rateRx = 0,
         rateTx = 0;
       if (q.rate) {
-        const [rRx, rTx] = q.rate.split("/").map((v) => parseInt(v || 0));
-        rateRx = isNaN(rRx) ? 0 : rRx;
-        rateTx = isNaN(rTx) ? 0 : rTx;
+        const [rRxStr, rTxStr] = q.rate.split("/");
+        rateRx = parseRateToBps(rRxStr);
+        rateTx = parseRateToBps(rTxStr);
       }
 
       let uniqueName = parseUniqueName(q.name);
