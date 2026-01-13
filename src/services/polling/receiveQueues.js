@@ -231,7 +231,7 @@ export const receiveDataQueues = async (req, res) => {
       });
     }
 
-    console.log(logs, "ready to save");
+    // console.log(logs, "ready to save");
     // simpan ke DB
     await MemberBandwidthLog.bulkCreate(logs);
 

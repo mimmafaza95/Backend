@@ -1,8 +1,8 @@
 import cron from 'node-cron'
 import { Op, fn, col, literal } from 'sequelize'
 import MemberBandwidthLog from '../../models/MemberBandwidthLog.js'
-import MemberAlertLogDaily from '../../models/MemberBandwidthLogDaily.js'
-import MemberAlertLogMonthLy from '../../models/MemberBandwidthLogMonthly.js'
+import MemberBandwidthLogDaily from '../../models/MemberBandwidthLogDaily.js'
+import MemberBandwidthLogMonthly from '../../models/MemberBandwidthLogMonthly.js'
 import db from '../../config/database.js'
 
 export const startDailyBandwidthScheduler = () => {
@@ -75,7 +75,7 @@ export const startDailyBandwidthScheduler = () => {
                     updatedAt: new Date()
                 }))
 
-                await MemberAlertLogDaily.bulkCreate(payload, { transaction })
+                await MemberBandwidthLogDaily.bulkCreate(payload, { transaction })
                 console.log(`[CRON] Daily Aggregation Created: ${rows.length} records`)
             } else {
                 console.log('[CRON] No data to aggregate for yesterday')
@@ -121,7 +121,7 @@ export const startMonthlyBandwidthScheduler = () => {
             const end = new Date(now.getFullYear(), now.getMonth(), 1)       // Tgl 1 Bulan Ini
 
             // 1. AGREGASI MONTHLY (DARI TABLE DAILY)
-            const rows = await MemberAlertLogDaily.findAll({
+            const rows = await MemberBandwidthLogDaily.findAll({
                 attributes: [
                     'memberId',
                     'memberType',
@@ -172,7 +172,7 @@ export const startMonthlyBandwidthScheduler = () => {
                     updatedAt: new Date()
                 }))
 
-                await MemberAlertLogMonthLy.bulkCreate(payload, { transaction })
+                await MemberBandwidthLogMonthly.bulkCreate(payload, { transaction })
                 console.log(`[CRON] Monthly Aggregation Created: ${rows.length} records`)
             } else {
                 console.log('[CRON] No data to aggregate for last month')

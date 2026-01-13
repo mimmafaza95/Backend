@@ -4,7 +4,7 @@ import Member from './Member.js';
 import MemberAlertConfig from './MemberAlertConfig.js';
 
 
-const MemberAlertLogDaily = db.define('member_alert_log_daily', {
+const MemberBandwidthLogDaily = db.define('member_bandwidth_log_daily', {
     id: {
         type: DataTypes.UUID,
         defaultValue: DataTypes.UUIDV4,
@@ -119,7 +119,7 @@ const MemberAlertLogDaily = db.define('member_alert_log_daily', {
     freezeTableName: true
 });
 
-MemberAlertLogDaily.belongsTo(Member, { onDelete: 'CASCADE' });
-Member.hasMany(MemberAlertLogDaily, { onDelete: 'CASCADE' });
+MemberBandwidthLogDaily.belongsTo(Member, { onDelete: 'CASCADE' });
+Member.hasMany(MemberBandwidthLogDaily, { onDelete: 'CASCADE' });
 
-export default MemberAlertLogDaily
+export default MemberBandwidthLogDaily
