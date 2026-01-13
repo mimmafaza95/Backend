@@ -723,32 +723,80 @@ const accountingUser = async (server, msg, rinfo) => {
         // Create new session when user logs in
         console.log(`Starting session for member ${memberId}`);
 
-        // Check if session already exists (avoid duplicates)
+        // Use upsert approach to handle the unique constraint on memberId + ipAddress
+        // First, try to find existing session by memberId + ipAddress (the unique key)
         const existingSession = await MemberSession.findOne({
           where: {
-            sessionId: sessionId,
             memberId: memberId,
+            ipAddress: framedIpAddress,
           },
         });
 
-        if (!existingSession) {
-          await MemberSession.create({
-            memberId: memberId,
-            memberType: memberType,
-            sessionId: sessionId,
-            sessionKey: `${sessionId}_${Date.now()}`,
-            username: username,
-            ipAddress: framedIpAddress,
-            macAddress: callingStationId,
-            uptime: "0s",
-            rxBytes: 0,
-            txBytes: 0,
-          });
-          console.log(`Session created for member ${memberId}`);
-        } else {
-          console.log(
-            `Session ${sessionId} already exists for member ${memberId}`
+        if (existingSession) {
+          // Session exists with same IP - update it with new session info
+          await MemberSession.update(
+            {
+              sessionId: sessionId,
+              sessionKey: `${sessionId}_${Date.now()}`,
+              username: username,
+              macAddress: callingStationId,
+              uptime: "0s",
+              rxBytes: 0,
+              txBytes: 0,
+            },
+            {
+              where: {
+                memberId: memberId,
+                ipAddress: framedIpAddress,
+              },
+            }
           );
+          console.log(
+            `Session updated for member ${memberId} (existing IP: ${framedIpAddress})`
+          );
+        } else {
+          // No existing session with this IP - create new one
+          try {
+            await MemberSession.create({
+              memberId: memberId,
+              memberType: memberType,
+              sessionId: sessionId,
+              sessionKey: `${sessionId}_${Date.now()}`,
+              username: username,
+              ipAddress: framedIpAddress,
+              macAddress: callingStationId,
+              uptime: "0s",
+              rxBytes: 0,
+              txBytes: 0,
+            });
+            console.log(`Session created for member ${memberId}`);
+          } catch (createError) {
+            // Handle race condition - if another request created session in between
+            if (createError.name === "SequelizeUniqueConstraintError") {
+              console.log(
+                `Session already exists (race condition), updating instead...`
+              );
+              await MemberSession.update(
+                {
+                  sessionId: sessionId,
+                  sessionKey: `${sessionId}_${Date.now()}`,
+                  username: username,
+                  macAddress: callingStationId,
+                  uptime: "0s",
+                  rxBytes: 0,
+                  txBytes: 0,
+                },
+                {
+                  where: {
+                    memberId: memberId,
+                    ipAddress: framedIpAddress,
+                  },
+                }
+              );
+            } else {
+              throw createError;
+            }
+          }
         }
         break;
 
