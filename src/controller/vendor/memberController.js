@@ -32,9 +32,9 @@ import MemberAttachment from "../../models/MemberAttachment.js";
 import VendorRegion from "../../models/VendorRegion.js";
 import VendorBilling from "../../models/VendorBilling.js";
 import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
-import TaxModule from "../../models/TaxModule.js";
 import TaxMasters from "../../models/TaxModule.js";
 import MemberSession from "../../models/MemberSession.js";
+import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
 
 dotenv.config();
 
@@ -311,6 +311,9 @@ export const detailMember = async (req, res) => {
           model: VendorRegion,
           as: "vendorRegion",
         },
+        {
+          model : MemberBandwidthUsage,
+        }
       ],
     });
 

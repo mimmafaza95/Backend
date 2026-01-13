@@ -273,11 +273,26 @@ const buildTrafficAggregate = async (
       upload: d.upload,
     }));
   } else {
-    const trafficAggregate = trafficRaw.map((item) => ({
-      label: item.label,
-      download: Number(item.download || 0),
-      upload: Number(item.upload || 0),
-    }));
+    // Generate all 24 hours with 0 values first
+    const hours = [];
+    for (let i = 0; i < 24; i++) {
+      const hourLabel = i.toString().padStart(2, "0") + ":00";
+      hours.push({
+        label: hourLabel,
+        download: 0,
+        upload: 0,
+      });
+    }
+
+    // Fill in actual data from database
+    for (const row of trafficRaw) {
+      if (!row.label) continue;
+      const idx = hours.findIndex((h) => h.label === row.label);
+      if (idx !== -1) {
+        hours[idx].download = Number(row.download || 0);
+        hours[idx].upload = Number(row.upload || 0);
+      }
+    }
 
     const realtime = await MemberBandwidthLog.findOne({
       attributes: [
@@ -289,13 +304,13 @@ const buildTrafficAggregate = async (
       raw: true,
     });
 
-    trafficAggregate.push({
+    hours.push({
       label: "Sekarang",
       download: Number(realtime?.download || 0),
       upload: Number(realtime?.upload || 0),
     });
 
-    return trafficAggregate;
+    return hours;
   }
 };
 
@@ -453,7 +468,7 @@ export const getMemberAlertLogs = async (req, res) => {
 
     vendorWhere.vendorId = {
       [Op.in]: vendor.map((item) => item.id),
-    }
+    };
 
     let memberWhere = {
       ...vendorWhere,
