@@ -23,19 +23,22 @@ export const getMonitoringDashboard = async (req, res) => {
     let vendorFilter = {};
     let memberIncludeForLog = [];
 
-    if (mikrotikId) {
-      const vendor = await Vendor.findOne({
-        where: { vendorMikrotikId: mikrotikId },
-        attributes: ["id", "vendorMikrotikId"],
-      });
-      if (!vendor)
-        return res.json({ success: false, message: "Vendor not found" });
+    const vendor = await Vendor.findAll({
+      where: { companyInformationId: company.id },
+      attributes: ["id", "vendorMikrotikId"],
+    });
 
-      vendorFilter.vendorId = vendor.id;
-      memberIncludeForLog = [
-        { model: Member, where: { vendorId: vendor.id }, required: true },
-      ];
+    if (!vendor.length)
+      return res.json({ success: false, message: "Vendor not found" });
+
+    vendorFilter.vendorId = {
+      [Op.in]: vendor.map((item) => item.id),
     }
+    
+    memberIncludeForLog = [
+      { model: Member, where: vendorFilter, required: true },
+    ];
+
 
     const totalTraffic = await MemberBandwidthLog.findOne({
       attributes: [[fn("SUM", col("totalBytes")), "totalBytes"]],
