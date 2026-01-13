@@ -33,12 +33,19 @@ export const getMonitoringDashboard = async (req, res) => {
 
     vendorFilter.vendorId = {
       [Op.in]: vendor.map((item) => item.id),
-    }
-    
-    memberIncludeForLog = [
-      { model: Member, where: vendorFilter, required: true },
-    ];
+    };
 
+    memberIncludeForLog = [
+      {
+        model: Member,
+        where: {
+          vendorId: {
+            [Op.in]: vendor.map((item) => item.id),
+          },
+        },
+        required: true,
+      },
+    ];
 
     const totalTraffic = await MemberBandwidthLog.findOne({
       attributes: [[fn("SUM", col("totalBytes")), "totalBytes"]],
@@ -48,18 +55,12 @@ export const getMonitoringDashboard = async (req, res) => {
     });
     const totalBandwidthBytes = Number(totalTraffic?.totalBytes || 0);
 
-    const memberWhere = vendorFilter.vendorId
-      ? { vendorId: vendorFilter.vendorId }
-      : {};
+    const vendorIds = vendor.map((item) => item.id);
+    const memberWhere = { vendorId: { [Op.in]: vendorIds } };
+
     const [totalMember, activeMember] = await Promise.all([
-      Member.count({
-        where: memberWhere,
-        include: { model: Vendor, where: { companyInformationId: company.id } },
-      }),
-      Member.count({
-        where: { ...memberWhere, isConnected: true },
-        include: { model: Vendor, where: { companyInformationId: company.id } },
-      }),
+      Member.count({ where: memberWhere }),
+      Member.count({ where: { ...memberWhere, isConnected: true } }),
     ]);
 
     // Rata-rata bandwidth speed menggunakan rateRx dan rateTx (dalam bps)
@@ -113,9 +114,11 @@ export const getMonitoringDashboard = async (req, res) => {
           where: { severity: "critical" },
           required: true,
         },
-        ...(mikrotikId
-          ? [{ model: Member, where: memberWhere, required: true }]
-          : []),
+        {
+          model: Member,
+          where: memberWhere,
+          required: true,
+        },
       ],
       where: { status: { [Op.in]: ["triggered", "sent"] } },
     });
@@ -343,7 +346,7 @@ export const getTopMemberUsage = async (req, res) => {
 
     vendorWhere.vendorId = {
       [Op.in]: vendor.map((v) => v.id),
-    }
+    };
 
     let startDate = new Date();
     switch (last) {
