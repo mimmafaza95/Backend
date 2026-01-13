@@ -4,291 +4,345 @@ import Member from "../../models/Member.js";
 import MemberBandwidthLog from "../../models/MemberBandwidthLog.js";
 import MemberSession from "../../models/MemberSession.js";
 import { runMemberAlertEngine } from "../../helper/EngineAlert.js";
+
 export const receiveDataQueues = async (req, res) => {
-    const authHeader = req.headers['authorization'];
+  const authHeader = req.headers["authorization"];
 
-    try {
-        if (!authHeader) {
-            return res.status(401).json({
-                success: false,
-                message: 'Authorization header missing'
-            });
-        }
-
-        const { queues = [], hotspotActive = [], hotspotUsers = [], pppoeActive = [],pppoeUsers = [], routerIdentity = null } = req.body;
-       
-        const dataVendor = JSON.parse(decryptSession(authHeader));
-      
-        const allMembers = await Member.findAll({
-            where: { vendorId: dataVendor.vendorId },
-            attributes: ['id', 'username', 'memberType']
-        });
-
-        const pppoeMap = {};
-        for (const p of pppoeActive) {
-            if (p.name) pppoeMap[p.name] = p;
-        }
-
-        const hotspotMap = {};
-        for (const h of hotspotActive) {
-            if (h.user) hotspotMap[h.user] = h;
-        }
-
-        const queueMap = {};
-        for (const q of queues) {
-            if (!q.target || !q.bytes) continue;
-
-            const ip = q.target.split('/')[0];
-            const [rx, tx] = q.bytes.split('/').map(v => parseInt(v || 0));
-
-            if (isNaN(rx) || isNaN(tx)) continue;
-
-            queueMap[ip] = {
-                rxBytes: rx,
-                txBytes: tx,
-                totalBytes: rx + tx,
-                raw: q
-            };
-        }
-
-        const logs = [];
-        const onlineIds = [];
-        const offlineIds = [];
-
-        for (const member of allMembers) {
-            let isOnline = false;
-            let ipAddress = null;
-            let macAddress = null;
-            let uptimeSec = 0;
-            let rxBytes = 0;
-            let txBytes = 0;
-            let totalBytes = 0;
-            let rawData = {};
-            let source = null;
-            let sessionCount = null;
-
-            if (member.memberType === 'ppoe') {
-                const p = pppoeMap[member.username];
-                source = 'ppp';
-                const ip = p?.address || null;
-                macAddress = p?.mac || null;
-                const traffic = ip ? queueMap[ip] : null;
-
-                if (traffic) {
-                    rxBytes = traffic.rxBytes;
-                    txBytes = traffic.txBytes;
-                    totalBytes = traffic.totalBytes;
-                    ipAddress = ip;
-                }
-
-                if (p) {
-                    isOnline = true;
-                    uptimeSec = parseUptimeToSec(p.uptime) || 0;
-                } else {
-                    isOnline = false;
-                    source = 'queue'; // offline but has queue
-                }
-
-                rawData = {
-                    pppoe: p || null,
-                    queue: traffic?.raw || null
-                };
-            }
-
-            if (member.memberType === 'hotspot') {
-                const h = hotspotMap[member.username];
-                source = 'hotspot';
-
-                const ip = h?.address || null;
-                ipAddress = ip;
-
-                const traffic = ip ? queueMap[ip] : null;
-
-                if (traffic) {
-                    rxBytes = traffic.rxBytes;
-                    txBytes = traffic.txBytes;
-                    totalBytes = traffic.totalBytes;
-                } else {
-                    rxBytes = 0;
-                    txBytes = 0;
-                    totalBytes = 0;
-                }
-
-                macAddress = h?.mac || null;
-                
-                if (h) {
-                    isOnline = true;
-                    sessionCount = parseInt(h.session || 1);
-                    uptimeSec = parseUptimeToSec(h.uptime) || 0;
-
-                    onlineIds.push(member.id);
-                } else {
-                    isOnline = false;
-                    sessionCount = null;
-
-                    offlineIds.push(member.id);
-                }
-
-                rawData = {
-                    hotspot: h || null,
-                    queue: traffic?.raw || null
-                };
-            }
-
-            if (member.memberType === 'static') {
-                const ip = member.username; // asumsi username = IP
-                const traffic = queueMap[ip];
-
-                source = 'queue';
-                ipAddress = ip;
-
-                if (traffic) {
-                    rxBytes = traffic.rxBytes;
-                    txBytes = traffic.txBytes;
-                    totalBytes = traffic.totalBytes;
-
-                    rawData = {
-                        queue: traffic.raw || null
-                    };
-
-                    isOnline = true;
-                    onlineIds.push(member.id);
-                } else {
-                    // queue tidak ada = offline
-                    rxBytes = 0;
-                    txBytes = 0;
-                    totalBytes = 0;
-
-                    rawData = {
-                        queue: null
-                    };
-
-                    isOnline = false;
-                    offlineIds.push(member.id);
-                }
-            }
-
-            logs.push({
-                memberId: member.id,
-                vendorMikrotikId: dataVendor.mikrotikId,
-                memberType: member.memberType,
-                routerIdentity: routerIdentity || null,
-                source,
-                username: member.username,
-                ipAddress,
-                macAddress,
-                sessionCount,
-                uptimeSec,
-                rxBytes,
-                txBytes,
-                totalBytes,
-                rateRx: null,
-                rateTx: null,
-                isOnline,
-                rawData
-            });
-        }
-
-        console.log('READY TO INSERT:', logs);
-        // console.log(onlineIds, offlineIds ,'READY TO INSERT');
-
-        await Member.update(
-            { isConnected: true },
-            {
-                where: {
-                    id: {
-                        [Op.in]: onlineIds
-                    }
-                }
-            }
-        );
-
-        await Member.update(
-            { isConnected: false },
-            {
-                where: {
-                    id: {
-                        [Op.in]: offlineIds
-                    }
-                }
-            }
-        );
-
-        // =========================
-        // SAVE
-        // =========================
-
-        // await MemberBandwidthLog.bulkCreate(logs);
-        // runMemberAlertEngine(logs, dataVendor.vendorId);
-
-        return res.json({
-            success: true,
-            inserted: logs.length
-        });
-
-    } catch (error) {
-        console.error('receiveDataQueues error:', error);
-        return res.status(500).json({
-            success: false,
-            message: error.toString()
-        });
+  try {
+    if (!authHeader) {
+      return res.status(401).json({
+        success: false,
+        message: "Authorization header missing",
+      });
     }
+
+    const { queues = [], routerIdentity } = req.body;
+    const dataVendor = JSON.parse(decryptSession(authHeader));
+
+    const allMembers = await Member.findAll({
+      where: { vendorId: dataVendor.vendorId },
+      attributes: ["id", "username", "memberType"],
+      include: {
+        model: MemberBandwidthLog,
+        attributes: [
+          "rxBytes",
+          "txBytes",
+          "totalBytes",
+          "lastRxBytes",
+          "lastTxBytes",
+        ],
+        limit: 1,
+        order: [["createdAt", "DESC"]],
+      },
+    });
+
+    const queueMap = {};
+    const queMapIp = {};
+
+    for (const q of queues) {
+      if (!q.target || !q.bytes || !q.name) continue;
+
+      const ip = q.target.split("/")[0];
+      const baseName = normalizeQueueName(q.name);
+      const [rx, tx] = q.bytes.split("/").map((v) => parseInt(v || 0));
+      if (isNaN(rx) || isNaN(tx)) continue;
+
+      // Parse rate (format: "rx/tx" in bps)
+      let rateRx = 0,
+        rateTx = 0;
+      if (q.rate) {
+        const [rRx, rTx] = q.rate.split("/").map((v) => parseInt(v || 0));
+        rateRx = isNaN(rRx) ? 0 : rRx;
+        rateTx = isNaN(rTx) ? 0 : rTx;
+      }
+
+      let uniqueName = parseUniqueName(q.name);
+      let service = getServiceType(q.name);
+
+      if (!queueMap[uniqueName]) {
+        queueMap[uniqueName] = {
+          name: baseName,
+          rxBytes: 0,
+          txBytes: 0,
+          totalBytes: 0,
+          rateRx: 0,
+          rateTx: 0,
+          ips: new Set(),
+          service,
+          raws: [],
+        };
+      }
+      if (!queMapIp[ip]) {
+        queMapIp[ip] = {
+          name: baseName,
+          rxBytes: 0,
+          txBytes: 0,
+          totalBytes: 0,
+          rateRx: 0,
+          rateTx: 0,
+          ips: new Set(),
+          service,
+          raws: [],
+        };
+      }
+
+      queueMap[uniqueName].rxBytes += rx;
+      queueMap[uniqueName].txBytes += tx;
+      queueMap[uniqueName].totalBytes += rx + tx;
+      queueMap[uniqueName].rateRx = Math.max(
+        queueMap[uniqueName].rateRx,
+        rateRx
+      );
+      queueMap[uniqueName].rateTx = Math.max(
+        queueMap[uniqueName].rateTx,
+        rateTx
+      );
+      queueMap[uniqueName].ips.add(ip);
+      queueMap[uniqueName].raws.push(q);
+
+      queMapIp[ip].rxBytes += rx;
+      queMapIp[ip].txBytes += tx;
+      queMapIp[ip].totalBytes += rx + tx;
+      queMapIp[ip].rateRx = Math.max(queMapIp[ip].rateRx, rateRx);
+      queMapIp[ip].rateTx = Math.max(queMapIp[ip].rateTx, rateTx);
+      queMapIp[ip].ips.add(ip);
+      queMapIp[ip].raws.push(q);
+    }
+
+    const logs = [];
+
+    for (const member of allMembers) {
+      let rxNow = 0,
+        txNow = 0,
+        totalNow = 0;
+      let ipAddress = null;
+      let rawData = [];
+      let uptimeSec = 0;
+      let lastRxBytes = 0;
+      let lastTxBytes = 0;
+      let lastTotalBytes = 0;
+      let rxBytes = rxNow;
+      let txBytes = txNow;
+      let totalBytes = totalNow;
+      let isOnline = false;
+      let rateRx = 0;
+      let rateTx = 0;
+      let service =
+        member.memberType === "ppoe"
+          ? "pppoe"
+          : member.memberType === "hotspot"
+          ? "hotspot"
+          : "static";
+
+      let findMember;
+      if (member.memberType === "hotspot" || member.memberType === "ppoe") {
+        findMember = queueMap[`${service}-${member.username}`];
+      } else {
+        findMember = queMapIp[member.username];
+      }
+
+      if (findMember) {
+        rxNow = findMember.rxBytes;
+        txNow = findMember.txBytes;
+        totalNow = findMember.totalBytes;
+        rateRx = findMember.rateRx || 0;
+        rateTx = findMember.rateTx || 0;
+        ipAddress = findMember.ips.values().next().value;
+        rawData = findMember.raws;
+        isOnline = true;
+      }
+
+      if (member.member_bandwidth_logs.length > 0) {
+        const lastLog = member.member_bandwidth_logs[0];
+
+        const lastCounterRx = Number(lastLog.lastRxBytes || 0);
+        const lastCounterTx = Number(lastLog.lastTxBytes || 0);
+
+        const deltaRx = rxNow - lastCounterRx;
+        const deltaTx = txNow - lastCounterTx;
+
+        const safeDeltaRx = deltaRx > 0 ? deltaRx : 0;
+        const safeDeltaTx = deltaTx > 0 ? deltaTx : 0;
+
+        rxBytes = Number(lastLog.rxBytes || 0) + safeDeltaRx;
+        txBytes = Number(lastLog.txBytes || 0) + safeDeltaTx;
+        totalBytes = rxBytes + txBytes;
+
+        lastRxBytes = rxNow;
+        lastTxBytes = txNow;
+        lastTotalBytes = safeDeltaRx + safeDeltaTx;
+      } else {
+        lastRxBytes = rxNow;
+        lastTxBytes = txNow;
+        lastTotalBytes = 0;
+        rxBytes = 0;
+        txBytes = 0;
+        totalBytes = 0;
+      }
+
+      logs.push({
+        memberId: member.id,
+        vendorMikrotikId: dataVendor.mikrotikId,
+        memberType: member.memberType,
+        routerIdentity: routerIdentity || null,
+        username: member.username,
+        ipAddress,
+        uptimeSec,
+        rxBytes,
+        txBytes,
+        totalBytes,
+        lastRxBytes,
+        lastTxBytes,
+        lastTotalBytes,
+        rateRx,
+        rateTx,
+        rawData,
+        isOnline,
+      });
+    }
+
+    console.log(logs, "ready to save");
+    // simpan ke DB
+    await MemberBandwidthLog.bulkCreate(logs);
+
+    // run alert engine jika perlu
+    runMemberAlertEngine(logs, dataVendor.vendorId);
+
+    return res.json({
+      success: true,
+      inserted: logs.length,
+    });
+  } catch (error) {
+    console.error("receiveDataQueues error:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
 };
 
+function parseUniqueName(name) {
+  if (!name) return "";
 
-
-function parseUptimeToSec(uptime) {
-    if (!uptime) return 0;
-
-    // kalau sudah number (misal dari DB atau API lain)
-    if (typeof uptime === 'number') {
-        return uptime;
-    }
-
-    if (typeof uptime !== 'string') return 0;
-
-    let total = 0;
-    let str = uptime.toLowerCase();
-
-    // =========================
-    // 1d02:10:05  or 2d
-    // =========================
-    const dayMatch = str.match(/(\d+)d/);
-    if (dayMatch) {
-        total += parseInt(dayMatch[1], 10) * 86400;
-        str = str.replace(dayMatch[0], '');
-    }
-
-    // =========================
-    // HH:MM:SS or MM:SS
-    // =========================
-    if (str.includes(':')) {
-        const parts = str.split(':').map(v => parseInt(v, 10) || 0);
-
-        if (parts.length === 3) {
-            total += parts[0] * 3600;
-            total += parts[1] * 60;
-            total += parts[2];
-        } else if (parts.length === 2) {
-            total += parts[0] * 60;
-            total += parts[1];
-        }
-
-        return total;
-    }
-
-    // =========================
-    // 1h2m3s / 58m27s / 30s
-    // =========================
-    const h = str.match(/(\d+)h/);
-    const m = str.match(/(\d+)m/);
-    const s = str.match(/(\d+)s/);
-
-    if (h) total += parseInt(h[1], 10) * 3600;
-    if (m) total += parseInt(m[1], 10) * 60;
-    if (s) total += parseInt(s[1], 10);
-
-    return total;
+  return name
+    .replace(/^<|>$/g, "") // buang < dan >
+    .replace(/-\d+$/, ""); // buang -1, -2, -10 di belakang
 }
 
+function normalizeQueueName(name) {
+  if (!name) return "";
 
+  return name
+    .replace(/^<|>$/g, "") // buang < dan >
+    .replace(/-\d+$/, ""); // buang -1, -2, -10 di belakang
+}
+
+function getServiceType(name) {
+  if (!name) return "static";
+
+  const clean = normalizeQueueName(name).toLowerCase();
+
+  if (clean.startsWith("hotspot-")) return "hotspot";
+  if (clean.startsWith("pppoe-")) return "pppoe";
+  if (clean.startsWith("static-")) return "static";
+
+  return "static"; // default fallback
+}
+
+function parseUptimeToSec(uptime) {
+  if (!uptime) return 0;
+
+  // kalau sudah number (misal dari DB atau API lain)
+  if (typeof uptime === "number") {
+    return uptime;
+  }
+
+  if (typeof uptime !== "string") return 0;
+
+  let total = 0;
+  let str = uptime.toLowerCase();
+
+  // =========================
+  // 1d02:10:05  or 2d
+  // =========================
+  const dayMatch = str.match(/(\d+)d/);
+  if (dayMatch) {
+    total += parseInt(dayMatch[1], 10) * 86400;
+    str = str.replace(dayMatch[0], "");
+  }
+
+  // =========================
+  // HH:MM:SS or MM:SS
+  // =========================
+  if (str.includes(":")) {
+    const parts = str.split(":").map((v) => parseInt(v, 10) || 0);
+
+    if (parts.length === 3) {
+      total += parts[0] * 3600;
+      total += parts[1] * 60;
+      total += parts[2];
+    } else if (parts.length === 2) {
+      total += parts[0] * 60;
+      total += parts[1];
+    }
+
+    return total;
+  }
+
+  // =========================
+  // 1h2m3s / 58m27s / 30s
+  // =========================
+  const h = str.match(/(\d+)h/);
+  const m = str.match(/(\d+)m/);
+  const s = str.match(/(\d+)s/);
+
+  if (h) total += parseInt(h[1], 10) * 3600;
+  if (m) total += parseInt(m[1], 10) * 60;
+  if (s) total += parseInt(s[1], 10);
+
+  return total;
+}
+
+const upsertMemberSession = async ({
+  member,
+  memberType,
+  sessionKey,
+  sessionId,
+  ipAddress,
+  macAddress,
+  uptime,
+  rxBytes = 0,
+  txBytes = 0,
+}) => {
+  try {
+    if (!member || !sessionId) return;
+    await MemberSession.upsert({
+      memberId: member.id,
+      memberType,
+      sessionKey,
+      sessionId,
+      username: member.username,
+      ipAddress,
+      uptime,
+      macAddress,
+      rxBytes,
+      txBytes,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+  }
+};
+
+export const cleanupHotspotSessions = async ({ memberId, activeIp = [] }) => {
+  console.log("ini masuk hapus");
+  await MemberSession.destroy({
+    where: {
+      memberId,
+      memberType: "hotspot",
+      ipAddress: {
+        [Op.notIn]: activeIp,
+      },
+    },
+  });
+};

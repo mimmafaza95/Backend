@@ -82,7 +82,7 @@ module.exports = {
 
     await queryInterface.addIndex(
       'member_sessions',
-      ['memberId', 'sessionKey'],
+      ['memberId', 'ipAddress'],
       {
         unique: true,
         name: 'uniq_member_session_key'

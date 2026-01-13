@@ -1,303 +1,467 @@
 import OnlineUsers from "../../helper/UserOnline.js";
-import pLimit from 'p-limit'
+import pLimit from "p-limit";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import { Op, Sequelize } from "sequelize";
 import Vendor from "../../models/Vendor.js";
-import { RouterOSAPI } from 'node-routeros';
+import { RouterOSAPI } from "node-routeros";
 import { decryptData } from "../../helper/HelperAll.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import Member from "../../models/Member.js";
 import MemberSession from "../../models/MemberSession.js";
 import * as Sentry from "@sentry/node";
-import MemberBandwidthLog from "../../models/MemberBandwidthLog.js";
 import MemberMonitoringConfig from "../../models/MemberMonitoringConfig.js";
+import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
 
-const POLL_INTERVAL = 30 * 60 * 1000
-let isPolling = false
-const limit = pLimit(20)
+const POLL_INTERVAL = 30 * 60 * 1000;
+let isPolling = false;
+const limit = pLimit(20);
 
 export const startPollingMikrotik = async () => {
-    if (isPolling) return
-    isPolling = true
+  if (isPolling) return;
+  isPolling = true;
 
-    const startedAt = Date.now()
-    console.log('[POLL] started')
+  const startedAt = Date.now();
+  console.log("[POLL] started");
 
-    try {
-        const list = OnlineUsers.getListUser()
+  try {
+    const list = OnlineUsers.getListUser();
 
-        const getCompany = await CompanyInformation.findAll({
-            where: {
-                userId: {
-                    [Op.in]: list.map(item => item.id)
-                }
-            },
-            include: {
-                model: MemberMonitoringConfig,
-                where: {
-                    isActive: false
-                },
-                required: false
-            }
+    const getCompany = await CompanyInformation.findAll({
+      where: {
+        userId: {
+          [Op.in]: list.map((item) => item.id),
+        },
+      },
+      include: {
+        model: MemberMonitoringConfig,
+        where: {
+          isActive: false,
+        },
+        required: false,
+      },
+    });
+    console.log(getCompany, "ini dapat getCompany");
+    const getListVendor = await Vendor.findAll({
+      where: {
+        companyInformationId: {
+          [Op.in]: getCompany.map((item) => item.id),
+        },
+      },
+    });
+
+    const jobs = getListVendor.map((vendor) =>
+      limit(() =>
+        updateResourceMikrotik({
+          mikrotikId: vendor.vendorMikrotikId,
+          vendorId: vendor.id,
         })
-        console.log(getCompany, 'ini dapat getCompany')
-        const getListVendor = await Vendor.findAll({
-            where: {
-                companyInformationId: {
-                    [Op.in]: getCompany.map(item => item.id)
-                }
-            }
-        })
+      )
+    );
 
-        const jobs = getListVendor.map(vendor =>
-            limit(() => updateResourceMikrotik({
-                mikrotikId: vendor.vendorMikrotikId,
-                vendorId: vendor.id
-            }))
-        )
+    await Promise.allSettled(jobs);
+    // console.log(getListVendor)
+  } catch (e) {
+    console.error("[POLL] error", e);
+  } finally {
+    isPolling = false;
+  }
 
-        await Promise.allSettled(jobs)
-        // console.log(getListVendor)
-    } catch (e) {
-        console.error('[POLL] error', e)
-    } finally {
-        isPolling = false
-    }
-
-    const duration = Date.now() - startedAt
-    console.log(`[POLL] completed in ${duration}ms`)
-    console.log(POLL_INTERVAL - duration, 'ini dia')
-    setTimeout(startPollingMikrotik, Math.max(0, POLL_INTERVAL - duration))
-}
+  const duration = Date.now() - startedAt;
+  console.log(`[POLL] completed in ${duration}ms`);
+  console.log(POLL_INTERVAL - duration, "ini dia");
+  setTimeout(startPollingMikrotik, Math.max(0, POLL_INTERVAL - duration));
+};
 
 const cleanResponse = (data) => {
-    if (!Array.isArray(data)) return []
+  if (!Array.isArray(data)) return [];
 
-    return data.filter(item =>
-        item &&
-        item['!re'] !== '!empty' &&
-        item['!done'] !== true
-    )
-}
+  return data.filter(
+    (item) => item && item["!re"] !== "!empty" && item["!done"] !== true
+  );
+};
 
 export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
-    let client
+  let client;
 
-    try {
-        const mikrotik = await VendorMikrotik.findByPk(mikrotikId, { raw: true })
+  try {
+    const mikrotik = await VendorMikrotik.findByPk(mikrotikId, { raw: true });
 
-        if (!mikrotik) {
-            console.warn(`[POLL] Mikrotik ${mikrotikId} not found`)
-            return { mikrotikId, success: false }
-        }
-
-        client = new RouterOSAPI({
-            host: decryptData(mikrotik.host),
-            port: Number(decryptData(mikrotik.port)) || 8728,
-            user: decryptData(mikrotik.username),
-            password: decryptData(mikrotik.password),
-            timeout: 3000,
-            keepalive: false
-        })
-
-        await client.connect()
-
-        const getMemberAll = await Member.findAll({
-            where: {
-                vendorId,
-            },
-            attributes: ['id', 'username', 'memberType'],
-            raw: true
-        })
-
-        const activeTypes = [...new Set(getMemberAll.map(m => m.memberType))]
-
-        if (activeTypes.includes('hotspot')) {
-            let hsActive = []
-            try {
-                const hs = await client.write('/ip/hotspot/active/print')
-                hsActive = [
-                    ...new Set(
-                        cleanResponse(hs)
-                            .map(item => item['user'])
-                            .filter(Boolean)
-                    )
-                ]
-                updateDataMember({
-                    listUsername: hsActive,
-                    vendorId,
-                    mikrotikId,
-                    memberType: 'hotspot',
-                })
-            } catch (error) {
-                console.log(error)
-            }
-        }
-
-        if (activeTypes.includes('ppoe')) {
-            try {
-                const pppActive = cleanResponse(
-                    await client.write('/ppp/active/print')
-                )
-                await updateDataMember({
-                    listUsername: pppActive.map(item => item['name']),
-                    vendorId,
-                    mikrotikId,
-                    memberType: 'ppoe'
-                })
-
-            } catch (error) {
-                console.error('[PPPOE POLLING ERROR]', error)
-            }
-        }
-
-        if (activeTypes.includes('static')) {
-            const limitStatic = pLimit(5) // maksimal 5 ping bersamaan
-            let onlineStatic = []
-            const getQueues = await client.write('/queue/simple/print', [
-                '=stats=yes',
-                '?dynamic=false',
-            ])
-            try {
-                const results = await Promise.all(
-                    getMemberAll.map(member =>
-                        limitStatic(async () => {
-                            try {
-                                if (!member.username) return null
-                                let findAddress = getQueues.find(val => val.target.includes(member.username))
-                                if (findAddress) {
-                                    const { rx, tx } = parseQueueBytes(findAddress.bytes)
-                                    if ((rx + tx) > 0) {
-                                        return member.username
-                                    } else {
-                                        return false
-                                    }
-                                }
-                            } catch (error) {
-                                console.log(error)
-                                return null
-                            }
-                        })
-                    )
-                )
-
-                onlineStatic = results.filter(Boolean)
-
-                await updateDataMember({
-                    listUsername: onlineStatic,
-                    mikrotikId,
-                    vendorId,
-                    memberType: 'static',
-                })
-
-                console.log(
-                    `[STATIC] DONE → ONLINE ${onlineStatic.length}/${getMemberAll.length}`
-                )
-
-            } catch (error) {
-                console.log('[STATIC POLLING ERROR]', error)
-            }
-        }
-
-
-        return {
-            mikrotikId,
-            success: true,
-        }
-
-    } catch (e) {
-        console.error(`[POLL] Mikrotik ${mikrotikId} fatal`, e)
-        return { mikrotikId, success: false }
-
-    } finally {
-        if (client) {
-            try { await client.close() } catch { }
-        }
+    if (!mikrotik) {
+      console.warn(`[POLL] Mikrotik ${mikrotikId} not found`);
+      return { mikrotikId, success: false };
     }
-}
 
+    client = new RouterOSAPI({
+      host: decryptData(mikrotik.host),
+      port: Number(decryptData(mikrotik.port)) || 8728,
+      user: decryptData(mikrotik.username),
+      password: decryptData(mikrotik.password),
+      timeout: 3000,
+      keepalive: false,
+    });
 
+    await client.connect();
+
+    const getMemberAll = await Member.findAll({
+      where: {
+        vendorId,
+      },
+      attributes: ["id", "username", "memberType"],
+      raw: true,
+    });
+
+    const activeTypes = [...new Set(getMemberAll.map((m) => m.memberType))];
+
+    if (activeTypes.includes("hotspot")) {
+      let hsActive = [];
+      try {
+        const hotspotUser = cleanResponse(
+          await client.write("/ip/hotspot/user/print")
+        );
+        const hs = await client.write("/ip/hotspot/active/print");
+        hsActive = [
+          ...new Set(
+            cleanResponse(hs)
+              .map((item) => item["user"])
+              .filter(Boolean)
+          ),
+        ];
+        updateDataMember({
+          listUsername: hsActive,
+          vendorId,
+          mikrotikId,
+          memberType: "hotspot",
+        });
+
+        // Save bandwidth usage for hotspot users
+        await saveBandwidthUsage({
+          members: getMemberAll.filter((m) => m.memberType === "hotspot"),
+          mikrotikData: hotspotUser,
+          memberType: "hotspot",
+        });
+      } catch (error) {
+        console.log(error);
+      }
+    }
+
+    if (activeTypes.includes("ppoe")) {
+      try {
+        const getSecretUser = cleanResponse(
+          await client.write("/ppp/secret/print")
+        );
+        const pppActive = cleanResponse(
+          await client.write("/ppp/active/print")
+        );
+        await updateDataMember({
+          listUsername: pppActive.map((item) => item["name"]),
+          vendorId,
+          mikrotikId,
+          memberType: "ppoe",
+        });
+
+        // Save bandwidth usage for PPPoE users (from secret data which has cumulative bytes)
+        await saveBandwidthUsage({
+          members: getMemberAll.filter((m) => m.memberType === "ppoe"),
+          mikrotikData: getSecretUser,
+          memberType: "ppoe",
+        });
+      } catch (error) {
+        console.error("[PPPOE POLLING ERROR]", error);
+      }
+    }
+
+    if (activeTypes.includes("static")) {
+      const limitStatic = pLimit(5); // maksimal 5 ping bersamaan
+      let onlineStatic = [];
+      const getQueues = await client.write("/queue/simple/print", [
+        "=stats=yes",
+        "?dynamic=false",
+      ]);
+      try {
+        const results = await Promise.all(
+          getMemberAll
+            .filter((val) => val.memberType == "static")
+            .map((member) =>
+              limitStatic(async () => {
+                try {
+                  if (!member.username) return null;
+                  let findAddress = getQueues.find((val) =>
+                    val.target.includes(member.username)
+                  );
+                  if (findAddress) {
+                    const { rx, tx } = parseQueueBytes(findAddress.bytes);
+                    if (rx + tx > 0) {
+                      return member.username;
+                    } else {
+                      return false;
+                    }
+                  }
+                } catch (error) {
+                  console.log(error);
+                  return null;
+                }
+              })
+            )
+        );
+
+        onlineStatic = results.filter(Boolean);
+
+        await updateDataMember({
+          listUsername: onlineStatic,
+          mikrotikId,
+          vendorId,
+          memberType: "static",
+        });
+
+        // Save bandwidth usage for static users (from queue data)
+        await saveBandwidthUsage({
+          members: getMemberAll.filter((m) => m.memberType === "static"),
+          mikrotikData: getQueues,
+          memberType: "static",
+        });
+
+        console.log(
+          `[STATIC] DONE → ONLINE ${onlineStatic.length}/${getMemberAll.length}`
+        );
+      } catch (error) {
+        console.log("[STATIC POLLING ERROR]", error);
+      }
+    }
+
+    return {
+      mikrotikId,
+      success: true,
+    };
+  } catch (e) {
+    Sentry.captureException(e);
+    console.error(`[POLL] Mikrotik ${mikrotikId} fatal`, e);
+    return { mikrotikId, success: false };
+  } finally {
+    if (client) {
+      try {
+        await client.close();
+      } catch {}
+    }
+  }
+};
 
 const updateDataMember = async (req) => {
-    const { listUsername, vendorId, memberType } = req
+  const { listUsername, vendorId, memberType } = req;
 
-    await Member.update({
-        isConnected: true
-    }, {
-        where: {
-            memberType,
-            vendorId,
-            username: {
-                [Op.in]: listUsername
-            },
-        }
-    })
-
-    await Member.update({
-        isConnected: false
-    }, {
-        where: {
-            memberType,
-            vendorId,
-            username: {
-                [Op.notIn]: listUsername
-            },
-        }
-    })
-}
-
-
-const parseQueueBytes = (bytes = '') => {
-    if (!bytes.includes('/')) return { rx: 0, tx: 0 }
-
-    const [rx, tx] = bytes.split('/').map(v => Number(v) || 0)
-    return { rx, tx }
-}
-
-const upsertMemberSession = async ({
-    member,
-    memberType,
-    sessionKey,
-    sessionId,
-    ipAddress,
-    macAddress,
-    uptime,
-    rxBytes = 0,
-    txBytes = 0,
-}) => {
-    try {
-        if (!member || !sessionId) return
-        await MemberSession.upsert({
-            memberId: member.id,
-            memberType,
-            sessionKey,
-            sessionId,              // 🔑 KUNCI
-            username: member.username,
-            ipAddress,
-            uptime,
-            macAddress,
-            rxBytes,
-            txBytes,
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error)
+  await Member.update(
+    {
+      isConnected: true,
+    },
+    {
+      where: {
+        memberType,
+        vendorId,
+        username: {
+          [Op.in]: listUsername,
+        },
+      },
     }
-}
+  );
 
+  await Member.update(
+    {
+      isConnected: false,
+    },
+    {
+      where: {
+        memberType,
+        vendorId,
+        username: {
+          [Op.notIn]: listUsername,
+        },
+      },
+    }
+  );
+};
 
-export const cleanupHotspotSessions = async ({
-    memberId,
-    activeMacs = []
-}) => {
-    console.log('ini masuk hapus')
-    await MemberSession.destroy({
-        where: {
-            memberId,
-            memberType: 'hotspot',
-            macAddress: {
-                [Op.notIn]: activeMacs
-            }
+const parseQueueBytes = (bytes = "") => {
+  if (!bytes.includes("/")) return { rx: 0, tx: 0 };
+
+  const [rx, tx] = bytes.split("/").map((v) => Number(v) || 0);
+  return { rx, tx };
+};
+
+/**
+ * Parse MikroTik uptime format (e.g., "1w2d3h4m5s", "2d5h", "3h15m") to seconds
+ */
+const parseUptime = (uptime = "") => {
+  if (!uptime || typeof uptime !== "string") return 0;
+
+  let totalSeconds = 0;
+  const patterns = [
+    { regex: /(\d+)w/gi, multiplier: 7 * 24 * 60 * 60 }, // weeks
+    { regex: /(\d+)d/gi, multiplier: 24 * 60 * 60 }, // days
+    { regex: /(\d+)h/gi, multiplier: 60 * 60 }, // hours
+    { regex: /(\d+)m(?!s)/gi, multiplier: 60 }, // minutes (not ms)
+    { regex: /(\d+)s/gi, multiplier: 1 }, // seconds
+  ];
+
+  for (const { regex, multiplier } of patterns) {
+    const match = uptime.match(regex);
+    if (match) {
+      for (const m of match) {
+        const value = parseInt(m) || 0;
+        totalSeconds += value * multiplier;
+      }
+    }
+  }
+
+  return totalSeconds;
+};
+
+/**
+ * Parse bytes from MikroTik format (can be number or string)
+ */
+const parseBytes = (value) => {
+  if (typeof value === "number") return value;
+  if (typeof value === "string") return parseInt(value) || 0;
+  return 0;
+};
+
+/**
+ * Parse rate from MikroTik format (e.g., "1024/2048" -> { rateRx: 1024, rateTx: 2048 })
+ */
+const parseRate = (rate = "") => {
+  if (!rate || !rate.includes("/")) return { rateRx: 0, rateTx: 0 };
+  const [rateRx, rateTx] = rate.split("/").map((v) => Number(v) || 0);
+  return { rateRx, rateTx };
+};
+
+/**
+ * Save bandwidth usage data to MemberBandwidthUsage model
+ * @param {Object} params
+ * @param {Array} params.members - List of members from database
+ * @param {Array} params.mikrotikData - Data from MikroTik API
+ * @param {string} params.memberType - 'hotspot', 'ppoe', or 'static'
+ */
+const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
+  try {
+    if (!members || !mikrotikData || members.length === 0) return;
+
+    const usageRecords = [];
+
+    for (const member of members) {
+      let usageData = null;
+
+      if (memberType === "hotspot") {
+        // For hotspot: match by 'name' field in hotspot user data
+        // Fields available: bytes-in, bytes-out, uptime
+        const userData = mikrotikData.find((u) => u.name === member.username);
+        if (userData) {
+          usageData = {
+            memberId: member.id,
+            memberType: "hotspot",
+            uptimeSec: parseUptime(userData.uptime),
+            rxBytes: parseBytes(userData["bytes-in"]),
+            txBytes: parseBytes(userData["bytes-out"]),
+            totalBytes:
+              parseBytes(userData["bytes-in"]) +
+              parseBytes(userData["bytes-out"]),
+            rateRx: null,
+            rateTx: null,
+          };
         }
-    })
-}
+      } else if (memberType === "ppoe") {
+        // For PPPoE: data comes from /ppp/secret/print
+        // Fields available: name, last-logged-out, bytes-in, bytes-out
+        const secretData = mikrotikData.find((u) => u.name === member.username);
+        if (secretData) {
+          usageData = {
+            memberId: member.id,
+            memberType: "ppoe",
+            uptimeSec: null, // Uptime not available in secret, only in active
+            rxBytes: parseBytes(secretData["bytes-in"]),
+            txBytes: parseBytes(secretData["bytes-out"]),
+            totalBytes:
+              parseBytes(secretData["bytes-in"]) +
+              parseBytes(secretData["bytes-out"]),
+            rateRx: null,
+            rateTx: null,
+          };
+        }
+      } else if (memberType === "static") {
+        // For static: data comes from /queue/simple/print
+        // Fields available: target (contains IP/username), bytes (format: "rx/tx"), rate (format: "rx/tx")
+        // Note: No uptime available for static users
+        const queueData = mikrotikData.find(
+          (q) => q.target && q.target.includes(member.username)
+        );
+        if (queueData) {
+          const { rx, tx } = parseQueueBytes(queueData.bytes || "");
+          const { rateRx, rateTx } = parseRate(queueData.rate || "");
+          usageData = {
+            memberId: member.id,
+            memberType: "static",
+            uptimeSec: null, // Static users don't have uptime
+            rxBytes: rx,
+            txBytes: tx,
+            totalBytes: rx + tx,
+            rateRx,
+            rateTx,
+          };
+        }
+      }
+
+      if (usageData) {
+        usageRecords.push(usageData);
+      }
+    }
+
+    // Use upsert pattern to ensure only 1 record per member
+    if (usageRecords.length > 0) {
+      let createdCount = 0;
+      let updatedCount = 0;
+
+      await Promise.all(
+        usageRecords.map(async (usageData) => {
+          const [existing, created] = await MemberBandwidthUsage.findOrCreate({
+            where: { memberId: usageData.memberId },
+            defaults: usageData,
+          });
+
+          if (!created) {
+            // Update existing record with accumulated data
+            await MemberBandwidthUsage.update(
+              {
+                memberType: usageData.memberType,
+                uptimeSec:
+                  usageData.uptimeSec !== null
+                    ? Number(existing.uptimeSec || 0) + usageData.uptimeSec
+                    : existing.uptimeSec,
+                rxBytes:
+                  BigInt(existing.rxBytes || 0) + BigInt(usageData.rxBytes),
+                txBytes:
+                  BigInt(existing.txBytes || 0) + BigInt(usageData.txBytes),
+                totalBytes:
+                  BigInt(existing.totalBytes || 0) +
+                  BigInt(usageData.totalBytes),
+                rateRx: usageData.rateRx,
+                rateTx: usageData.rateTx,
+              },
+              {
+                where: { memberId: usageData.memberId },
+              }
+            );
+            updatedCount++;
+          } else {
+            createdCount++;
+          }
+        })
+      );
+
+      console.log(
+        `[BANDWIDTH] ${memberType}: ${createdCount} created, ${updatedCount} updated`
+      );
+    }
+  } catch (error) {
+    console.error(
+      `[BANDWIDTH ERROR] Failed to save ${memberType} usage:`,
+      error
+    );
+  }
+};

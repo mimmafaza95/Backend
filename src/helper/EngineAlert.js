@@ -21,163 +21,115 @@ dotenv.config()
  * MAIN ENGINE
  */
 export const runMemberAlertEngine = async (logs, vendorId) => {
-    const getVendor = await Vendor.findOne({
-        where: { id: vendorId },
-    });
+    try {
+        const vendor = await Vendor.findByPk(vendorId);
+        if (!vendor) return;
 
-    if (!getVendor) return;
-
-    const alertConfigs = await MemberAlertConfig.findAll({
-        where: {
-            isActive: true,
-            companyInformationId: getVendor.companyInformationId
-        },
-        include: [
-            {
-                model: MemberAlertMember,
-                required: false,
-                as: "members"
-            }
-        ]
-    });
-
-    if (!alertConfigs.length) return;
-
-    for (const log of logs) {
-        for (const config of alertConfigs) {
-            try {
-                // ================================
-                // 1. SCOPE FILTER
-                // ================================
-                if (config.scope === 'member') {
-                    const memberIds = config.members.map(m => m.memberId);
-                    if (!memberIds.includes(log.memberId)) continue;
+        const alertConfigs = await MemberAlertConfig.findAll({
+            where: {
+                isActive: true,
+                companyInformationId: vendor.companyInformationId
+            },
+            include: [
+                {
+                    model: MemberAlertMember,
+                    as: "members",
+                    required: false
                 }
+            ]
+        });
 
-                // ================================
-                // 2. MEMBER TYPE FILTER
-                // ================================
-                if (config.memberType !== 'all' && config.memberType !== log.memberType) {
-                    continue;
-                }
+        if (!alertConfigs.length) return;
 
-                // ================================
-                // 3. METRIC RESOLUTION
-                // ================================
-                const metricValue = resolveMetricValue(config.metric, log);
-                if (metricValue === null || metricValue === undefined) continue;
+        for (const log of logs) {
+            for (const config of alertConfigs) {
+                try {
+                    // --- SCOPE FILTER ---
+                    if (config.scope === 'member') {
+                        const memberIds = config.members.map(m => m.memberId);
+                        if (!memberIds.includes(log.memberId)) continue;
+                    }
 
-                // ================================
-                // 4. OPERATOR CHECK
-                // ================================
-                const isMatch = compareValue(
-                    metricValue,
-                    config.operator,
-                    config.thresholdValue,
-                    config.thresholdType
-                );
+                    // --- MEMBER TYPE FILTER ---
+                    if (config.memberType !== 'all' && config.memberType !== log.memberType) continue;
 
-                // ================================
-                // 5. GET EXISTING ACTIVE ALERT
-                // ================================
-                const existingAlert = await MemberAlertLog.findOne({
-                    where: {
-                        memberId: log.memberId,
-                        memberAlertConfigId: config.id,
-                        status: {
-                            [Op.in]: ['triggered', 'sent']
+                    // --- METRIC VALUE ---
+                    const metricValue = resolveMetricValue(config.metric, log);
+                    if (metricValue === null) continue;
+
+                    // --- EXISTING ALERT ---
+                    const existingAlert = await MemberAlertLog.findOne({
+                        where: {
+                            memberId: log.memberId,
+                            memberAlertConfigId: config.id,
+                            status: { [Op.in]: ['triggered', 'sent'] }
                         }
-                    }
-                });
+                    });
 
-                // ================================
-                // 6. IF MATCH → TRIGGER
-                // ================================
-                if (isMatch) {
+                    // --- CHECK IF ALERT SHOULD TRIGGER ---
+                    const isMatch = compareValue(metricValue, config.operator, config.thresholdValue, config.thresholdType, log);
 
-                    // duration check
-                    if (config.thresholdType === 'duration' && config.durationSec) {
-                        const durationOk = await checkDuration(log.memberId, config, log);
-                        if (!durationOk) continue;
-                    }
+                    if (isMatch) {
 
-                    // cooldown check
-                    const inCooldown = await checkCooldown(log.memberId, config.id, config.cooldownSec);
-                    if (inCooldown) continue;
+                        // duration check
+                        if (config.thresholdType === 'duration' && config.durationSec) {
+                            const durationOk = await checkDuration(log.memberId, config, log);
+                            if (!durationOk) continue;
+                        }
 
-                    // only trigger if no active alert
-                    if (!existingAlert) {
-                        await triggerAlert(log, config, metricValue);
-                    }
+                        // cooldown check
+                        const inCooldown = await checkCooldown(log.memberId, config.id, config.cooldownSec);
+                        if (inCooldown) continue;
 
-                } else {
-                    // ================================
-                    // 7. IF NOT MATCH → RESOLVE
-                    // ================================
-                    if (existingAlert) {
+                        // trigger only if no active alert
+                        if (!existingAlert) {
+                            await triggerAlert(log, config, metricValue);
+                        }
+
+                    } else if (existingAlert) {
+                        // --- RESOLVE ALERT ---
                         await existingAlert.update({
                             status: 'resolved',
                             resolvedAt: new Date()
                         });
-
                         console.log(`✅ RESOLVED: ${config.name} | ${log.username}`);
                     }
-                }
 
-            } catch (error) {
-                console.error('Alert Engine Error:', error);
+                } catch (err) {
+                    console.error('Alert Engine Error:', err);
+                }
             }
         }
+
+    } catch (err) {
+        console.error('runMemberAlertEngine error:', err);
     }
 };
 
 
+// --- RESOLVE METRIC ---
 const resolveMetricValue = (metric, log) => {
     switch (metric) {
-
-        // =========================
-        // TRAFFIC
-        // =========================
-        case 'rx':
-            return Number(log.rxBytes || 0);
-
-        case 'tx':
-            return Number(log.txBytes || 0);
-
-        case 'total':
-            return Number(log.totalBytes || 0);
-
-        // =========================
-        // SESSION
-        // =========================
-        case 'session':
-            return Number(log.sessionCount || 0);
-
-        case 'uptime':
-            return Number(log.uptimeSec || 0);
-
-        case 'downtime':
-            // offline = uptimeSec dianggap downtime, online = 0
-            return log.isOnline ? 0 : Number(log.uptimeSec || 0);
-
-        case 'status':
-            // online = 1, offline = 0
-            return log.isOnline ? 1 : 0;
-
-        default:
-            return null;
+        case 'rx': return Number(log.lastRxBytes || 0); // delta bisa dihitung sebelumnya
+        case 'tx': return Number(log.lastTxBytes || 0);
+        case 'total': return Number(log.lastTotalBytes || 0);
+        case 'session': return Number(log.sessionCount || 0);
+        case 'uptime': return Number(log.uptimeSec || 0);
+        case 'downtime': return log.isOnline ? 0 : Number(log.uptimeSec || 0);
+        case 'status': return log.isOnline ? 1 : 0;
+        default: return null;
     }
 };
 
 
-
-
-const compareValue = (value, operator, threshold, thresholdType = 'absolute', baseValue = null) => {
+// --- COMPARE VALUE (support percentage / absolute) ---
+const compareValue = (value, operator, threshold, thresholdType = 'absolute', log = null) => {
 
     let compareTarget = threshold;
 
     if (thresholdType === 'percentage') {
-        if (!baseValue || baseValue === 0) return false;
+        if (!log) return false;
+        const baseValue = log.totalBytes || 1; // gunakan totalBytes sebagai base
         compareTarget = (baseValue * threshold) / 100;
     }
 
@@ -190,6 +142,7 @@ const compareValue = (value, operator, threshold, thresholdType = 'absolute', ba
         default: return false;
     }
 };
+
 
 
 
@@ -300,8 +253,8 @@ const triggerAlert = async (log, config, value) => {
     const listEmail = getListUser.map(item => item.email).filter(Boolean)
     const listWa = getListUser.map(item => item.user_permission.whatsappNo).filter(Boolean)
     console.log(listWa, listEmail, 'ini data list nya')
-    let dataMessage = buildMonitoringMessage({ company: getCompany, log, member: getMember })
-    let dataMesageMail = buildMonitoringEmailHtml({ company: getCompany, log, member: getMember })
+    let dataMessage = buildMonitoringMessage({ company: getCompany, log, member: getMember , config, metricValue: value })
+    let dataMesageMail = buildMonitoringEmailHtml({ company: getCompany, log, member: getMember , config, metricValue: value})
 
     console.log(dataMessage, 'ini dataMessage')
     console.log(dataMesageMail, 'ini dataMesageMail')
@@ -327,86 +280,194 @@ const triggerAlert = async (log, config, value) => {
     console.log(`🚨 ALERT: ${config.name} | ${log.username} | ${config.metric} = ${value}`);
 };
 
+const formatThresholdValue = (thresholdType, thresholdValue, metric) => {
+    if (thresholdType === 'duration') {
+        return formatDuration(thresholdValue);
+    }
+    if (thresholdType === 'boolean') {
+        return thresholdValue ? 'true' : 'false';
+    }
+    if (['rx', 'tx', 'total'].includes(metric)) {
+        return formatBytes(thresholdValue);
+    }
+    return thresholdValue;
+};
 
-const buildMonitoringMessage = ({ company, log, member }) => {
+const getOperatorLabel = (operator) => {
+    const labels = {
+        'gt': '>',
+        'gte': '>=',
+        'lt': '<',
+        'lte': '<=',
+        'eq': '=',
+        'neq': '!='
+    };
+    return labels[operator] || operator;
+};
 
-    const onlineStatus = log.isOnline ? '🟢 ONLINE' : '🔴 OFFLINE';
+const getMetricLabel = (metric) => {
+    const labels = {
+        'isOnline': 'Status Online',
+        'uptimeSec': 'Uptime',
+        'rx': 'RX Usage',
+        'tx': 'TX Usage',
+        'total': 'Total Usage',
+        'downloadSpeed': 'Download Speed',
+        'uploadSpeed': 'Upload Speed'
+    };
+    return labels[metric] || metric;
+};
+
+const formatMetricValue = (metric, value) => {
+    if (metric === 'isOnline') {
+        return value ? '🟢 ONLINE' : '🔴 OFFLINE';
+    }
+    if (['uptimeSec', 'sessionDuration'].includes(metric)) {
+        return formatDuration(value);
+    }
+    if (['rx', 'tx', 'total'].includes(metric)) {
+        return formatBytes(value);
+    }
+    if (['downloadSpeed', 'uploadSpeed'].includes(metric)) {
+        return formatBytes(value) + '/s';
+    }
+    return value;
+};
+
+const buildMonitoringMessage = ({ company, log, member, config, metricValue }) => {
+    const onlineStatus = log.isOnline 
+        ? `🟢 ONLINE (uptime ${formatDuration(log.uptimeSec)})`
+        : `🔴 OFFLINE (offline ${formatDuration(log.uptimeSec)})`;
+    const alertIcon = '🚨';
+
+    const metricLabel = getMetricLabel(config.metric);
+    const formattedValue = formatMetricValue(config.metric, metricValue);
+    const operatorSymbol = getOperatorLabel(config.operator);
+    const formattedThreshold = formatThresholdValue(config.thresholdType, config.thresholdValue, config.metric);
 
     return `
-🚨 *MONITORING ALERT* 🚨
+${alertIcon} *ALERT: ${config.name}* ${alertIcon}
 
-Perusahaan     : ${company.name}
-Router         : ${log.routerIdentity || '-'}
+📊 *Kondisi Alert*
+Metric: ${metricLabel} ${operatorSymbol} ${formattedThreshold}
+Nilai Saat Ini: ${formattedValue}
 
-Nama Pelanggan : ${member?.user.name || '-'}
-Status         : ${onlineStatus}
-Service        : ${log.memberType}
-Username       : ${log.username || '-'}
-IP Address     : ${log.ipAddress || '-'}
-MAC Address    : ${log.macAddress || '-'}
+🏢 *Info Perusahaan*
+Perusahaan: ${company.name}
+${log.routerIdentity ? `Router: ${log.routerIdentity}` : ''}
 
-Uptime         : ${formatDuration(log.uptimeSec)}
+👤 *Info Pelanggan*
+Nama: ${member?.user?.name || '-'}
+Email: ${member?.user?.email || '-'}
+Username: ${log.username || '-'}
+Service: ${log.memberType}
+Status: ${onlineStatus}
 
-RX Usage       : ${formatBytes(log.rxBytes)}
-TX Usage       : ${formatBytes(log.txBytes)}
-Total Usage    : ${formatBytes(log.totalBytes)}
+🔧 *Info Teknis*
+${log.ipAddress ? `IP: ${log.ipAddress}` : ''}
+${log.macAddress ? `MAC: ${log.macAddress}` : ''}
 
-Source         : ${log.source}
-Waktu          : ${new Intl.DateTimeFormat('id-ID', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: 'numeric',
-        second: 'numeric'
+📈 *Data Usage (Delta Interval)*
+RX: ${formatBytes(log.lastRxBytes)}
+TX: ${formatBytes(log.lastTxBytes)}
+Total: ${formatBytes(log.lastTotalBytes)}
+
+🕐 *Waktu Alert*
+${new Intl.DateTimeFormat('id-ID', {
+        year: 'numeric', month: 'long', day: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        timeZone: 'Asia/Jakarta'
     }).format(new Date())}
 
-Mohon segera dilakukan pengecekan.
+⚠️ Mohon segera dilakukan pengecekan pada member terkait.
 `;
 };
 
-const buildMonitoringEmailHtml = ({ company, log, member }) => {
 
+
+const buildMonitoringEmailHtml = ({ company, log, member, config, metricValue }) => {
     const onlineStatus = log.isOnline ? 'ONLINE' : 'OFFLINE';
     const statusColor = log.isOnline ? '#28a745' : '#dc3545';
+    const metricLabel = getMetricLabel(config.metric);
+    const formattedValue = formatMetricValue(config.metric, metricValue);
+    const operatorSymbol = getOperatorLabel(config.operator);
+    const formattedThreshold = formatThresholdValue(config.thresholdType, config.thresholdValue, config.metric);
 
     return `
-<div style="font-family: Arial, sans-serif; line-height:1.6; color:#333;">
-    <h2 style="color:${statusColor};">🚨 Monitoring Alert - ${onlineStatus}</h2>
+<style>
+    body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+    .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+    .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; border-radius: 8px 8px 0 0; }
+    .section { margin: 20px 0; }
+    .section-title { font-weight: bold; color: #667eea; margin-bottom: 10px; font-size: 16px; }
+    table { width: 100%; border-collapse: collapse; }
+    td { padding: 8px 5px; }
+    td:first-child { font-weight: 600; width: 40%; }
+    .status { font-weight: bold; color: ${statusColor}; }
+</style>
 
-    <table cellpadding="6" cellspacing="0" width="100%" style="border-collapse:collapse;">
-        <tr><td><strong>Perusahaan</strong></td><td>: ${company.name}</td></tr>
-        <tr><td><strong>Router</strong></td><td>: ${log.routerIdentity || '-'}</td></tr>
-        <tr><td><strong>Service</strong></td><td>: ${log.memberType}</td></tr>
-        <tr><td><strong>Nama Pelanggan</strong></td><td>: ${member?.user.name || '-'}</td></tr>
-        <tr><td><strong>Username</strong></td><td>: ${log.username || '-'}</td></tr>
-        <tr><td><strong>IP Address</strong></td><td>: ${log.ipAddress || '-'}</td></tr>
-        <tr><td><strong>MAC Address</strong></td><td>: ${log.macAddress || '-'}</td></tr>
-        <tr><td><strong>Status</strong></td><td>: <span style="color:${statusColor};">${onlineStatus}</span></td></tr>
-        <tr><td><strong>Uptime</strong></td><td>: ${formatDuration(log.uptimeSec)}</td></tr>
-        <tr><td><strong>RX Usage</strong></td><td>: ${formatBytes(log.rxBytes)}</td></tr>
-        <tr><td><strong>TX Usage</strong></td><td>: ${formatBytes(log.txBytes)}</td></tr>
-        <tr><td><strong>Total Usage</strong></td><td>: ${formatBytes(log.totalBytes)}</td></tr>
-        <tr><td><strong>Waktu</strong></td><td>: ${new Intl.DateTimeFormat('id-ID', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: 'numeric',
-        second: 'numeric'
+<div class="container">
+    <div class="header">
+        <h2>🚨 ALERT: ${config.name}</h2>
+        <p style="margin:0;">Metric: ${metricLabel} ${operatorSymbol} ${formattedThreshold}</p>
+    </div>
+
+    <div class="section">
+        <div class="section-title">🏢 Info Perusahaan</div>
+        <table>
+            <tr><td>Perusahaan</td><td>${company.name}</td></tr>
+            ${log.routerIdentity ? `<tr><td>Router</td><td>${log.routerIdentity}</td></tr>` : ''}
+        </table>
+    </div>
+
+    <div class="section">
+        <div class="section-title">👤 Info Pelanggan</div>
+        <table>
+            <tr><td>Nama</td><td>${member?.user?.name || '-'}</td></tr>
+            <tr><td>Email</td><td>${member?.user?.email || '-'}</td></tr>
+            <tr><td>Username</td><td>${log.username || '-'}</td></tr>
+            <tr><td>Service</td><td>${log.memberType}</td></tr>
+            <tr><td>Status</td><td class="status">${onlineStatus}</td></tr>
+        </table>
+    </div>
+
+    <div class="section">
+        <div class="section-title">🔧 Info Teknis</div>
+        <table>
+            ${log.ipAddress ? `<tr><td>IP Address</td><td>${log.ipAddress}</td></tr>` : ''}
+            ${log.macAddress ? `<tr><td>MAC Address</td><td>${log.macAddress}</td></tr>` : ''}
+            <tr><td>Uptime</td><td>${formatDuration(log.uptimeSec)}</td></tr>
+        </table>
+    </div>
+
+    <div class="section">
+        <div class="section-title">📈 Data Usage (Delta Interval)</div>
+        <table>
+            <tr><td>RX</td><td>${formatBytes(log.lastRxBytes)}</td></tr>
+            <tr><td>TX</td><td>${formatBytes(log.lastTxBytes)}</td></tr>
+            <tr><td>Total</td><td>${formatBytes(log.lastTotalBytes)}</td></tr>
+        </table>
+    </div>
+
+    <div class="section">
+        <div class="section-title">🕐 Waktu Alert</div>
+        <table>
+            <tr><td>Timestamp</td><td>${new Intl.DateTimeFormat('id-ID', {
+        year: 'numeric', month: 'long', day: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        timeZone: 'Asia/Jakarta'
     }).format(new Date())}</td></tr>
-    </table>
+        </table>
+    </div>
 
-    <p style="margin-top:15px;">
-        Mohon segera dilakukan pengecekan pada member terkait.
-    </p>
-
-    <p style="font-size:12px;color:#888;">
+    <div style="margin-top:20px; font-size:12px; color:#555;">
+        ⚠️ Mohon segera dilakukan pengecekan. <br>
         Email ini dikirim otomatis oleh sistem monitoring.
-    </p>
+    </div>
 </div>
 `;
 };
+
 
 
 const sendEmailUser = async (config, vendorSmtpId, listEmail = [], dataMessageMail, company) => {
@@ -522,11 +583,6 @@ const formatBytes = (bytes, decimals = 2) => {
     const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
-};
-
-const formatBps = (bps) => {
-    if (!bps || bps === 0) return '0 bps';
-    return formatBytes(bps) + '/s';
 };
 
 const formatDuration = (seconds) => {

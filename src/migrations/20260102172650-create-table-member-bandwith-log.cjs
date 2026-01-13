@@ -87,6 +87,24 @@ module.exports = {
         defaultValue: 0
       },
 
+      lastRxBytes: {
+        type: Sequelize.BIGINT,
+        allowNull: true,
+        defaultValue: 0
+      },
+
+      lastTxBytes: {
+        type: Sequelize.BIGINT,
+        allowNull: true,
+        defaultValue: 0
+      },
+
+      lastTotalBytes: {
+        type: Sequelize.BIGINT,
+        allowNull: true,
+        defaultValue: 0
+      },
+
       totalBytes: {
         type: Sequelize.BIGINT,
         allowNull: false,

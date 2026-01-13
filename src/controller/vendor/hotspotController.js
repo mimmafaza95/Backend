@@ -7,6 +7,8 @@ import Vendor from '../../models/Vendor.js';
 import MappingProfile from '../../models/MappingProfile.js';
 import VendorPackage from '../../models/VendorPackage.js';
 import CompanyInformation from '../../models/CompanyInformation.js';
+import AccountList from '../../models/AccountList.js';
+import { Op } from 'sequelize';
 
 
 export const getListUSer = async (req, res) => {
@@ -499,7 +501,7 @@ export const getUserOnline = async (req, res) => {
 export const getHotspotActiveList = async (req, res) => {
     try {
         const { id } = req.params
-
+        const userId = req.userId
         const getMikrotikConfig = await VendorMikrotik.findOne({
             where: {
                 id: Number(id),
@@ -534,19 +536,37 @@ export const getHotspotActiveList = async (req, res) => {
 
             await clientMikrotik.connect()
             const getHotspot = await clientMikrotik.write('/ip/hotspot/active/print')
+            const getAccountList = await AccountList.findAll({
+                where: {
+                    vendorId: getMikrotikConfig.vendor.id,
+                    username : {
+                        [Op.in] : getHotspot.map(item => item.user)
+                    }
+                }
+            })
+            
             await clientMikrotik.close();
 
             return res.json({
                 success: true,
                 data: getHotspot.map(item => {
                     return { ...item, ...{ vendorId: getMikrotikConfig.vendor.id, vendorMikrotikId: getMikrotikConfig.id } }
-                })
+                }),
+                accountList : getAccountList.map(item => {
+                    return {
+                        ...item,
+                        type : 'radius',
+                        vendorId: getMikrotikConfig.vendor.id,
+                        vendorMikrotikId: getMikrotikConfig.id
+                    }
+                }),
             })
         } else {
             return res.json({
                 success: false,
                 message: 'Anda belum memiliki paket hotspot',
-                data: []
+                data: [],
+                accountList : []
             })
         }
     } catch (error) {

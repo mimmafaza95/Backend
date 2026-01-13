@@ -28,6 +28,7 @@ import Vendor from "../models/Vendor.js";
 import { encryptSession } from "../helper/HelperAll.js";
 import VendorMikrotik from "../models/VendorMikrotik.js";
 import { receiveDataQueues } from "../services/polling/receiveQueues.js";
+import * as SnmpMonitor from "../controller/vendor/snmpMonitoring.js";
 
 const router = express.Router();
 
@@ -93,7 +94,7 @@ router.post('/subs', async (req, res) => {
      }
 })
 
-router.post('/monitoring_receive' , receiveDataQueues)
+router.post('/monitoring_receive', receiveDataQueues)
 
 router.get('/update_encrypt_session', async (req, res) => {
      try {
@@ -111,7 +112,7 @@ router.get('/update_encrypt_session', async (req, res) => {
                     let dataSession = encryptSession(JSON.stringify({
                          userId: item.vendor_mikrotik.userId,
                          vendorId: item.id,
-                         mikrotikId : item.vendor_mikrotik.id,
+                         mikrotikId: item.vendor_mikrotik.id,
                          companyInformationId: item.companyInformationId
                     }))
                     await Vendor.update({
@@ -203,5 +204,14 @@ router.get('/update_total_amount', async (req, res) => {
      }
 })
 
+router.get('/start/polling', SnmpMonitor.startMonitor);
+router.get('/monitor_device',SnmpMonitor.getDevice)
+router.get('/get_device', async (req, res) => {
+     const data = await Mikrotik.findAll()
+     return res.json({
+          success: true,
+          data
+     })
+})
 
 export default router;

@@ -9,13 +9,14 @@ import compression from "compression";
 import { createServer } from "http";
 import * as Sentry from "@sentry/node"
 import rateLimit from "express-rate-limit";
-import { startRadiusServer } from "./helper/ServerRadius.js";
+import { startRadiusServer , startAccountingRadius } from "./helper/ServerRadius.js";
 import OnlineUsers from "./helper/UserOnline.js";
 import SocketManager from "./helper/Socket-io.js"
 import { startPollingMikrotik } from "./services/polling/mikrotikUser.js";
 import { initActiveQueuesFromRedis } from "./worker/initBullQueue.js";
 import { setQueues , serverAdapter} from "./helper/job/bullBoard.js";
 import { setBullBoardSetter } from "./helper/job/registerQueue.js";
+import { startDailyBandwidthScheduler, startMonthlyBandwidthScheduler } from "./services/polling/resetBandwidthLog.js";
 
 import basicAuthMiddleware from "./middleware/Queue.js";
 
@@ -39,6 +40,8 @@ SocketManager.init(server);
 
 setBullBoardSetter(setQueues);
 startPollingMikrotik()
+startDailyBandwidthScheduler();
+startMonthlyBandwidthScheduler();
 app.use('/admin/queues', basicAuthMiddleware, serverAdapter.getRouter());
 initActiveQueuesFromRedis()
 
@@ -60,7 +63,7 @@ try {
 }
 
 startRadiusServer();
-// startAccounting();
+startAccountingRadius();
 
 app.use(compression());
 

@@ -74,6 +74,24 @@ const MemberBandwidthLog = db.define('member_bandwidth_log', {
         defaultValue: 0
     },
 
+    lastRxBytes: {
+        type: DataTypes.BIGINT,
+        allowNull: true,
+        defaultValue: 0
+    },
+
+    lastTxBytes: {
+        type: DataTypes.BIGINT,
+        allowNull: true,
+        defaultValue: 0
+    },
+
+    lastTotalBytes: {
+        type: DataTypes.BIGINT,
+        allowNull: true,
+        defaultValue: 0
+    },
+
     rateRx: {
         type: DataTypes.BIGINT,
         allowNull: true,
