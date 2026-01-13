@@ -38,6 +38,7 @@ export const getMonitoringDashboard = async (req, res) => {
     memberIncludeForLog = [
       {
         model: Member,
+        attributes: [], // IMPORTANT: Don't select Member columns to avoid GROUP BY conflict
         where: {
           vendorId: {
             [Op.in]: vendor.map((item) => item.id),
@@ -111,11 +112,13 @@ export const getMonitoringDashboard = async (req, res) => {
       include: [
         {
           model: MemberAlertConfig,
+          attributes: [],
           where: { severity: "critical" },
           required: true,
         },
         {
           model: Member,
+          attributes: [],
           where: memberWhere,
           required: true,
         },
