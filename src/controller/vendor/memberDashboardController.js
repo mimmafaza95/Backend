@@ -273,10 +273,16 @@ const buildTrafficAggregate = async (
       upload: d.upload,
     }));
   } else {
-    // Generate all 24 hours with 0 values first
+    // Generate last 24 hours in chronological order based on current time
+    const now = DateTime.now();
+    const currentHour = now.hour;
     const hours = [];
-    for (let i = 0; i < 24; i++) {
-      const hourLabel = i.toString().padStart(2, "0") + ":00";
+
+    // Start from (currentHour + 1) of yesterday, go through 24 hours
+    // Example: if now is 05:38, start from 06:00 yesterday to 05:00 today
+    for (let i = 1; i <= 24; i++) {
+      const dt = now.minus({ hours: 24 - i });
+      const hourLabel = dt.hour.toString().padStart(2, "0") + ":00";
       hours.push({
         label: hourLabel,
         download: 0,
