@@ -255,6 +255,7 @@ export const MemberLogin = async (req, res) => {
                 path: 'email'
             })
         }
+        
         if (!password) {
             validateError.push({
                 message: 'Password wajib di isi',
@@ -284,14 +285,14 @@ export const MemberLogin = async (req, res) => {
 
             const getVendor = await Vendor.findOne({
                 where : {
-                    vendorCode : getMember.vendorId
+                    id : getMember.vendorId
                 },
                 include : {
                     model : CompanyInformation
                 }
             })
 
-            vendorCode = getVendor?.company_information?.vendorCode
+            vendorCode = getVendor.company_information?.vendorCode
 
             if (!getMember) {
                 return res.status(404).json({
@@ -378,7 +379,7 @@ export const MemberLogin = async (req, res) => {
                 userId: cekUser.id
             }
         })
-
+        console.log(vendorCode,'ini vendorCode')
         let response = {
             success: true,
             redirect: redirect,
