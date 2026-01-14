@@ -332,13 +332,7 @@ const parseRate = (rate = "") => {
   return { rateRx, rateTx };
 };
 
-/**
- * Save bandwidth usage data to MemberBandwidthUsage model
- * @param {Object} params
- * @param {Array} params.members - List of members from database
- * @param {Array} params.mikrotikData - Data from MikroTik API
- * @param {string} params.memberType - 'hotspot', 'ppoe', or 'static'
- */
+
 const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
   try {
     if (!members || !mikrotikData || members.length === 0) return;
@@ -412,47 +406,53 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
       }
     }
 
-    // Use upsert pattern to ensure only 1 record per member
+    // Use upsert to ensure only 1 record per member (atomic operation)
     if (usageRecords.length > 0) {
       let createdCount = 0;
       let updatedCount = 0;
 
-      await Promise.all(
-        usageRecords.map(async (usageData) => {
-          const [existing, created] = await MemberBandwidthUsage.findOrCreate({
+      // Process sequentially to avoid race conditions
+      for (const usageData of usageRecords) {
+        try {
+          // First check if record exists
+          const existing = await MemberBandwidthUsage.findOne({
             where: { memberId: usageData.memberId },
-            defaults: usageData,
           });
 
-          if (!created) {
-            // Update existing record with accumulated data
-            await MemberBandwidthUsage.update(
-              {
-                memberType: usageData.memberType,
-                uptimeSec:
-                  usageData.uptimeSec !== null
-                    ? Number(existing.uptimeSec || 0) + usageData.uptimeSec
-                    : existing.uptimeSec,
-                rxBytes:
-                  BigInt(existing.rxBytes || 0) + BigInt(usageData.rxBytes),
-                txBytes:
-                  BigInt(existing.txBytes || 0) + BigInt(usageData.txBytes),
-                totalBytes:
-                  BigInt(existing.totalBytes || 0) +
-                  BigInt(usageData.totalBytes),
-                rateRx: usageData.rateRx,
-                rateTx: usageData.rateTx,
-              },
-              {
-                where: { memberId: usageData.memberId },
-              }
-            );
+          if (existing) {
+            // Update existing record - replace with new values (not accumulate)
+            await existing.update({
+              memberType: usageData.memberType,
+              uptimeSec: usageData.uptimeSec,
+              rxBytes: usageData.rxBytes,
+              txBytes: usageData.txBytes,
+              totalBytes: usageData.totalBytes,
+              rateRx: usageData.rateRx,
+              rateTx: usageData.rateTx,
+            });
             updatedCount++;
           } else {
+            // Create new record using upsert for atomic operation
+            await MemberBandwidthUsage.upsert(usageData, {
+              conflictFields: ["memberId"],
+            });
             createdCount++;
           }
-        })
-      );
+        } catch (err) {
+          // If duplicate key error, just update instead
+          if (err.name === "SequelizeUniqueConstraintError") {
+            await MemberBandwidthUsage.update(usageData, {
+              where: { memberId: usageData.memberId },
+            });
+            updatedCount++;
+          } else {
+            console.error(
+              `[BANDWIDTH] Error for member ${usageData.memberId}:`,
+              err.message
+            );
+          }
+        }
+      }
 
       console.log(
         `[BANDWIDTH] ${memberType}: ${createdCount} created, ${updatedCount} updated`

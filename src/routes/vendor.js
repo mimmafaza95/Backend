@@ -281,6 +281,28 @@ router.post("/genieacs/save_config", AcsController.saveConfig);
 router.get("/genieacs/device_reboot/:id", AcsController.rebootDevices);
 router.get("/genieacs/member_avalable_list", AcsController.getMemberAvalilable);
 
+// Parameter Templates
+router.get(
+  "/genieacs/raw_parameters/:deviceId",
+  AcsController.getRawParameters
+);
+router.get(
+  "/genieacs/parameter_templates",
+  AcsController.getParameterTemplates
+);
+router.post(
+  "/genieacs/parameter_template",
+  AcsController.createParameterTemplate
+);
+router.put(
+  "/genieacs/parameter_template/:id",
+  AcsController.updateParameterTemplate
+);
+router.delete(
+  "/genieacs/parameter_template/:id",
+  AcsController.deleteParameterTemplate
+);
+
 // Report
 router.post("/report/profit_loss", Reports.getProfitLoss);
 router.post("/report/cash_flow", Reports.getCashFlow);

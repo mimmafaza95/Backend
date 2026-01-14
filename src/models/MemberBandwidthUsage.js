@@ -55,6 +55,6 @@ const MemberBandwidthUsage = db.define('member_bandwidth_usage', {
 })
 
 MemberBandwidthUsage.belongsTo(Member, { onDelete: 'CASCADE' });
-Member.hasMany(MemberBandwidthUsage, { onDelete: 'CASCADE' });
+Member.hasOne(MemberBandwidthUsage, { onDelete: 'CASCADE' });
 
 export default MemberBandwidthUsage;

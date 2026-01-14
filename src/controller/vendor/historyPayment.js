@@ -1,1271 +1,1582 @@
-import * as Sentry from "@sentry/node"
-import HistoryPayment from "../../models/HistoryPayment.js"
-import Member from "../../models/Member.js"
-import { Op } from "sequelize"
-import Users from "../../models/Users.js"
-import VendorMikrotik from "../../models/VendorMikrotik.js"
-import { DateTime } from "luxon"
-import { createJournalData, decryptData, generateInvoiceIDCustomer, sendNotification } from "../../helper/HelperAll.js"
-import { RouterOSAPI } from 'node-routeros';
-import RekeningVendor from "../../models/RekeningVendor.js"
-import WhatsappModule from "../../models/WhatsappModule.js"
-import LogActivity from "../../models/LogActivity.js"
-import Vendor from "../../models/Vendor.js"
-import JournalVoucher from "../../models/JournalVoucher.js"
-import ChartOfAccount from "../../models/ChartOfAccount.js"
-import JournalVoucherDetail from "../../models/JournalVoucherDetail.js"
-import Package from "../../models/Package.js"
-import VendorSubscription from "../../models/VendorSubscription.js"
-import WhatsappClient from "../../helper/WhatsapClient.js"
-import { isolateCustomer } from "../../helper/HelperAll.js"
-import CompanyInformation from "../../models/CompanyInformation.js"
-import VendorBilling from "../../models/VendorBilling.js"
-import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js"
-import TaxMasters from "../../models/TaxModule.js"
-import { sendNotifUser } from "../../helper/WebPush.js"
+import * as Sentry from "@sentry/node";
+import HistoryPayment from "../../models/HistoryPayment.js";
+import Member from "../../models/Member.js";
+import { Op } from "sequelize";
+import Users from "../../models/Users.js";
+import VendorMikrotik from "../../models/VendorMikrotik.js";
+import { DateTime } from "luxon";
+import {
+  createJournalData,
+  decryptData,
+  generateInvoiceIDCustomer,
+  sendNotification,
+} from "../../helper/HelperAll.js";
+import { RouterOSAPI } from "node-routeros";
+import RekeningVendor from "../../models/RekeningVendor.js";
+import WhatsappModule from "../../models/WhatsappModule.js";
+import LogActivity from "../../models/LogActivity.js";
+import Vendor from "../../models/Vendor.js";
+import JournalVoucher from "../../models/JournalVoucher.js";
+import ChartOfAccount from "../../models/ChartOfAccount.js";
+import JournalVoucherDetail from "../../models/JournalVoucherDetail.js";
+import Package from "../../models/Package.js";
+import VendorSubscription from "../../models/VendorSubscription.js";
+import WhatsappClient from "../../helper/WhatsapClient.js";
+import { isolateCustomer } from "../../helper/HelperAll.js";
+import CompanyInformation from "../../models/CompanyInformation.js";
+import VendorBilling from "../../models/VendorBilling.js";
+import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
+import TaxMasters from "../../models/TaxModule.js";
+import { sendNotifUser } from "../../helper/WebPush.js";
+import { createJobsWhatsappBroadcast } from "../../helper/job/jobWhatsappBot.js";
 
 export const getHistoryPayment = async (req, res) => {
-    const {
-        search = '',
-        page = null,
-        pageSize = 10,
-        sortKey = 'createdAt',
-        sortOrder = 'DESC',
-        filter = {
-            key: '',
-            value: ''
-        },
-        mikrotikId = '',
-        status = '',
-        date = null,
-        paymentType = null
-    } = req.query
-    try {
+  const {
+    search = "",
+    page = null,
+    pageSize = 10,
+    sortKey = "createdAt",
+    sortOrder = "DESC",
+    filter = {
+      key: "",
+      value: "",
+    },
+    mikrotikId = "",
+    status = "",
+    date = null,
+    paymentType = null,
+  } = req.query;
+  try {
+    let whereMikrotik = {
+      userId: req.userId,
+    };
 
-        let whereMikrotik = {
-            userId: req.userId
-        }
-
-        if (mikrotikId && mikrotikId != 'Semua') {
-            whereMikrotik['vendorMikrotikId'] = Number(mikrotikId)
-        }
-
-        const getVendor = await Vendor.findAll({
-            where: whereMikrotik,
-            attributes: ['id']
-        })
-
-        let whereCondition = {
-            vendorId: {
-                [Op.in]: getVendor.map(item => item.id)
-            }
-        }
-
-        const getVendorBilling = await VendorBilling.findOne({
-            where: {
-                userId: req.userId
-            },
-            attributes: ['billingDate', 'numberOfDaySuspend']
-        })
-
-        if (search) {
-            whereCondition = {
-                vendorId: {
-                    [Op.in]: getVendor.map(item => item.id)
-                },
-                [Op.or]: {
-                    invoiceId: {
-                        [Op.like]: `%${search}%`
-                    },
-                    title: {
-                        [Op.like]: `%${search}%`
-                    },
-                    paymentMethod: {
-                        [Op.like]: `%${search}%`
-                    },
-                    amount: {
-                        [Op.like]: `%${search}%`
-                    },
-                    payload: {
-                        [Op.like]: `%${search}%`
-                    },
-                    name: {
-                        [Op.like]: `%${search}%`
-                    },
-                }
-            }
-        }
-
-        if (status) {
-            whereCondition['status'] = status
-        }
-
-        if (filter['key'] && filter['value']) {
-            whereCondition[filter['key']] = filter['value']
-        }
-
-        if (date) {
-            let totalDate = req.query.date.length
-            let startDate = DateTime.fromISO(req.query.date[0], { zone: 'Asia/Jakarta' }).toFormat("yyyy-MM")
-            let endDate = DateTime.fromISO(req.query.date[totalDate - 1], { zone: 'Asia/Jakarta' }).toFormat("yyyy-MM")
-            whereCondition['monthYear'] = {
-                [Op.gte]: startDate,
-                [Op.lte]: endDate,
-            }
-        }
-
-        if (paymentType) {
-            whereCondition['paymentType'] = paymentType
-        }
-
-        let allWhere = {
-            where: whereCondition,
-            include: [{
-                model: Member,
-                required: false,
-                include: {
-                    model: Users,
-                    required: false,
-                    attributes: ['imageProfile', 'id', 'name', 'email']
-                }
-            }, {
-                model: HistoryPaymentDetail
-            }],
-            order: [[sortKey, sortOrder]],
-        }
-
-        if (page != null) {
-            allWhere['limit'] = Number(pageSize)
-            allWhere['offset'] = (Number(page) - 1) * Number(pageSize)
-        }
-        let getHistory = await HistoryPayment.findAndCountAll(allWhere)
-
-        for (let i = 0; i < getHistory.rows.length; i++) {
-            if (!getHistory.rows[i].dataValues.member?.billingDate) {
-                if (getHistory.rows[i].dataValues.member) {
-                    getHistory.rows[i].dataValues.member.dataValues.billingDate = getVendorBilling.billingDate;
-                }
-            }
-            const monthYear = getHistory.rows[i].dataValues['monthYear']; // e.g. "2025-11"
-            const day = String(getHistory.rows[i].dataValues['member']?.['billingDate'] || getVendorBilling.billingDate).padStart(2, '0');
-            const dateString = `${monthYear}-${day}`;
-
-            getHistory.rows[i].dataValues['numberOfDaySuspend'] = DateTime.fromISO(dateString)
-                .setLocale('id')
-                .plus({ days: getVendorBilling.numberOfDaySuspend })
-                .toFormat('dd MMMM');
-
-            getHistory.rows[i].dataValues['lasmMonthYearView'] = null
-            getHistory.rows[i].dataValues['monthYearView'] = DateTime.fromISO(getHistory.rows[i].dataValues['monthYear']).setLocale('id').toFormat('MMMM yyyy')
-            const dates = DateTime.now().setZone('Asia/Jakarta').toFormat('yyyy-MM')
-            getHistory.rows[i].dataValues['showConfirm'] = false
-            if (dates == getHistory.rows[i].monthYear && getHistory.rows[i].dataValues['status'] !== 'SUCCESS') {
-                getHistory.rows[i].dataValues['showConfirm'] = true
-            }
-            if (getHistory.rows[i].dataValues['referencePayment']) {
-                let idPay = getHistory.rows[i].dataValues['referencePayment'].split(',').map(item => Number(item))
-                let cekBefore = await HistoryPayment.findAll({
-                    where: {
-                        id: {
-                            [Op.in]: idPay
-                        }
-                    },
-                    attributes: ['invoiceId', 'id', 'paymentUrl', 'monthYear', 'status', 'memberId', 'referencePayment', 'amount'],
-                    order: [['createdAt', 'DESC']],
-                    raw: true,
-                    nest: true
-                })
-
-                if (cekBefore.length > 0) {
-                    getHistory.rows[i].dataValues['lasmMonthYearView'] = DateTime.fromISO(cekBefore[0]?.['monthYear']).setLocale('id').toFormat('MMMM yyyy')
-                }
-            }
-        }
-        return res.json({
-            success: true,
-            data: getHistory
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
+    if (mikrotikId && mikrotikId != "Semua") {
+      whereMikrotik["vendorMikrotikId"] = Number(mikrotikId);
     }
-}
 
+    const getVendor = await Vendor.findAll({
+      where: whereMikrotik,
+      attributes: ["id"],
+    });
+
+    let whereCondition = {
+      vendorId: {
+        [Op.in]: getVendor.map((item) => item.id),
+      },
+    };
+
+    const getVendorBilling = await VendorBilling.findOne({
+      where: {
+        userId: req.userId,
+      },
+      attributes: ["billingDate", "numberOfDaySuspend"],
+    });
+
+    if (search) {
+      whereCondition = {
+        vendorId: {
+          [Op.in]: getVendor.map((item) => item.id),
+        },
+        [Op.or]: {
+          invoiceId: {
+            [Op.like]: `%${search}%`,
+          },
+          title: {
+            [Op.like]: `%${search}%`,
+          },
+          paymentMethod: {
+            [Op.like]: `%${search}%`,
+          },
+          amount: {
+            [Op.like]: `%${search}%`,
+          },
+          payload: {
+            [Op.like]: `%${search}%`,
+          },
+          name: {
+            [Op.like]: `%${search}%`,
+          },
+        },
+      };
+    }
+
+    if (status) {
+      whereCondition["status"] = status;
+    }
+
+    if (filter["key"] && filter["value"]) {
+      whereCondition[filter["key"]] = filter["value"];
+    }
+
+    if (date) {
+      let totalDate = req.query.date.length;
+      let startDate = DateTime.fromISO(req.query.date[0], {
+        zone: "Asia/Jakarta",
+      }).toFormat("yyyy-MM");
+      let endDate = DateTime.fromISO(req.query.date[totalDate - 1], {
+        zone: "Asia/Jakarta",
+      }).toFormat("yyyy-MM");
+      whereCondition["monthYear"] = {
+        [Op.gte]: startDate,
+        [Op.lte]: endDate,
+      };
+    }
+
+    if (paymentType) {
+      whereCondition["paymentType"] = paymentType;
+    }
+
+    let allWhere = {
+      where: whereCondition,
+      include: [
+        {
+          model: Member,
+          required: false,
+          include: {
+            model: Users,
+            required: false,
+            attributes: ["imageProfile", "id", "name", "email"],
+          },
+        },
+        {
+          model: HistoryPaymentDetail,
+        },
+      ],
+      order: [[sortKey, sortOrder]],
+    };
+
+    if (page != null) {
+      allWhere["limit"] = Number(pageSize);
+      allWhere["offset"] = (Number(page) - 1) * Number(pageSize);
+    }
+    let getHistory = await HistoryPayment.findAndCountAll(allWhere);
+
+    for (let i = 0; i < getHistory.rows.length; i++) {
+      if (!getHistory.rows[i].dataValues.member?.billingDate) {
+        if (getHistory.rows[i].dataValues.member) {
+          getHistory.rows[i].dataValues.member.dataValues.billingDate =
+            getVendorBilling.billingDate;
+        }
+      }
+      const monthYear = getHistory.rows[i].dataValues["monthYear"]; // e.g. "2025-11"
+      const day = String(
+        getHistory.rows[i].dataValues["member"]?.["billingDate"] ||
+          getVendorBilling.billingDate
+      ).padStart(2, "0");
+      const dateString = `${monthYear}-${day}`;
+
+      getHistory.rows[i].dataValues["numberOfDaySuspend"] = DateTime.fromISO(
+        dateString
+      )
+        .setLocale("id")
+        .plus({ days: getVendorBilling.numberOfDaySuspend })
+        .toFormat("dd MMMM");
+
+      getHistory.rows[i].dataValues["lasmMonthYearView"] = null;
+      getHistory.rows[i].dataValues["monthYearView"] = DateTime.fromISO(
+        getHistory.rows[i].dataValues["monthYear"]
+      )
+        .setLocale("id")
+        .toFormat("MMMM yyyy");
+      const dates = DateTime.now().setZone("Asia/Jakarta").toFormat("yyyy-MM");
+      getHistory.rows[i].dataValues["showConfirm"] = false;
+      if (
+        dates == getHistory.rows[i].monthYear &&
+        getHistory.rows[i].dataValues["status"] !== "SUCCESS"
+      ) {
+        getHistory.rows[i].dataValues["showConfirm"] = true;
+      }
+      if (getHistory.rows[i].dataValues["referencePayment"]) {
+        let idPay = getHistory.rows[i].dataValues["referencePayment"]
+          .split(",")
+          .map((item) => Number(item));
+        let cekBefore = await HistoryPayment.findAll({
+          where: {
+            id: {
+              [Op.in]: idPay,
+            },
+          },
+          attributes: [
+            "invoiceId",
+            "id",
+            "paymentUrl",
+            "monthYear",
+            "status",
+            "memberId",
+            "referencePayment",
+            "amount",
+          ],
+          order: [["createdAt", "DESC"]],
+          raw: true,
+          nest: true,
+        });
+
+        if (cekBefore.length > 0) {
+          getHistory.rows[i].dataValues["lasmMonthYearView"] = DateTime.fromISO(
+            cekBefore[0]?.["monthYear"]
+          )
+            .setLocale("id")
+            .toFormat("MMMM yyyy");
+        }
+      }
+    }
+    return res.json({
+      success: true,
+      data: getHistory,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const getHistoryPaymentByMember = async (req, res) => {
-    const {
-        search = '',
-        page = null,
-        pageSize = 10,
-        sortKey = 'createdAt',
-        sortOrder = 'DESC',
-        filter = {
-            key: '',
-            value: ''
-        },
-        mikrotikId = '',
-        status = '',
-        date = null,
-        paymentType = null
-    } = req.query
-    try {
-        const memberId = Number(req.params.memberId)
-        let whereMikrotik = {
-            userId: req.userId
-        }
+  const {
+    search = "",
+    page = null,
+    pageSize = 10,
+    sortKey = "createdAt",
+    sortOrder = "DESC",
+    filter = {
+      key: "",
+      value: "",
+    },
+    mikrotikId = "",
+    status = "",
+    date = null,
+    paymentType = null,
+  } = req.query;
+  try {
+    const memberId = Number(req.params.memberId);
+    let whereMikrotik = {
+      userId: req.userId,
+    };
 
-        if (mikrotikId && mikrotikId != 'Semua') {
-            whereMikrotik['vendorMikrotikId'] = Number(mikrotikId)
-        }
-
-        const getVendor = await Vendor.findAll({
-            where: {
-                userId: req.userId
-            },
-            attributes: ['id']
-        })
-
-        let whereCondition = {
-            memberId: memberId,
-            vendorId: {
-                [Op.in]: getVendor.map(item => item.id)
-            }
-        }
-
-        if (search) {
-            whereCondition = {
-                memberId: memberId,
-                vendorId: {
-                    [Op.in]: getVendor.map(item => item.id)
-                },
-                [Op.or]: {
-                    invoiceId: {
-                        [Op.like]: `%${search}%`
-                    },
-                    title: {
-                        [Op.like]: `%${search}%`
-                    },
-                    paymentMethod: {
-                        [Op.like]: `%${search}%`
-                    },
-                    amount: {
-                        [Op.like]: `%${search}%`
-                    },
-                    payload: {
-                        [Op.like]: `%${search}%`
-                    },
-                    name: {
-                        [Op.like]: `%${search}%`
-                    },
-                }
-            }
-        }
-
-        if (status) {
-            whereCondition['status'] = status
-        }
-
-        if (filter['key'] && filter['value']) {
-            whereCondition[filter['key']] = filter['value']
-        }
-
-        if (date) {
-            let totalDate = req.query.date.length
-            let startDate = DateTime.fromISO(req.query.date[0], { zone: 'Asia/Jakarta' }).toFormat("yyyy-MM")
-            let endDate = DateTime.fromISO(req.query.date[totalDate - 1], { zone: 'Asia/Jakarta' }).toFormat("yyyy-MM")
-            whereCondition['monthYear'] = {
-                [Op.gte]: startDate,
-                [Op.lte]: endDate,
-            }
-        }
-
-        if (paymentType) {
-            whereCondition['paymentType'] = paymentType
-        }
-
-        let allWhere = {
-            where: whereCondition,
-            include: [{
-                model: Member,
-                required: true,
-                include: {
-                    model: Users,
-                    required: false,
-                    attributes: ['imageProfile', 'id', 'name', 'email']
-                }
-            }],
-            order: [[sortKey, sortOrder]],
-        }
-
-        if (page != null) {
-            allWhere['limit'] = Number(pageSize)
-            allWhere['offset'] = (Number(page) - 1) * Number(pageSize)
-        }
-        let getHistory = await HistoryPayment.findAndCountAll(allWhere)
-
-        for (let i = 0; i < getHistory.rows.length; i++) {
-            getHistory.rows[i].dataValues['lasmMonthYearView'] = null
-            getHistory.rows[i].dataValues['monthYearView'] = DateTime.fromISO(getHistory.rows[i].dataValues['monthYear']).setLocale('id').toFormat('MMMM yyyy')
-            const dates = DateTime.now().setZone('Asia/Jakarta').toFormat('yyyy-MM')
-            getHistory.rows[i].dataValues['showConfirm'] = false
-            if (dates == getHistory.rows[i].monthYear && getHistory.rows[i].dataValues['status'] !== 'SUCCESS') {
-                getHistory.rows[i].dataValues['showConfirm'] = true
-            }
-            if (getHistory.rows[i].dataValues['referencePayment']) {
-                let idPay = getHistory.rows[i].dataValues['referencePayment'].split(',').map(item => Number(item))
-                let cekBefore = await HistoryPayment.findAll({
-                    where: {
-                        id: {
-                            [Op.in]: idPay
-                        }
-                    },
-                    attributes: ['invoiceId', 'id', 'paymentUrl', 'monthYear', 'status', 'memberId', 'referencePayment', 'amount'],
-                    order: [['createdAt', 'DESC']],
-                    raw: true,
-                    nest: true
-                })
-
-                if (cekBefore.length > 0) {
-                    getHistory.rows[i].dataValues['lasmMonthYearView'] = DateTime.fromISO(cekBefore[0]?.['monthYear']).setLocale('id').toFormat('MMMM yyyy')
-                }
-            }
-        }
-        return res.json({
-            success: true,
-            data: getHistory
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
+    if (mikrotikId && mikrotikId != "Semua") {
+      whereMikrotik["vendorMikrotikId"] = Number(mikrotikId);
     }
-}
 
+    const getVendor = await Vendor.findAll({
+      where: {
+        userId: req.userId,
+      },
+      attributes: ["id"],
+    });
+
+    let whereCondition = {
+      memberId: memberId,
+      vendorId: {
+        [Op.in]: getVendor.map((item) => item.id),
+      },
+    };
+
+    if (search) {
+      whereCondition = {
+        memberId: memberId,
+        vendorId: {
+          [Op.in]: getVendor.map((item) => item.id),
+        },
+        [Op.or]: {
+          invoiceId: {
+            [Op.like]: `%${search}%`,
+          },
+          title: {
+            [Op.like]: `%${search}%`,
+          },
+          paymentMethod: {
+            [Op.like]: `%${search}%`,
+          },
+          amount: {
+            [Op.like]: `%${search}%`,
+          },
+          payload: {
+            [Op.like]: `%${search}%`,
+          },
+          name: {
+            [Op.like]: `%${search}%`,
+          },
+        },
+      };
+    }
+
+    if (status) {
+      whereCondition["status"] = status;
+    }
+
+    if (filter["key"] && filter["value"]) {
+      whereCondition[filter["key"]] = filter["value"];
+    }
+
+    if (date) {
+      let totalDate = req.query.date.length;
+      let startDate = DateTime.fromISO(req.query.date[0], {
+        zone: "Asia/Jakarta",
+      }).toFormat("yyyy-MM");
+      let endDate = DateTime.fromISO(req.query.date[totalDate - 1], {
+        zone: "Asia/Jakarta",
+      }).toFormat("yyyy-MM");
+      whereCondition["monthYear"] = {
+        [Op.gte]: startDate,
+        [Op.lte]: endDate,
+      };
+    }
+
+    if (paymentType) {
+      whereCondition["paymentType"] = paymentType;
+    }
+
+    let allWhere = {
+      where: whereCondition,
+      include: [
+        {
+          model: Member,
+          required: true,
+          include: {
+            model: Users,
+            required: false,
+            attributes: ["imageProfile", "id", "name", "email"],
+          },
+        },
+      ],
+      order: [[sortKey, sortOrder]],
+    };
+
+    if (page != null) {
+      allWhere["limit"] = Number(pageSize);
+      allWhere["offset"] = (Number(page) - 1) * Number(pageSize);
+    }
+    let getHistory = await HistoryPayment.findAndCountAll(allWhere);
+
+    for (let i = 0; i < getHistory.rows.length; i++) {
+      getHistory.rows[i].dataValues["lasmMonthYearView"] = null;
+      getHistory.rows[i].dataValues["monthYearView"] = DateTime.fromISO(
+        getHistory.rows[i].dataValues["monthYear"]
+      )
+        .setLocale("id")
+        .toFormat("MMMM yyyy");
+      const dates = DateTime.now().setZone("Asia/Jakarta").toFormat("yyyy-MM");
+      getHistory.rows[i].dataValues["showConfirm"] = false;
+      if (
+        dates == getHistory.rows[i].monthYear &&
+        getHistory.rows[i].dataValues["status"] !== "SUCCESS"
+      ) {
+        getHistory.rows[i].dataValues["showConfirm"] = true;
+      }
+      if (getHistory.rows[i].dataValues["referencePayment"]) {
+        let idPay = getHistory.rows[i].dataValues["referencePayment"]
+          .split(",")
+          .map((item) => Number(item));
+        let cekBefore = await HistoryPayment.findAll({
+          where: {
+            id: {
+              [Op.in]: idPay,
+            },
+          },
+          attributes: [
+            "invoiceId",
+            "id",
+            "paymentUrl",
+            "monthYear",
+            "status",
+            "memberId",
+            "referencePayment",
+            "amount",
+          ],
+          order: [["createdAt", "DESC"]],
+          raw: true,
+          nest: true,
+        });
+
+        if (cekBefore.length > 0) {
+          getHistory.rows[i].dataValues["lasmMonthYearView"] = DateTime.fromISO(
+            cekBefore[0]?.["monthYear"]
+          )
+            .setLocale("id")
+            .toFormat("MMMM yyyy");
+        }
+      }
+    }
+    return res.json({
+      success: true,
+      data: getHistory,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const detailInvoice = async (req, res) => {
-    const { invoiceId } = req.params
-    try {
-        let allWhere = {
-            where: {
-                invoiceId: invoiceId
+  const { invoiceId } = req.params;
+  try {
+    let allWhere = {
+      where: {
+        invoiceId: invoiceId,
+      },
+      include: [
+        {
+          model: Member,
+          required: false,
+          include: {
+            model: Users,
+            required: false,
+            attributes: ["imageProfile", "id", "name", "email"],
+          },
+        },
+        {
+          model: HistoryPaymentDetail,
+        },
+      ],
+    };
+    // return res.json(allWhere)
+    let detailTrans = await HistoryPayment.findOne(allWhere);
+    // return res.json(detailTrans)
+    if (detailTrans) {
+      detailTrans.dataValues["lasmMonthYearView"] = null;
+      detailTrans.dataValues["monthYearView"] = DateTime.fromISO(
+        detailTrans.dataValues["monthYear"]
+      )
+        .setLocale("id")
+        .toFormat("MMMM yyyy");
+      const dates = DateTime.now().setZone("Asia/Jakarta").toFormat("yyyy-MM");
+      detailTrans.dataValues["showConfirm"] = false;
+      if (
+        dates == detailTrans.monthYear &&
+        detailTrans.dataValues["status"] !== "SUCCESS"
+      ) {
+        detailTrans.dataValues["showConfirm"] = true;
+      }
+      if (detailTrans.dataValues["referencePayment"]) {
+        let idPay = detailTrans.dataValues["referencePayment"]
+          .split(",")
+          .map((item) => Number(item));
+        let cekBefore = await HistoryPayment.findAll({
+          where: {
+            id: {
+              [Op.in]: idPay,
             },
-            include: [{
-                model: Member,
-                required: false,
-                include: {
-                    model: Users,
-                    required: false,
-                    attributes: ['imageProfile', 'id', 'name', 'email']
-                }
-            }, {
-                model: HistoryPaymentDetail
-            }],
-        }
-        // return res.json(allWhere)
-        let detailTrans = await HistoryPayment.findOne(allWhere)
-        // return res.json(detailTrans)
-        if (detailTrans) {
-            detailTrans.dataValues['lasmMonthYearView'] = null
-            detailTrans.dataValues['monthYearView'] = DateTime.fromISO(detailTrans.dataValues['monthYear']).setLocale('id').toFormat('MMMM yyyy')
-            const dates = DateTime.now().setZone('Asia/Jakarta').toFormat('yyyy-MM')
-            detailTrans.dataValues['showConfirm'] = false
-            if (dates == detailTrans.monthYear && detailTrans.dataValues['status'] !== 'SUCCESS') {
-                detailTrans.dataValues['showConfirm'] = true
-            }
-            if (detailTrans.dataValues['referencePayment']) {
-                let idPay = detailTrans.dataValues['referencePayment'].split(',').map(item => Number(item))
-                let cekBefore = await HistoryPayment.findAll({
-                    where: {
-                        id: {
-                            [Op.in]: idPay
-                        }
-                    },
-                    attributes: ['invoiceId', 'id', 'paymentUrl', 'monthYear', 'status', 'memberId', 'referencePayment', 'amount'],
-                    order: [['createdAt', 'DESC']],
-                    raw: true,
-                    nest: true
-                })
+          },
+          attributes: [
+            "invoiceId",
+            "id",
+            "paymentUrl",
+            "monthYear",
+            "status",
+            "memberId",
+            "referencePayment",
+            "amount",
+          ],
+          order: [["createdAt", "DESC"]],
+          raw: true,
+          nest: true,
+        });
 
-                if (cekBefore.length > 0) {
-                    detailTrans.dataValues['lasmMonthYearView'] = DateTime.fromISO(cekBefore[0]?.['monthYear']).setLocale('id').toFormat('MMMM yyyy')
-                }
-            }
+        if (cekBefore.length > 0) {
+          detailTrans.dataValues["lasmMonthYearView"] = DateTime.fromISO(
+            cekBefore[0]?.["monthYear"]
+          )
+            .setLocale("id")
+            .toFormat("MMMM yyyy");
         }
-        return res.json({
-            success: true,
-            data: detailTrans
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
+      }
     }
-}
-
+    return res.json({
+      success: true,
+      data: detailTrans,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const getHistoryBalance = async (req, res) => {
-    const {
-        search = '',
-        page = 1,
-        pageSize = 10,
-        sortKey = 'createdAt',
-        sortOrder = 'DESC',
-        status = '',
-    } = req.query
-    try {
+  const {
+    search = "",
+    page = 1,
+    pageSize = 10,
+    sortKey = "createdAt",
+    sortOrder = "DESC",
+    status = "",
+  } = req.query;
+  try {
+    let whereCondition = {
+      vendorId: req.vendorId,
+      status: "SUCCESS",
+      approveBy: "system",
+    };
 
-        let whereCondition = {
-            vendorId: req.vendorId,
-            status: 'SUCCESS',
-            approveBy: 'system'
-        }
+    let getHistory = await HistoryPayment.findAndCountAll({
+      where: whereCondition,
+      attributes: ["id", ""],
+      order: [[sortKey, sortOrder]],
+      limit: Number(pageSize),
+      offset: (Number(page) - 1) * Number(pageSize),
+    });
 
-        let getHistory = await HistoryPayment.findAndCountAll({
-            where: whereCondition,
-            attributes: ['id', ''],
-            order: [[sortKey, sortOrder]],
-            limit: Number(pageSize),
-            offset: (Number(page) - 1) * Number(pageSize)
-        })
-
-        return res.json({
-            success: true,
-            data: getHistory
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
-    }
-}
-
+    return res.json({
+      success: true,
+      data: getHistory,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const createInvoice = async (req, res) => {
-    let validateData = []
-    const { name = '', amount = 0, memberId = null, monthYear = null, createAll = false, cancelAll = false } = req.body
-    try {
-        let dataValidate = { name, monthYear, amount }
-        if (createAll) {
-            dataValidate['name'] = null
-            dataValidate['amount'] = null
+  let validateData = [];
+  const {
+    name = "",
+    amount = 0,
+    memberId = null,
+    monthYear = null,
+    createAll = false,
+    cancelAll = false,
+  } = req.body;
+  try {
+    let dataValidate = { name, monthYear, amount };
+    if (createAll) {
+      dataValidate["name"] = null;
+      dataValidate["amount"] = null;
+    }
+
+    await HistoryPayment.build(dataValidate).validate();
+
+    if (!monthYear) {
+      validateData.push({
+        message: "Tanggal wajib di isi",
+        path: "monthYear",
+      });
+    }
+
+    const getCompany = await CompanyInformation.findOne({
+      where: {
+        userId: req.userId,
+      },
+    });
+
+    const getVendor = await Vendor.findAll({
+      where: {
+        companyInformationId: getCompany.id,
+      },
+    });
+
+    let monthsYears = DateTime.fromISO(monthYear)
+      .setZone(getCompany.timeZone)
+      .toFormat("yyyy-MM");
+    let monthYearBefore = DateTime.fromISO(monthYear)
+      .setZone(getCompany.timeZone)
+      .minus({ month: 1 })
+      .toFormat("yyyy-MM");
+    // return res.json(monthYearBefore)
+    if (validateData.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: "SequelizeValidationError",
+        error: validateData,
+      });
+    }
+
+    const getRekening = await RekeningVendor.findOne({
+      where: {
+        userId: req.userId,
+      },
+    });
+
+    let adminFee = 3000;
+    if (getRekening.vendorPaymentType != "default") {
+      adminFee = getRekening.customerAdminFee;
+    }
+
+    const getMember = await Member.findByPk(memberId);
+
+    if (createAll) {
+      const getHistory = await HistoryPayment.findAll({
+        include: {
+          model: Member,
+          where: {
+            vendorId: {
+              [Op.in]: getVendor.map((item) => item.id),
+            },
+          },
+          required: true,
+        },
+        where: {
+          monthYear: monthsYears,
+        },
+      });
+      // return res.json(getHistory)
+      const getAllMember = await Member.findAll({
+        where: {
+          vendorId: {
+            [Op.in]: getVendor.map((item) => item.id),
+          },
+          id: {
+            [Op.notIn]: getHistory.map((item) => item.memberId),
+          },
+        },
+        include: {
+          model: Users,
+          required: true,
+          attributes: ["name"],
+        },
+      });
+
+      for (let i = 0; i < getAllMember.length; i++) {
+        const getHistorys = await HistoryPayment.findOne({
+          where: {
+            memberId: getAllMember[i].id,
+            monthYear: monthYearBefore,
+            status: {
+              [Op.notIn]: ["SUCCESS"],
+            },
+          },
+        });
+        // return res.json(getHistory)
+        let body = {
+          invoiceId: await generateInvoiceIDCustomer(),
+          title: `Tagihan Bulan ${DateTime.fromISO(monthYear)
+            .setLocale("id")
+            .toFormat("LLLL yyyy")}`,
+          paymentType: "payment_subscription",
+          description: `Tagihan Internet ${getAllMember[i].user.name}`,
+          name: getAllMember[i].user.name,
+          amount: getAllMember[i].price,
+          memberId: getAllMember[i].id,
+          vendorId: Number(getAllMember[i].vendorId),
+          adminFee,
+          monthYear: monthsYears,
+          status: "PENDING",
+        };
+
+        if (getHistorys && cancelAll) {
+          body["amount"] += getHistorys.amount;
+          body["referencePayment"] = getHistorys.id;
+          await HistoryPayment.update(
+            {
+              status: "CANCEL",
+            },
+            {
+              where: { id: getHistorys.id },
+            }
+          );
         }
 
-        await HistoryPayment.build(dataValidate).validate();
+        const create = await HistoryPayment.create(body);
 
-        if (!monthYear) {
-            validateData.push({
-                message: "Tanggal wajib di isi",
-                path: "monthYear"
-            })
-        }
-
-        const getCompany = await CompanyInformation.findOne({
-            where: {
-                userId: req.userId
-            }
-        })
-
-        const getVendor = await Vendor.findAll({
-            where: {
-                companyInformationId: getCompany.id
-            }
-        })
-
-        let monthsYears = DateTime.fromISO(monthYear).setZone(getCompany.timeZone).toFormat('yyyy-MM')
-        let monthYearBefore = DateTime.fromISO(monthYear).setZone(getCompany.timeZone).minus({ month: 1 }).toFormat('yyyy-MM')
-        // return res.json(monthYearBefore)
-        if (validateData.length > 0) {
-            return res.status(400).json({
-                success: false,
-                message: 'SequelizeValidationError',
-                error: validateData
-            })
-        }
-
-        const getRekening = await RekeningVendor.findOne({
-            where: {
-                userId: req.userId
-            }
-        })
-
-        let adminFee = 3000
-        if (getRekening.vendorPaymentType != 'default') {
-            adminFee = getRekening.customerAdminFee
-        }
-
-        const getMember = await Member.findByPk(memberId)
-
-        if (createAll) {
-            const getHistory = await HistoryPayment.findAll({
-                include: {
-                    model: Member,
-                    where: {
-                        vendorId: {
-                            [Op.in]: getVendor.map(item => item.id)
-                        }
-                    },
-                    required: true
-                },
-                where: {
-                    monthYear: monthsYears
-                }
-            })
-            // return res.json(getHistory)
-            const getAllMember = await Member.findAll({
-                where: {
-                    vendorId: {
-                        [Op.in]: getVendor.map(item => item.id)
-                    },
-                    id: {
-                        [Op.notIn]: getHistory.map(item => item.memberId)
-                    }
-                },
-                include: {
-                    model: Users,
-                    required: true,
-                    attributes: ['name']
-                }
-            })
-
-            for (let i = 0; i < getAllMember.length; i++) {
-                const getHistorys = await HistoryPayment.findOne({
-                    where: {
-                        memberId: getAllMember[i].id,
-                        monthYear: monthYearBefore,
-                        status: {
-                            [Op.notIn]: ['SUCCESS']
-                        }
-                    }
-                })
-                // return res.json(getHistory)
-                let body = {
-                    invoiceId: await generateInvoiceIDCustomer(),
-                    title: `Tagihan Bulan ${DateTime.fromISO(monthYear).setLocale('id').toFormat('LLLL yyyy')}`,
-                    paymentType: 'payment_subscription',
-                    description: `Tagihan Internet ${getAllMember[i].user.name}`,
-                    name: getAllMember[i].user.name,
-                    amount: getAllMember[i].price,
-                    memberId: getAllMember[i].id,
-                    vendorId: Number(getAllMember[i].vendorId),
-                    adminFee,
-                    monthYear: monthsYears,
-                    status: 'PENDING'
-                }
-
-                if (getHistorys && cancelAll) {
-                    body['amount'] += getHistorys.amount
-                    body['referencePayment'] = getHistorys.id
-                    await HistoryPayment.update({
-                        status: 'CANCEL'
-                    }, {
-                        where: { id: getHistorys.id }
-                    })
-                }
-
-                const create = await HistoryPayment.create(body)
-
-                let totalAmount = parseFloat(getAllMember[i].price)
-                let taxAmount = 0
-                let historyDetail = []
-                if (getAllMember[i].taxable) {
-                    let harga = parseFloat(getAllMember[i].price)
-                    const getTax = await TaxMasters.findByPk(Number(getAllMember[i].taxMasterId))
-                    if (getTax) {
-                        const taxRate = getTax.percentage / 100
-                        if (getMember.inclusiveTax) {
-                            const dpp = +(harga / (1 + taxRate)).toFixed(2)
-                            taxAmount = +(harga - dpp).toFixed(2)
-                            totalAmount = harga
-                        } else {
-                            taxAmount = +(harga * taxRate).toFixed(2)
-                            totalAmount = +(harga + taxAmount).toFixed(2)
-                        }
-
-                        historyDetail.push({
-                            title: getMember.inclusiveTax ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)` : `PPN (${parseFloat(getTax.percentage)}%)`,
-                            amount: taxAmount,
-                            description: getTax.description,
-                            inclusiveTax: getMember.inclusiveTax,
-                            showInvoice: true
-                        })
-
-                        if (getTax.isBhpUso) {
-                            const taxBhp = harga * (getTax.bhpPercentage / 100)
-                            historyDetail.push({
-                                title: "Utang BHP",
-                                amount: taxBhp,
-                                description: getTax.description,
-                                inclusiveTax: false,
-                                showInvoice: getTax.showBhpUso
-                            })
-
-                            const taxUso = harga * (getTax.usoPercentage / 100)
-                            historyDetail.push({
-                                title: "Utang USO",
-                                amount: taxUso,
-                                description: getTax.description,
-                                inclusiveTax: false,
-                                showInvoice: getTax.showBhpUso
-                            })
-                        }
-                    }
-                }
-
-                await HistoryPayment.update({
-                    totalAmount
-                }, {
-                    where: {
-                        id: create.id
-                    }
-                })
-
-                if (historyDetail.length > 0) {
-                    let bodyDetail = historyDetail.map(item => {
-                        return { ...item, ...{ historyPaymentId: create.id } }
-                    })
-                    await HistoryPaymentDetail.bulkCreate(bodyDetail)
-                }
+        let totalAmount = parseFloat(getAllMember[i].price);
+        let taxAmount = 0;
+        let historyDetail = [];
+        if (getAllMember[i].taxable) {
+          let harga = parseFloat(getAllMember[i].price);
+          const getTax = await TaxMasters.findByPk(
+            Number(getAllMember[i].taxMasterId)
+          );
+          if (getTax) {
+            const taxRate = getTax.percentage / 100;
+            if (getMember.inclusiveTax) {
+              const dpp = +(harga / (1 + taxRate)).toFixed(2);
+              taxAmount = +(harga - dpp).toFixed(2);
+              totalAmount = harga;
+            } else {
+              taxAmount = +(harga * taxRate).toFixed(2);
+              totalAmount = +(harga + taxAmount).toFixed(2);
             }
 
-        } else {
-            const getHistory = await HistoryPayment.findOne({
-                where: {
-                    memberId: memberId,
-                    monthYear: monthsYears
-                }
-            })
-
-            if (getHistory) {
-                return res.json({
-                    success: false,
-                    message: 'Invoice tersebut sudah ada'
-                })
-            }
-
-            const invoiceId = await generateInvoiceIDCustomer()
-            const create = await HistoryPayment.create({
-                invoiceId,
-                title: `Tagihan Bulan ${DateTime.fromISO(monthYear).toFormat('LL-yyyy')}`,
-                paymentType: 'payment_subscription',
-                description: `Tagihan Internet ${name}`,
-                name,
-                amount,
-                totalAmount: amount,
-                memberId,
-                adminFee,
-                approveBy: null,
-                vendorId: Number(getMember.vendorId),
-                monthYear: DateTime.fromISO(monthYear).toFormat('yyyy-MM'),
-                status: 'PENDING'
+            historyDetail.push({
+              title: getMember.inclusiveTax
+                ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
+                : `PPN (${parseFloat(getTax.percentage)}%)`,
+              amount: taxAmount,
+              description: getTax.description,
+              inclusiveTax: getMember.inclusiveTax,
+              showInvoice: true,
             });
 
-            let totalAmount = parseFloat(amount)
-            let taxAmount = 0
-            let historyDetail = []
+            if (getTax.isBhpUso) {
+              const taxBhp = harga * (getTax.bhpPercentage / 100);
+              historyDetail.push({
+                title: "Utang BHP",
+                amount: taxBhp,
+                description: getTax.description,
+                inclusiveTax: false,
+                showInvoice: getTax.showBhpUso,
+              });
 
-            if (getMember.taxable) {
-                let harga = parseFloat(amount)
-                const getTax = await TaxMasters.findByPk(Number(getMember.taxMasterId))
-                if (getTax) {
-                    const taxRate = getTax.percentage / 100
-                    if (getMember.inclusiveTax) {
-                        const dpp = +(harga / (1 + taxRate)).toFixed(2)
-                        taxAmount = +(harga - dpp).toFixed(2)
-                        totalAmount = harga
-                    } else {
-                        taxAmount = +(harga * taxRate).toFixed(2)
-                        totalAmount = +(harga + taxAmount).toFixed(2)
-                    }
-
-                    historyDetail.push({
-                        title: getMember.inclusiveTax ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)` : `PPN (${parseFloat(getTax.percentage)}%)`,
-                        amount: taxAmount,
-                        description: getTax.description,
-                        inclusiveTax: getMember.inclusiveTax,
-                        showInvoice: true
-                    })
-
-                    if (getTax.isBhpUso) {
-                        const taxBhp = harga * (getTax.bhpPercentage / 100)
-                        historyDetail.push({
-                            title: "Utang BHP",
-                            amount: taxBhp,
-                            description: getTax.description,
-                            inclusiveTax: false,
-                            showInvoice: getTax.showBhpUso
-                        })
-
-                        const taxUso = harga * (getTax.usoPercentage / 100)
-                        historyDetail.push({
-                            title: "Utang USO",
-                            amount: taxUso,
-                            description: getTax.description,
-                            inclusiveTax: false,
-                            showInvoice: getTax.showBhpUso
-                        })
-                    }
-                }
+              const taxUso = harga * (getTax.usoPercentage / 100);
+              historyDetail.push({
+                title: "Utang USO",
+                amount: taxUso,
+                description: getTax.description,
+                inclusiveTax: false,
+                showInvoice: getTax.showBhpUso,
+              });
             }
-
-            await HistoryPayment.update({
-                totalAmount
-            }, {
-                where: {
-                    id: create.id
-                }
-            })
-
-            if (historyDetail.length > 0) {
-                let bodyDetail = historyDetail.map(item => {
-                    return { ...item, ...{ historyPaymentId: create.id } }
-                })
-                await HistoryPaymentDetail.bulkCreate(bodyDetail)
-            }
+          }
         }
 
+        await HistoryPayment.update(
+          {
+            totalAmount,
+          },
+          {
+            where: {
+              id: create.id,
+            },
+          }
+        );
+
+        if (historyDetail.length > 0) {
+          let bodyDetail = historyDetail.map((item) => {
+            return { ...item, ...{ historyPaymentId: create.id } };
+          });
+          await HistoryPaymentDetail.bulkCreate(bodyDetail);
+        }
+      }
+    } else {
+      const getHistory = await HistoryPayment.findOne({
+        where: {
+          memberId: memberId,
+          monthYear: monthsYears,
+        },
+      });
+
+      if (getHistory) {
         return res.json({
-            success: true,
-            message: 'Invoice berhasil di buat'
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        if (error['name'] === 'SequelizeValidationError') {
-            validateData = validateData.concat(error.errors.map(item => {
-                return {
-                    message: item.message,
-                    path: item.path
-                }
-            }))
-        }
-        if (validateData.length > 0) {
-            return res.status(400).json({
-                success: false,
-                message: error['name'] ?? '',
-                error: validateData
-            })
-        } else {
-            return res.status(400).json({
-                success: false,
-                message: error.toString(),
-            })
-        }
-    }
-}
+          success: false,
+          message: "Invoice tersebut sudah ada",
+        });
+      }
 
+      const invoiceId = await generateInvoiceIDCustomer();
+      const create = await HistoryPayment.create({
+        invoiceId,
+        title: `Tagihan Bulan ${DateTime.fromISO(monthYear).toFormat(
+          "LL-yyyy"
+        )}`,
+        paymentType: "payment_subscription",
+        description: `Tagihan Internet ${name}`,
+        name,
+        amount,
+        totalAmount: amount,
+        memberId,
+        adminFee,
+        approveBy: null,
+        vendorId: Number(getMember.vendorId),
+        monthYear: DateTime.fromISO(monthYear).toFormat("yyyy-MM"),
+        status: "PENDING",
+      });
+
+      let totalAmount = parseFloat(amount);
+      let taxAmount = 0;
+      let historyDetail = [];
+
+      if (getMember.taxable) {
+        let harga = parseFloat(amount);
+        const getTax = await TaxMasters.findByPk(Number(getMember.taxMasterId));
+        if (getTax) {
+          const taxRate = getTax.percentage / 100;
+          if (getMember.inclusiveTax) {
+            const dpp = +(harga / (1 + taxRate)).toFixed(2);
+            taxAmount = +(harga - dpp).toFixed(2);
+            totalAmount = harga;
+          } else {
+            taxAmount = +(harga * taxRate).toFixed(2);
+            totalAmount = +(harga + taxAmount).toFixed(2);
+          }
+
+          historyDetail.push({
+            title: getMember.inclusiveTax
+              ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
+              : `PPN (${parseFloat(getTax.percentage)}%)`,
+            amount: taxAmount,
+            description: getTax.description,
+            inclusiveTax: getMember.inclusiveTax,
+            showInvoice: true,
+          });
+
+          if (getTax.isBhpUso) {
+            const taxBhp = harga * (getTax.bhpPercentage / 100);
+            historyDetail.push({
+              title: "Utang BHP",
+              amount: taxBhp,
+              description: getTax.description,
+              inclusiveTax: false,
+              showInvoice: getTax.showBhpUso,
+            });
+
+            const taxUso = harga * (getTax.usoPercentage / 100);
+            historyDetail.push({
+              title: "Utang USO",
+              amount: taxUso,
+              description: getTax.description,
+              inclusiveTax: false,
+              showInvoice: getTax.showBhpUso,
+            });
+          }
+        }
+      }
+
+      await HistoryPayment.update(
+        {
+          totalAmount,
+        },
+        {
+          where: {
+            id: create.id,
+          },
+        }
+      );
+
+      if (historyDetail.length > 0) {
+        let bodyDetail = historyDetail.map((item) => {
+          return { ...item, ...{ historyPaymentId: create.id } };
+        });
+        await HistoryPaymentDetail.bulkCreate(bodyDetail);
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: "Invoice berhasil di buat",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    if (error["name"] === "SequelizeValidationError") {
+      validateData = validateData.concat(
+        error.errors.map((item) => {
+          return {
+            message: item.message,
+            path: item.path,
+          };
+        })
+      );
+    }
+    if (validateData.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: error["name"] ?? "",
+        error: validateData,
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: error.toString(),
+      });
+    }
+  }
+};
 
 export const updateInvoice = async (req, res) => {
-    let validateData = []
-    const paymentId = req.params.id
-    const { amount = 0, memberId = null, status = 'PENDING', monthYear = null } = req.body
-    try {
-        await HistoryPayment.build({ monthYear, amount }).validate();
+  let validateData = [];
+  const paymentId = req.params.id;
+  const {
+    amount = 0,
+    memberId = null,
+    status = "PENDING",
+    monthYear = null,
+  } = req.body;
+  try {
+    await HistoryPayment.build({ monthYear, amount }).validate();
 
-        if (!monthYear) {
-            validateData.push({
-                message: "Tanggal wajib di isi",
-                path: "monthYear"
-            })
-        }
-
-        let monthsYears = DateTime.fromISO(monthYear).toFormat('yyyy-MM')
-        if (validateData.length > 0) {
-            return res.status(400).json({
-                success: false,
-                message: 'SequelizeValidationError',
-                error: validateData
-            })
-        }
-
-        const getLastPayment = await HistoryPayment.findByPk(paymentId)
-
-        if (getLastPayment.monthYear !== monthsYears) {
-            const getHistory = await HistoryPayment.findOne({
-                where: {
-                    memberId: memberId,
-                    monthYear: monthsYears
-                }
-            })
-
-            if (getHistory) {
-                return res.json({
-                    success: false,
-                    message: 'Invoice tersebut sudah ada'
-                })
-            }
-        }
-
-        let getUser = null
-        if (req['userChildId']) {
-            getUser = await Users.findByPk(req.userChildId)
-        }
-
-        let dataUpdate = {
-            amount,
-            totalAmount: amount,
-            monthYear: monthsYears,
-            status: status,
-            approveBy: getUser ? getUser.name : 'admin'
-        }
-
-        if (status == 'SUCCESS') {
-            dataUpdate['adminFee'] = 0
-        } else {
-            dataUpdate['adminFee'] = 3000
-            await JournalVoucher.destroy({
-                where: {
-                    referenceId: paymentId,
-                    referenceTable: 'history_payment'
-                }
-            })
-        }
-
-        const journal = await JournalVoucher.findOne({
-            where: {
-                referenceId: paymentId,
-                referenceTable: 'history_payment'
-            },
-            include: {
-                model: JournalVoucherDetail
-            }
-        })
-
-        if (status == 'SUCCESS') {
-            let accountNo = '101'
-            if (journal) {
-                let getCOa = journal?.journal_voucher_details.find(val => val.amountType == 'DEBIT') ?? null
-                if (getCOa) {
-                    const getCoaAccount = await ChartOfAccount.findOne({
-                        where: {
-                            id: getCOa.chartOfAccountId
-                        }
-                    })
-                    accountNo = getCoaAccount.accountNo
-                }
-                await createJournalData(getLastPayment, getLastPayment.vendorId, 'CSB', accountNo, '301', 'in')
-            }
-        }
-
-
-        await HistoryPayment.update(dataUpdate, {
-            where: {
-                id: paymentId
-            }
-        });
-
-        return res.json({
-            success: true,
-            message: 'Invoice berhasil di ubah'
-        })
-    } catch (error) {
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        if (error['name'] === 'SequelizeValidationError') {
-            validateData = validateData.concat(error.errors.map(item => {
-                return {
-                    message: item.message,
-                    path: item.path
-                }
-            }))
-        }
-        if (validateData.length > 0) {
-            return res.status(400).json({
-                success: false,
-                message: error['name'] ?? '',
-                error: validateData
-            })
-        } else {
-            return res.status(400).json({
-                success: false,
-                message: error.toString(),
-            })
-        }
+    if (!monthYear) {
+      validateData.push({
+        message: "Tanggal wajib di isi",
+        path: "monthYear",
+      });
     }
-}
 
+    let monthsYears = DateTime.fromISO(monthYear).toFormat("yyyy-MM");
+    if (validateData.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: "SequelizeValidationError",
+        error: validateData,
+      });
+    }
+
+    const getLastPayment = await HistoryPayment.findByPk(paymentId);
+
+    if (getLastPayment.monthYear !== monthsYears) {
+      const getHistory = await HistoryPayment.findOne({
+        where: {
+          memberId: memberId,
+          monthYear: monthsYears,
+        },
+      });
+
+      if (getHistory) {
+        return res.json({
+          success: false,
+          message: "Invoice tersebut sudah ada",
+        });
+      }
+    }
+
+    let getUser = null;
+    if (req["userChildId"]) {
+      getUser = await Users.findByPk(req.userChildId);
+    }
+
+    let dataUpdate = {
+      amount,
+      totalAmount: amount,
+      monthYear: monthsYears,
+      status: status,
+      approveBy: getUser ? getUser.name : "admin",
+    };
+
+    if (status == "SUCCESS") {
+      dataUpdate["adminFee"] = 0;
+    } else {
+      dataUpdate["adminFee"] = 3000;
+      await JournalVoucher.destroy({
+        where: {
+          referenceId: paymentId,
+          referenceTable: "history_payment",
+        },
+      });
+    }
+
+    const journal = await JournalVoucher.findOne({
+      where: {
+        referenceId: paymentId,
+        referenceTable: "history_payment",
+      },
+      include: {
+        model: JournalVoucherDetail,
+      },
+    });
+
+    if (status == "SUCCESS") {
+      let accountNo = "101";
+      if (journal) {
+        let getCOa =
+          journal?.journal_voucher_details.find(
+            (val) => val.amountType == "DEBIT"
+          ) ?? null;
+        if (getCOa) {
+          const getCoaAccount = await ChartOfAccount.findOne({
+            where: {
+              id: getCOa.chartOfAccountId,
+            },
+          });
+          accountNo = getCoaAccount.accountNo;
+        }
+        await createJournalData(
+          getLastPayment,
+          getLastPayment.vendorId,
+          "CSB",
+          accountNo,
+          "301",
+          "in"
+        );
+      }
+    }
+
+    await HistoryPayment.update(dataUpdate, {
+      where: {
+        id: paymentId,
+      },
+    });
+
+    return res.json({
+      success: true,
+      message: "Invoice berhasil di ubah",
+    });
+  } catch (error) {
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    if (error["name"] === "SequelizeValidationError") {
+      validateData = validateData.concat(
+        error.errors.map((item) => {
+          return {
+            message: item.message,
+            path: item.path,
+          };
+        })
+      );
+    }
+    if (validateData.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: error["name"] ?? "",
+        error: validateData,
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: error.toString(),
+      });
+    }
+  }
+};
 
 export const sendWhatsappCustomer = async (req, res) => {
-    const { whatsappMouleId, formMessage, memberId, name, historyPaymentId } = req.body
-    try {
-        // return res.json(req.body)
-        const getMember = await Member.findByPk(memberId)
-        const getWhatsappDevice = await WhatsappModule.findByPk(whatsappMouleId)
-        const getSubs = await VendorSubscription.findOne({
-            where: {
-                userId: getWhatsappDevice.userId
-            },
-            include: {
-                model: Package
-            },
-            raw: true,
-            nest: true
-        })
+  const { whatsappMouleId, formMessage, memberId, name, historyPaymentId } =
+    req.body;
+  try {
+    // return res.json(req.body)
+    const getMember = await Member.findByPk(memberId);
+    const getWhatsappDevice = await WhatsappModule.findByPk(whatsappMouleId);
+    const getSubs = await VendorSubscription.findOne({
+      where: {
+        userId: getWhatsappDevice.userId,
+      },
+      include: {
+        model: Package,
+      },
+      raw: true,
+      nest: true,
+    });
 
-
-        let dataMessage = formMessage
-        if (getWhatsappDevice.status == 1) {
-            if (getSubs?.['package']) {
-                if (getSubs?.['package']?.['slug'] == 'free') {
-                    const watermark = "\n\nSent via wiku.my.id";
-                    dataMessage = formMessage + watermark
-                }
-            }
-            let target = [
-                {
-                    number: getMember.whatsappNo,
-                    message: dataMessage
-                }
-            ]
-            await WhatsappClient.sendMessage(target, getWhatsappDevice.token)
-        } else {
-            await LogActivity.create({
-                title: "Kirim pesan gagal",
-                message: `Sesi whatsapp kadaluwarsa`,
-                logType: "send_broadcast",
-                method: "GET",
-                payload: JSON.stringify({
-                    memberId: getMember.id,
-                    name: getMember.name,
-                    message: dataMessage,
-                    whatsappNo: getMember.whatsappNo
-                }),
-                action: "",
-                icon: "error",
-                severity: "danger",
-                userId: getWhatsappDevice.userId
-            })
+    let dataMessage = formMessage;
+    if (getWhatsappDevice.status == 1) {
+      if (getSubs?.["package"]) {
+        if (getSubs?.["package"]?.["slug"] == "free") {
+          const watermark = "\n\nSent via wiku.my.id";
+          dataMessage = formMessage + watermark;
         }
-
-        return res.json({
-            success: true,
-            message: "Pesan sedang di kirim"
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
+      }
+      let target = [
+        {
+          number: getMember.whatsappNo,
+          message: dataMessage,
+        },
+      ];
+      await WhatsappClient.sendMessage(target, getWhatsappDevice.token);
+    } else {
+      await LogActivity.create({
+        title: "Kirim pesan gagal",
+        message: `Sesi whatsapp kadaluwarsa`,
+        logType: "send_broadcast",
+        method: "GET",
+        payload: JSON.stringify({
+          memberId: getMember.id,
+          name: getMember.name,
+          message: dataMessage,
+          whatsappNo: getMember.whatsappNo,
+        }),
+        action: "",
+        icon: "error",
+        severity: "danger",
+        userId: getWhatsappDevice.userId,
+      });
     }
-}
 
+    return res.json({
+      success: true,
+      message: "Pesan sedang di kirim",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const deleteInvoice = async (req, res) => {
-    try {
-        await HistoryPayment.destroy({
-            where: {
-                id: req.params.id
-            }
-        })
+  try {
+    await HistoryPayment.destroy({
+      where: {
+        id: req.params.id,
+      },
+    });
 
-        await JournalVoucher.destroy({
-            where: {
-                referenceTable: 'history_payment',
-                referenceId: req.params.id
-            }
-        })
+    await JournalVoucher.destroy({
+      where: {
+        referenceTable: "history_payment",
+        referenceId: req.params.id,
+      },
+    });
 
-        return res.json({
-            success: true,
-            message: "Invoice berhasil di hapus"
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
-    }
-}
+    return res.json({
+      success: true,
+      message: "Invoice berhasil di hapus",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const approvePayment = async (req, res) => {
-    try {
-        const paymentId = req.params.id
-        const { chartOfAccountId, description, sendMessage = false, message, whatsappDeviceId = null } = req.body
+  try {
+    const paymentId = req.params.id;
+    const {
+      chartOfAccountId,
+      description,
+      sendMessage = false,
+      message,
+      whatsappDeviceId = null,
+    } = req.body;
 
-        if (!chartOfAccountId) {
-            return res.json({
-                success: false,
-                message: "Akun perkiraan wajib di isi"
-            })
-        }
-
-        const getHistoryPayment = await HistoryPayment.findOne({
-            where: {
-                id: paymentId
-            },
-            include: [
-                {
-                    model: HistoryPaymentDetail
-                }
-            ]
-        })
-
-        getHistoryPayment.dataValues['description'] = description
-        // return res.json(getHistoryPayment)
-        const coaDebit = await ChartOfAccount.findByPk(chartOfAccountId)
-
-
-        // return res.json(datas)
-        if (getHistoryPayment) {
-            const getMember = await Member.findOne({
-                where: {
-                    id: getHistoryPayment.memberId
-                },
-                include: [{
-                    model: Vendor
-                },{
-                    model : Users
-                }]
-            })
-
-            const messageMember = {
-                icon: 'success',
-                title: `Pembayaran Diterima`,
-                message: `Pembayaran ${getHistoryPayment.invoiceId} Berhasil di terima.`,
-                type: 'notif',
-                isStore: false,
-                store: [],
-            };
-            
-            await sendNotifUser([getMember.userId], messageMember)
-            sendNotification({
-                title: `Pembayaran ${getHistoryPayment.invoiceId} Sukses`,
-                description: `Terimakasi ${getMember.user.name} telah melakukan pembayaran, silahkan lakukan pengecekan di menu riwayat transaksi atau klik notifikasi ini.`,
-                slug: 'payment_subscription',
-                payload: JSON.stringify(getHistoryPayment),
-                route: '/member_payment?mobile=t&code=' + getHistoryPayment.invoiceId,
-                userId: getMember.userId
-            })
-
-            if (sendMessage && getMember && getMember?.['whatsappNo']) {
-                const getDevice = await WhatsappModule.findByPk(whatsappDeviceId)
-                if (getDevice) {
-                    let target = [
-                        {
-                            number: getMember.whatsappNo,
-                            message: message
-                        }
-                    ]
-                    WhatsappClient.sendMessage(target, getDevice.token)
-                }
-            }
-
-            await createJournalData(getHistoryPayment, getMember.vendorId, 'CSB', coaDebit.accountNo, '301', 'in')
-
-            if (getMember?.['isolir']) {
-                const getMikrotikConfig = await VendorMikrotik.findOne({
-                    where: {
-                        id: Number(getMember.vendor.vendorMikrotikId)
-                    }
-                })
-
-                const clientMikrotik = new RouterOSAPI({
-                    host: decryptData(getMikrotikConfig.host),
-                    port: decryptData(getMikrotikConfig.port),
-                    user: decryptData(getMikrotikConfig.username),
-                    password: decryptData(getMikrotikConfig.password),
-                    logging: true
-                });
-
-                try {
-                    await clientMikrotik.connect()
-                    await isolateCustomer({
-                        clientMikrotik: clientMikrotik,
-                        getMember: getMember,
-                        connectionType: getMember?.['memberType'],
-                        redirectUrl: '203.194.112.96',
-                        isolir: false,
-                        isDisabled: false
-                    });
-                    await clientMikrotik.close()
-                } catch (error) {
-                    console.log(error)
-                }
-            }
-
-            await Member.update({
-                isolir: false
-            }, {
-                where: {
-                    id: getMember.id
-                }
-            })
-        }
-
-
-        let getUser = null
-        if (req['userChildId']) {
-            getUser = await Users.findByPk(req.userChildId)
-        }
-
-        await HistoryPayment.update({
-            status: 'SUCCESS',
-            approveBy: getUser ? getUser.name : 'admin',
-            adminFee: 0
-        }, {
-            where: {
-                id: paymentId
-            }
-        })
-
-        return res.json({
-            success: true,
-            message: "Pembayaran berhasil di terima"
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
+    if (!chartOfAccountId) {
+      return res.json({
+        success: false,
+        message: "Akun perkiraan wajib di isi",
+      });
     }
-}
 
-export const deleteMultipleInvoice = async (req, res) => {
-    try {
-        const { invoiceIds } = req.body;
-        await HistoryPayment.destroy({
-            where: {
-                id: {
-                    [Op.in]: invoiceIds
-                }
-            }
-        })
+    const getHistoryPayment = await HistoryPayment.findOne({
+      where: {
+        id: paymentId,
+      },
+      include: [
+        {
+          model: HistoryPaymentDetail,
+        },
+      ],
+    });
 
+    getHistoryPayment.dataValues["description"] = description;
+    // return res.json(getHistoryPayment)
+    const coaDebit = await ChartOfAccount.findByPk(chartOfAccountId);
 
-        await JournalVoucher.destroy({
-            where: {
-                referenceTable: 'history_payment',
-                referenceId: {
-                    [Op.in]: invoiceIds
-                }
-            }
-        })
+    // return res.json(datas)
+    if (getHistoryPayment) {
+      const getMember = await Member.findOne({
+        where: {
+          id: getHistoryPayment.memberId,
+        },
+        include: [
+          {
+            model: Vendor,
+          },
+          {
+            model: Users,
+          },
+        ],
+      });
 
-        return res.json({
-            success: true,
-            message: "Invoice berhasil di hapus"
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
-    }
-}
+      const messageMember = {
+        icon: "success",
+        title: `Pembayaran Diterima`,
+        message: `Pembayaran ${getHistoryPayment.invoiceId} Berhasil di terima.`,
+        type: "notif",
+        isStore: false,
+        store: [],
+      };
 
-export const approveMultipleInvoice = async (req, res) => {
-    try {
-        const { invoiceIds, chartOfAccountId } = req.body;
+      await sendNotifUser([getMember.userId], messageMember);
+      sendNotification({
+        title: `Pembayaran ${getHistoryPayment.invoiceId} Sukses`,
+        description: `Terimakasi ${getMember.user.name} telah melakukan pembayaran, silahkan lakukan pengecekan di menu riwayat transaksi atau klik notifikasi ini.`,
+        slug: "payment_subscription",
+        payload: JSON.stringify(getHistoryPayment),
+        route: "/member_payment?mobile=t&code=" + getHistoryPayment.invoiceId,
+        userId: getMember.userId,
+      });
 
-        let getUser = null
-        if (req['userChildId']) {
-            getUser = await Users.findByPk(req.userChildId)
-        }
-
-        await HistoryPayment.update({
-            status: 'SUCCESS',
-            approveBy: getUser ? getUser.name : 'admin',
-            adminFee: 0
-        }, {
-            where: {
-                id: {
-                    [Op.in]: invoiceIds
-                }
-            }
-        })
-
-        const getAllInvoice = await HistoryPayment.findAll({
-            where: {
-                id: {
-                    [Op.in]: invoiceIds
-                }
-            }
-        })
-
-        const getMember = await Member.findAll({
-            where: {
-                id: {
-                    [Op.in]: getAllInvoice.map(item => item.memberId)
-                }
+      if (sendMessage && getMember && getMember?.["whatsappNo"]) {
+        const getDevice = await WhatsappModule.findByPk(whatsappDeviceId);
+        if (getDevice) {
+          let target = [
+            {
+              number: getMember.whatsappNo,
+              message: message,
             },
-            include: {
-                model: Users,
-                attributes: ['name', 'email']
-            }
-        })
+          ];
+          WhatsappClient.sendMessage(target, getDevice.token);
+        }
+      }
 
+      await createJournalData(
+        getHistoryPayment,
+        getMember.vendorId,
+        "CSB",
+        coaDebit.accountNo,
+        "301",
+        "in"
+      );
+
+      if (getMember?.["isolir"]) {
         const getMikrotikConfig = await VendorMikrotik.findOne({
-            where: {
-                id: Number(req.mikrotikId)
-            }
-        })
-
-        const clientMikrotik = new RouterOSAPI({
-            host: decryptData(getMikrotikConfig.host),
-            port: decryptData(getMikrotikConfig.port),
-            user: decryptData(getMikrotikConfig.username),
-            password: decryptData(getMikrotikConfig.password),
-            logging: true
+          where: {
+            id: Number(getMember.vendor.vendorMikrotikId),
+          },
         });
 
-        await clientMikrotik.connect()
-        for (let i = 0; i < getMember.length; i++) {
-            if (getMember[i].isolir && !getMember[i].useRadius) {
-                await isolateCustomer({
-                    clientMikrotik,
-                    getMember: getMember[i],
-                    connectionType: getMember[i].memberType,
-                    redirectUrl: '',
-                    isolir: false
-                })
-            }
+        const clientMikrotik = new RouterOSAPI({
+          host: decryptData(getMikrotikConfig.host),
+          port: decryptData(getMikrotikConfig.port),
+          user: decryptData(getMikrotikConfig.username),
+          password: decryptData(getMikrotikConfig.password),
+          logging: true,
+        });
+
+        try {
+          await clientMikrotik.connect();
+          await isolateCustomer({
+            clientMikrotik: clientMikrotik,
+            getMember: getMember,
+            connectionType: getMember?.["memberType"],
+            redirectUrl: "203.194.112.96",
+            isolir: false,
+            isDisabled: false,
+          });
+          await clientMikrotik.close();
+        } catch (error) {
+          console.log(error);
         }
+      }
 
-        await Member.update({
-            isolir: false
-        }, {
-            where: {
-                id: {
-                    [Op.in]: getAllInvoice.map(item => item.memberId)
-                }
-            }
-        })
-        await clientMikrotik.close()
-
-        for (let i = 0; i < getAllInvoice.length; i++) {
-            const coaDebit = await ChartOfAccount.findByPk(chartOfAccountId)
-            await createJournalData(getAllInvoice[i], req.vendorId, 'CSB', coaDebit.accountNo, '301', 'in')
+      await Member.update(
+        {
+          isolir: false,
+        },
+        {
+          where: {
+            id: getMember.id,
+          },
         }
-
-        return res.json({
-            success: true,
-            message: "Pembayaran berhasil di terima"
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
+      );
     }
-}
+
+    let getUser = null;
+    if (req["userChildId"]) {
+      getUser = await Users.findByPk(req.userChildId);
+    }
+
+    await HistoryPayment.update(
+      {
+        status: "SUCCESS",
+        approveBy: getUser ? getUser.name : "admin",
+        adminFee: 0,
+      },
+      {
+        where: {
+          id: paymentId,
+        },
+      }
+    );
+
+    return res.json({
+      success: true,
+      message: "Pembayaran berhasil di terima",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const deleteMultipleInvoice = async (req, res) => {
+  try {
+    const { invoiceIds } = req.body;
+    await HistoryPayment.destroy({
+      where: {
+        id: {
+          [Op.in]: invoiceIds,
+        },
+      },
+    });
+
+    await JournalVoucher.destroy({
+      where: {
+        referenceTable: "history_payment",
+        referenceId: {
+          [Op.in]: invoiceIds,
+        },
+      },
+    });
+
+    return res.json({
+      success: true,
+      message: "Invoice berhasil di hapus",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const approveMultipleInvoice = async (req, res) => {
+  try {
+    const {
+      invoiceIds,
+      chartOfAccountId,
+      sendMessage = false,
+      message = "",
+      whatsappDeviceId = null,
+    } = req.body;
+
+    if (!chartOfAccountId) {
+      return res.json({
+        success: false,
+        message: "Akun perkiraan wajib di isi",
+      });
+    }
+
+    // Get WhatsApp device if sendMessage is enabled
+    let whatsappDevice = null;
+    let companyInfo = null;
+    if (sendMessage && whatsappDeviceId) {
+      whatsappDevice = await WhatsappModule.findByPk(whatsappDeviceId);
+      if (whatsappDevice) {
+        companyInfo = await CompanyInformation.findOne({
+          where: { userId: whatsappDevice.userId },
+        });
+      }
+    }
+
+    let getUser = null;
+    if (req["userChildId"]) {
+      getUser = await Users.findByPk(req.userChildId);
+    }
+
+    // Update all payments to SUCCESS
+    await HistoryPayment.update(
+      {
+        status: "SUCCESS",
+        approveBy: getUser ? getUser.name : "admin",
+        adminFee: 0,
+      },
+      {
+        where: {
+          id: {
+            [Op.in]: invoiceIds,
+          },
+        },
+      }
+    );
+
+    // Get all invoices with details
+    const getAllInvoice = await HistoryPayment.findAll({
+      where: {
+        id: {
+          [Op.in]: invoiceIds,
+        },
+      },
+      include: [
+        {
+          model: HistoryPaymentDetail,
+        },
+      ],
+    });
+
+    // Get all members with Vendor and User info
+    const getMemberList = await Member.findAll({
+      where: {
+        id: {
+          [Op.in]: getAllInvoice.map((item) => item.memberId),
+        },
+      },
+      include: [
+        {
+          model: Vendor,
+        },
+        {
+          model: Users,
+        },
+      ],
+    });
+
+    // Create a map for quick member lookup
+    const memberMap = {};
+    getMemberList.forEach((member) => {
+      memberMap[member.id] = member;
+    });
+
+    // Get COA for journal
+    const coaDebit = await ChartOfAccount.findByPk(chartOfAccountId);
+
+    // Process each invoice
+    for (let i = 0; i < getAllInvoice.length; i++) {
+      const invoice = getAllInvoice[i];
+      const getMember = memberMap[invoice.memberId];
+
+      if (getMember) {
+        // Send push notification to member
+        const messageMember = {
+          icon: "success",
+          title: `Pembayaran Diterima`,
+          message: `Pembayaran ${invoice.invoiceId} Berhasil di terima.`,
+          type: "notif",
+          isStore: false,
+          store: [],
+        };
+
+        await sendNotifUser([getMember.userId], messageMember);
+
+        // Send app notification
+        sendNotification({
+          title: `Pembayaran ${invoice.invoiceId} Sukses`,
+          description: `Terimakasih ${
+            getMember.user?.name || ""
+          } telah melakukan pembayaran, silahkan lakukan pengecekan di menu riwayat transaksi.`,
+          slug: "payment_subscription",
+          payload: JSON.stringify(invoice),
+          route: "/member_payment?mobile=t&code=" + invoice.invoiceId,
+          userId: getMember.userId,
+        });
+
+        // Send WhatsApp message via scheduler queue
+        if (
+          sendMessage &&
+          whatsappDevice &&
+          getMember?.whatsappNo &&
+          companyInfo
+        ) {
+          try {
+            // Replace placeholders in message
+            let formattedMessage = message
+              .replace(/\[nama_pelanggan\]/g, getMember.user?.name || "")
+              .replace(/\[kode_pelanggan\]/g, getMember.customerCode || "")
+              .replace(/\[invoice_id\]/g, invoice.invoiceId || "")
+              .replace(
+                /\[jumlah\]/g,
+                new Intl.NumberFormat("id-ID", {
+                  style: "currency",
+                  currency: "IDR",
+                  maximumFractionDigits: 0,
+                }).format(invoice.totalAmount)
+              );
+
+            createJobsWhatsappBroadcast({
+              companyId: companyInfo.vendorCode,
+              token: whatsappDevice.token,
+              body: [
+                {
+                  number: getMember.whatsappNo,
+                  message: formattedMessage,
+                },
+              ],
+            });
+          } catch (waError) {
+            console.log(`[WA ERROR] Member ${getMember.id}:`, waError.message);
+          }
+        }
+
+        // Handle isolir removal for this member
+        if (getMember.isolir && getMember.vendor?.vendorMikrotikId) {
+          try {
+            const getMikrotikConfig = await VendorMikrotik.findOne({
+              where: {
+                id: Number(getMember.vendor.vendorMikrotikId),
+              },
+            });
+
+            if (getMikrotikConfig) {
+              const clientMikrotik = new RouterOSAPI({
+                host: decryptData(getMikrotikConfig.host),
+                port: decryptData(getMikrotikConfig.port),
+                user: decryptData(getMikrotikConfig.username),
+                password: decryptData(getMikrotikConfig.password),
+                logging: true,
+              });
+
+              await clientMikrotik.connect();
+              await isolateCustomer({
+                clientMikrotik: clientMikrotik,
+                getMember: getMember,
+                connectionType: getMember.memberType,
+                redirectUrl: "203.194.112.96",
+                isolir: false,
+                isDisabled: false,
+              });
+              await clientMikrotik.close();
+            }
+          } catch (error) {
+            console.log(
+              `[ISOLIR ERROR] Member ${getMember.id}:`,
+              error.message
+            );
+          }
+        }
+
+        // Create journal data
+        invoice.dataValues["description"] = getMember.user?.name || "";
+        await createJournalData(
+          invoice,
+          getMember.vendorId,
+          "CSB",
+          coaDebit.accountNo,
+          "301",
+          "in"
+        );
+      }
+    }
+
+    // Update all members isolir status
+    await Member.update(
+      {
+        isolir: false,
+      },
+      {
+        where: {
+          id: {
+            [Op.in]: getAllInvoice.map((item) => item.memberId),
+          },
+        },
+      }
+    );
+
+    return res.json({
+      success: true,
+      message: `${invoiceIds.length} pembayaran berhasil di terima`,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
