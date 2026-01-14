@@ -35,6 +35,18 @@ import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
 import TaxMasters from "../../models/TaxModule.js";
 import MemberSession from "../../models/MemberSession.js";
 import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
+import {
+  parseExcelFile,
+  transformExcelData,
+  validateExcelHeaders,
+  validateExcelRow,
+  sanitizeUsername,
+  generateAutoEmail,
+  getVendorPackageIdByProfile,
+  checkDuplicateUsername,
+  checkDuplicateEmail,
+  parseBoolean,
+} from "../../helper/ExcelHelper.js";
 
 dotenv.config();
 
@@ -61,219 +73,237 @@ export const listMember = async (req, res) => {
      * ============================== */
     const baseWhere = {};
 
-        if (status !== undefined) {
-            baseWhere.status = Number(status)
-        }
-
-        if (isConnected !== undefined) {
-            baseWhere.isConnected = isConnected === 'true'
-        }
-
-        if (isolir !== undefined) {
-            baseWhere.isolir = isolir === 'true'
-        }
-
-        if (vendorPackageId) {
-            baseWhere.vendorPackageId = {
-                [Op.in]: vendorPackageId.toString().split(',')
-            }
-        }
-
-        if (vendorRegionId) {
-            baseWhere.vendorRegionId = {
-                [Op.in]: vendorRegionId.toString().split(',')
-            }
-        }
-
-        if (isOdp === 'false') {
-            baseWhere.vendorOdpId = null
-        } else if (isOdp === 'true') {
-            baseWhere.vendorOdpId = { [Op.not]: null }
-        }
-
-        /* ==============================
-         * 2. SEARCH
-         * ============================== */
-        if (search) {
-            baseWhere[Op.or] = [
-                { customerCode: { [Op.like]: `%${search}%` } },
-                { username: { [Op.like]: `%${search}%` } },
-                { whatsappNo: { [Op.like]: `%${search}%` } },
-                { profile: { [Op.like]: `%${search}%` } },
-                { '$user.name$': { [Op.like]: `%${search}%` } },
-                { '$user.email$': { [Op.like]: `%${search}%` } },
-                {
-                    memberType: {
-                        [Op.like]:
-                            `%${search.trim().toLowerCase() === 'pppoe'
-                                ? 'ppoe'
-                                : search}%`
-                    }
-                }
-            ]
-        }
-
-        /* ==============================
-         * 3. INCLUDE
-         * ============================== */
-        const include = [
-            {
-                model: Vendor,
-                required: true,
-                attributes: ['id', 'name', 'vendorMikrotikId'],
-                where: {
-                    userId: req.userId,
-                    ...(vendorMikrotikId && vendorMikrotikId !== 'Semua'
-                        ? { vendorMikrotikId }
-                        : {})
-                },
-                include: {
-                    model: VendorMikrotik,
-                    required: false,
-                    attributes: ['id', 'name', 'host_remote_router', 'dstPort']
-                }
-            },
-            {
-                model: Users,
-                as: 'user',
-                required: true,
-                attributes: ['name', 'email', 'imageProfile']
-            },
-            {
-                model: VendorPackage,
-                required: false,
-                attributes: ['name', 'price']
-            },
-            { model: VendorOdp, required: false },
-            { model: MemberAttachment, required: false },
-            { model: VendorRegion, as: 'vendorRegion', required: false },
-            { model: TaxMasters, required: false },
-            { model: MemberSession, required: false , attributes : ['id','memberType','ipAddress','rxBytes','txBytes','uptime']},
-        ]
-
-        /* ==============================
-         * 4. ORDER (SAFE)
-         * ============================== */
-        const allowedSort = ['createdAt', 'username', 'customerCode', 'billingDate']
-        const safeSortKey = allowedSort.includes(sortKey) ? sortKey : 'createdAt'
-        const safeSortOrder = sortOrder === 'ASC' ? 'ASC' : 'DESC'
-
-        /* ==============================
-         * 5. QUERY OPTIONS
-         * ============================== */
-        const queryOptions = {
-            where: baseWhere,
-            include,
-            order: [[safeSortKey, safeSortOrder]],
-            distinct: true
-        }
-
-        if (field) {
-            queryOptions.attributes = field.split(',')
-        }
-
-        if (page) {
-            queryOptions.limit = Number(pageSize)
-            queryOptions.offset = (Number(page) - 1) * Number(pageSize)
-        }
-
-        /* ==============================
-         * 6. FREE PACKAGE LIMIT
-         * ============================== */
-        const vendorSubscription = await VendorSubscription.findOne({
-            where: { userId: req.userId },
-            include: { model: Package }
-        })
-
-        if (!page && vendorSubscription?.package?.slug === 'free') {
-            queryOptions.limit = vendorSubscription.maxCustomer
-        }
-
-        /* ==============================
-         * 7. MAIN QUERY
-         * ============================== */
-        const data = await Member.findAndCountAll(queryOptions)
-
-        /* ==============================
-         * 8. BILLING LOGIC
-         * ============================== */
-        const billing = await VendorBilling.findOne({
-            where: { userId: req.userId }
-        })
-
-        if (billing) {
-            for (const row of data.rows) {
-                const billingDay = row.billingDate || billing.billingDate
-
-                const baseDate = DateTime.fromObject({
-                    year: DateTime.now().year,
-                    month: DateTime.now().month,
-                    day: billingDay
-                })
-
-                row.dataValues.billingDate = billingDay
-                row.dataValues.suspendDate = baseDate
-                    .plus({ days: billing.numberOfDaySuspend })
-                    .toFormat('dd')
-            }
-        }
-
-        /* ==============================
-         * 9. SUMMARY COUNTS (FAST)
-         * ============================== */
-        const vendorInclude = {
-            model: Vendor,
-            required: true,
-            where: { userId: req.userId }
-        }
-
-        const [
-            totalMember,
-            countActiveMember,
-            countIsolir,
-            countDisconnect,
-            countDisable
-        ] = await Promise.all([
-            Member.count({ include: vendorInclude }),
-            Member.count({
-                where: { status: 1, isConnected: true, isolir: false },
-                include: vendorInclude
-            }),
-            Member.count({
-                where: { status: 1, isolir: true },
-                include: vendorInclude
-            }),
-            Member.count({
-                where: { status: 1, isConnected: false, isolir: false },
-                include: vendorInclude
-            }),
-            Member.count({
-                where: { status: 0 },
-                include: vendorInclude
-            })
-        ])
-
-        /* ==============================
-         * 10. RESPONSE
-         * ============================== */
-        return res.json({
-            success: true,
-            data,
-            totalMember,
-            countActiveMember,
-            countIsolir,
-            countDisconnect,
-            countDisable,
-            billingActive: billing?.isActive || false
-        })
-    } catch (error) {
-        console.error(error)
-        return res.status(500).json({
-            success: false,
-            message: error.message
-        })
+    if (status !== undefined) {
+      baseWhere.status = Number(status);
     }
-}
+
+    if (isConnected !== undefined) {
+      baseWhere.isConnected = isConnected === "true";
+    }
+
+    if (isolir !== undefined) {
+      baseWhere.isolir = isolir === "true";
+      if (isolir === "disable") {
+        baseWhere.status = 0;
+      }
+    }
+
+    if (vendorPackageId) {
+      baseWhere.vendorPackageId = {
+        [Op.in]: vendorPackageId.toString().split(","),
+      };
+    }
+
+    if (vendorRegionId) {
+      baseWhere.vendorRegionId = {
+        [Op.in]: vendorRegionId.toString().split(","),
+      };
+    }
+
+    if (isOdp === "false") {
+      baseWhere.vendorOdpId = null;
+    } else if (isOdp === "true") {
+      baseWhere.vendorOdpId = { [Op.not]: null };
+    }
+
+    /* ==============================
+     * 2. SEARCH
+     * ============================== */
+    if (search) {
+      baseWhere[Op.or] = [
+        { customerCode: { [Op.like]: `%${search}%` } },
+        { username: { [Op.like]: `%${search}%` } },
+        { whatsappNo: { [Op.like]: `%${search}%` } },
+        { profile: { [Op.like]: `%${search}%` } },
+        { "$user.name$": { [Op.like]: `%${search}%` } },
+        { "$user.email$": { [Op.like]: `%${search}%` } },
+        {
+          memberType: {
+            [Op.like]: `%${
+              search.trim().toLowerCase() === "pppoe" ? "ppoe" : search
+            }%`,
+          },
+        },
+      ];
+    }
+
+    /* ==============================
+     * 3. INCLUDE
+     * ============================== */
+    const include = [
+      {
+        model: Vendor,
+        required: true,
+        attributes: ["id", "name", "vendorMikrotikId"],
+        where: {
+          userId: req.userId,
+          ...(vendorMikrotikId && vendorMikrotikId !== "Semua"
+            ? { vendorMikrotikId }
+            : {}),
+        },
+        include: {
+          model: VendorMikrotik,
+          required: false,
+          attributes: ["id", "name", "host_remote_router", "dstPort"],
+        },
+      },
+      {
+        model: Users,
+        as: "user",
+        required: true,
+        attributes: ["name", "email", "imageProfile"],
+      },
+      {
+        model: VendorPackage,
+        required: false,
+        attributes: ["name", "price"],
+      },
+      { model: VendorOdp, required: false },
+      { model: MemberAttachment, required: false },
+      { model: VendorRegion, as: "vendorRegion", required: false },
+      { model: TaxMasters, required: false },
+      {
+        model: MemberSession,
+        required: false,
+        attributes: [
+          "id",
+          "memberType",
+          "ipAddress",
+          "rxBytes",
+          "txBytes",
+          "uptime",
+        ],
+      },
+    ];
+
+    /* ==============================
+     * 4. ORDER (SAFE)
+     * ============================== */
+    const allowedSort = [
+      "createdAt",
+      "username",
+      "customerCode",
+      "billingDate",
+    ];
+    const safeSortKey = allowedSort.includes(sortKey) ? sortKey : "createdAt";
+    const safeSortOrder = sortOrder === "ASC" ? "ASC" : "DESC";
+
+    /* ==============================
+     * 5. QUERY OPTIONS
+     * ============================== */
+    const queryOptions = {
+      where: baseWhere,
+      include,
+      order: [[safeSortKey, safeSortOrder]],
+      distinct: true,
+    };
+
+    if (field) {
+      queryOptions.attributes = field.split(",");
+    }
+
+    if (page) {
+      queryOptions.limit = Number(pageSize);
+      queryOptions.offset = (Number(page) - 1) * Number(pageSize);
+    }
+
+    /* ==============================
+     * 6. FREE PACKAGE LIMIT
+     * ============================== */
+    const vendorSubscription = await VendorSubscription.findOne({
+      where: { userId: req.userId },
+      include: { model: Package },
+    });
+
+    if (!page && vendorSubscription?.package?.slug === "free") {
+      queryOptions.limit = vendorSubscription.maxCustomer;
+    }
+
+    /* ==============================
+     * 7. MAIN QUERY
+     * ============================== */
+    const data = await Member.findAndCountAll(queryOptions);
+
+    /* ==============================
+     * 8. BILLING LOGIC
+     * ============================== */
+    const billing = await VendorBilling.findOne({
+      where: { userId: req.userId },
+    });
+
+    if (billing) {
+      for (const row of data.rows) {
+        const billingDay = row.billingDate || billing.billingDate;
+
+        const baseDate = DateTime.fromObject({
+          year: DateTime.now().year,
+          month: DateTime.now().month,
+          day: billingDay,
+        });
+
+        row.dataValues.billingDate = billingDay;
+        row.dataValues.suspendDate = baseDate
+          .plus({ days: billing.numberOfDaySuspend })
+          .toFormat("dd");
+      }
+    }
+
+    /* ==============================
+     * 9. SUMMARY COUNTS (FAST)
+     * ============================== */
+    const vendorInclude = {
+      model: Vendor,
+      required: true,
+      where: { userId: req.userId },
+    };
+
+    const [
+      totalMember,
+      countActiveMember,
+      countIsolir,
+      countDisconnect,
+      countDisable,
+    ] = await Promise.all([
+      Member.count({ include: vendorInclude }),
+      Member.count({
+        where: { status: 1, isConnected: true, isolir: false },
+        include: vendorInclude,
+      }),
+      Member.count({
+        where: { status: 1, isolir: true },
+        include: vendorInclude,
+      }),
+      Member.count({
+        where: { status: 1, isConnected: false, isolir: false },
+        include: vendorInclude,
+      }),
+      Member.count({
+        where: { status: 0 },
+        include: vendorInclude,
+      }),
+    ]);
+
+    /* ==============================
+     * 10. RESPONSE
+     * ============================== */
+    return res.json({
+      success: true,
+      data,
+      totalMember,
+      countActiveMember,
+      countIsolir,
+      countDisconnect,
+      countDisable,
+      billingActive: billing?.isActive || false,
+    });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
 
 export const detailMember = async (req, res) => {
   try {
@@ -312,8 +342,8 @@ export const detailMember = async (req, res) => {
           as: "vendorRegion",
         },
         {
-          model : MemberBandwidthUsage,
-        }
+          model: MemberBandwidthUsage,
+        },
       ],
     });
 
@@ -367,7 +397,6 @@ export const createMember = async (req, res) => {
     const files = req.files || {};
     const { imageHomeFile, ...docs } = files;
     const documentListData = parseDocumentList(req.body);
-    const memberTax = parseMemberTax(req.body);
 
     const documentList = Object.keys(docs)
       .filter((key) => key.startsWith("documentList"))
@@ -507,7 +536,7 @@ export const createMember = async (req, res) => {
     let hotspotIds = hotspotId;
     let dataCreate = {
       name: name,
-      email: email == "" ? generateRandomEmail(username) : email,
+      email: email == "" ? generateRandomEmail(sanitizeUsername(username)) : email,
       password: await bcrypt.hash(password, salt),
       verifiedAt: new Date(),
       role: "member",
@@ -885,33 +914,6 @@ function parseDocumentList(body) {
   });
 
   return documentList;
-}
-
-function parseMemberTax(body) {
-  const memberTax = [];
-
-  Object.keys(body).forEach((key) => {
-    const match = key.match(/^memberTax\[(\d+)\]\[(.+)\]$/);
-    if (match) {
-      const index = parseInt(match[1], 10);
-      const field = match[2];
-
-      if (!memberTax[index]) {
-        memberTax[index] = {};
-      }
-      if (field == "taxModuleId") {
-        memberTax[index][field] = Number(body[key]);
-      } else if (field == "inclusiveTax" || field == "taxable") {
-        memberTax[index][field] = body[key] == "true" ? true : false;
-      } else if (field == "taxPercentage") {
-        memberTax[index][field] = parseFloat(body[key]);
-      } else {
-        memberTax[index][field] = body[key];
-      }
-    }
-  });
-
-  return memberTax;
 }
 
 export const disabledMember = async (req, res) => {
@@ -1695,7 +1697,7 @@ export const bulkSaveMember = async (req, res) => {
       const createUser = await Users.create({
         name: item.name,
         email:
-          item.email == "" ? generateRandomEmail(item.username) : item.email,
+          item.email == "" ? generateRandomEmail(sanitizeUsername(item.username)) : item.email,
         password: await bcrypt.hash(item.password, salt),
         verifiedAt: new Date(),
         role: "member",
@@ -1994,5 +1996,384 @@ export const ensureNatExists = async (clientMikrotik, dstPort, address) => {
   } catch (err) {
     console.error("Gagal memastikan NAT:", err);
     return err;
+  }
+};
+
+/**
+ * Upload Excel untuk bulk create members
+ */
+export const uploadExcelMember = async (req, res) => {
+  try {
+    const { mikrotikSelect, vendorRegionId } = req.body;
+    const files = req.files || {};
+
+    // 1. Validasi file upload
+    if (!files.file) {
+      return res.status(400).json({
+        success: false,
+        message: "File Excel wajib di-upload",
+      });
+    }
+
+    const excelFile = files.file;
+    // return res.json(excelFile)
+    // Validasi tipe file
+    const allowedMimeTypes = [
+      "application/vnd.ms-excel",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-excel.sheet.macroEnabled.12",
+    ];
+
+    if (!allowedMimeTypes.includes(excelFile.mimetype)) {
+      return res.status(400).json({
+        success: false,
+        message: "File harus berformat Excel (.xlsx atau .xls)",
+      });
+    }
+
+    // Validasi ukuran file (max 5MB)
+    const maxSize = 5 * 1024 * 1024; // 5MB
+    if (excelFile.size > maxSize) {
+      return res.status(400).json({
+        success: false,
+        message: "Ukuran file maksimal 5MB",
+      });
+    }
+
+    // 2. Validasi mikrotik
+    if (!mikrotikSelect) {
+      return res.status(400).json({
+        success: false,
+        message: "Server wajib dipilih",
+      });
+    }
+
+    // 3. Parse Excel file
+    const parseResult = parseExcelFile(excelFile);
+    // return res.json(parseResult)
+    if (!parseResult.success) {
+      return res.status(400).json({
+        success: false,
+        message: parseResult.message,
+      });
+    }
+
+    const excelDataRaw = parseResult.data;
+
+    // 4. Validasi header columns (menggunakan data mentah dengan label Bahasa Indonesia)
+    const headerValidation = validateExcelHeaders(excelDataRaw);
+    if (!headerValidation.success) {
+      return res.status(400).json({
+        success: false,
+        message: headerValidation.message,
+        missingColumns: headerValidation.missingColumns,
+      });
+    }
+
+    // 5. Transform data ke key programmatic
+    const excelData = transformExcelData(excelDataRaw);
+
+    // 6. Get vendor information
+
+    const vendor = await Vendor.findOne({
+      where: {
+        userId: req.userId,
+        vendorMikrotikId: mikrotikSelect,
+      },
+    });
+
+    if (!vendor) {
+      return res.status(400).json({
+        success: false,
+        message: "Vendor tidak ditemukan",
+      });
+    }
+
+    // 6. Validasi semua row SEBELUM processing
+    const validationResults = [];
+    const existingUsernames = [];
+    const existingEmails = [];
+
+    for (let i = 0; i < excelData.length; i++) {
+      const row = excelData[i];
+      const rowNumber = i + 2; // +2 karena row 1 adalah header, dan Excel mulai dari 1
+
+      // Validasi basic fields
+      const validation = await validateExcelRow(row, rowNumber, {
+        userId: req.userId,
+        mikrotikId: mikrotikSelect,
+        existingUsernames,
+        existingEmails,
+      });
+
+      const rowErrors = [...validation.errors];
+
+      // Sanitize username untuk validasi lebih lanjut
+      const sanitized = sanitizeUsername(row.username);
+
+      // Add to tracking arrays
+      if (sanitized) {
+        existingUsernames.push(sanitized);
+      }
+
+      // Generate atau validate email
+      let email =
+        row.email && row.email.toString().trim() !== ""
+          ? row.email.trim()
+          : generateAutoEmail(sanitized || row.username);
+
+      if (email) {
+        existingEmails.push(email.toLowerCase());
+      }
+
+      // Validasi profile dan dapatkan vendorPackageId
+      let profileData = null;
+      if (row.profile && row.profile.toString().trim() !== "") {
+        profileData = await getVendorPackageIdByProfile(
+          row.profile.trim(),
+          req.userId,
+          mikrotikSelect,
+          row.memberType
+        );
+
+        if (!profileData.success) {
+          rowErrors.push({
+            field: "profile",
+            message: profileData.message,
+          });
+        }
+      }
+
+      // Check duplicate username di database
+      if (sanitized) {
+        const isDuplicate = await checkDuplicateUsername(
+          sanitized,
+          mikrotikSelect
+        );
+        if (isDuplicate) {
+          rowErrors.push({
+            field: "username",
+            message: "Username sudah terdaftar di database",
+          });
+        }
+      }
+
+      // Check duplicate email di database (jika email diisi manual)
+      if (row.email && row.email.toString().trim() !== "") {
+        const isDuplicateEmail = await checkDuplicateEmail(row.email.trim());
+        if (isDuplicateEmail) {
+          rowErrors.push({
+            field: "email",
+            message: "Email sudah terdaftar di database",
+          });
+        }
+      }
+
+      // Simpan hasil validasi
+      validationResults.push({
+        row: rowNumber,
+        data: {
+          name: row.name,
+          username: row.username,
+          email: row.email || "(auto-generate)",
+          whatsappNo: row.whatsappNo,
+          profile: row.profile,
+          memberType: row.memberType,
+          price: row.price || profileData?.price || "",
+          billingDate: row.billingDate || "",
+          useRadius: row.useRadius || "false",
+          autoIsolir: row.autoIsolir || "true",
+        },
+        isValid: rowErrors.length === 0,
+        errors: rowErrors,
+        profileData: profileData?.success ? profileData : null,
+      });
+    }
+
+    // 7. Cek apakah ada error
+    const errorRows = validationResults.filter((r) => !r.isValid);
+    const validRows = validationResults.filter((r) => r.isValid);
+
+    // Jika ada error, kembalikan semua error tanpa processing
+    if (errorRows.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Ditemukan ${errorRows.length} baris dengan error. Perbaiki error terlebih dahulu sebelum upload.`,
+        totalRows: excelData.length,
+        validCount: validRows.length,
+        errorCount: errorRows.length,
+        errors: errorRows.map((err) => ({
+          row: err.row,
+          data: err.data,
+          errors: err.errors,
+        })),
+      });
+    }
+
+    // 8. Jika semua valid, proses data
+    // Check subscription limit
+    const cekPermission = await cekPackagesVendors({
+      userId: req.userId,
+      name: "member_cerate",
+      useRadius: false,
+    });
+
+    if (!cekPermission.success) {
+      return res.json({
+        success: cekPermission.success,
+        message: cekPermission.message,
+      });
+    }
+
+    // 9. Get billing configuration
+    const billing = await VendorBilling.findOne({
+      where: { userId: req.userId },
+    });
+
+    const defaultBillingDate = billing?.billingDate || 1;
+
+    // 10. Get rekening untuk admin fee
+    const cekRekening = await RekeningVendor.findOne({
+      where: { userId: req.userId },
+    });
+
+    let adminFee = 3000;
+    if (cekRekening && cekRekening.vendorPaymentType !== "default") {
+      adminFee = cekRekening.customerAdminFee;
+    }
+
+    // 11. Process dan insert data
+    const salt = await bcrypt.genSalt();
+    const membersToCreate = [];
+    const usersToCreate = [];
+    const paymentsToCreate = [];
+
+    for (let i = 0; i < validRows.length; i++) {
+      const validRow = validRows[i];
+      const row = excelData[validRow.row - 2]; // Get original row data
+
+      // Sanitize username
+      const username = sanitizeUsername(row.username);
+
+      // Generate atau use email
+      const email =
+        row.email && row.email.toString().trim() !== ""
+          ? row.email.trim()
+          : generateAutoEmail(username);
+
+      // Hash password
+      const hashedPassword = await bcrypt.hash(row.password.toString(), salt);
+
+      // Parse boolean values
+      const useRadius = parseBoolean(row.useRadius);
+      const autoSuspend = parseBoolean(row.autoIsolir);
+
+      // Get price from profile or use custom price
+      const price =
+        row.price && row.price !== ""
+          ? parseFloat(row.price)
+          : validRow.profileData.packagePrice;
+
+      // Get billing date
+      const billingDate =
+        row.billingDate && row.billingDate !== ""
+          ? parseInt(row.billingDate)
+          : defaultBillingDate;
+
+      // Prepare user data
+      const userData = {
+        name: row.name.trim(),
+        email: email,
+        password: hashedPassword,
+        verifiedAt: new Date(),
+        role: "member",
+      };
+
+      // Prepare member data
+      const memberData = {
+        customerCode: Math.floor(Math.random() * 9000000000) + 1000000000,
+        vendorId: vendor.id,
+        username: username,
+        password: row.password.toString(),
+        profile: validRow.profileData.profileName,
+        price: price,
+        vendorPackageId:
+          row.memberType.toLowerCase() === "static"
+            ? null
+            : validRow.profileData.vendorPackageId,
+        whatsappNo: row.whatsappNo.toString(),
+        isolir: false,
+        useRadius: useRadius,
+        memberType: row.memberType.toLowerCase(),
+        autoSuspend: autoSuspend,
+        billingDate: billingDate.toString(),
+        vendorRegionId: vendorRegionId || null,
+        status: 1,
+        isConnected: false,
+      };
+
+      // Store for bulk creation
+      membersToCreate.push({ userData, memberData });
+    }
+
+    // 12. Bulk create users and members
+    const createdMembers = [];
+
+    for (const item of membersToCreate) {
+      // Create user
+      const user = await Users.create(item.userData);
+
+      // Create member
+      item.memberData.userId = user.id;
+      const member = await Member.create(item.memberData);
+
+      // Create initial payment
+      const payment = await HistoryPayment.create({
+        invoiceId: await generateInvoiceIDCustomer(),
+        paymentId: null,
+        paymentMethod: null,
+        title: `Tagihan bulan ${DateTime.now()
+          .setZone("Asia/Jakarta")
+          .toLocaleString({ month: "long", year: "numeric" })}`,
+        name: item.userData.name,
+        paymentType: "payment_subscription",
+        amount: item.memberData.price,
+        totalAmount: item.memberData.price,
+        adminFee: adminFee,
+        description: "Tagihan Internet " + item.userData.name,
+        status: "PENDING",
+        monthYear: DateTime.now().setZone("Asia/Jakarta").toFormat("yyyy-MM"),
+        memberId: member.id,
+        vendorId: vendor.id,
+      });
+
+      createdMembers.push({
+        customerCode: member.customerCode,
+        username: member.username,
+        name: item.userData.name,
+        email: item.userData.email,
+      });
+    }
+
+    // 13. Return success response
+    return res.json({
+      success: true,
+      message: `Berhasil menambahkan ${createdMembers.length} pelanggan`,
+      data: {
+        totalRows: excelData.length,
+        successCount: createdMembers.length,
+        errorCount: 0,
+        members: createdMembers,
+      },
+    });
+  } catch (error) {
+    console.error("Error upload Excel:", error);
+    Sentry.captureException(error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Terjadi kesalahan saat upload Excel",
+      error: error.message,
+    });
   }
 };
