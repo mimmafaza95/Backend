@@ -1041,6 +1041,7 @@ export const approvePayment = async (req, res) => {
                 isStore: false,
                 store: [],
             };
+            
             await sendNotifUser([getMember.userId], messageMember)
             sendNotification({
                 title: `Pembayaran ${getHistoryPayment.invoiceId} Sukses`,

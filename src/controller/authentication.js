@@ -269,37 +269,29 @@ export const MemberLogin = async (req, res) => {
             })
         }
 
-        const getCompany = await CompanyInformation.findOne({
-            where : {
-                vendorCode : vendorCode
-            }
-        })
-
-        if(!getCompany){
-            return res.json({
-                success : false,
-                message : "Perusahaan tidak di temukan"
-            })
-        }
-
-
         cekUser = await Users.findOne({
             where: {
                 email: email
-            },
-            include : {
-                model : Member,
             }
         })
-
-        
-        // return res.json(cekUser)
+        let vendorCode = ''
         if (!cekUser) {
             const getMember = await Member.findOne({
                 where: {
                     customerCode: email
                 }
             })
+
+            const getVendor = await Vendor.findOne({
+                where : {
+                    vendorCode : getMember.vendorId
+                },
+                include : {
+                    model : CompanyInformation
+                }
+            })
+
+            vendorCode = getVendor?.company_information?.vendorCode
 
             if (!getMember) {
                 return res.status(404).json({
@@ -381,20 +373,21 @@ export const MemberLogin = async (req, res) => {
             redirect = 'bussiness_form_otp'
         }
 
+        const member = await Member.findOne({
+            where: {
+                userId: cekUser.id
+            }
+        })
+
         let response = {
             success: true,
             redirect: redirect,
             message: "Login berhasil",
             userId: cekUser.id,
             accessToken: cekUser.accessToken,
+            vendorCode,
+            serviceType : member?.['memberType']
         }
-
-        const member = await Member.findOne({
-            where: {
-                userId: cekUser.id
-            }
-        })
-        response['serviceType'] = member?.['memberType']
 
         return res.json(response)
     } catch (error) {
