@@ -145,7 +145,9 @@ router.post("/update_encrypt_session", async (req, res) => {
         item.sessionToken = dataSession;
       }
     }
-
+    res.json({
+      success: true,
+    });
     const getUser = await Users.findAll({
       where: {
         role: "vendor",
@@ -157,10 +159,6 @@ router.post("/update_encrypt_session", async (req, res) => {
       const item = getUser[i];
       await installSchedulerToMikrotik(item.id);
     }
-
-    return res.json({
-      success: true,
-    });
   } catch (error) {
     return res.json({
       success: false,
