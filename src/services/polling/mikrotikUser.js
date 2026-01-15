@@ -364,6 +364,7 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
         // For PPPoE: data comes from /ppp/secret/print
         // Fields available: name, last-logged-out, bytes-in, bytes-out
         const secretData = mikrotikData.find((u) => u.name === member.username);
+        console.log(secretData,'hasil search secret')
         if (secretData) {
           usageData = {
             memberId: member.id,
