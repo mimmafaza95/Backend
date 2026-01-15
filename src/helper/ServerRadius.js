@@ -174,11 +174,6 @@ function verifyChap(password, chapPassword, chapChallenge) {
     // 16 byte berikutnya adalah hash yang diterima
     const receivedHash = chapPasswordBuf.slice(1);
 
-    console.log("CHAP ID:", chapId);
-    console.log("Received Hash:", receivedHash.toString("hex"));
-    console.log("Challenge:", chapChallengeBuf.toString("hex"));
-    console.log("Password:", password);
-
     // Hitung hash dengan MD5(ID + Password + Challenge)
     const calculatedHash = crypto
       .createHash("md5")
@@ -187,10 +182,7 @@ function verifyChap(password, chapPassword, chapChallenge) {
       .update(chapChallengeBuf)
       .digest();
 
-    console.log("Calculated Hash:", calculatedHash.toString("hex"));
-
     const isValid = receivedHash.equals(calculatedHash);
-    console.log("CHAP Valid:", isValid);
 
     return isValid;
   } catch (error) {
@@ -226,8 +218,6 @@ async function verifyUser(server, msg, rinfo) {
         raw: true,
       });
 
-      console.log(packet, "ini packet nya");
-
       let parameters = {
         packet,
         code: null,
@@ -262,8 +252,6 @@ async function verifyUser(server, msg, rinfo) {
         nest: true,
       });
 
-      console.log(username, cekMember, getRadius, "ini cek member");
-
       if (cekMember) {
         let isAuthenticated = false;
         password = cekMember.password;
@@ -283,17 +271,9 @@ async function verifyUser(server, msg, rinfo) {
             ? vendorAttrs["MS-CHAP-Challenge"]
             : Buffer.from(vendorAttrs["MS-CHAP-Challenge"], "binary");
 
-          console.log("MS-CHAP2-Response length:", msChapResponse.length);
-          console.log("MS-CHAP-Challenge length:", challenge.length);
-          console.log("MS-CHAP2-Response:", msChapResponse.toString("hex"));
-          console.log("MS-CHAP-Challenge:", challenge.toString("hex"));
-
           // MS-CHAP2-Response format: Ident (1) + Flags (1) + Peer-Challenge (16) + Reserved (8) + NT-Response (24)
           const peerChallenge = msChapResponse.slice(2, 18);
           const ntResponse = msChapResponse.slice(26, 50);
-
-          console.log("Peer-Challenge:", peerChallenge.toString("hex"));
-          console.log("NT-Response:", ntResponse.toString("hex"));
 
           isAuthenticated = verifyMSChapV2(
             cekMember.password || cekMember.username,
@@ -322,8 +302,6 @@ async function verifyUser(server, msg, rinfo) {
               Buffer.from(successMessage, "utf8"),
             ]);
 
-            console.log("MS-CHAP2-Success:", msChap2Success.toString("hex"));
-
             // Tambahkan MS-CHAP2-Success sebagai Vendor-Specific attribute
             const vendorId = Buffer.alloc(4);
             vendorId.writeUInt32BE(311); // Microsoft vendor ID
@@ -343,7 +321,6 @@ async function verifyUser(server, msg, rinfo) {
         }
         // MS-CHAP Authentication
         else if (vendorAttrs["MS-CHAP-Response"]) {
-          console.log("Using MS-CHAP authentication");
           const msChapResponse = Buffer.isBuffer(
             vendorAttrs["MS-CHAP-Response"]
           )
@@ -367,32 +344,14 @@ async function verifyUser(server, msg, rinfo) {
           packet.attributes?.["CHAP-Challenge"] &&
           packet.attributes["CHAP-Password"]
         ) {
-          console.log("Using CHAP authentication");
-          console.log(
-            "CHAP-Challenge (hex):",
-            packet.attributes["CHAP-Challenge"].toString("hex")
-          );
-          console.log(
-            "CHAP-Password (hex):",
-            packet.attributes["CHAP-Password"].toString("hex")
-          );
-          console.log("Username:", packet.attributes["User-Name"]);
-          console.log(
-            "Testing password:",
-            cekMember.password || cekMember.username
-          );
-
           isAuthenticated = verifyChap(
             cekMember.password || cekMember.username,
             packet.attributes["CHAP-Password"],
             packet.attributes["CHAP-Challenge"]
           );
         } else if (password) {
-          console.log("Using PAP authentication");
           isAuthenticated = password === cekMember.password;
         }
-
-        console.log("Authentication result:", isAuthenticated);
 
         // Update status untuk voucher generator
         if (isAuthenticated && cekMember.voucher_generator) {
@@ -468,31 +427,14 @@ async function verifyUser(server, msg, rinfo) {
             );
           } else {
             parameters.code = "Access-Reject";
-            // PERBAIKAN: Tambahkan identifier
-            console.log(
-              `✗ Access denied: Inactive member for ${packet.attributes["User-Name"]}`
-            );
           }
         } else {
           parameters.code = "Access-Reject";
-          // PERBAIKAN: Tambahkan identifier
-          console.log(
-            `✗ Access denied: Authentication failed for ${packet.attributes["User-Name"]}`
-          );
         }
       } else {
         parameters.code = "Access-Reject";
       }
 
-      console.log("Final parameters before encode:", {
-        code: parameters.code,
-        identifier: parameters.identifier,
-        secret: "***hidden***",
-        attributes: parameters.attributes,
-        hasAuthenticator: !!parameters.authenticator,
-      });
-
-      console.log("parameters", parameters);
       var response = radius.encode_response(parameters);
 
       server.send(
