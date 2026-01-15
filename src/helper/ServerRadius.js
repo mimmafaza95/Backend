@@ -653,8 +653,6 @@ const accountingUser = async (server, msg, rinfo) => {
       secret: getRadius.secret.toString(),
     });
 
-    console.log("Accounting packet:", packet);
-
     if (packet.code !== "Accounting-Request") {
       console.log("Not an accounting request, ignoring");
       return;
@@ -676,13 +674,6 @@ const accountingUser = async (server, msg, rinfo) => {
       BigInt(inputOctets) + BigInt(inputGigawords) * BigInt(4294967296);
     const totalOutputBytes =
       BigInt(outputOctets) + BigInt(outputGigawords) * BigInt(4294967296);
-
-    console.log(
-      `Accounting ${statusType} for user ${username}, session ${sessionId}`
-    );
-    console.log(
-      `Input: ${totalInputBytes} bytes, Output: ${totalOutputBytes} bytes, Session Time: ${sessionTime}s`
-    );
 
     // Find the member based on username
     const accountList = await AccountList.findOne({
@@ -721,10 +712,6 @@ const accountingUser = async (server, msg, rinfo) => {
     switch (statusType) {
       case "Start":
         // Create new session when user logs in
-        console.log(`Starting session for member ${memberId}`);
-
-        // Use upsert approach to handle the unique constraint on memberId + ipAddress
-        // First, try to find existing session by memberId + ipAddress (the unique key)
         const existingSession = await MemberSession.findOne({
           where: {
             memberId: memberId,
@@ -751,9 +738,6 @@ const accountingUser = async (server, msg, rinfo) => {
               },
             }
           );
-          console.log(
-            `Session updated for member ${memberId} (existing IP: ${framedIpAddress})`
-          );
         } else {
           // No existing session with this IP - create new one
           try {
@@ -769,13 +753,9 @@ const accountingUser = async (server, msg, rinfo) => {
               rxBytes: 0,
               txBytes: 0,
             });
-            console.log(`Session created for member ${memberId}`);
           } catch (createError) {
             // Handle race condition - if another request created session in between
             if (createError.name === "SequelizeUniqueConstraintError") {
-              console.log(
-                `Session already exists (race condition), updating instead...`
-              );
               await MemberSession.update(
                 {
                   sessionId: sessionId,
@@ -802,9 +782,6 @@ const accountingUser = async (server, msg, rinfo) => {
 
       case "Interim-Update":
         // Update session data periodically
-        console.log(`Updating session for member ${memberId}`);
-
-        // Update session with current data
         await MemberSession.update(
           {
             uptime: formatUptime(sessionTime),
@@ -818,16 +795,9 @@ const accountingUser = async (server, msg, rinfo) => {
             },
           }
         );
-
-        // Note: Bandwidth usage will only be saved on Stop to get final data
-        console.log(`Session updated for member ${memberId}`);
         break;
 
       case "Stop":
-        // Session ended - finalize data
-        console.log(`Stopping session for member ${memberId}`);
-
-        // Update final session data
         await MemberSession.update(
           {
             uptime: formatUptime(sessionTime),
@@ -842,7 +812,6 @@ const accountingUser = async (server, msg, rinfo) => {
           }
         );
 
-        // Upsert bandwidth usage - only 1 record per member
         const [bandwidthUsage, created] =
           await MemberBandwidthUsage.findOrCreate({
             where: { memberId: memberId },
@@ -864,7 +833,6 @@ const accountingUser = async (server, msg, rinfo) => {
             },
           });
 
-        // If record already exists, update with accumulated data
         if (!created) {
           await MemberBandwidthUsage.update(
             {
@@ -895,11 +863,6 @@ const accountingUser = async (server, msg, rinfo) => {
             }
           );
         }
-        console.log(
-          `Bandwidth usage ${
-            created ? "created" : "updated"
-          } for member ${memberId}`
-        );
 
         // Delete session when user logs out
         await MemberSession.destroy({
