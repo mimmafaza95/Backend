@@ -47,6 +47,8 @@ export const receiveDataQueues = async (req, res) => {
     }
 
     const { queues = [], routerIdentity } = req.body;
+    console.log(authHeader,'ini header')
+    console.log(decryptSession(authHeader),'hasil decrypt')
     const dataVendor = JSON.parse(decryptSession(authHeader));
     console.log(queues, "ini queueus");
     const allMembers = await Member.findAll({
