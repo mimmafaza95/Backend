@@ -297,41 +297,64 @@ export const generateMonitoringScript = (apiToken, memberTypes = []) => {
 :local token "${apiToken}"
 :local routerId [/system identity get name]
 
+# Fungsi escape untuk JSON
+:local escapeJson do={
+    :local input \$1
+    :local output ""
+    :local i 0
+    :while (\$i < [:len \$input]) do={
+        :local char [:pick \$input \$i]
+        :if (\$char = "\\\\") do={ :set char "\\\\\\\\" }
+        :if (\$char = "\\"") do={ :set char "\\\\\\"" }
+        :if (\$char = "/") do={ :set char "\\\\/" }
+        :set output (\$output . \$char)
+        :set i (\$i + 1)
+    }
+    :return \$output
+}
 
 :local qJson ""
 :local qSep ""
 
-`;
-
-  script += `
-# Queue Simple - Skip jika tidak diperlukan (paling berat!)
+# Queue Simple
 /queue simple
 :foreach qId in=[find] do={
-    :local name [get $qId name]
-    :local target [get $qId target]
-    :local maxLimit [get $qId max-limit]
-    :local disabled [get $qId disabled]
-    :local bytes [get $qId bytes]
-    :local rate [get $qId rate]
+    :local name [get \$qId name]
+    :local target [get \$qId target]
+    :local maxLimit [get \$qId max-limit]
+    :local disabled [get \$qId disabled]
+    :local bytes [get \$qId bytes]
+    :local rate [get \$qId rate]
 
-    :if ([:typeof $bytes] = "nil") do={ :set bytes "0/0" }
-    :if ([:typeof $rate] = "nil") do={ :set rate "0/0" }
+    # Handle nilai nil/null
+    :if ([:typeof \$bytes] = "nil") do={ :set bytes "0/0" }
+    :if ([:typeof \$rate] = "nil") do={ :set rate "0/0" }
+    :if ([:typeof \$name] = "nil") do={ :set name "" }
+    :if ([:typeof \$target] = "nil") do={ :set target "" }
+    :if ([:typeof \$maxLimit] = "nil") do={ :set maxLimit "" }
 
-    :if ([:len $name] > 0) do={
-        :set qJson ($qJson . $qSep . "{\\"name\\":\\"" . $name . "\\",\\"target\\":\\"" . $target . "\\",\\"maxLimit\\":\\"" . $maxLimit . "\\",\\"disabled\\":\\"" . $disabled . "\\",\\"bytes\\":\\"" . $bytes . "\\",\\"rate\\":\\"" . $rate . "\\"}")
+    # Escape semua nilai
+    :set name [\$escapeJson \$name]
+    :set target [\$escapeJson \$target]
+    :set maxLimit [\$escapeJson \$maxLimit]
+    :set bytes [\$escapeJson \$bytes]
+    :set rate [\$escapeJson \$rate]
+
+    :if ([:len \$name] > 0) do={
+        :set qJson (\$qJson . \$qSep . "{\\"name\\":\\"" . \$name . "\\",\\"target\\":\\"" . \$target . "\\",\\"maxLimit\\":\\"" . \$maxLimit . "\\",\\"disabled\\":" . \$disabled . ",\\"bytes\\":\\"" . \$bytes . "\\",\\"rate\\":\\"" . \$rate . "\\"}")
         :set qSep ","
     }
 }
-`;
 
-  // ================= BUILD JSON =================
-  script += `
-:local data ("{\
-\\"routerIdentity\\":\\"" . $routerId . "\\",\
-\\"queues\\":[" . $qJson . "]\
-}")
+# Build JSON
+:local data ("{\\"routerIdentity\\":\\"" . [\$escapeJson \$routerId] . "\\",\\"queues\\":[" . \$qJson . "]}")
 
-/tool fetch url=$endpoint http-method=post http-header-field=("Content-Type: application/json","Authorization: " . $token) http-data=$data keep-result=no
+# Send dengan error handling
+:do {
+    /tool fetch url=\$endpoint http-method=post http-header-field=("Content-Type: application/json","Authorization: " . \$token) http-data=\$data keep-result=no
+} on-error={
+    :log error "Failed to send monitoring data"
+}
 `;
 
   return script;
