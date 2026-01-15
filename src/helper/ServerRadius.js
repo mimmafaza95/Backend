@@ -421,10 +421,6 @@ async function verifyUser(server, msg, rinfo) {
 
           if (hasActiveMember || hasVoucher) {
             parameters.code = "Access-Accept";
-            // PERBAIKAN: Tambahkan identifier
-            console.log(
-              `✓ Access granted for ${packet.attributes["User-Name"]}`
-            );
           } else {
             parameters.code = "Access-Reject";
           }
