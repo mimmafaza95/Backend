@@ -436,41 +436,44 @@ export const decryptData = (text) => {
 
 
 export const encryptSession = (text) => {
-  if (text != null && text !== '') {
-    const iv = crypto.randomBytes(16); // IV (Initialization Vector) adalah 16 byte
-    const key = generateEncryptionKey(); // Pastikan key adalah Buffer
-    const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
+  if (!text) return null;
 
-    let encrypted = cipher.update(text, 'utf-8'); // Pastikan format teks adalah 'utf-8'
-    encrypted = Buffer.concat([encrypted, cipher.final()]);
+  const iv = crypto.randomBytes(16);
+  const key = Buffer.from(generateEncryptionKey());
+  const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
 
-    // Gabungkan IV dan data terenkripsi, lalu encode menggunakan Base64
-    const combinedData = Buffer.concat([iv, encrypted]).toString('base64');
+  let encrypted = cipher.update(text, 'utf8');
+  encrypted = Buffer.concat([encrypted, cipher.final()]);
 
-    return combinedData;
-  }
-  return null;
+  const combined = Buffer.concat([iv, encrypted]);
 
-}
+  return combined.toString('base64url');
+};
+
+
 
 export const decryptSession = (text) => {
-  if (text != null && text !== '') {
-    const key = generateEncryptionKey(); // Pastikan menggunakan kunci yang sama
-    const encryptedData = Buffer.from(text, 'base64');
+  if (!text) return null;
 
-    // Pisahkan IV dan ciphertext (16 byte pertama adalah IV)
+  try {
+    const encryptedData = Buffer.from(text, 'base64url');
+
     const iv = encryptedData.slice(0, 16);
     const encrypted = encryptedData.slice(16);
 
+    const key = Buffer.from(generateEncryptionKey());
     const decipher = crypto.createDecipheriv('aes-256-cbc', key, iv);
 
     let decrypted = decipher.update(encrypted);
     decrypted = Buffer.concat([decrypted, decipher.final()]);
 
-    return decrypted.toString('utf8'); // Hasil akhir dekripsi dalam format utf8
+    return decrypted.toString('utf8');
+  } catch (err) {
+    console.error('DecryptSession error:', err.message);
+    return null;
   }
-  return null;
 };
+
 
 function generateEncryptionKey() {
   const keySource = '7h3W0rLd1nY0urH4n';

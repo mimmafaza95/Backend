@@ -284,7 +284,7 @@ export const installSchedulerToMikrotik = async (userId) => {
   }
 };
 
-const generateMonitoringScript = (apiToken, memberTypes = []) => {
+export const generateMonitoringScript = (apiToken, memberTypes = []) => {
   const baseUrl =
     process.env.NODE_ENV === "development"
       ? "http://171.0.89.42:5000"
