@@ -12,7 +12,7 @@ import * as Sentry from "@sentry/node";
 import MemberMonitoringConfig from "../../models/MemberMonitoringConfig.js";
 import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
 
-const POLL_INTERVAL = 30 * 60 * 1000;
+const POLL_INTERVAL = 60 * 60 * 1000;
 let isPolling = false;
 const limit = pLimit(20);
 
