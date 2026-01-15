@@ -146,12 +146,17 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
 
     if (activeTypes.includes("ppoe")) {
       try {
-        const getSecretUser = cleanResponse(
-          await client.write("/ppp/secret/print")
-        );
         const pppActive = cleanResponse(
           await client.write("/ppp/active/print")
         );
+
+        // Get interface stats - PPPoE interfaces usually named <pppoe-username>
+        const interfaceStats = cleanResponse(
+          await client.write("/interface/print", ["=stats="])
+        );
+
+        console.log(interfaceStats, "hasil interface stats");
+
         await updateDataMember({
           listUsername: pppActive.map((item) => item["name"]),
           vendorId,
@@ -159,10 +164,10 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
           memberType: "ppoe",
         });
 
-        // Save bandwidth usage for PPPoE users (from secret data which has cumulative bytes)
+        // Save bandwidth usage for PPPoE users (from interface stats)
         await saveBandwidthUsage({
           members: getMemberAll.filter((m) => m.memberType === "ppoe"),
-          mikrotikData: getSecretUser,
+          mikrotikData: { pppActive, interfaceStats },
           memberType: "ppoe",
         });
       } catch (error) {
@@ -332,7 +337,6 @@ const parseRate = (rate = "") => {
   return { rateRx, rateTx };
 };
 
-
 const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
   try {
     if (!members || !mikrotikData || members.length === 0) return;
@@ -361,20 +365,35 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
           };
         }
       } else if (memberType === "ppoe") {
-        // For PPPoE: data comes from /ppp/secret/print
-        // Fields available: name, last-logged-out, bytes-in, bytes-out
-        const secretData = mikrotikData.find((u) => u.name === member.username);
-        console.log(secretData,'hasil search secret')
-        if (secretData) {
+        // For PPPoE: data comes from /ppp/active/print and /interface/print
+        const { pppActive = [], interfaceStats = [] } = mikrotikData || {};
+
+        const activeData = pppActive.find((u) => u.name === member.username);
+
+        // PPPoE dynamic interfaces are named <pppoe-username>
+        const interfaceData = interfaceStats.find(
+          (i) =>
+            i.name === `<pppoe-${member.username}>` ||
+            i.name === member.username
+        );
+
+        console.log(
+          { activeData, interfaceData },
+          "PPPoE data for",
+          member.username
+        );
+
+        if (interfaceData) {
+          const rx = parseBytes(interfaceData["rx-byte"]);
+          const tx = parseBytes(interfaceData["tx-byte"]);
+
           usageData = {
             memberId: member.id,
             memberType: "ppoe",
-            uptimeSec: null, // Uptime not available in secret, only in active
-            rxBytes: parseBytes(secretData["bytes-in"]),
-            txBytes: parseBytes(secretData["bytes-out"]),
-            totalBytes:
-              parseBytes(secretData["bytes-in"]) +
-              parseBytes(secretData["bytes-out"]),
+            uptimeSec: activeData ? parseUptime(activeData.uptime) : 0,
+            rxBytes: rx,
+            txBytes: tx,
+            totalBytes: rx + tx,
             rateRx: null,
             rateTx: null,
           };

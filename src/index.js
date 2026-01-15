@@ -63,7 +63,7 @@ try {
 }
 
 startRadiusServer();
-startAccountingRadius();
+// startAccountingRadius();
 
 app.use(compression());
 
