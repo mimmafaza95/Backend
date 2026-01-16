@@ -49,7 +49,7 @@ export const getMonitoringDashboard = async (req, res) => {
     ];
 
     const totalTraffic = await MemberBandwidthLog.findOne({
-      attributes: [[fn("SUM", col("totalBytes")), "totalBytes"]],
+      attributes: [[fn("SUM", literal("usageRx + usageTx")), "totalBytes"]],
       where: { createdAt: { [Op.gte]: sinceDate } },
       include: memberIncludeForLog,
       raw: true,
@@ -213,8 +213,8 @@ const getTrafficQueryParams = (last) => {
       .toJSDate();
     attributes = [
       [fn("DATE", col("member_bandwidth_log.createdAt")), "dateKey"],
-      [fn("SUM", col("rxBytes")), "download"],
-      [fn("SUM", col("txBytes")), "upload"],
+      [fn("SUM", col("usageRx")), "download"],
+      [fn("SUM", col("usageTx")), "upload"],
     ];
     group = [literal("dateKey")];
     order = [[literal("dateKey"), "ASC"]];
@@ -226,8 +226,8 @@ const getTrafficQueryParams = (last) => {
         fn("DATE_FORMAT", col("member_bandwidth_log.createdAt"), "%H:00"),
         "label",
       ],
-      [fn("SUM", col("rxBytes")), "download"],
-      [fn("SUM", col("txBytes")), "upload"],
+      [fn("SUM", col("usageRx")), "download"],
+      [fn("SUM", col("usageTx")), "upload"],
     ];
     group = [literal("label")];
     order = [[literal("label"), "ASC"]];
@@ -302,8 +302,8 @@ const buildTrafficAggregate = async (
 
     const realtime = await MemberBandwidthLog.findOne({
       attributes: [
-        [fn("SUM", col("rxBytes")), "download"],
-        [fn("SUM", col("txBytes")), "upload"],
+        [fn("SUM", col("usageRx")), "download"],
+        [fn("SUM", col("usageTx")), "upload"],
       ],
       where: { createdAt: { [Op.gte]: realtimeStart } },
       include: memberIncludeForLog,
