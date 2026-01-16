@@ -16,6 +16,13 @@ import SocketIo from "../../helper/Socket-io.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
 import WhatsappModule from "../../models/WhatsappModule.js";
 import UserPermissions from "../../models/UserPermissions.js";
+import TaskAttachments from "../../models/TaskAttacments.js";
+import TaskMention from "../../models/TaskMention.js";
+import TaskChecklist from "../../models/TaskChecklist.js";
+import {
+  uploadFileFireBase,
+  deleteFileFromFirebase,
+} from "../../config/FireBaseStorage.js";
 
 export const taskGroupList = async (req, res) => {
   try {
@@ -540,6 +547,16 @@ export const taskReplayList = async (req, res) => {
             },
           ],
         },
+        {
+          model: TaskAttachments,
+          include: [
+            {
+              model: Users,
+              as: "uploader",
+              attributes: ["id", "name", "email", "imageProfile"],
+            },
+          ],
+        },
       ],
     });
     return res.json({
@@ -911,6 +928,377 @@ export const taskDeleteUser = async (req, res) => {
     return res.json({
       success: true,
       message: "Tugas berhasil dihapus",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+// ==================== TASK ATTACHMENTS ====================
+
+export const taskAttachmentUpload = async (req, res) => {
+  try {
+    const { taskManagementId, taskReplayId } = req.body;
+    const userId = req["userChildId"] || req["userId"];
+
+    if (!req.files || !req.files.file) {
+      return res.status(400).json({
+        success: false,
+        message: "File tidak ditemukan",
+      });
+    }
+
+    const file = req.files.file;
+    const timestamp = DateTime.now().toFormat("yyyyMMddHHmmss");
+    const fileExtension = file.name.split(".").pop();
+    const fileName = `task-attachments/${timestamp}-${Math.random()
+      .toString(36)
+      .substring(7)}.${fileExtension}`;
+
+    const uploadResult = await uploadFileFireBase(file.tempFilePath, fileName);
+
+    if (!uploadResult.success) {
+      return res.status(400).json({
+        success: false,
+        message: uploadResult.message,
+      });
+    }
+
+    const attachment = await TaskAttachments.create({
+      fileName: file.name,
+      filePath: fileName,
+      fileType: file.mimetype,
+      fileSize: file.size,
+      fileUrl: uploadResult.url,
+      previewUrl: file.mimetype.startsWith("image/") ? uploadResult.url : null,
+      taskManagementId: taskManagementId || null,
+      taskReplayId: taskReplayId || null,
+      uploadedBy: userId,
+    });
+
+    const attachmentWithUploader = await TaskAttachments.findOne({
+      where: { id: attachment.id },
+      include: [
+        {
+          model: Users,
+          as: "uploader",
+          attributes: ["id", "name", "email", "imageProfile"],
+        },
+      ],
+    });
+
+    return res.json({
+      success: true,
+      message: "File berhasil diupload",
+      data: attachmentWithUploader,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const taskAttachmentList = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { type = "task" } = req.query;
+
+    let whereCondition = {};
+    if (type === "task") {
+      whereCondition.taskManagementId = id;
+    } else if (type === "replay") {
+      whereCondition.taskReplayId = id;
+    }
+
+    const attachments = await TaskAttachments.findAll({
+      where: whereCondition,
+      include: [
+        {
+          model: Users,
+          as: "uploader",
+          attributes: ["id", "name", "email", "imageProfile"],
+        },
+      ],
+      order: [["createdAt", "DESC"]],
+    });
+
+    return res.json({
+      success: true,
+      data: attachments,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const taskAttachmentDelete = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const attachment = await TaskAttachments.findByPk(id);
+    if (!attachment) {
+      return res.status(404).json({
+        success: false,
+        message: "Attachment tidak ditemukan",
+      });
+    }
+
+    // Delete from Firebase
+    if (attachment.filePath) {
+      await deleteFileFromFirebase(attachment.filePath);
+    }
+
+    await TaskAttachments.destroy({ where: { id } });
+
+    return res.json({
+      success: true,
+      message: "Attachment berhasil dihapus",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+// ==================== TASK CHECKLIST ====================
+
+export const taskChecklistList = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const checklists = await TaskChecklist.findAll({
+      where: { taskManagementId: id },
+      include: [
+        {
+          model: Users,
+          as: "assignedUser",
+          attributes: ["id", "name", "email", "imageProfile"],
+        },
+      ],
+      order: [["sortOrder", "ASC"]],
+    });
+
+    return res.json({
+      success: true,
+      data: checklists,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const taskChecklistCreate = async (req, res) => {
+  try {
+    const { taskManagementId, title, assignedUserId = null } = req.body;
+
+    // Get max sortOrder
+    const maxOrder = await TaskChecklist.max("sortOrder", {
+      where: { taskManagementId },
+    });
+
+    const checklist = await TaskChecklist.create({
+      taskManagementId,
+      title,
+      assignedUserId,
+      sortOrder: (maxOrder || 0) + 1,
+    });
+
+    const checklistWithUser = await TaskChecklist.findOne({
+      where: { id: checklist.id },
+      include: [
+        {
+          model: Users,
+          as: "assignedUser",
+          attributes: ["id", "name", "email", "imageProfile"],
+        },
+      ],
+    });
+
+    return res.json({
+      success: true,
+      message: "Checklist berhasil ditambahkan",
+      data: checklistWithUser,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const taskChecklistUpdate = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { title, isCompleted, assignedUserId } = req.body;
+
+    let updateData = {};
+    if (title !== undefined) updateData.title = title;
+    if (isCompleted !== undefined) updateData.isCompleted = isCompleted;
+    if (assignedUserId !== undefined)
+      updateData.assignedUserId = assignedUserId;
+
+    await TaskChecklist.update(updateData, { where: { id } });
+
+    const updatedChecklist = await TaskChecklist.findOne({
+      where: { id },
+      include: [
+        {
+          model: Users,
+          as: "assignedUser",
+          attributes: ["id", "name", "email", "imageProfile"],
+        },
+      ],
+    });
+
+    return res.json({
+      success: true,
+      message: "Checklist berhasil diubah",
+      data: updatedChecklist,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const taskChecklistDelete = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    await TaskChecklist.destroy({ where: { id } });
+
+    return res.json({
+      success: true,
+      message: "Checklist berhasil dihapus",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const taskChecklistReorder = async (req, res) => {
+  try {
+    const { items } = req.body;
+
+    for (const item of items) {
+      await TaskChecklist.update(
+        { sortOrder: item.sortOrder },
+        { where: { id: item.id } }
+      );
+    }
+
+    return res.json({
+      success: true,
+      message: "Urutan checklist berhasil diubah",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+// ==================== TASK MENTIONS ====================
+
+export const taskMentionCreate = async (req, res) => {
+  try {
+    const { taskReplayId, mentionedUserIds } = req.body;
+
+    const mentions = [];
+    for (const userId of mentionedUserIds) {
+      const mention = await TaskMention.create({
+        taskReplayId,
+        mentionedUserId: userId,
+      });
+      mentions.push(mention);
+
+      // Send notification to mentioned user
+      const getReplay = await TaskReplay.findByPk(taskReplayId, {
+        include: { model: TaskManagement, attributes: ["id", "title"] },
+      });
+
+      const currentUser = await Users.findByPk(
+        req["userChildId"] || req["userId"]
+      );
+
+      await sendNotification({
+        title: `Anda di-mention dalam tugas`,
+        description: `${currentUser.name} menyebut Anda dalam komentar tugas "${getReplay.task_management.title}"`,
+        slug: "task_mention",
+        payload: null,
+        route: `/vendor/task/${getReplay.task_management.id}`,
+        userId: userId,
+      });
+
+      await sendNotifUser([userId], {
+        icon: "info",
+        title: "Anda di-mention",
+        message: `${currentUser.name} menyebut Anda dalam komentar`,
+        type: "notif",
+        isStore: false,
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: "Mention berhasil disimpan",
+      data: mentions,
     });
   } catch (error) {
     console.log(error);

@@ -36,15 +36,12 @@ import {
 } from "../controller/member/billingController.js";
 import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
-import HistoryPayment from "../models/HistoryPayment.js";
-import Vendor from "../models/Vendor.js";
-import { encryptSession, paramsLogins } from "../helper/HelperAll.js";
-import VendorMikrotik from "../models/VendorMikrotik.js";
 import { receiveDataQueues } from "../services/polling/receiveQueues.js";
 import * as SnmpMonitor from "../controller/vendor/snmpMonitoring.js";
 import Users from "../models/Users.js";
-import { installSchedulerToMikrotik } from "../controller/vendor/memberMonitoring.js";
-
+import { listPermission } from "../config/listPermission.js";
+import UserPermissions from "../models/UserPermissions.js";
+import { Op } from "sequelize";
 const router = express.Router();
 
 router.get("/", (req, res) => {
@@ -109,56 +106,31 @@ router.post("/subs", async (req, res) => {
 
 router.post("/monitoring_receive", receiveDataQueues);
 
-router.post("/update_encrypt_session", async (req, res) => {
+router.get("/update_data_permission", async (req, res) => {
   try {
-    const vendorList = await Vendor.findAll({
-      include: {
-        model: VendorMikrotik,
-        attributes: ["id", "userId", "host", "username", "password", "port"],
-      },
-    });
-
-    for (let i = 0; i < vendorList.length; i++) {
-      const item = vendorList[i];
-
-      if (item.vendor_mikrotik) {
-        let dataSession = encryptSession(
-          JSON.stringify({
-            userId: item.vendor_mikrotik.userId,
-            vendorId: item.id,
-            mikrotikId: item.vendor_mikrotik.id,
-            companyInformationId: item.companyInformationId,
-          })
-        );
-        console.log(dataSession, "hasil session");
-        await Vendor.update(
-          {
-            sessionToken: dataSession,
-          },
-          {
-            where: {
-              id: item.id,
-            },
-          }
-        );
-        // Update item in memory to prevent stale data in the next loop
-        item.sessionToken = dataSession;
-      }
-    }
-    res.json({
-      success: true,
-    });
     const getUser = await Users.findAll({
       where: {
         role: "vendor",
-        userId: null, // This translates to IS NULL in Sequelize
+        userId: null,
       },
     });
 
-    for (let i = 0; i < getUser.length; i++) {
-      const item = getUser[i];
-      await installSchedulerToMikrotik(item.id);
-    }
+    await UserPermissions.update(
+      {
+        name: listPermission.toString(),
+      },
+      {
+        where: {
+          userId: {
+            [Op.in]: getUser.map((item) => item.id),
+          },
+        },
+      }
+    );
+
+    return res.json({
+      success: true,
+    });
   } catch (error) {
     return res.json({
       success: false,
@@ -205,37 +177,6 @@ router.post("/user_subscribe", async (req, res) => {
     }
     console.log("New Subscription:", userId, subscription);
     res.status(201).json({
-      success: true,
-    });
-  } catch (error) {
-    return res.json({
-      success: false,
-      message: error.toString(),
-    });
-  }
-});
-
-router.get("/update_total_amount", async (req, res) => {
-  try {
-    const getHistory = await HistoryPayment.findAll();
-
-    for (let i = 0; i < getHistory.length; i++) {
-      const element = getHistory[i];
-      if (!element.totalAmount) {
-        await HistoryPayment.update(
-          {
-            totalAmount: element.amount,
-          },
-          {
-            where: {
-              id: element.id,
-            },
-          }
-        );
-      }
-    }
-
-    return res.json({
       success: true,
     });
   } catch (error) {

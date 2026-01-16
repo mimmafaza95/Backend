@@ -1,10 +1,14 @@
  export const listPermission = [
     "vendor_dashboard",
+    "vendor_withdraw_index",
 
     "vendor_customer_index",
     "vendor_customer_create",
     "vendor_customer_update",
     "vendor_customer_delete",
+
+    "vendor_customer_dashboard",
+    "vendor_customer_config",
 
     "user_management",
 
@@ -64,6 +68,12 @@
     "voucher_reseller_delete",
     "voucher_reseller_transaction",
     "voucher_reseller_approve_transaction",
+    "voucher_reseller_detail",
+
+    "voucher_template_index",
+    "voucher_template_create",
+    "voucher_template_update",
+    "voucher_template_delete",
 
     "setting_payment_index",
     "setting_payment_update",

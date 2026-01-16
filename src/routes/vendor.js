@@ -38,6 +38,7 @@ import * as regionControllers from "../controller/vendor/regionController.js";
 import * as Monitoring from "../controller/vendor/memberMonitoring.js";
 import * as AlertConfig from "../controller/vendor/memberAlertConfigController.js";
 import * as ExcelTemplate from "../controller/vendor/excelTemplateController.js";
+import * as VoucherTemplates from "../controller/vendor/voucherTemplateController.js";
 
 const router = express.Router();
 
@@ -111,6 +112,21 @@ router.put("/task/replay/update/:id", Task.taskReplayUpdate);
 router.delete("/task/replay/delete/:id", Task.taskReplayDelete);
 router.get("/task/replay/like/:id", Task.taskReplayLike);
 router.delete("/task/replay/like/:id", Task.taskReplayLikeDelete);
+
+// Task Attachments
+router.post("/task/attachment/upload", Task.taskAttachmentUpload);
+router.get("/task/attachment/list/:id", Task.taskAttachmentList);
+router.delete("/task/attachment/delete/:id", Task.taskAttachmentDelete);
+
+// Task Checklist
+router.get("/task/checklist/list/:id", Task.taskChecklistList);
+router.post("/task/checklist/create", Task.taskChecklistCreate);
+router.put("/task/checklist/update/:id", Task.taskChecklistUpdate);
+router.delete("/task/checklist/delete/:id", Task.taskChecklistDelete);
+router.post("/task/checklist/reorder", Task.taskChecklistReorder);
+
+// Task Mentions
+router.post("/task/mention/create", Task.taskMentionCreate);
 
 router.get("/status_task/list", TaskStatus.statusTaskList);
 router.post("/status_task/create", TaskStatus.statusTaskCreate);
@@ -235,6 +251,11 @@ router.get("/voucher/history_payment", Vouchers.historyTransaction);
 router.get("/voucher/history_payment/:invoiceId", Vouchers.detailInvoice);
 router.get("/voucher/resend_voucher/:id", Vouchers.sendVoucher);
 router.post("/voucher/shop_update", Vouchers.shopUpdate);
+router.get("/voucher/active_list", Vouchers.getVoucherActiveList);
+router.get(
+  "/voucher/active_list/:mikrotikId",
+  Vouchers.getVoucherActiveByMikrotik
+);
 
 // radius server
 router.get("/radius/get", Radius.getRadius);
@@ -258,6 +279,13 @@ router.get("/voucher_reseller/transaction", Reseller.resellerTransactionsList);
 router.get("/voucher_reseller/transaction/:invoiceId", Reseller.detailInvoice);
 router.get("/voucher_reseller/income", Reseller.getBalanceVoucher);
 router.get("/voucher_reseller/income_reseller", Reseller.getIncomeReseller);
+
+// Voucher Template
+router.get("/voucher_template/list", VoucherTemplates.templateList);
+router.get("/voucher_template/:id", VoucherTemplates.templateDetail);
+router.post("/voucher_template/create", VoucherTemplates.templateCreate);
+router.put("/voucher_template/update/:id", VoucherTemplates.templateUpdate);
+router.delete("/voucher_template/delete/:id", VoucherTemplates.templateDelete);
 
 // Journal
 router.get("/chart_of_account", Journals.listCoa);

@@ -187,31 +187,25 @@ export const generateVoucher = async (req, res) => {
             message: "Data berhasil di buat"
         })
 
-
+        let bulkVoucher = []
         for (let i = 0; i < voucherAmount; i++) {
-            try {
-                await new Promise((resolve) => setTimeout(resolve, 200))
-                let accountData = {
-                    username: generateVoucherReseller(voucherLength, Number(combination), prefixName),
-                    profile: profile,
-                    voucherGeneratorId: create.id,
-                    durationView: '',
-                    status: 0,
-                    accountType: 'voucher',
-                    vendorId: getVendor.id.toString(),
-                }
-                await new Promise((resolve) => setTimeout(resolve, 100))
-                if (isPassword) {
-                    accountData['password'] = generateVoucherReseller(voucherLength, Number(combination), prefixName)
-                }else{
-                    accountData['password'] = accountData['username']
-                }
-                await AccountList.create(accountData);
-            } catch (error) {
-
+            let accountData = {
+                username: generateVoucherReseller(voucherLength, Number(combination), prefixName),
+                profile: profile,
+                voucherGeneratorId: create.id,
+                durationView: '',
+                status: 0,
+                accountType: 'voucher',
+                vendorId: getVendor.id.toString(),
             }
+            if (isPassword) {
+                accountData['password'] = generateVoucherReseller(voucherLength, Number(combination), prefixName)
+            }else{
+                accountData['password'] = accountData['username']
+            }
+            bulkVoucher.push(accountData)
         }
-
+        await AccountList.bulkCreate(bulkVoucher)
     } catch (error) {
         console.log(error)
         Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)

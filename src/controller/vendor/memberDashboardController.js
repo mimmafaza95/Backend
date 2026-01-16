@@ -386,18 +386,24 @@ export const getTopMemberUsage = async (req, res) => {
         break;
     }
 
+    const whereLog = {
+      createdAt: {
+        [Op.gte]: startDate,
+      },
+    };
+
+    if (mikrotikId) {
+      whereLog.vendorMikrotikId = mikrotikId;
+    }
+
     const topMembers = await MemberBandwidthLog.findAll({
       attributes: [
         "memberId",
-        [fn("SUM", col("member_bandwidth_log.totalBytes")), "totalUsage"],
-        [fn("SUM", col("member_bandwidth_log.rxBytes")), "download"],
-        [fn("SUM", col("member_bandwidth_log.txBytes")), "upload"],
+        [fn("SUM", literal("usageRx + usageTx")), "totalUsage"],
+        [fn("SUM", col("member_bandwidth_log.usageRx")), "download"],
+        [fn("SUM", col("member_bandwidth_log.usageTx")), "upload"],
       ],
-      where: {
-        createdAt: {
-          [Op.gte]: startDate,
-        },
-      },
+      where: whereLog,
       include: [
         {
           model: Member,
@@ -418,7 +424,7 @@ export const getTopMemberUsage = async (req, res) => {
           ],
         },
       ],
-      group: ["member.id"],
+      group: ["memberId"],
       order: [[literal("totalUsage"), "DESC"]],
       limit: 5,
     });

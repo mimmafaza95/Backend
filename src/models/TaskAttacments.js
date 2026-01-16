@@ -1,31 +1,61 @@
 import db from "../config/database.js";
 import { DataTypes } from "sequelize";
 import TaskManagement from "./TaskManagement.js";
-const TaskAttachments = db.define('task_attachments', {
+import TaskReplay from "./TaskReplay.js";
+import User from "./Users.js";
+
+const TaskAttachments = db.define(
+  "task_attachments",
+  {
+    id: {
+      type: DataTypes.UUID,
+      defaultValue: DataTypes.UUIDV4,
+      primaryKey: true,
+      allowNull: false,
+    },
     fileName: {
-        type: DataTypes.STRING
+      type: DataTypes.STRING,
     },
     filePath: {
-        type: DataTypes.TEXT('long'),
-        allowNull: true
+      type: DataTypes.TEXT("long"),
+      allowNull: true,
     },
     fileType: {
-        type: DataTypes.STRING,
-        allowNull: true
+      type: DataTypes.STRING,
+      allowNull: true,
     },
     fileSize: {
-        type: DataTypes.INTEGER,
-        allowNull: true
+      type: DataTypes.INTEGER,
+      allowNull: true,
     },
     fileUrl: {
-        type: DataTypes.TEXT('long'),
-        allowNull: true
+      type: DataTypes.TEXT("long"),
+      allowNull: true,
     },
-}, {
-    freezeTableName: true
-});
+    previewUrl: {
+      type: DataTypes.TEXT("long"),
+      allowNull: true,
+    },
+  },
+  {
+    freezeTableName: true,
+  }
+);
 
-TaskAttachments.belongsTo(TaskManagement, { onDelete: 'CASCADE', onUpdate: 'CASCADE' });
+TaskAttachments.belongsTo(TaskManagement, {
+  onDelete: "CASCADE",
+  onUpdate: "CASCADE",
+});
 TaskManagement.hasMany(TaskAttachments);
+TaskAttachments.belongsTo(TaskReplay, {
+  onDelete: "CASCADE",
+  onUpdate: "CASCADE",
+});
+TaskReplay.hasMany(TaskAttachments);
+TaskAttachments.belongsTo(User, {
+  as: "uploader",
+  foreignKey: "uploadedBy",
+  onDelete: "SET NULL",
+});
 
 export default TaskAttachments;

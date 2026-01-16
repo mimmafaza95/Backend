@@ -47,10 +47,8 @@ export const receiveDataQueues = async (req, res) => {
     }
 
     const { queues = [], routerIdentity } = req.body;
-    console.log(authHeader,'ini header')
-    console.log(decryptSession(authHeader),'hasil decrypt')
     const dataVendor = JSON.parse(decryptSession(authHeader));
-    console.log(queues, "ini queueus");
+
     const allMembers = await Member.findAll({
       where: { vendorId: dataVendor.vendorId },
       attributes: ["id", "username", "memberType"],
@@ -59,7 +57,6 @@ export const receiveDataQueues = async (req, res) => {
         attributes: [
           "rxBytes",
           "txBytes",
-          "totalBytes",
           "lastRxBytes",
           "lastTxBytes",
         ],
@@ -68,148 +65,130 @@ export const receiveDataQueues = async (req, res) => {
       },
     });
 
+    /** ===============================
+     * BUILD QUEUE MAP
+     ================================= */
     const queueMap = {};
-    const queMapIp = {};
+    const queueMapIp = {};
 
     for (const q of queues) {
       if (!q.target || !q.bytes || !q.name) continue;
 
       const ip = q.target.split("/")[0];
       const baseName = normalizeQueueName(q.name);
-      const [rx, tx] = q.bytes.split("/").map((v) => parseInt(v || 0));
+      const uniqueName = parseUniqueName(q.name);
+      const service = getServiceType(q.name);
+
+      const [rx, tx] = q.bytes.split("/").map(v => Number(v || 0));
       if (isNaN(rx) || isNaN(tx)) continue;
 
-      // Parse rate (format: "rx/tx" e.g. "64.5kbps/2.2Mbps")
-      let rateRx = 0,
-        rateTx = 0;
+      let rateRx = 0, rateTx = 0;
       if (q.rate) {
-        const [rRxStr, rTxStr] = q.rate.split("/");
-        rateRx = parseRateToBps(rRxStr);
-        rateTx = parseRateToBps(rTxStr);
+        const [rRx, rTx] = q.rate.split("/");
+        rateRx = parseRateToBps(rRx);
+        rateTx = parseRateToBps(rTx);
       }
-
-      let uniqueName = parseUniqueName(q.name);
-      let service = getServiceType(q.name);
 
       if (!queueMap[uniqueName]) {
         queueMap[uniqueName] = {
-          name: baseName,
           rxBytes: 0,
           txBytes: 0,
-          totalBytes: 0,
           rateRx: 0,
           rateTx: 0,
           ips: new Set(),
-          service,
           raws: [],
+          service,
+          name: baseName,
         };
       }
-      if (!queMapIp[ip]) {
-        queMapIp[ip] = {
-          name: baseName,
+
+      if (!queueMapIp[ip]) {
+        queueMapIp[ip] = {
           rxBytes: 0,
           txBytes: 0,
-          totalBytes: 0,
           rateRx: 0,
           rateTx: 0,
           ips: new Set(),
-          service,
           raws: [],
+          service,
+          name: baseName,
         };
       }
 
       queueMap[uniqueName].rxBytes += rx;
       queueMap[uniqueName].txBytes += tx;
-      queueMap[uniqueName].totalBytes += rx + tx;
-      queueMap[uniqueName].rateRx = Math.max(
-        queueMap[uniqueName].rateRx,
-        rateRx
-      );
-      queueMap[uniqueName].rateTx = Math.max(
-        queueMap[uniqueName].rateTx,
-        rateTx
-      );
+      queueMap[uniqueName].rateRx = Math.max(queueMap[uniqueName].rateRx, rateRx);
+      queueMap[uniqueName].rateTx = Math.max(queueMap[uniqueName].rateTx, rateTx);
       queueMap[uniqueName].ips.add(ip);
       queueMap[uniqueName].raws.push(q);
 
-      queMapIp[ip].rxBytes += rx;
-      queMapIp[ip].txBytes += tx;
-      queMapIp[ip].totalBytes += rx + tx;
-      queMapIp[ip].rateRx = Math.max(queMapIp[ip].rateRx, rateRx);
-      queMapIp[ip].rateTx = Math.max(queMapIp[ip].rateTx, rateTx);
-      queMapIp[ip].ips.add(ip);
-      queMapIp[ip].raws.push(q);
+      queueMapIp[ip].rxBytes += rx;
+      queueMapIp[ip].txBytes += tx;
+      queueMapIp[ip].rateRx = Math.max(queueMapIp[ip].rateRx, rateRx);
+      queueMapIp[ip].rateTx = Math.max(queueMapIp[ip].rateTx, rateTx);
+      queueMapIp[ip].ips.add(ip);
+      queueMapIp[ip].raws.push(q);
     }
 
+    /** ===============================
+     * BUILD LOGS
+     ================================= */
     const logs = [];
 
     for (const member of allMembers) {
-      let rxNow = 0,
-        txNow = 0,
-        totalNow = 0;
-      let ipAddress = null;
-      let rawData = [];
-      let uptimeSec = 0;
-      let lastRxBytes = 0;
-      let lastTxBytes = 0;
-      let lastTotalBytes = 0;
-      let rxBytes = rxNow;
-      let txBytes = txNow;
-      let totalBytes = totalNow;
-      let isOnline = false;
+      let rxNow = 0;
+      let txNow = 0;
       let rateRx = 0;
       let rateTx = 0;
-      let service =
+      let ipAddress = null;
+      let rawData = [];
+      let isOnline = false;
+
+      const service =
         member.memberType === "ppoe"
           ? "pppoe"
           : member.memberType === "hotspot"
           ? "hotspot"
           : "static";
 
-      let findMember;
-      if (member.memberType === "hotspot" || member.memberType === "ppoe") {
-        findMember = queueMap[`${service}-${member.username}`];
-      } else {
-        findMember = queMapIp[member.username];
-      }
+      const findMember =
+        service === "static"
+          ? queueMapIp[member.username]
+          : queueMap[`${service}-${member.username}`];
 
       if (findMember) {
         rxNow = findMember.rxBytes;
         txNow = findMember.txBytes;
-        totalNow = findMember.totalBytes;
-        rateRx = findMember.rateRx || 0;
-        rateTx = findMember.rateTx || 0;
+        rateRx = findMember.rateRx;
+        rateTx = findMember.rateTx;
         ipAddress = findMember.ips.values().next().value;
         rawData = findMember.raws;
         isOnline = true;
       }
 
+      let rxBytes = 0;
+      let txBytes = 0;
+      let usageRx = 0;
+      let usageTx = 0;
+
+      let lastRxBytes = rxNow;
+      let lastTxBytes = txNow;
+      let lastTotalBytes = rxNow + txNow;
+
       if (member.member_bandwidth_logs.length > 0) {
         const lastLog = member.member_bandwidth_logs[0];
 
-        const lastCounterRx = Number(lastLog.lastRxBytes || 0);
-        const lastCounterTx = Number(lastLog.lastTxBytes || 0);
+        const deltaRx = rxNow - Number(lastLog.lastRxBytes || 0);
+        const deltaTx = txNow - Number(lastLog.lastTxBytes || 0);
 
-        const deltaRx = rxNow - lastCounterRx;
-        const deltaTx = txNow - lastCounterTx;
+        const safeRx = deltaRx > 0 ? deltaRx : 0;
+        const safeTx = deltaTx > 0 ? deltaTx : 0;
 
-        const safeDeltaRx = deltaRx > 0 ? deltaRx : 0;
-        const safeDeltaTx = deltaTx > 0 ? deltaTx : 0;
+        rxBytes = Number(lastLog.rxBytes || 0) + safeRx;
+        txBytes = Number(lastLog.txBytes || 0) + safeTx;
 
-        rxBytes = Number(lastLog.rxBytes || 0) + safeDeltaRx;
-        txBytes = Number(lastLog.txBytes || 0) + safeDeltaTx;
-        totalBytes = rxBytes + txBytes;
-
-        lastRxBytes = rxNow;
-        lastTxBytes = txNow;
-        lastTotalBytes = safeDeltaRx + safeDeltaTx;
-      } else {
-        lastRxBytes = rxNow;
-        lastTxBytes = txNow;
-        lastTotalBytes = 0;
-        rxBytes = 0;
-        txBytes = 0;
-        totalBytes = 0;
+        usageRx = safeRx;
+        usageTx = safeTx;
       }
 
       logs.push({
@@ -219,13 +198,14 @@ export const receiveDataQueues = async (req, res) => {
         routerIdentity: routerIdentity || null,
         username: member.username,
         ipAddress,
-        uptimeSec,
         rxBytes,
         txBytes,
-        totalBytes,
+        totalBytes: rxBytes + txBytes,
         lastRxBytes,
         lastTxBytes,
         lastTotalBytes,
+        usageRx,
+        usageTx,
         rateRx,
         rateTx,
         rawData,
@@ -233,11 +213,8 @@ export const receiveDataQueues = async (req, res) => {
       });
     }
 
-    // console.log(logs, "ready to save");
-    // simpan ke DB
     await MemberBandwidthLog.bulkCreate(logs);
 
-    // run alert engine jika perlu
     runMemberAlertEngine(logs, dataVendor.vendorId);
 
     return res.json({
@@ -252,6 +229,7 @@ export const receiveDataQueues = async (req, res) => {
     });
   }
 };
+
 
 function parseUniqueName(name) {
   if (!name) return "";
