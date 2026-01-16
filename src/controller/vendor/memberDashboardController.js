@@ -90,22 +90,22 @@ export const getMonitoringDashboard = async (req, res) => {
       }
     };
 
-    const avgRateRxBps = Number(avgTraffic?.avgRateRx || 0);
-    const avgRateTxBps = Number(avgTraffic?.avgRateTx || 0);
+    const avgRateRxBps = Number(avgTraffic?.avgRateRx || 0); // Rx = user upload
+    const avgRateTxBps = Number(avgTraffic?.avgRateTx || 0); // Tx = user download
     const maxRateRxBps = Number(avgTraffic?.maxRateRx || 0);
     const maxRateTxBps = Number(avgTraffic?.maxRateTx || 0);
     const totalAvgBps = avgRateRxBps + avgRateTxBps;
 
-    // Format untuk display
-    const avgDownload = formatBandwidth(avgRateRxBps);
-    const avgUpload = formatBandwidth(avgRateTxBps);
+    // Format untuk display (Rx = upload, Tx = download dari perspektif user)
+    const avgDownload = formatBandwidth(avgRateTxBps); // Tx = download
+    const avgUpload = formatBandwidth(avgRateRxBps); // Rx = upload
     const avgBandwidth = formatBandwidth(totalAvgBps);
-    const maxDownload = formatBandwidth(maxRateRxBps);
-    const maxUpload = formatBandwidth(maxRateTxBps);
+    const maxDownload = formatBandwidth(maxRateTxBps); // Tx = download
+    const maxUpload = formatBandwidth(maxRateRxBps); // Rx = upload
 
     // Konversi ke Mbps untuk backward compatibility
-    const avgDownloadMbps = (avgRateRxBps / 1048576).toFixed(2);
-    const avgUploadMbps = (avgRateTxBps / 1048576).toFixed(2);
+    const avgDownloadMbps = (avgRateTxBps / 1048576).toFixed(2); // Tx = download
+    const avgUploadMbps = (avgRateRxBps / 1048576).toFixed(2); // Rx = upload
     const avgBandwidthMbps = (totalAvgBps / 1048576).toFixed(2);
 
     const criticalAlerts = await MemberAlertLog.count({
@@ -213,8 +213,8 @@ const getTrafficQueryParams = (last) => {
       .toJSDate();
     attributes = [
       [fn("DATE", col("member_bandwidth_log.createdAt")), "dateKey"],
-      [fn("SUM", col("usageRx")), "download"],
-      [fn("SUM", col("usageTx")), "upload"],
+      [fn("SUM", col("usageTx")), "download"], // Tx = user download
+      [fn("SUM", col("usageRx")), "upload"], // Rx = user upload
     ];
     group = [literal("dateKey")];
     order = [[literal("dateKey"), "ASC"]];
@@ -226,8 +226,8 @@ const getTrafficQueryParams = (last) => {
         fn("DATE_FORMAT", col("member_bandwidth_log.createdAt"), "%H:00"),
         "label",
       ],
-      [fn("SUM", col("usageRx")), "download"],
-      [fn("SUM", col("usageTx")), "upload"],
+      [fn("SUM", col("usageTx")), "download"], // Tx = user download
+      [fn("SUM", col("usageRx")), "upload"], // Rx = user upload
     ];
     group = [literal("label")];
     order = [[literal("label"), "ASC"]];
@@ -302,8 +302,8 @@ const buildTrafficAggregate = async (
 
     const realtime = await MemberBandwidthLog.findOne({
       attributes: [
-        [fn("SUM", col("usageRx")), "download"],
-        [fn("SUM", col("usageTx")), "upload"],
+        [fn("SUM", col("usageTx")), "download"], // Tx = user download
+        [fn("SUM", col("usageRx")), "upload"], // Rx = user upload
       ],
       where: { createdAt: { [Op.gte]: realtimeStart } },
       include: memberIncludeForLog,
@@ -400,8 +400,8 @@ export const getTopMemberUsage = async (req, res) => {
       attributes: [
         "memberId",
         [fn("SUM", literal("usageRx + usageTx")), "totalUsage"],
-        [fn("SUM", col("member_bandwidth_log.usageRx")), "download"],
-        [fn("SUM", col("member_bandwidth_log.usageTx")), "upload"],
+        [fn("SUM", col("member_bandwidth_log.usageTx")), "download"], // Tx = user download
+        [fn("SUM", col("member_bandwidth_log.usageRx")), "upload"], // Rx = user upload
       ],
       where: whereLog,
       include: [
