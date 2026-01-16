@@ -13,6 +13,7 @@ import VendorMikrotik from "../models/VendorMikrotik.js";
 import CompanyInformation from "../models/CompanyInformation.js";
 import Vendor from "../models/Vendor.js";
 import * as Sentry from "@sentry/node";
+import LogActivity from "../models/LogActivity.js";
 
 dotenv.config();
 const starterWorkerList = new Set();
@@ -96,17 +97,6 @@ export const startSuspendMember = (companyId) => {
       }
 
       // ===============================
-      // 4. INIT MIKROTIK CLIENT
-      // ===============================
-      const clientMikrotik = new RouterOSAPI({
-        host: decryptData(getVendor.vendor_mikrotik.host),
-        port: decryptData(getVendor.vendor_mikrotik.port),
-        user: decryptData(getVendor.vendor_mikrotik.username),
-        password: decryptData(getVendor.vendor_mikrotik.password),
-        logging: false,
-      });
-
-      // ===============================
       // 5. GET WHATSAPP DEVICE (OPTIONAL)
       // ===============================
       let getDevice = null;
@@ -165,40 +155,81 @@ export const startSuspendMember = (companyId) => {
       };
 
       // ===============================
-      // 8. ISOLATE PROCESS
+      // 8. ISOLATE PROCESS (WITH INTERNAL RETRY)
       // ===============================
       let isolateSuccess = false;
+      let lastError = null;
+      const INTERNAL_MAX_RETRIES = 3;
+      const RETRY_DELAY_MS = 5000; // 5 detik antara retry
 
       if (itemMember.autoSuspend && billingData.autoSuspend) {
-        try {
-          console.log(
-            `Isolating member ${itemMember.id} (${itemMember.memberType})`
-          );
+        for (let attempt = 1; attempt <= INTERNAL_MAX_RETRIES; attempt++) {
+          try {
+            console.log(
+              `[Attempt ${attempt}/${INTERNAL_MAX_RETRIES}] Isolating member ${itemMember.id} (${itemMember.memberType})`
+            );
 
-          await Promise.race([
-            clientMikrotik.connect(),
-            new Promise((_, reject) =>
-              setTimeout(
-                () => reject(new Error("Mikrotik connection timeout")),
-                10000
-              )
-            ),
-          ]);
+            // Reinitialize client untuk setiap attempt (fresh connection)
+            const clientMikrotikRetry = new RouterOSAPI({
+              host: decryptData(getVendor.vendor_mikrotik.host),
+              port: decryptData(getVendor.vendor_mikrotik.port),
+              user: decryptData(getVendor.vendor_mikrotik.username),
+              password: decryptData(getVendor.vendor_mikrotik.password),
+              timeout: 15, // timeout dalam detik
+              logging: false,
+            });
 
-          await isolateCustomer({
-            clientMikrotik,
-            getMember: itemMember,
-            connectionType: itemMember.memberType,
-            redirectUrl: "wiku.my.id/isolir",
-            isolir: true,
-            isDisabled: false,
-          });
+            await Promise.race([
+              clientMikrotikRetry.connect(),
+              new Promise((_, reject) =>
+                setTimeout(
+                  () => reject(new Error("Mikrotik connection timeout")),
+                  15000 // 15 detik timeout
+                )
+              ),
+            ]);
 
-          isolateSuccess = true;
-          await clientMikrotik.close();
-        } catch (error) {
-          Sentry.captureException(error);
-          console.error("Isolate failed:", error.message);
+            // Verifikasi koneksi berhasil
+            if (!clientMikrotikRetry.connected) {
+              throw new Error("Mikrotik connection failed - not connected");
+            }
+
+            await isolateCustomer({
+              clientMikrotik: clientMikrotikRetry,
+              getMember: itemMember,
+              connectionType: itemMember.memberType,
+              redirectUrl: "wiku.my.id/isolir",
+              isolir: true,
+              isDisabled: false,
+            });
+
+            isolateSuccess = true;
+            console.log(`✅ Isolate SUCCESS for member ${itemMember.id}`);
+
+            try {
+              await clientMikrotikRetry.close();
+            } catch (closeErr) {
+              // Ignore close error
+            }
+
+            break; // Keluar dari loop jika sukses
+          } catch (error) {
+            lastError = error;
+            console.error(
+              `❌ [Attempt ${attempt}/${INTERNAL_MAX_RETRIES}] Isolate failed for member ${itemMember.id}:`,
+              error.message
+            );
+
+            // Jika bukan attempt terakhir, tunggu sebelum retry
+            if (attempt < INTERNAL_MAX_RETRIES) {
+              console.log(
+                `⏳ Waiting ${RETRY_DELAY_MS / 1000}s before retry...`
+              );
+              await new Promise((resolve) =>
+                setTimeout(resolve, RETRY_DELAY_MS)
+              );
+            }
+          }
         }
 
         // Update DB hanya jika isolate sukses
@@ -206,6 +237,32 @@ export const startSuspendMember = (companyId) => {
           await Member.update(
             { isolir: true },
             { where: { id: itemMember.id } }
+          );
+        } else if (itemMember.autoSuspend && billingData.autoSuspend) {
+          // Jika semua internal retry gagal, throw error untuk trigger Bull Queue retry
+          Sentry.captureException(lastError, {
+            extra: {
+              memberId: itemMember.id,
+              vendorId: itemMember.vendorId,
+              customerCode: itemMember.customerCode,
+              mikrotikHost: decryptData(getVendor.vendor_mikrotik.host),
+              attemptInfo: `Failed after ${INTERNAL_MAX_RETRIES} internal retries`,
+            },
+          });
+
+          await LogActivity.create({
+            title: `Isolir Pelanggan ${itemMember.user?.name} Gagal`,
+            method: "POST",
+            payload: null,
+            icon: "pi pi-wallet",
+            severity: "error",
+            message: `Segera cek VPN anda pastikan terhubung dengan baik, sementara isolir manual di menu pelanggan.`,
+            action: "isolate_failed",
+          });
+
+          // Throw error agar Bull Queue melakukan retry sesuai konfigurasi
+          throw new Error(
+            `Isolir Pelanggan ${itemMember.user?.name} Gagal, ${lastError?.message}`
           );
         }
       }
