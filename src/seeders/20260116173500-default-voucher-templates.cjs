@@ -26,14 +26,14 @@ module.exports = {
   </div>
   <div class="wiku:flex wiku:p-3" style="background-color: {{backgroundColor}}">
     <div class="wiku:w-1/2 wiku:flex wiku:flex-col wiku:gap-1">
-      <div class="wiku:text-[7px] wiku:uppercase wiku:font-semibold" style="color: {{accentColor}}">Kode Voucher</div>
+      <div class="wiku:text-[8px] wiku:uppercase wiku:font-semibold" style="color: {{accentColor}}">Kode Voucher</div>
       <div class="wiku:font-black wiku:text-sm wiku:leading-none" style="color: {{textColor}}">{{voucherCode}}</div>
     </div>
     <div class="wiku:w-1/2 wiku:flex wiku:flex-col wiku:items-end wiku:justify-between">
       <img src="{{vendorLogo}}" class="wiku:w-8 wiku:h-8 wiku:object-contain wiku:mb-1 wiku:opacity-80" alt="Logo">
       <div class="wiku:text-right">
         <div class="wiku:font-black wiku:text-sm" style="color: {{textColor}}">{{price}}</div>
-        <div class="wiku:text-[7px] wiku:opacity-80 wiku:truncate wiku:max-w-[100px]" style="color: {{textColor}}">{{description}}</div>
+        <div class="wiku:text-[8px] wiku:opacity-80 wiku:truncate wiku:max-w-[100px]" style="color: {{textColor}}">{{description}}</div>
       </div>
     </div>
   </div>
@@ -43,18 +43,18 @@ module.exports = {
     const classicNoPassword = `<div class="wiku:w-full wiku:border-2 wiku:rounded-md wiku:overflow-hidden wiku:shadow-md" style="border-color: {{borderColor}}; background-color: {{backgroundColor}}">
   <div style="background-color: {{headerColor}}" class="wiku:text-white wiku:text-center wiku:py-2 wiku:px-3">
     <div class="wiku:text-xs wiku:font-semibold wiku:uppercase truncate">{{vendorName}}</div>
-    <div class="wiku:text-[7px] wiku:opacity-80">Voucher Internet</div>
+    <div class="wiku:text-[8px] wiku:opacity-80">Voucher Internet</div>
   </div>
   <div class="wiku:p-4 wiku:text-center">
     <div class="wiku:text-[8px] wiku:uppercase wiku:font-semibold wiku:mb-1" style="color: {{accentColor}}">Kode Akses</div>
     <div class="wiku:font-black wiku:text-xl wiku:tracking-wider wiku:mb-2" style="color: {{textColor}}">{{voucherCode}}</div>
     <div class="wiku:flex wiku:justify-between wiku:items-center wiku:pt-2" style="border-top: 1px solid {{borderColor}}">
       <div class="wiku:text-left">
-        <div class="wiku:text-[7px] wiku:opacity-60" style="color: {{textColor}}">Harga</div>
+        <div class="wiku:text-[8px] wiku:opacity-60" style="color: {{textColor}}">Harga</div>
         <div class="wiku:font-semibold wiku:text-sm" style="color: {{textColor}}">{{price}}</div>
       </div>
       <div class="wiku:text-right">
-        <div class="wiku:text-[7px] wiku:opacity-60" style="color: {{textColor}}">Durasi</div>
+        <div class="wiku:text-[8px] wiku:opacity-60" style="color: {{textColor}}">Durasi</div>
         <div class="wiku:font-semibold wiku:text-sm" style="color: {{textColor}}">{{description}}</div>
       </div>
     </div>
@@ -75,11 +75,11 @@ module.exports = {
   </div>
   <div class="wiku:flex wiku:justify-between wiku:items-end">
     <div>
-      <div class="wiku:text-[7px] wiku:uppercase wiku:opacity-50" style="color: {{textColor}}">Harga</div>
+      <div class="wiku:text-[8px] wiku:uppercase wiku:opacity-50" style="color: {{textColor}}">Harga</div>
       <div class="wiku:font-semibold" style="color: {{textColor}}">{{price}}</div>
     </div>
     <div class="wiku:text-right">
-      <div class="wiku:text-[7px] wiku:opacity-60" style="color: {{textColor}}">{{description}}</div>
+      <div class="wiku:text-[8px] wiku:opacity-60" style="color: {{textColor}}">{{description}}</div>
     </div>
   </div>
 </div>`;
@@ -96,16 +96,16 @@ module.exports = {
   </div>
   <div class="wiku:flex wiku:p-3" style="background-color: {{backgroundColor}}">
     <div class="wiku:w-1/2 wiku:flex wiku:flex-col wiku:gap-1">
-      <div class="wiku:text-[7px] wiku:uppercase wiku:font-semibold" style="color: {{accentColor}}">Username</div>
+      <div class="wiku:text-[8px] wiku:uppercase wiku:font-semibold" style="color: {{accentColor}}">Username</div>
       <div class="wiku:font-black wiku:text-sm wiku:leading-none" style="color: {{textColor}}">{{voucherCode}}</div>
-      <div class="wiku:text-[7px] wiku:uppercase wiku:font-semibold wiku:mt-1" style="color: {{accentColor}}">Password</div>
+      <div class="wiku:text-[8px] wiku:uppercase wiku:font-semibold wiku:mt-1" style="color: {{accentColor}}">Password</div>
       <div class="wiku:font-black wiku:text-sm wiku:leading-none" style="color: {{textColor}}">{{password}}</div>
     </div>
     <div class="wiku:w-1/2 wiku:flex wiku:flex-col wiku:items-end wiku:justify-between">
       <img src="{{vendorLogo}}" class="wiku:w-8 wiku:h-8 wiku:object-contain wiku:mb-1 wiku:opacity-80" alt="Logo">
       <div class="wiku:text-right">
         <div class="wiku:font-black wiku:text-sm" style="color: {{textColor}}">{{price}}</div>
-        <div class="wiku:text-[7px] wiku:opacity-80 wiku:truncate wiku:max-w-[100px]" style="color: {{textColor}}">{{description}}</div>
+        <div class="wiku:text-[8px] wiku:opacity-80 wiku:truncate wiku:max-w-[100px]" style="color: {{textColor}}">{{description}}</div>
       </div>
     </div>
   </div>
@@ -115,7 +115,7 @@ module.exports = {
     const classicWithPassword = `<div class="wiku:w-full wiku:border-2 wiku:rounded-md wiku:overflow-hidden wiku:shadow-md" style="border-color: {{borderColor}}; background-color: {{backgroundColor}}">
   <div style="background-color: {{headerColor}}" class="wiku:text-white wiku:text-center wiku:py-2 wiku:px-3">
     <div class="wiku:text-xs wiku:font-semibold wiku:uppercase truncate">{{vendorName}}</div>
-    <div class="wiku:text-[7px] wiku:opacity-80">Voucher Internet</div>
+    <div class="wiku:text-[8px] wiku:opacity-80">Voucher Internet</div>
   </div>
   <div class="wiku:p-4">
     <div class="wiku:grid wiku:grid-cols-2 wiku:gap-3 wiku:mb-3">
@@ -130,11 +130,11 @@ module.exports = {
     </div>
     <div class="wiku:flex wiku:justify-between wiku:items-center wiku:pt-2" style="border-top: 1px solid {{borderColor}}">
       <div class="wiku:text-left">
-        <div class="wiku:text-[7px] wiku:opacity-60" style="color: {{textColor}}">Harga</div>
+        <div class="wiku:text-[8px] wiku:opacity-60" style="color: {{textColor}}">Harga</div>
         <div class="wiku:font-semibold wiku:text-sm" style="color: {{textColor}}">{{price}}</div>
       </div>
       <div class="wiku:text-right">
-        <div class="wiku:text-[7px] wiku:opacity-60" style="color: {{textColor}}">Durasi</div>
+        <div class="wiku:text-[8px] wiku:opacity-60" style="color: {{textColor}}">Durasi</div>
         <div class="wiku:font-semibold wiku:text-sm" style="color: {{textColor}}">{{description}}</div>
       </div>
     </div>
@@ -151,20 +151,20 @@ module.exports = {
     <img src="{{vendorLogo}}" class="wiku:w-6 wiku:h-6 wiku:object-contain wiku:rounded wiku:ml-2" alt="Logo">
   </div>
   <div class="wiku:mb-2">
-    <div class="wiku:text-[7px] wiku:uppercase wiku:opacity-50 wiku:mb-0.5" style="color: {{textColor}}">Username</div>
+    <div class="wiku:text-[8px] wiku:uppercase wiku:opacity-50 wiku:mb-0.5" style="color: {{textColor}}">Username</div>
     <div class="wiku:font-black wiku:text-xl wiku:tracking-tight" style="color: {{headerColor}}">{{voucherCode}}</div>
   </div>
   <div class="wiku:mb-3">
-    <div class="wiku:text-[7px] wiku:uppercase wiku:opacity-50 wiku:mb-0.5" style="color: {{textColor}}">Password</div>
+    <div class="wiku:text-[8px] wiku:uppercase wiku:opacity-50 wiku:mb-0.5" style="color: {{textColor}}">Password</div>
     <div class="wiku:font-black wiku:text-xl wiku:tracking-tight" style="color: {{headerColor}}">{{password}}</div>
   </div>
   <div class="wiku:flex wiku:justify-between wiku:items-end">
     <div>
-      <div class="wiku:text-[7px] wiku:uppercase wiku:opacity-50" style="color: {{textColor}}">Harga</div>
+      <div class="wiku:text-[8px] wiku:uppercase wiku:opacity-50" style="color: {{textColor}}">Harga</div>
       <div class="wiku:font-semibold" style="color: {{textColor}}">{{price}}</div>
     </div>
     <div class="wiku:text-right">
-      <div class="wiku:text-[7px] wiku:opacity-60" style="color: {{textColor}}">{{description}}</div>
+      <div class="wiku:text-[8px] wiku:opacity-60" style="color: {{textColor}}">{{description}}</div>
     </div>
   </div>
 </div>`;

@@ -68,6 +68,7 @@
     "nodemailer-express-handlebars": "^5.0.0",
     "nodemon": "^3.1.4",
     "p-limit": "^7.2.0",
+    "puppeteer": "^24.35.0",
     "qrcode": "^1.5.4",
     "qrcode-terminal": "^0.12.0",
     "qs": "^6.13.0",

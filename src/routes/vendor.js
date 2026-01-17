@@ -39,6 +39,7 @@ import * as Monitoring from "../controller/vendor/memberMonitoring.js";
 import * as AlertConfig from "../controller/vendor/memberAlertConfigController.js";
 import * as ExcelTemplate from "../controller/vendor/excelTemplateController.js";
 import * as VoucherTemplates from "../controller/vendor/voucherTemplateController.js";
+import * as PdfController from "../controller/vendor/pdfController.js";
 
 const router = express.Router();
 
@@ -290,6 +291,9 @@ router.get("/voucher_template/:id", VoucherTemplates.templateDetail);
 router.post("/voucher_template/create", VoucherTemplates.templateCreate);
 router.put("/voucher_template/update/:id", VoucherTemplates.templateUpdate);
 router.delete("/voucher_template/delete/:id", VoucherTemplates.templateDelete);
+
+// PDF Generation
+router.post("/voucher/generate_pdf", PdfController.generateVoucherPdf);
 
 // Journal
 router.get("/chart_of_account", Journals.listCoa);
