@@ -86,7 +86,7 @@ export const voucherList = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -174,7 +174,7 @@ export const voucherCreate = async (req, res) => {
     });
   } catch (error) {
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     if (error["name"] === "SequelizeValidationError") {
       return res.status(400).json({
@@ -265,7 +265,7 @@ export const voucherUpdate = async (req, res) => {
     });
   } catch (error) {
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     if (error["name"] === "SequelizeValidationError") {
       return res.status(400).json({
@@ -305,7 +305,7 @@ export const voucherDelete = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -421,7 +421,7 @@ export const historyTransaction = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -456,7 +456,7 @@ export const detailInvoice = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -504,12 +504,12 @@ export const sendVoucher = async (req, res) => {
           const username = generateVoucherReseller(
             voucher.voucherLength,
             voucher.combination,
-            voucher.prefix
+            voucher.prefix,
           );
           const password = generateVoucherReseller(
             voucher.voucherLength,
             voucher.combination,
-            voucher.prefix
+            voucher.prefix,
           );
 
           const clientMikrotik = new RouterOSAPI({
@@ -593,7 +593,7 @@ Selamat menggunakan internet! 😊`;
             process.env.SMTP_HOST,
             process.env.SMTP_USERNAME,
             process.env.SMTP_PASSWORD,
-            process.env.SMTP_PORT
+            process.env.SMTP_PORT,
           );
           transports.sendMail({
             from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
@@ -632,7 +632,7 @@ Selamat menggunakan internet! 😊`;
               where: {
                 id: getPaymentList.id,
               },
-            }
+            },
           );
         }
       }
@@ -645,7 +645,7 @@ Selamat menggunakan internet! 😊`;
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -736,7 +736,7 @@ export const shopUpdate = async (req, res) => {
       const timesLogo = new Date().getTime();
       const uploadsLogo = await uploadFileFireBase(
         vendorLogoFile.tempFilePath,
-        `vendor/${timesLogo}.${mimesLogo}`
+        `vendor/${timesLogo}.${mimesLogo}`,
       );
       if (uploadsLogo.success) {
         dataUpdate["vendorLogo"] = uploadsLogo.url;
@@ -748,7 +748,7 @@ export const shopUpdate = async (req, res) => {
       const times = new Date().getTime();
       const uploads = await uploadFileFireBase(
         imageFile.tempFilePath,
-        `banner/${times}.${mimes}`
+        `banner/${times}.${mimes}`,
       );
       if (uploads.success) {
         dataUpdate["bannerImage"] = uploads.url;
@@ -781,7 +781,7 @@ export const shopUpdate = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -817,7 +817,7 @@ export const getListVoucherComment = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -843,7 +843,7 @@ export const getCommentVoucher = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -880,7 +880,7 @@ export const sendVoucherComment = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -937,15 +937,15 @@ export const getVoucherActiveList = async (req, res) => {
       try {
         await clientMikrotik.connect();
         const getHotspotActive = await clientMikrotik.write(
-          "/ip/hotspot/active/print"
+          "/ip/hotspot/active/print",
         );
 
         const getUserHotspot = await clientMikrotik.write(
-          "/ip/hotspot/user/print"
+          "/ip/hotspot/user/print",
         );
 
         let filterUserHotspot = getUserHotspot.filter((val) =>
-          getProfileMapping.map((item) => item.profile).includes(val.profile)
+          getProfileMapping.map((item) => item.profile).includes(val.profile),
         );
 
         const getAccountList = await AccountList.findAll({
@@ -980,13 +980,14 @@ export const getVoucherActiveList = async (req, res) => {
           ...filterUserHotspot,
           ...dataVoucherRadous,
         ].filter(
-          (val) => !getHotspotActive.map((item) => item.user).includes(val.name)
+          (val) =>
+            !getHotspotActive.map((item) => item.user).includes(val.name),
         );
         let mergeUserHotspotActive = [
           ...filterUserHotspot,
           ...dataVoucherRadous,
         ].filter((val) =>
-          getHotspotActive.map((item) => item.user).includes(val.name)
+          getHotspotActive.map((item) => item.user).includes(val.name),
         );
 
         output.voucherActive = mergeUserHotspotActive.concat(
@@ -998,7 +999,7 @@ export const getVoucherActiveList = async (req, res) => {
                 vendorId: getVendor[i].id,
               },
             };
-          })
+          }),
         );
 
         output.voucherInactive = mergeUserHotspotInactive.concat(
@@ -1010,7 +1011,7 @@ export const getVoucherActiveList = async (req, res) => {
                 vendorId: getVendor[i].id,
               },
             };
-          })
+          }),
         );
 
         output.totalActive = mergeUserHotspotActive.length;
@@ -1029,7 +1030,7 @@ export const getVoucherActiveList = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1039,10 +1040,191 @@ export const getVoucherActiveList = async (req, res) => {
   }
 };
 
-// New optimized endpoint - handles single Mikrotik for parallel calls from frontend
+// Summary endpoint - returns only counts for performance
+export const getVoucherSummaryByMikrotik = async (req, res) => {
+  try {
+    const { mikrotikId } = req.params;
+
+    // Get vendor for this specific mikrotik
+    const getVendor = await Vendor.findOne({
+      where: {
+        userId: req.userId,
+        vendorMikrotikId: mikrotikId,
+      },
+      include: {
+        model: VendorMikrotik,
+      },
+    });
+
+    if (!getVendor || !getVendor.vendor_mikrotik) {
+      return res.json({
+        success: false,
+        message: "Mikrotik tidak ditemukan",
+        data: {
+          totalActive: 0,
+          totalInactive: 0,
+          totalAll: 0,
+        },
+      });
+    }
+
+    // Get profile mapping for voucher hotspot type
+    const getProfileMapping = await MappingProfile.findAll({
+      where: {
+        vendorMikrotikId: mikrotikId,
+      },
+      attributes: ["profile"],
+      include: {
+        model: VendorPackage,
+        attributes: [],
+        required: true,
+        where: {
+          type: "voucher",
+          packageType: "hotspot",
+        },
+      },
+    });
+
+    const profileList = getProfileMapping.map((item) => item.profile);
+
+    const dataMikrotik = getVendor.vendor_mikrotik;
+    const clientMikrotik = new RouterOSAPI({
+      host: decryptData(dataMikrotik.host),
+      port: decryptData(dataMikrotik.port),
+      user: decryptData(dataMikrotik.username),
+      password: decryptData(dataMikrotik.password),
+      logging: true,
+    });
+
+    let output = {
+      totalActive: 0,
+      totalInactive: 0,
+      totalAll: 0,
+    };
+
+    try {
+      await clientMikrotik.connect();
+
+      // Get active hotspot sessions (only count)
+      const getHotspotActive = await clientMikrotik.write(
+        "/ip/hotspot/active/print",
+      );
+
+      // Get all hotspot users
+      const getUserHotspot = await clientMikrotik.write(
+        "/ip/hotspot/user/print",
+      );
+
+      // Filter users by voucher profiles
+      let filterUserHotspot = getUserHotspot.filter((val) =>
+        profileList.includes(val.profile),
+      );
+
+      // Get radius users count from AccountList
+      const radiusCount = await AccountList.count({
+        where: {
+          accountType: "voucher",
+          vendorId: {
+            [Op.like]: `%${getVendor.id}%`,
+          },
+        },
+        include: {
+          model: VoucherGenerator,
+          attributes: [],
+          required: true,
+          where: {
+            useRadius: true,
+          },
+        },
+      });
+
+      // Get unique usernames from hotspot
+      const hotspotUsernames = filterUserHotspot.map((u) => u.name);
+
+      // Total all = hotspot users + radius users (minus duplicates)
+      // For accurate count, we need to check duplicates
+      const radiusUsernames = await AccountList.findAll({
+        where: {
+          accountType: "voucher",
+          vendorId: {
+            [Op.like]: `%${getVendor.id}%`,
+          },
+        },
+        attributes: ["username"],
+        include: {
+          model: VoucherGenerator,
+          attributes: [],
+          required: true,
+          where: {
+            useRadius: true,
+          },
+        },
+      });
+
+      const uniqueRadiusCount = radiusUsernames.filter(
+        (ru) => !hotspotUsernames.includes(ru.username),
+      ).length;
+
+      const totalAll = filterUserHotspot.length + uniqueRadiusCount;
+
+      // Active users from hotspot active
+      const activeUsernames = getHotspotActive.map((item) => item.user);
+
+      // Count active (users that are in activeUsernames)
+      const activeCount = [
+        ...filterUserHotspot.map((u) => u.name),
+        ...radiusUsernames
+          .filter((ru) => !hotspotUsernames.includes(ru.username))
+          .map((ru) => ru.username),
+      ].filter((name) => activeUsernames.includes(name)).length;
+
+      output.totalActive = activeCount;
+      output.totalInactive = totalAll - activeCount;
+      output.totalAll = totalAll;
+    } catch (error) {
+      console.log("Mikrotik connection error:", error);
+      return res.json({
+        success: false,
+        message: `Koneksi ke Mikrotik gagal: ${
+          error.message || error.toString()
+        }`,
+        data: output,
+      });
+    } finally {
+      await clientMikrotik.close();
+    }
+
+    return res.json({
+      success: true,
+      data: output,
+      mikrotikId: mikrotikId,
+      vendorId: getVendor.id,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+      data: {
+        totalActive: 0,
+        totalInactive: 0,
+        totalAll: 0,
+      },
+    });
+  }
+};
+
+// Optimized list endpoint with pagination - handles single Mikrotik for parallel calls from frontend
 export const getVoucherActiveByMikrotik = async (req, res) => {
   try {
     const { mikrotikId } = req.params;
+    const { page = 1, limit = 50, filter = "all", search = "" } = req.query;
+
+    const pageNum = parseInt(page);
+    const limitNum = parseInt(limit);
 
     // Get vendor for this specific mikrotik
     const getVendor = await Vendor.findOne({
@@ -1096,9 +1278,18 @@ export const getVoucherActiveByMikrotik = async (req, res) => {
     });
 
     let output = {
-      voucherActive: [],
-      voucherInactive: [],
-      allUsers: [],
+      data: [],
+      pagination: {
+        page: pageNum,
+        limit: limitNum,
+        totalItems: 0,
+        totalPages: 0,
+        hasNextPage: false,
+        hasPrevPage: false,
+      },
+      totalActive: 0,
+      totalInactive: 0,
+      totalAll: 0,
     };
 
     try {
@@ -1106,17 +1297,17 @@ export const getVoucherActiveByMikrotik = async (req, res) => {
 
       // Get active hotspot sessions
       const getHotspotActive = await clientMikrotik.write(
-        "/ip/hotspot/active/print"
+        "/ip/hotspot/active/print",
       );
 
       // Get all hotspot users
       const getUserHotspot = await clientMikrotik.write(
-        "/ip/hotspot/user/print"
+        "/ip/hotspot/user/print",
       );
 
       // Filter users by voucher profiles
       let filterUserHotspot = getUserHotspot.filter((val) =>
-        profileList.includes(val.profile)
+        profileList.includes(val.profile),
       );
 
       // Get radius users from AccountList (for users not in hotspot/user/print)
@@ -1127,14 +1318,14 @@ export const getVoucherActiveByMikrotik = async (req, res) => {
             [Op.like]: `%${getVendor.id}%`,
           },
         },
-        include : {
-            model : VoucherGenerator,
-            attributes : [],
-            required : true,
-            where : {
-                useRadius : true
-            }
-        }
+        include: {
+          model: VoucherGenerator,
+          attributes: [],
+          required: true,
+          where: {
+            useRadius: true,
+          },
+        },
       });
 
       // Convert AccountList to hotspot user format
@@ -1159,7 +1350,7 @@ export const getVoucherActiveByMikrotik = async (req, res) => {
       // Merge hotspot users and radius users, avoiding duplicates
       const hotspotUsernames = filterUserHotspot.map((u) => u.name);
       const uniqueRadiusUsers = dataVoucherRadius.filter(
-        (ru) => !hotspotUsernames.includes(ru.name)
+        (ru) => !hotspotUsernames.includes(ru.name),
       );
 
       // Add vendorMikrotikId and vendorId to hotspot users
@@ -1178,26 +1369,64 @@ export const getVoucherActiveByMikrotik = async (req, res) => {
       }));
 
       // All users combined
-      const allUsers = [...hotspotUsersWithIds, ...radiusUsersWithIds];
+      let allUsers = [...hotspotUsersWithIds, ...radiusUsersWithIds];
 
       // Active users set from hotspot active
       const activeUsernames = getHotspotActive.map((item) => item.user);
 
-      // Separate active and inactive
-      output.voucherActive = allUsers.filter((val) =>
-        activeUsernames.includes(val.name)
+      // Separate active and inactive (full lists for filtering)
+      let voucherActive = allUsers.filter((val) =>
+        activeUsernames.includes(val.name),
       );
 
-      output.voucherInactive = allUsers.filter(
-        (val) => !activeUsernames.includes(val.name)
+      let voucherInactive = allUsers.filter(
+        (val) => !activeUsernames.includes(val.name),
       );
 
-      output.allUsers = allUsers;
+      // Apply filter
+      let filteredData = allUsers;
+      if (filter === "active") {
+        filteredData = voucherActive;
+      } else if (filter === "inactive") {
+        filteredData = voucherInactive;
+      }
 
-      // Add active session data to voucherActive
-      output.voucherActive = output.voucherActive.map((user) => {
+      // Apply search (by username/name)
+      if (search) {
+        const searchLower = search.toLowerCase();
+        filteredData = filteredData.filter((item) =>
+          item.name?.toLowerCase().includes(searchLower),
+        );
+      }
+
+      // Calculate pagination
+      const totalItems = filteredData.length;
+      const totalPages = Math.ceil(totalItems / limitNum);
+      const startIndex = (pageNum - 1) * limitNum;
+      const endIndex = startIndex + limitNum;
+
+      // Apply pagination
+      const paginatedData = filteredData.slice(startIndex, endIndex);
+
+      output.data = paginatedData;
+      output.pagination = {
+        page: pageNum,
+        limit: limitNum,
+        totalItems: totalItems,
+        totalPages: totalPages,
+        hasNextPage: pageNum < totalPages,
+        hasPrevPage: pageNum > 1,
+      };
+
+      // Keep counts for backward compatibility
+      output.totalActive = voucherActive.length;
+      output.totalInactive = voucherInactive.length;
+      output.totalAll = allUsers.length;
+
+      // Add active session data to paginated data
+      output.data = output.data.map((user) => {
         const activeSession = getHotspotActive.find(
-          (a) => a.user === user.name
+          (a) => a.user === user.name,
         );
         return {
           ...user,
@@ -1226,15 +1455,19 @@ export const getVoucherActiveByMikrotik = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
       message: error.toString(),
-      data: {
-        voucherActive: [],
-        voucherInactive: [],
-        allUsers: [],
+      data: [],
+      pagination: {
+        page: 1,
+        limit: 50,
+        totalItems: 0,
+        totalPages: 0,
+        hasNextPage: false,
+        hasPrevPage: false,
       },
     });
   }

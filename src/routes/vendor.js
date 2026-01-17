@@ -62,29 +62,29 @@ router.post("/member/bulk_create", Members.bulkSaveMember);
 router.post("/member/upload_excel", Members.uploadExcelMember);
 router.get(
   "/member/download_excel_template",
-  ExcelTemplate.downloadExcelTemplate
+  ExcelTemplate.downloadExcelTemplate,
 );
 router.get("/member/remote_router/:id", Members.remoteRouterMember);
 
 router.get("/member/alert_config/list", AlertConfig.getMemberAlertConfigs);
 router.get(
   "/member/alert_config/detail/:id",
-  AlertConfig.getMemberAlertConfigById
+  AlertConfig.getMemberAlertConfigById,
 );
 router.post("/member/alert_config/create", AlertConfig.createMemberAlertConfig);
 router.put(
   "/member/alert_config/update/:id",
-  AlertConfig.updateMemberAlertConfig
+  AlertConfig.updateMemberAlertConfig,
 );
 router.delete(
   "/member/alert_config/delete/:id",
-  AlertConfig.deleteMemberAlertConfig
+  AlertConfig.deleteMemberAlertConfig,
 );
 
 router.get("/member/dashboard", MemberDashboard.getMonitoringDashboard);
 router.get(
   "/member/dashboard/top_bandwidth_usage",
-  MemberDashboard.getTopMemberUsage
+  MemberDashboard.getTopMemberUsage,
 );
 router.get("/member/dashboard/alert_logs", MemberDashboard.getMemberAlertLogs);
 // TASK MANAGEMENT
@@ -102,7 +102,7 @@ router.put("/task/update_user/:id", Task.taskUpdateUser);
 router.post("/task/create_user", Task.taskCreateUser);
 router.delete(
   "/task/delete_user/:taskManagementId/:userId",
-  Task.taskDeleteUser
+  Task.taskDeleteUser,
 );
 router.delete("/task/delete/:id", Task.taskDelete);
 
@@ -193,7 +193,7 @@ router.get("/bank_account", Settings.getBankAccount);
 router.get("/history_payment/list", HistoryPayments.getHistoryPayment);
 router.get(
   "/history_payment/list_by_member/:memberId",
-  HistoryPayments.getHistoryPaymentByMember
+  HistoryPayments.getHistoryPaymentByMember,
 );
 router.get("/history_payment/detail/:invoiceId", HistoryPayments.detailInvoice);
 router.post("/history_payment/approve/:id", HistoryPayments.approvePayment);
@@ -202,19 +202,19 @@ router.put("/history_payment/update/:id", HistoryPayments.updateInvoice);
 router.delete("/history_payment/delete/:id", HistoryPayments.deleteInvoice);
 router.post(
   "/history_payment/send_message_customer",
-  HistoryPayments.sendWhatsappCustomer
+  HistoryPayments.sendWhatsappCustomer,
 );
 router.get(
   "/history_payment/get_history_balance",
-  HistoryPayments.getHistoryBalance
+  HistoryPayments.getHistoryBalance,
 );
 router.post(
   "/history_payment/delete_multiple",
-  HistoryPayments.deleteMultipleInvoice
+  HistoryPayments.deleteMultipleInvoice,
 );
 router.post(
   "/history_payment/approve_multiple",
-  HistoryPayments.approveMultipleInvoice
+  HistoryPayments.approveMultipleInvoice,
 );
 router.get("/business_payment/list", BusinessPay.getBusinessPaymentList);
 
@@ -254,7 +254,11 @@ router.post("/voucher/shop_update", Vouchers.shopUpdate);
 router.get("/voucher/active_list", Vouchers.getVoucherActiveList);
 router.get(
   "/voucher/active_list/:mikrotikId",
-  Vouchers.getVoucherActiveByMikrotik
+  Vouchers.getVoucherActiveByMikrotik,
+);
+router.get(
+  "/voucher/summary/:mikrotikId",
+  Vouchers.getVoucherSummaryByMikrotik,
 );
 
 // radius server
@@ -308,7 +312,7 @@ router.get("/genieacs/device_detail/:serialNumber", AcsController.deviceDetail);
 router.delete("/genieacs/device_delete/:id", AcsController.deleteDevice);
 router.post(
   "/genieacs/device_edit_parameter/:id",
-  AcsController.editParameterDevice
+  AcsController.editParameterDevice,
 );
 router.get("/genieacs/get_config", AcsController.getConfig);
 router.post("/genieacs/save_config", AcsController.saveConfig);
@@ -318,23 +322,23 @@ router.get("/genieacs/member_avalable_list", AcsController.getMemberAvalilable);
 // Parameter Templates
 router.get(
   "/genieacs/raw_parameters/:deviceId",
-  AcsController.getRawParameters
+  AcsController.getRawParameters,
 );
 router.get(
   "/genieacs/parameter_templates",
-  AcsController.getParameterTemplates
+  AcsController.getParameterTemplates,
 );
 router.post(
   "/genieacs/parameter_template",
-  AcsController.createParameterTemplate
+  AcsController.createParameterTemplate,
 );
 router.put(
   "/genieacs/parameter_template/:id",
-  AcsController.updateParameterTemplate
+  AcsController.updateParameterTemplate,
 );
 router.delete(
   "/genieacs/parameter_template/:id",
-  AcsController.deleteParameterTemplate
+  AcsController.deleteParameterTemplate,
 );
 
 // Report
