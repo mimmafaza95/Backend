@@ -1156,7 +1156,10 @@ export const getVoucherSummaryByMikrotik = async (req, res) => {
           attributes: [],
           required: true,
           where: {
-            useRadius: true,
+            [Op.or]: {
+              useRadius: true,
+              statusGenerate: 0,
+            },
           },
         },
       });
@@ -1323,7 +1326,10 @@ export const getVoucherActiveByMikrotik = async (req, res) => {
           attributes: [],
           required: true,
           where: {
-            useRadius: true,
+            [Op.or]: {
+              useRadius: true,
+              statusGenerate: 0,
+            },
           },
         },
       });
