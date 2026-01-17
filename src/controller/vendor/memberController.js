@@ -6,6 +6,7 @@ import dotenv from "dotenv";
 import Users from "../../models/Users.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import { Op } from "sequelize";
+import db from "../../config/database.js";
 import VendorPackage from "../../models/VendorPackage.js";
 import {
   cekPackagesVendors,
@@ -353,7 +354,7 @@ export const detailMember = async (req, res) => {
     });
   } catch (error) {
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -391,6 +392,12 @@ export const createMember = async (req, res) => {
     inclusiveTax,
     taxMasterId,
   } = req.body;
+
+  // Start transaction for atomic operations
+  const transaction = await db.transaction();
+  let mikrotikUserCreated = false;
+  let createdMikrotikUsername = null;
+  let clientMikrotik = null;
 
   try {
     // return res.json(req.body)
@@ -469,6 +476,7 @@ export const createMember = async (req, res) => {
     });
 
     if (!cekPermission.success) {
+      await transaction.rollback();
       return res.json({
         success: cekPermission.success,
         message: cekPermission.message,
@@ -476,6 +484,7 @@ export const createMember = async (req, res) => {
     }
 
     if (taxable == "true" && !taxMasterId) {
+      await transaction.rollback();
       return res.json({
         success: false,
         message: "Tipe Pajak wajib di isi",
@@ -526,6 +535,7 @@ export const createMember = async (req, res) => {
     }
     // return res.json(validateData)
     if (validateData.length > 0) {
+      await transaction.rollback();
       return res.status(400).json({
         success: false,
         message: "SequelizeValidationError",
@@ -533,93 +543,112 @@ export const createMember = async (req, res) => {
       });
     }
 
-    let hotspotIds = hotspotId;
-    let dataCreate = {
-      name: name,
-      email: email == "" ? generateRandomEmail(sanitizeUsername(username)) : email,
-      password: await bcrypt.hash(password, salt),
-      verifiedAt: new Date(),
-      role: "member",
-    };
-    // return res.json(dataCreate)
+    // Validate mikrotik config early before any operations
     if (!getMikrotikConfig) {
+      await transaction.rollback();
       return res.json({
         success: false,
         message: "Belum ada konfigurasi router",
       });
     }
 
+    let hotspotIds = hotspotId;
+
+    // Generate email if empty and validate uniqueness
+    let finalEmail = email;
+    if (email == "") {
+      finalEmail = generateRandomEmail(sanitizeUsername(username));
+      // Check if generated email already exists
+      const checkGeneratedEmail = await Users.findOne({
+        where: { email: finalEmail },
+        raw: true,
+      });
+      if (checkGeneratedEmail) {
+        // Regenerate with different random suffix
+        finalEmail = generateRandomEmail(
+          sanitizeUsername(username) + "_" + Date.now(),
+        );
+      }
+    }
+
+    let dataCreate = {
+      name: name,
+      email: finalEmail,
+      password: await bcrypt.hash(password, salt),
+      verifiedAt: new Date(),
+      role: "member",
+    };
+
     if (isNewUser == "true" && useRadius == "false") {
       if (vendorPackageId) {
         const getPackages = await VendorPackage.findByPk(
-          Number(vendorPackageId)
+          Number(vendorPackageId),
         );
         if (!profile || profile == "") {
+          await transaction.rollback();
           return res.json({
             success: false,
             message: `Mapping profile belum di buat di paket ${getPackages.name}`,
           });
         }
       }
-      if (getMikrotikConfig) {
-        const clientMikrotik = new RouterOSAPI({
-          host: decryptData(getMikrotikConfig.host),
-          port: decryptData(getMikrotikConfig.port),
-          user: decryptData(getMikrotikConfig.username),
-          password: decryptData(getMikrotikConfig.password),
-          logging: true,
-        });
-        try {
-          await clientMikrotik.connect();
-          let createUsers = null;
-          if (memberType === "hotspot") {
-            createUsers = await clientMikrotik.write("/ip/hotspot/user/add", [
-              `=name=${username}`,
-              `=password=${password}`,
-              `=profile=${profile}`,
-            ]);
-          }
 
-          if (memberType == "ppoe") {
-            createUsers = await clientMikrotik.write("/ppp/secret/add", [
-              `=name=${username}`,
-              `=password=${password}`,
-              `=service=pppoe`,
-              `=profile=${profile}`,
-            ]);
-          }
-
-          hotspotIds = createUsers[0]?.["ret"] || null;
-        } catch (error) {
-          console.log(error.message);
-          if (
-            error.message ===
-            "failure: already have user with this name for this server"
-          ) {
-            return res.status(400).json({
-              success: false,
-              message: "SequelizeValidationError",
-              error: [
-                {
-                  message: "Username sudah terdaftar di router anda",
-                  path: "username",
-                },
-              ],
-            });
-          } else {
-            return res.json({
-              success: false,
-              message: error.toString(),
-            });
-          }
-        } finally {
-          await clientMikrotik.close();
+      clientMikrotik = new RouterOSAPI({
+        host: decryptData(getMikrotikConfig.host),
+        port: decryptData(getMikrotikConfig.port),
+        user: decryptData(getMikrotikConfig.username),
+        password: decryptData(getMikrotikConfig.password),
+        logging: true,
+      });
+      try {
+        await clientMikrotik.connect();
+        let createUsers = null;
+        if (memberType === "hotspot") {
+          createUsers = await clientMikrotik.write("/ip/hotspot/user/add", [
+            `=name=${username}`,
+            `=password=${password}`,
+            `=profile=${profile}`,
+          ]);
+          mikrotikUserCreated = true;
+          createdMikrotikUsername = username;
         }
-      } else {
-        return res.json({
-          success: false,
-          message: "Konfigurasi router belum di buat",
-        });
+
+        if (memberType == "ppoe") {
+          createUsers = await clientMikrotik.write("/ppp/secret/add", [
+            `=name=${username}`,
+            `=password=${password}`,
+            `=service=pppoe`,
+            `=profile=${profile}`,
+          ]);
+          mikrotikUserCreated = true;
+          createdMikrotikUsername = username;
+        }
+
+        hotspotIds = createUsers[0]?.["ret"] || null;
+      } catch (error) {
+        console.log(error.message);
+        await clientMikrotik.close();
+        await transaction.rollback();
+        if (
+          error.message ===
+          "failure: already have user with this name for this server"
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "SequelizeValidationError",
+            error: [
+              {
+                message: "Username sudah terdaftar di router anda",
+                path: "username",
+              },
+            ],
+          });
+        } else {
+          return res.json({
+            success: false,
+            message: error.toString(),
+          });
+        }
       }
     }
 
@@ -656,7 +685,7 @@ export const createMember = async (req, res) => {
       let mimes = imageHomeFile.mimetype.split("/")[1];
       const uploads = await uploadFileFireBase(
         imageHomeFile.tempFilePath,
-        `image-home/${times}.${mimes}`
+        `image-home/${times}.${mimes}`,
       );
       if (uploads.success) {
         dataCreateMember["imageHome"] = uploads.url;
@@ -672,7 +701,9 @@ export const createMember = async (req, res) => {
     }
 
     // return res.json(dataCreateMember)
-    const createMembers = await Member.create(dataCreateMember);
+    const createMembers = await Member.create(dataCreateMember, {
+      transaction,
+    });
 
     for (let i = 0; i < documentList.length; i++) {
       const element = documentList[i];
@@ -681,16 +712,19 @@ export const createMember = async (req, res) => {
         let mimes = element.mimetype.split("/")[1];
         const uploadFiles = await uploadFileFireBase(
           element.tempFilePath,
-          `member-attachment/${times}.${mimes}`
+          `member-attachment/${times}.${mimes}`,
         );
         if (uploadFiles.success) {
-          await MemberAttachment.create({
-            memberId: createMembers.id,
-            imagePath: uploadFiles.url,
-            fileName: element.name,
-            fileSize: documentListData[i].fileSize,
-            previewDocumentType: documentListData[i].previewDocumentType,
-          });
+          await MemberAttachment.create(
+            {
+              memberId: createMembers.id,
+              imagePath: uploadFiles.url,
+              fileName: element.name,
+              fileSize: documentListData[i].fileSize,
+              previewDocumentType: documentListData[i].previewDocumentType,
+            },
+            { transaction },
+          );
         }
       }
     }
@@ -707,34 +741,40 @@ export const createMember = async (req, res) => {
     }
 
     if (useRadius == "true") {
-      await AccountList.create({
-        username: username,
-        password: password,
-        profile: profile,
-        accountType: "customer",
-        memberId: createMembers.id,
-        vendorId: getVendor.id,
-      });
+      await AccountList.create(
+        {
+          username: username,
+          password: password,
+          profile: profile,
+          accountType: "customer",
+          memberId: createMembers.id,
+          vendorId: getVendor.id,
+        },
+        { transaction },
+      );
     }
 
-    const createPayment = await HistoryPayment.create({
-      invoiceId: await generateInvoiceIDCustomer(),
-      paymentId: null,
-      paymentMethod: null,
-      title: `Tagihan bulan ${DateTime.now()
-        .setZone("Asia/Jakarta")
-        .toLocaleString({ month: "long", year: "numeric" })}`,
-      name: name,
-      paymentType: "payment_subscription",
-      amount: price,
-      totalAmount: price,
-      adminFee: adminFee,
-      description: "Tagihan Internet " + name,
-      status: "PENDING",
-      monthYear: DateTime.now().setZone("Asia/Jakarta").toFormat("yyyy-MM"),
-      memberId: createMembers.id,
-      vendorId: getVendor.id,
-    });
+    const createPayment = await HistoryPayment.create(
+      {
+        invoiceId: await generateInvoiceIDCustomer(),
+        paymentId: null,
+        paymentMethod: null,
+        title: `Tagihan bulan ${DateTime.now()
+          .setZone("Asia/Jakarta")
+          .toLocaleString({ month: "long", year: "numeric" })}`,
+        name: name,
+        paymentType: "payment_subscription",
+        amount: price,
+        totalAmount: price,
+        adminFee: adminFee,
+        description: "Tagihan Internet " + name,
+        status: "PENDING",
+        monthYear: DateTime.now().setZone("Asia/Jakarta").toFormat("yyyy-MM"),
+        memberId: createMembers.id,
+        vendorId: getVendor.id,
+      },
+      { transaction },
+    );
 
     let totalAmount = parseFloat(price);
     let taxAmount = 0;
@@ -798,20 +838,27 @@ export const createMember = async (req, res) => {
         where: {
           id: createPayment.id,
         },
-      }
+        transaction,
+      },
     );
 
     if (historyDetail.length > 0) {
-      await HistoryPaymentDetail.bulkCreate(historyDetail);
+      await HistoryPaymentDetail.bulkCreate(historyDetail, { transaction });
     }
 
-    if (memberType == "ppoe" && vendorOdpId && ODP) {
+    // Update ODP port count for both ppoe and static memberType
+    if (
+      (memberType == "ppoe" || memberType == "static") &&
+      vendorOdpId &&
+      ODP
+    ) {
       const getOdp = await VendorOdp.findByPk(Number(vendorOdpId));
       if (getOdp) {
         const getCountMember = await Member.count({
           where: {
             vendorOdpId: Number(vendorOdpId),
           },
+          transaction,
         });
         let avail = getOdp.totalPort - getCountMember;
         await VendorOdp.update(
@@ -823,12 +870,13 @@ export const createMember = async (req, res) => {
             where: {
               id: getOdp.id,
             },
-          }
+            transaction,
+          },
         );
       }
     }
 
-    const createUser = await Users.create(dataCreate);
+    const createUser = await Users.create(dataCreate, { transaction });
     const accessToken = jwt.sign(
       {
         userId: createUser.id,
@@ -838,7 +886,7 @@ export const createMember = async (req, res) => {
         vendorId: getVendor.id,
         memberId: createMembers.id,
       },
-      process.env.ACCESS_TOKEN_SECRET
+      process.env.ACCESS_TOKEN_SECRET,
     );
 
     await Users.update(
@@ -849,7 +897,8 @@ export const createMember = async (req, res) => {
         where: {
           id: createUser.id,
         },
-      }
+        transaction,
+      },
     );
 
     await Member.update(
@@ -860,8 +909,15 @@ export const createMember = async (req, res) => {
         where: {
           id: createMembers.id,
         },
-      }
+        transaction,
+      },
     );
+
+    // Commit transaction and close Mikrotik connection
+    await transaction.commit();
+    if (clientMikrotik) {
+      await clientMikrotik.close();
+    }
 
     return res.status(201).json({
       success: true,
@@ -869,8 +925,35 @@ export const createMember = async (req, res) => {
     });
   } catch (error) {
     console.log(error);
+
+    // Rollback transaction on error
+    await transaction.rollback();
+
+    // Rollback Mikrotik user if created
+    if (mikrotikUserCreated && clientMikrotik && createdMikrotikUsername) {
+      try {
+        await deleteUserMikrotik({
+          username: createdMikrotikUsername,
+          memberType: memberType,
+          mikrotikConfig: getMikrotikConfig,
+        });
+      } catch (rollbackError) {
+        console.log("Failed to rollback Mikrotik user:", rollbackError);
+        Sentry.captureException(rollbackError);
+      }
+    }
+
+    // Close Mikrotik connection if open
+    if (clientMikrotik) {
+      try {
+        await clientMikrotik.close();
+      } catch (closeError) {
+        console.log("Failed to close Mikrotik connection:", closeError);
+      }
+    }
+
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     if (error["name"] === "SequelizeValidationError") {
       validateData = validateData.concat(
@@ -879,7 +962,7 @@ export const createMember = async (req, res) => {
             message: item.message,
             path: item.path,
           };
-        })
+        }),
       );
     }
     if (validateData.length > 0) {
@@ -960,7 +1043,7 @@ export const disabledMember = async (req, res) => {
           where: {
             id: getMember.id,
           },
-        }
+        },
       );
       console.log(updateMember, "hasil update");
       await clientMikrotik.close();
@@ -1105,7 +1188,7 @@ export const updateMember = async (req, res) => {
           await clientMikrotik.connect();
           const getUserLast = await clientMikrotik.write(
             "/ip/hotspot/user/print",
-            [`?name=${dataDetail.username}`]
+            [`?name=${dataDetail.username}`],
           );
           console.log(getUserLast, "ini dapat user nya");
           if (getUserLast.length > 0) {
@@ -1217,7 +1300,7 @@ export const updateMember = async (req, res) => {
         let mimes = imageHomeFile.mimetype.split("/")[1];
         const uploads = await uploadFileFireBase(
           imageHomeFile.tempFilePath,
-          `image-home/${times}.${mimes}`
+          `image-home/${times}.${mimes}`,
         );
         if (uploads.success) {
           dataUpdated["imageHome"] = uploads.url;
@@ -1299,7 +1382,7 @@ export const updateMember = async (req, res) => {
               where: {
                 id: getOdp.id,
               },
-            }
+            },
           );
         }
       }
@@ -1329,7 +1412,7 @@ export const updateMember = async (req, res) => {
           let mimes = element.mimetype.split("/")[1];
           const uploadFiles = await uploadFileFireBase(
             element.tempFilePath,
-            `member-attachment/${times}.${mimes}`
+            `member-attachment/${times}.${mimes}`,
           );
           if (uploadFiles.success) {
             await MemberAttachment.create({
@@ -1362,7 +1445,7 @@ export const updateMember = async (req, res) => {
               where: {
                 id: getsR.id,
               },
-            }
+            },
           );
         } else {
           await AccountList.create({
@@ -1384,7 +1467,7 @@ export const updateMember = async (req, res) => {
           where: {
             memberId: Number(id),
           },
-        }
+        },
       );
 
       const getHistorys = await HistoryPayment.findAll({
@@ -1421,7 +1504,7 @@ export const updateMember = async (req, res) => {
             status: "PENDING",
             memberId: Number(id),
           },
-        }
+        },
       );
 
       await Users.update(
@@ -1434,7 +1517,7 @@ export const updateMember = async (req, res) => {
           where: {
             id: Number(dataDetail.userId),
           },
-        }
+        },
       );
 
       return res.json({
@@ -1444,7 +1527,7 @@ export const updateMember = async (req, res) => {
     } catch (error) {
       console.log(error);
       Sentry.captureException(
-        error?.["response"] ? JSON.stringify(error.response.data) : error
+        error?.["response"] ? JSON.stringify(error.response.data) : error,
       );
       if (error["name"] === "SequelizeValidationError") {
         validateData = validateData.concat(
@@ -1453,7 +1536,7 @@ export const updateMember = async (req, res) => {
               message: item.message,
               path: item.path,
             };
-          })
+          }),
         );
       }
       if (validateData.length > 0) {
@@ -1535,7 +1618,7 @@ export const deleteMember = async (req, res) => {
             where: {
               id: getVendorOdp.id,
             },
-          }
+          },
         );
       }
     }
@@ -1565,7 +1648,7 @@ export const deleteMember = async (req, res) => {
               [Op.in]: getHistory.map((item) => item.id),
             },
           },
-        }
+        },
       );
 
       setTimeout(async () => {
@@ -1592,7 +1675,7 @@ export const deleteMember = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1687,7 +1770,7 @@ export const bulkSaveMember = async (req, res) => {
     const salt = await bcrypt.genSalt();
 
     const existingUsernames = new Set(
-      getMember.map((member) => member.username)
+      getMember.map((member) => member.username),
     );
     data = data.filter((user) => !existingUsernames.has(user.username));
 
@@ -1697,7 +1780,9 @@ export const bulkSaveMember = async (req, res) => {
       const createUser = await Users.create({
         name: item.name,
         email:
-          item.email == "" ? generateRandomEmail(sanitizeUsername(item.username)) : item.email,
+          item.email == ""
+            ? generateRandomEmail(sanitizeUsername(item.username))
+            : item.email,
         password: await bcrypt.hash(item.password, salt),
         verifiedAt: new Date(),
         role: "member",
@@ -1764,7 +1849,7 @@ export const bulkSaveMember = async (req, res) => {
           vendorId: getVendor.id,
           memberId: createMembers.id,
         },
-        process.env.ACCESS_TOKEN_SECRET
+        process.env.ACCESS_TOKEN_SECRET,
       );
       await Users.update(
         {
@@ -1774,7 +1859,7 @@ export const bulkSaveMember = async (req, res) => {
           where: {
             id: createUser.id,
           },
-        }
+        },
       );
     }
 
@@ -1784,7 +1869,7 @@ export const bulkSaveMember = async (req, res) => {
     });
   } catch (error) {
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1855,7 +1940,7 @@ export const updateIsolir = async (req, res) => {
           where: {
             id: getMember.id,
           },
-        }
+        },
       );
 
       return res.json({
@@ -1867,7 +1952,7 @@ export const updateIsolir = async (req, res) => {
     } catch (error) {
       console.log(error);
       Sentry.captureException(
-        error?.["response"] ? JSON.stringify(error.response.data) : error
+        error?.["response"] ? JSON.stringify(error.response.data) : error,
       );
       return res.json({
         success: false,
@@ -1927,7 +2012,7 @@ export const remoteRouterMember = async (req, res) => {
         let getListNat = await ensureNatExists(
           clientMikrotik,
           getMikrotikConfig.dstPort,
-          address
+          address,
         );
         if (getListNat) {
           await clientMikrotik.write("/ip/firewall/nat/set", [
@@ -1952,7 +2037,7 @@ export const remoteRouterMember = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -2133,7 +2218,7 @@ export const uploadExcelMember = async (req, res) => {
           row.profile.trim(),
           req.userId,
           mikrotikSelect,
-          row.memberType
+          row.memberType,
         );
 
         if (!profileData.success) {
@@ -2148,7 +2233,7 @@ export const uploadExcelMember = async (req, res) => {
       if (sanitized) {
         const isDuplicate = await checkDuplicateUsername(
           sanitized,
-          mikrotikSelect
+          mikrotikSelect,
         );
         if (isDuplicate) {
           rowErrors.push({

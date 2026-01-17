@@ -55,6 +55,7 @@ router.use("/schedule", ScheduleRoute);
 // ADMIN
 router.post("/member/billing/payment", paymentBilling);
 router.get("/cek_payment_status", Payments.checkPaymentStatus);
+router.get("/seo/payment", Payments.seoPaymentPage);
 router.get("/checkout_status", getCheckoutStatus);
 router.get("/member/payment_method_list", getListPaymentChannel);
 router.get("/activate_user", webHooks.activateUsers);
@@ -125,7 +126,7 @@ router.get("/update_data_permission", async (req, res) => {
             [Op.in]: getUser.map((item) => item.id),
           },
         },
-      }
+      },
     );
 
     return res.json({
@@ -171,7 +172,7 @@ router.post("/user_subscribe", async (req, res) => {
             fcmAuth: subscription?.["keys"]?.["auth"] || null,
             type,
           },
-          { where: { id: getFcm.id } }
+          { where: { id: getFcm.id } },
         );
       }
     }
