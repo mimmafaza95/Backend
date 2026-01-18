@@ -1347,9 +1347,9 @@ export const seoPaymentPage = async (req, res) => {
           model: Member,
           required: true,
           attributes: ["vendorId"],
-          include : {
-            model : Vendor
-          }
+          include: {
+            model: Vendor,
+          },
         },
       ],
     });
@@ -1373,7 +1373,7 @@ export const seoPaymentPage = async (req, res) => {
       }
     }
 
-    const pageUrl = `${frontendUrl}/payment?code=${code}`;
+    const pageUrl = `${frontendUrl}/member_payment?code=${code}`;
 
     const html = `<!DOCTYPE html>
 <html lang="id">
@@ -1419,7 +1419,9 @@ export const seoPaymentPage = async (req, res) => {
   } catch (error) {
     console.error("SEO Payment Page Error:", error);
     const frontendUrl = process.env.FRONTEND_URL || "https://wiku.my.id";
-    return res.redirect(`${frontendUrl}/payment?code=${req.query.code || ""}`);
+    return res.redirect(
+      `${frontendUrl}/member_payment?code=${req.query.code || ""}`,
+    );
   }
 };
 
