@@ -1347,6 +1347,9 @@ export const seoPaymentPage = async (req, res) => {
           model: Member,
           required: true,
           attributes: ["vendorId"],
+          include : {
+            model : Vendor
+          }
         },
       ],
     });
@@ -1358,7 +1361,7 @@ export const seoPaymentPage = async (req, res) => {
 
     if (history) {
       const company = await CompanyInformation.findOne({
-        where: { vendorId: history.member.vendorId },
+        where: { id: history.member.vendor.companyInformationId },
         attributes: ["name", "vendorLogo"],
         raw: true,
       });
@@ -1419,6 +1422,7 @@ export const seoPaymentPage = async (req, res) => {
     return res.redirect(`${frontendUrl}/payment?code=${req.query.code || ""}`);
   }
 };
+
 async function sendNotifMember(req) {
   const { memberId, historyPayment } = req;
   const t = await db.transaction();
