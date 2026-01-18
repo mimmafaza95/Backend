@@ -29,6 +29,7 @@ import {
   getListPackages,
   getCheckoutStatus,
   getCompanyInfo,
+  getListCompanySubs,
 } from "../controller/index.js";
 import {
   paymentBilling,
@@ -87,6 +88,7 @@ router.get("/account_list/:id", getVoucherList);
 router.post("/voucher_checkout", checkoutVoucher);
 
 router.get("/company_info/:id", getCompanyInfo);
+router.get("/company_list", getListCompanySubs);
 
 router.post("/subs", async (req, res) => {
   try {

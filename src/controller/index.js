@@ -13,7 +13,6 @@ import { transporter } from "../config/Mailer.js";
 import qs from "qs";
 import { sendNotifUser } from "../helper/WebPush.js";
 import VendorVoucherComment from "../models/VendorVoucherComment.js";
-import JournalVoucher from "../models/JournalVoucher.js";
 import CompanyInformation from "../models/CompanyInformation.js";
 import VendorSubscription from "../models/VendorSubscription.js";
 import Users from "../models/Users.js";
@@ -418,52 +417,6 @@ export const getCheckoutStatus = async (req, res) => {
   }
 };
 
-export const resetJournal = async (req, res) => {
-  try {
-    const getHistory = await HistoryPayment.findAll({
-      where: {
-        status: "SUCCESS",
-        paymentType: "payment_subscription",
-        vendorId: 14,
-        monthYear: "2025-06",
-      },
-    });
-    let output = [];
-    for (let i = 0; i < getHistory.length; i++) {
-      const item = getHistory[i];
-      const getJournal = await JournalVoucher.findOne({
-        where: {
-          referenceId: item.id,
-        },
-      });
-      if (!getJournal) {
-        output.push(item);
-      }
-    }
-
-    const getJournals = await JournalVoucher.findAll({
-      where: {
-        vendorId: 14,
-      },
-    });
-
-    res.json({
-      success: true,
-      message: "Success",
-      history: output,
-    });
-  } catch (error) {
-    console.log(error);
-    Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error,
-    );
-    return res.json({
-      success: false,
-      message: error.toString(),
-    });
-  }
-};
-
 export const updateSubs = async (req, res) => {
   try {
     const getSubs = await VendorSubscription.findAll({
@@ -516,17 +469,11 @@ export const getCompanyInfo = async (req, res) => {
           [Op.in]: ["CS", "Teknisi"],
         },
       },
-      attributes: [
-        "id",
-        "name",
-        "email",
-        "role",
-        "roleName",
-      ],
+      attributes: ["id", "name", "email", "role", "roleName"],
       include: [
         {
           model: UserPermissions,
-          attributes: ['whatsappNo'],
+          attributes: ["whatsappNo"],
         },
       ],
     });
@@ -542,6 +489,45 @@ export const getCompanyInfo = async (req, res) => {
       success: true,
       data: getCompany,
       listUser: listUser,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const getListCompanySubs = async (req, res) => {
+  try {
+    const getCompanySubs = await VendorSubscription.findAll({
+      include: {
+        model: Package,
+        where: {
+          slug: {
+            [Op.in]: ["business", "enterprise"],
+          },
+        },
+        attributes : []
+      },
+      attributes : ['userId']
+    });
+
+
+    const getCompany = await CompanyInformation.findAll({
+      where : {
+        userId : getCompanySubs.map((item) => item.userId)
+      },
+      attributes : ['id','name','vendorLogo','vendorCode']
+    })
+
+    return res.json({
+      success: true,
+      data: getCompany,
     });
   } catch (error) {
     console.log(error);
