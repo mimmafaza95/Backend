@@ -141,7 +141,7 @@ export const getMonitoringDashboard = async (req, res) => {
       trafficRaw,
       last,
       realtimeStart,
-      memberIncludeForLog
+      memberIncludeForLog,
     );
 
     const packageDistributionRaw = await VendorPackage.findAll({
@@ -161,7 +161,7 @@ export const getMonitoringDashboard = async (req, res) => {
 
     const totalMemberCount = packageDistributionRaw.reduce(
       (sum, item) => sum + Number(item.total || 0),
-      0
+      0,
     );
     const packageDistribution = packageDistributionRaw.map((item) => ({
       name: item.name || "Lainnya",
@@ -241,7 +241,7 @@ const buildTrafficAggregate = async (
   trafficRaw,
   last,
   realtimeStart,
-  memberIncludeForLog
+  memberIncludeForLog,
 ) => {
   if (last === "last_week") {
     const days = [];
@@ -258,7 +258,7 @@ const buildTrafficAggregate = async (
     for (const row of trafficRaw) {
       if (!row.dateKey) continue;
       const dateKey = DateTime.fromJSDate(new Date(row.dateKey)).toFormat(
-        "yyyy-LL-dd"
+        "yyyy-LL-dd",
       );
       const idx = days.findIndex((d) => d.dateKey === dateKey);
       if (idx !== -1) {
@@ -372,17 +372,17 @@ export const getTopMemberUsage = async (req, res) => {
       [Op.in]: vendor.map((v) => v.id),
     };
 
-    let startDate = new Date();
+    let startDate;
     switch (last) {
       case "last_week":
-        startDate.setDate(startDate.getDate() - 7);
+        startDate = DateTime.now().minus({ days: 7 }).toJSDate();
         break;
       case "14_day":
-        startDate.setDate(startDate.getDate() - 14);
+        startDate = DateTime.now().minus({ days: 14 }).toJSDate();
         break;
       case "last_day":
       default:
-        startDate.setDate(startDate.getDate() - 1);
+        startDate = DateTime.now().minus({ days: 1 }).toJSDate();
         break;
     }
 

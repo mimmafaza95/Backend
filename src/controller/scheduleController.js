@@ -85,7 +85,7 @@ export const scheduleVendorSubscription = async (req, res) => {
               },
             });
 
-            if (getCompany.length > 0) {
+            if (getCompany) {
               await CompanyInformation.update(
                 {
                   status: 0,
@@ -104,6 +104,7 @@ export const scheduleVendorSubscription = async (req, res) => {
               process.env.SMTP_PASSWORD,
               process.env.SMTP_PORT
             );
+
             transports.sendMail({
               from: `${getSubscript[i].user.name} <adehotspot2@gmail.com>`, // sender address
               to: getSubscript[i].user.email, // list of receivers
@@ -113,7 +114,7 @@ export const scheduleVendorSubscription = async (req, res) => {
                 content: `<div style="font-family: Arial, sans-serif;">
                                 <p style="text-align: center; line-height: 1;"><span style="color: red; background-color: #ffffff; font-size: 10pt;">Pembatasan AKun</span></p>
                                 <p style="line-height: 1; text-align: left;"><span style="background-color: #ffffff; color: #333333;">Kepada Yth, </span><strong>${
-                                  getSubscript[i]?.["user"]?.["name"] ?? ""
+                                  getSubscript[i]?.["name"] ?? ""
                                 }</strong></p>
                                 <p style="margin: 0px 0px 10px; color: #333333; background-color: #ffffff;">
                                     Kami ingin memberitahukan bahwa hingga saat ini kami belum menerima pembayaran Anda untuk perpanjangan paket dengan jatuh tempo pada ${tanggalSekarang.toFormat(
