@@ -81,7 +81,7 @@ export const taskGroupList = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -118,7 +118,7 @@ export const taskGroupCreate = async (req, res) => {
     });
   } catch (error) {
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     if (error["name"] === "SequelizeValidationError") {
       validateData = validateData.concat(
@@ -127,7 +127,7 @@ export const taskGroupCreate = async (req, res) => {
             message: item.message,
             path: item.path,
           };
-        })
+        }),
       );
     }
     if (validateData.length > 0) {
@@ -155,7 +155,7 @@ export const taskGroupUpdate = async (req, res) => {
         title,
         description,
       },
-      { where: { id } }
+      { where: { id } },
     );
 
     return res.json({
@@ -165,7 +165,7 @@ export const taskGroupUpdate = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -182,7 +182,7 @@ export const taskGroupBulkUpdate = async (req, res) => {
         {
           indexGroup: i,
         },
-        { where: { id: taskGroupList[i].id } }
+        { where: { id: taskGroupList[i].id } },
       );
     }
     return res.json({
@@ -192,7 +192,7 @@ export const taskGroupBulkUpdate = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -214,7 +214,7 @@ export const taskGroupDelete = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -231,11 +231,13 @@ export const taskList = async (req, res) => {
 
     let whereCondition = {
       taskGroupId: id,
+      taskManagementId: null,
     };
 
     if (search) {
       whereCondition = {
         taskGroupId: id,
+        taskManagementId: null,
         [Op.or]: {
           title: { [Op.like]: `%${search}%` },
         },
@@ -284,7 +286,28 @@ export const taskList = async (req, res) => {
       ],
       order: [["createdAt", "DESC"]],
     });
-    const taskList = await TaskManagement.findAll(whereConditions);
+    const taskList = await TaskManagement.findAll({
+      ...whereConditions,
+      include: [
+        ...whereConditions.include,
+        {
+          model: TaskManagement,
+          as: "subtasks",
+          include: [
+            {
+              model: StatusTask,
+            },
+            {
+              model: TaskAsignUser,
+              include: {
+                model: Users,
+                attributes: ["id", "name", "email", "imageProfile"],
+              },
+            },
+          ],
+        },
+      ],
+    });
 
     return res.json({
       success: true,
@@ -296,7 +319,7 @@ export const taskList = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -321,13 +344,29 @@ export const taskDetail = async (req, res) => {
             attributes: ["id", "name", "email", "imageProfile"],
           },
         },
+        {
+          model: TaskManagement,
+          as: "subtasks",
+          include: [
+            {
+              model: StatusTask,
+            },
+            {
+              model: TaskAsignUser,
+              include: {
+                model: Users,
+                attributes: ["id", "name", "email", "imageProfile"],
+              },
+            },
+          ],
+        },
       ],
     });
     return res.json({ success: true, data: task });
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -347,6 +386,7 @@ export const taskCreate = async (req, res) => {
       priority,
       status,
       dueDate = null,
+      parentId = null,
     } = req.body;
 
     const getStatusTask = await StatusTask.findOne({
@@ -363,6 +403,7 @@ export const taskCreate = async (req, res) => {
       priority,
       statusTaskId: getStatusTask ? getStatusTask.id : null,
       dueDate,
+      taskManagementId: parentId,
       transDate: DateTime.now().toFormat("yyyy-MM-dd"),
     });
 
@@ -373,7 +414,7 @@ export const taskCreate = async (req, res) => {
     });
   } catch (error) {
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     if (error["name"] === "SequelizeValidationError") {
       validateData = validateData.concat(
@@ -382,7 +423,7 @@ export const taskCreate = async (req, res) => {
             message: item.message,
             path: item.path,
           };
-        })
+        }),
       );
     }
     if (validateData.length > 0) {
@@ -419,7 +460,7 @@ export const taskUpdate = async (req, res) => {
     const getUser = await Users.findByPk(req["userChildId"] || req["userId"]);
     if (dataUpdate["statusTaskId"]) {
       const getStatusTask = await StatusTask.findByPk(
-        dataUpdate["statusTaskId"]
+        dataUpdate["statusTaskId"],
       );
       const createLog = await TaskReplay.create({
         userId: getUser.id,
@@ -477,7 +518,7 @@ export const taskUpdate = async (req, res) => {
   } catch (error) {
     console.log(error, "ini error");
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     if (error["name"] === "SequelizeValidationError") {
       validateData = validateData.concat(
@@ -486,7 +527,7 @@ export const taskUpdate = async (req, res) => {
             message: item.message,
             path: item.path,
           };
-        })
+        }),
       );
     }
     if (validateData.length > 0) {
@@ -515,7 +556,7 @@ export const taskDelete = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -566,7 +607,7 @@ export const taskReplayList = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -660,7 +701,7 @@ export const taskReplayCreate = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -686,7 +727,7 @@ export const taskReplayUpdate = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -708,7 +749,7 @@ export const taskReplayDelete = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -746,7 +787,7 @@ export const taskReplayLike = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -771,7 +812,7 @@ export const taskReplayLikeDelete = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -860,7 +901,7 @@ export const taskCreateUser = async (req, res) => {
             message: `*Tugas Di Tambahkan*\n\nHalo ${getUser.name},\n${saya.name} Menambahkan Anda Ke Tugas ${getTask.title} dengan status ${getTask.status_task?.name}\n\nSilahkan Cek Aplikasi Wiku Untuk Melihat Detail Tugas`,
           },
         ],
-        getSender.token
+        getSender.token,
       );
       console.log(sendWa, "send wa");
     }
@@ -875,7 +916,7 @@ export const taskCreateUser = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -912,7 +953,7 @@ export const taskUpdateUser = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -932,7 +973,7 @@ export const taskDeleteUser = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1002,7 +1043,7 @@ export const taskAttachmentUpload = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.status(500).json({
       success: false,
@@ -1016,11 +1057,24 @@ export const taskAttachmentList = async (req, res) => {
     const { id } = req.params;
     const { type = "task" } = req.query;
 
+    if (!id || id === "undefined" || id === "null") {
+      return res.json({
+        success: true,
+        data: [],
+      });
+    }
+
     let whereCondition = {};
     if (type === "task") {
       whereCondition.taskManagementId = id;
     } else if (type === "replay") {
       whereCondition.taskReplayId = id;
+    } else {
+      // If type is invalid, return empty to avoid leakage
+      return res.json({
+        success: true,
+        data: [],
+      });
     }
 
     const attachments = await TaskAttachments.findAll({
@@ -1042,7 +1096,7 @@ export const taskAttachmentList = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1077,7 +1131,7 @@ export const taskAttachmentDelete = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1111,7 +1165,7 @@ export const taskChecklistList = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1155,7 +1209,7 @@ export const taskChecklistCreate = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1196,7 +1250,7 @@ export const taskChecklistUpdate = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1218,7 +1272,7 @@ export const taskChecklistDelete = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1234,7 +1288,7 @@ export const taskChecklistReorder = async (req, res) => {
     for (const item of items) {
       await TaskChecklist.update(
         { sortOrder: item.sortOrder },
-        { where: { id: item.id } }
+        { where: { id: item.id } },
       );
     }
 
@@ -1245,7 +1299,7 @@ export const taskChecklistReorder = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1274,7 +1328,7 @@ export const taskMentionCreate = async (req, res) => {
       });
 
       const currentUser = await Users.findByPk(
-        req["userChildId"] || req["userId"]
+        req["userChildId"] || req["userId"],
       );
 
       await sendNotification({
@@ -1303,7 +1357,7 @@ export const taskMentionCreate = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,

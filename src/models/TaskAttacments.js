@@ -36,10 +36,26 @@ const TaskAttachments = db.define(
       type: DataTypes.TEXT("long"),
       allowNull: true,
     },
+    taskManagementId: {
+      type: DataTypes.UUID,
+      allowNull: true,
+      references: {
+        model: "task_management",
+        key: "id",
+      },
+    },
+    taskReplayId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      references: {
+        model: "task_replay",
+        key: "id",
+      },
+    },
   },
   {
     freezeTableName: true,
-  }
+  },
 );
 
 TaskAttachments.belongsTo(TaskManagement, {
