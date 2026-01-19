@@ -61,6 +61,8 @@ class SocketManager {
     });
 
     const onlineList = await OnlineUsers.getListUser();
+    OnlineUsers.updateOnline(socket.user.id);
+    console.log(socket.user.id,'ini userId')
     this.io.emit("user:online", onlineList);
 
     socket.on("chat:send", (data) => this.handleChat(data));
@@ -75,6 +77,7 @@ class SocketManager {
   async handleDisconnect(socket) {
     OnlineUsers.removeUser(socket.id);
     const onlineList = await OnlineUsers.getListUser();
+    OnlineUsers.updateOffline(socket.user.id);
     this.io.emit("user:offline", onlineList);
   }
 

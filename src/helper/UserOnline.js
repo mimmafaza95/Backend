@@ -20,6 +20,36 @@ class OnlineUsers {
     return useOnline;
   }
 
+  static async updateOnline(userId) {
+    await Users.update(
+      {
+        isOnline: true,
+        lastOnline: new Date(),
+      },
+      {
+        where: {
+          id: userId,
+        },
+      },
+    );
+    return { success: true };
+  }
+
+  static async updateOffline(userId) {
+    await Users.update(
+      {
+        isOnline: false,
+        lastOnline: new Date(),
+      },
+      {
+        where: {
+          id: userId,
+        },
+      },
+    );
+    return { success: true };
+  }
+
   static removeUser(socketId) {
     this.listUser = this.listUser.filter((val) => val.socketId !== socketId);
     return { success: true };

@@ -61,6 +61,14 @@ const Users = db.define('users', {
                 msg: "Role wajib di atur"
             }
         }
+    },
+    isOnline : {
+        type : DataTypes.BOOLEAN,
+        defaultValue : false
+    },
+    lastOnline : {
+        type : DataTypes.DATE,
+        defaultValue : new Date()
     }
 }, {
     freezeTableName: true
