@@ -163,7 +163,7 @@ router.get("/test_payment", async (req, res) => {
           model: Member,
           attributes: ["id", "customerCode"],
           where: {
-            id: Number(userId),
+            userId: Number(userId),
           },
           required: true,
         },
