@@ -511,9 +511,11 @@ export const getListCompanySubs = async (req, res) => {
           slug: {
             [Op.in]: ["business", "enterprise"],
           },
-          status : 1
         },
         attributes : []
+      },
+      where : {
+        status : 1
       },
       attributes : ['userId']
     });
