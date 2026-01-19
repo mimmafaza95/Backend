@@ -12,7 +12,6 @@ import { sendNotification, stripHtml } from "../../helper/HelperAll.js";
 import SocketIo from "../../helper/Socket-io.js"
 import TaskAsignUser from "../../models/TaskAsignUser.js";
 import TaskUserLike from "../../models/TaskUserLike.js"
-import OnlineUsers from "../../helper/UserOnline.js";
 import { Op } from "sequelize"
 
 export const chatList = async (req, res) => {
@@ -22,8 +21,6 @@ export const chatList = async (req, res) => {
         const getMember = await Member.findOne({
             where: { userId: req.userId },
         })
-
-        const listUSer = OnlineUsers.getListUser()
 
         if (!getMember) {
             return res.json({
