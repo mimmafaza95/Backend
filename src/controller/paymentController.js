@@ -1520,6 +1520,7 @@ async function sendNotifMember(req) {
       title: `Pembayaran Diterima`,
       message: `Pembayaran ${historyPayment.invoiceId} berhasil diterima.`,
       type: "notif",
+      notifType : "payment",
       isStore: false,
       store: [],
     };
