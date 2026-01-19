@@ -13,6 +13,7 @@ import SocketIo from "../../helper/Socket-io.js"
 import TaskAsignUser from "../../models/TaskAsignUser.js";
 import TaskUserLike from "../../models/TaskUserLike.js"
 import OnlineUsers from "../../helper/UserOnline.js";
+import { Op } from "sequelize"
 
 export const chatList = async (req, res) => {
     const { page = 1, pageSize = 10 } = req.query
@@ -44,13 +45,22 @@ export const chatList = async (req, res) => {
 
         let availableAdmin = 0
         const getVendor = await Vendor.findByPk(req.vendorId)
-        let listuserAccess = task?.task_asign_users.map(item => item.userId) || [getVendor.userId]
-        if(task?.['task_asign_users']){
+        let listuserAccess = task?.task_asign_users.map(item => item.userId) || []
+        if(task?.['task_asign_users'].length > 0){
             listuserAccess = listuserAccess.concat([getVendor.userId])
         }
-        listuserAccess.forEach(item => {
-            let cari = listUSer.find(val => val.id == item)
-            if (cari) {
+
+        const getUserOnline = await Users.findAll({
+            where: {
+                id: {
+                    [Op.in] : listuserAccess
+                }
+            },
+            attributes : ['isOnline']
+        })
+
+        getUserOnline.forEach(item => {
+            if (item.isOnline) {
                 availableAdmin += 1
             }
         });
@@ -150,15 +160,16 @@ export const sendMessage = async (req, res) => {
                 })
             }
 
-            let task = await TaskManagement.findOne({
-                where: {
-                    memberId: getUser.member.id
-                }
-            })
-
             const getStatus = await StatusTask.findOne({
                 where: {
                     name: "Pending"
+                }
+            })
+
+            let task = await TaskManagement.findOne({
+                where: {
+                    memberId: getUser.member.id,
+                    statusTaskId: getStatus.id
                 }
             })
 
