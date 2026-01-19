@@ -12,15 +12,25 @@ class SocketManager {
    * @param {http.Server} server
    */
   init(server) {
+    const allowedOrigins = [
+      process.env.HOST_FRONTEND,
+      "http://localhost:5173",
+      "capacitor://localhost",
+      "http://localhost",
+      "ionic://localhost",
+    ];
+
     this.io = new Server(server, {
       cors: {
-        origin: [
-          process.env.HOST_FRONTEND,
-          "http://localhost:5173",
-          "capacitor://localhost",
-          "http://localhost",
-          "ionic://localhost",
-        ],
+        origin: (origin, callback) => {
+          console.log(origin, "Socket.IO origin");
+          // Allow requests with no origin (Capacitor apps) or from allowed origins
+          if (!origin || allowedOrigins.includes(origin) || origin === "null") {
+            callback(null, true);
+          } else {
+            callback(new Error("CORS not allowed for this origin"));
+          }
+        },
         credentials: true,
       },
     });
@@ -33,7 +43,7 @@ class SocketManager {
       if (!token) {
         return next(new Error("Authentication error: No token provided"));
       }
-      console.log(token, 'ini token')
+      console.log(token, "ini token");
       const rawToken = token.startsWith("Bearer ")
         ? token.split(" ")[1]
         : token;
@@ -62,7 +72,7 @@ class SocketManager {
 
     const onlineList = await OnlineUsers.getListUser();
     OnlineUsers.updateOnline(socket.user.id);
-    console.log(socket.user.id,'ini userId')
+    console.log(socket.user.id, "ini userId");
     this.io.emit("user:online", onlineList);
 
     socket.on("chat:send", (data) => this.handleChat(data));
