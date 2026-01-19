@@ -253,6 +253,7 @@ export const startSuspendMember = (companyId) => {
           await LogActivity.create({
             title: `Isolir Pelanggan ${itemMember.user?.name} Gagal`,
             method: "POST",
+            userId : company.userId,
             payload: null,
             icon: "pi pi-wallet",
             severity: "error",
