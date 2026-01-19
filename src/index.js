@@ -7,43 +7,48 @@ import cors from "cors";
 import fileupload from "express-fileupload";
 import compression from "compression";
 import { createServer } from "http";
-import * as Sentry from "@sentry/node"
+import * as Sentry from "@sentry/node";
 import rateLimit from "express-rate-limit";
-import { startRadiusServer , startAccountingRadius } from "./helper/ServerRadius.js";
-import OnlineUsers from "./helper/UserOnline.js";
-import SocketManager from "./helper/Socket-io.js"
+import {
+  startRadiusServer,
+  startAccountingRadius,
+} from "./helper/ServerRadius.js";
+import SocketIo from "./helper/Socket-io.js";
 import { startPollingMikrotik } from "./services/polling/mikrotikUser.js";
 import { initActiveQueuesFromRedis } from "./worker/initBullQueue.js";
-import { setQueues , serverAdapter} from "./helper/job/bullBoard.js";
+import { setQueues, serverAdapter } from "./helper/job/bullBoard.js";
 import { setBullBoardSetter } from "./helper/job/registerQueue.js";
-import { startDailyBandwidthScheduler, startMonthlyBandwidthScheduler } from "./services/polling/resetBandwidthLog.js";
+import {
+  startDailyBandwidthScheduler,
+  startMonthlyBandwidthScheduler,
+} from "./services/polling/resetBandwidthLog.js";
 
 import basicAuthMiddleware from "./middleware/Queue.js";
 
 dotenv.config();
 
 const app = express();
-app.set('trust proxy', 1);
+app.set("trust proxy", 1);
 
 const limiter = rateLimit({
   windowMs: 1 * 60 * 1000, // 5 menit
   max: 500,
-  message: 'Terlalu banyak permintaan dari IP ini, coba lagi nanti.',
+  message: "Terlalu banyak permintaan dari IP ini, coba lagi nanti.",
   standardHeaders: true,
   legacyHeaders: false,
 });
 
 app.use(limiter);
-const server = createServer(app)
+const server = createServer(app);
 
-SocketManager.init(server);
+SocketIo.init(server);
 
 setBullBoardSetter(setQueues);
-startPollingMikrotik()
+startPollingMikrotik();
 startDailyBandwidthScheduler();
 startMonthlyBandwidthScheduler();
-app.use('/admin/queues', basicAuthMiddleware, serverAdapter.getRouter());
-initActiveQueuesFromRedis()
+app.use("/admin/queues", basicAuthMiddleware, serverAdapter.getRouter());
+initActiveQueuesFromRedis();
 
 Sentry.init({
   dsn: process.env.DSN_SENTRY,
@@ -51,10 +56,8 @@ Sentry.init({
   tracesSampleRate: 1.0,
 });
 
-
 app.use(Sentry.Handlers.requestHandler());
 app.use(Sentry.Handlers.tracingHandler());
-
 
 try {
   db.authenticate();
@@ -70,33 +73,29 @@ app.use(compression());
 const allowedOrigins = [
   process.env.HOST_FRONTEND,
   process.env.HOST_BACKEND_WHATSAPP,
-  'capacitor://localhost',
-  'http://localhost:5173',
-  'http://100.125.9.103:5173',
+  "capacitor://localhost",
+  "http://localhost:5173",
+  "http://100.125.9.103:5173",
   "http://localhost",
   "ionic://localhost",
-  "chrome-extension://dmhljjnonlhapikmelaefohecogokhio"
+  "chrome-extension://dmhljjnonlhapikmelaefohecogokhio",
 ];
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      console.log(origin, 'ini origin')
-      if (!origin || allowedOrigins.includes(origin) || origin === 'null') {
+      console.log(origin, "ini origin");
+      if (!origin || allowedOrigins.includes(origin) || origin === "null") {
         callback(null, true);
       } else {
         callback(new Error("CORS not allowed for this origin"));
       }
     },
     credentials: true,
-  })
+  }),
 );
 
-OnlineUsers.checkInactiveUsers();
-setInterval(() => {
-  OnlineUsers.checkInactiveUsers();
-}, 60 * 1000);
-
+// OnlineUsers.checkInactiveUsers() logic removed in favor of Socket.io presence
 
 app.use(cookieParser());
 
@@ -105,15 +104,14 @@ app.use(
     useTempFiles: true,
     tempFileDir: "/tmp/",
     createParentPath: true,
-  })
+  }),
 );
 
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ limit: '50mb', extended: true }));
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
 app.use(router);
 
 server.listen(5000, () => {
   console.log("Server berjalan di http://localhost:5000");
 });
-

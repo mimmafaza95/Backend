@@ -24,12 +24,12 @@ export const startPollingMikrotik = async () => {
   console.log("[POLL] started");
 
   try {
-    const list = OnlineUsers.getListUser();
+    const { rows } = (await OnlineUsers.getListUser()) || [];
 
     const getCompany = await CompanyInformation.findAll({
       where: {
         userId: {
-          [Op.in]: list.map((item) => item.id),
+          [Op.in]: rows.map((item) => item.id),
         },
       },
       include: {

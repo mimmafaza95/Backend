@@ -1,33 +1,49 @@
+import Users from "../models/Users.js";
+import { Op } from "sequelize";
+
 class OnlineUsers {
-    static listUser = []
+  static listUser = [];
 
-    static getListUser() {
-        return this.listUser
-    }
+  static async getListUser() {
+    let useOnline = await Users.findAndCountAll({
+      where: {
+        id: {
+          [Op.in]:
+            this.listUser.length > 0
+              ? this.listUser
+                  .map((item) => Number(item.id))
+                  .filter((item) => !isNaN(item))
+              : [],
+        },
+      },
+    });
+    return useOnline;
+  }
 
-    static removeUSer(id) {
-        this.listUser = this.listUser.filter(val => val.id != id)
-        return { success: true }
-    }
+  static removeUser(socketId) {
+    this.listUser = this.listUser.filter((val) => val.socketId !== socketId);
+    return { success: true };
+  }
 
-    static addUsers(value) {
-        if (!this.listUser.find(val => val.id == value.id)) {
-            this.listUser.push(value)
-        }
-        return { success: true }
+  static addUsers(userData) {
+    // Hapus mapping socket lama jika ada (jika user yang sama login dari tab/device berbeda)
+    // Tergantung kebijakan: apakah satu user boleh punya banyak socket?
+    // Untuk sederhana, kita biarkan saja atau update jika ID sama.
+    const existingIndex = this.listUser.findIndex(
+      (val) => val.id === userData.id && val.socketId === userData.socketId,
+    );
+
+    if (existingIndex === -1) {
+      this.listUser.push({
+        id: userData.id,
+        socketId: userData.socketId,
+        time: new Date().getTime(),
+      });
+    } else {
+      this.listUser[existingIndex].time = new Date().getTime();
     }
-  
-    static checkInactiveUsers() {
-        const now = new Date().getTime(); // Ambil waktu sekarang
-        const timeout = 10 * 60 * 1000; // 5 menit dalam milidetik
-        for (let i = 0; i < this.listUser.length; i++) {
-            console.log(now - this.listUser[i].time , timeout)
-            if (now - this.listUser[i].time > timeout) {
-                this.removeUSer(this.listUser[i].id)
-            }
-        }
-    }
+    return { success: true };
+  }
 }
-
 
 export default OnlineUsers;

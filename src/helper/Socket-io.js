@@ -1,6 +1,7 @@
+import jwt from "jsonwebtoken";
+import OnlineUsers from "./UserOnline.js";
 import { Server } from "socket.io";
-import dotenv from "dotenv";
-dotenv.config()
+
 class SocketManager {
   constructor() {
     this.io = null;
@@ -13,24 +14,68 @@ class SocketManager {
   init(server) {
     this.io = new Server(server, {
       cors: {
-        origin: process.env.HOST_BACKEND,
+        origin: [
+          process.env.HOST_FRONTEND,
+          "http://localhost:5173",
+          "capacitor://localhost",
+          "http://localhost",
+          "ionic://localhost",
+        ],
+        credentials: true,
       },
     });
 
-    this.io.on("connection", (socket) => {
-      console.log(`🔌 User connected: ${socket.id}`);
+    // Middleware Autentikasi JWT
+    this.io.use((socket, next) => {
+      const token =
+        socket.handshake.auth.token ||
+        socket.handshake.headers["authorization"];
+      if (!token) {
+        return next(new Error("Authentication error: No token provided"));
+      }
 
-      // Event listener contoh
-      socket.on("chat:send", (data) => {
-        console.log("Pesan diterima:", data);
-        // Kirim ke semua client
-        this.io.emit("chat:receive", data);
-      });
+      const rawToken = token.startsWith("Bearer ")
+        ? token.split(" ")[1]
+        : token;
 
-      socket.on("disconnect", () => {
-        console.log(`❌ User disconnected: ${socket.id}`);
+      jwt.verify(rawToken, process.env.ACCESS_TOKEN_SECRET, (err, decoded) => {
+        if (err) return next(new Error("Authentication error: Invalid token"));
+
+        socket.user = {
+          id: decoded["userChildId"]
+            ? Number(decoded["userChildId"])
+            : Number(decoded["userId"]),
+          email: decoded.email,
+        };
+        next();
       });
     });
+
+    this.io.on("connection", (socket) => this.handleConnection(socket));
+  }
+
+  async handleConnection(socket) {
+    OnlineUsers.addUsers({
+      id: socket.user.id,
+      socketId: socket.id,
+    });
+
+    const onlineList = await OnlineUsers.getListUser();
+    this.io.emit("user:online", onlineList);
+
+    socket.on("chat:send", (data) => this.handleChat(data));
+    socket.on("disconnect", () => this.handleDisconnect(socket));
+  }
+
+  handleChat(data) {
+    console.log(data, "ini pesan");
+    this.io.emit("chat:receive", data);
+  }
+
+  async handleDisconnect(socket) {
+    OnlineUsers.removeUser(socket.id);
+    const onlineList = await OnlineUsers.getListUser();
+    this.io.emit("user:offline", onlineList);
   }
 
   /**

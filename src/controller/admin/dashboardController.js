@@ -11,17 +11,7 @@ import BussinessHistoryPayment from "../../models/BussinessHistoryPayment.js";
 export const summaryCard = async (req, res) => {
     try {
 
-        let userList = OnlineUsers.getListUser()
-        let useOnline = await Users.findAndCountAll({
-            where: {
-                id: {
-                    [Op.in]: userList.length > 0
-                        ? userList.map(item => Number(item.id)).filter(item => !isNaN(item))
-                        : []
-                }
-            }
-        })
-
+        let userList = await OnlineUsers.getListUser()
         const whatsappOnline = await WhatsappModule.findAndCountAll({
             where: {
                 status: 1
@@ -74,8 +64,7 @@ export const summaryCard = async (req, res) => {
 
         return res.json({
             success: true,
-            data: useOnline,
-            userList: userList,
+            data: userList,
             whatsappOnline,
             rekening: getRekening,
             countTransVoucherOnline,
