@@ -648,7 +648,7 @@ export const taskReplayCreate = async (req, res) => {
     });
 
     const getTask = await TaskManagement.findOne({
-      attributes: ["id", "title"],
+      attributes: ["id", "title", "memberId"],
       include: [
         {
           model: TaskAsignUser,
@@ -663,7 +663,7 @@ export const taskReplayCreate = async (req, res) => {
       },
     });
 
-    if (getTask.task_group.title.includes("Keluhan Pelanggan")) {
+    if (getTask.memberId) {
       SocketIo.emit(`message_member_${taskManagementId}`, getReplay);
     } else {
       const messages = {
