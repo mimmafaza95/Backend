@@ -171,17 +171,17 @@ router.get("/test_payment", async (req, res) => {
       order: [["createdAt", "DESC"]],
     });
 
-    const messageMember = {
-      icon: "success",
-      title: `Pembayaran Diterima`,
-      message: `Pembayaran ${dataHistory.invoiceId} berhasil diterima.`,
-      type: "notif",
-      notifType: "payment",
-      store: [],
-      data: dataHistory
-    };
+    // const messageMember = {
+    //   icon: "success",
+    //   title: `Pembayaran Diterima`,
+    //   message: `Pembayaran ${dataHistory.invoiceId} berhasil diterima.`,
+    //   type: "notif",
+    //   notifType: "payment",
+    //   store: [],
+    //   data: dataHistory
+    // };
 
-    await sendNotifUser([Number(userId)], messageMember);
+    // await sendNotifUser([Number(userId)], messageMember);
 
     SocketIo.emit(`member_payment_${dataHistory?.memberId}`, dataHistory);
 

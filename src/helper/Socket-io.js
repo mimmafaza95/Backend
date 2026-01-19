@@ -18,38 +18,46 @@ class SocketManager {
       "capacitor://localhost",
       "http://localhost",
       "ionic://localhost",
+      "http://localhost:8080",
     ];
 
     this.io = new Server(server, {
       cors: {
-        origin: (origin, callback) => {
-          console.log(origin, "Socket.IO origin");
-          // Allow requests with no origin (Capacitor apps) or from allowed origins
-          if (!origin || allowedOrigins.includes(origin) || origin === "null") {
-            callback(null, true);
-          } else {
-            callback(new Error("CORS not allowed for this origin"));
-          }
-        },
+        origin: true, // Allow all origins for debugging
         credentials: true,
       },
     });
 
     // Middleware Autentikasi JWT
     this.io.use((socket, next) => {
+      console.log("🔐 Socket.IO auth middleware triggered");
+      console.log("📍 Origin:", socket.handshake.headers.origin);
+      console.log("🎫 Auth token:", socket.handshake.auth.token);
+      console.log(
+        "📋 Authorization header:",
+        socket.handshake.headers["authorization"],
+      );
+
       const token =
         socket.handshake.auth.token ||
         socket.handshake.headers["authorization"];
+
       if (!token) {
+        console.error("❌ No token provided");
         return next(new Error("Authentication error: No token provided"));
       }
-      console.log(token, "ini token");
+
+      console.log("✅ Token received:", token.substring(0, 20) + "...");
+
       const rawToken = token.startsWith("Bearer ")
         ? token.split(" ")[1]
         : token;
 
       jwt.verify(rawToken, process.env.ACCESS_TOKEN_SECRET, (err, decoded) => {
-        if (err) return next(new Error("Authentication error: Invalid token"));
+        if (err) {
+          console.error("❌ Token verification failed:", err.message);
+          return next(new Error("Authentication error: Invalid token"));
+        }
 
         socket.user = {
           id: decoded["userChildId"]
@@ -57,6 +65,8 @@ class SocketManager {
             : Number(decoded["userId"]),
           email: decoded.email,
         };
+
+        console.log("✅ Auth successful, user ID:", socket.user.id);
         next();
       });
     });
@@ -105,7 +115,12 @@ class SocketManager {
    * Emit event ke semua client
    */
   emit(event, data) {
-    if (!this.io) return;
+    if (!this.io) {
+      console.error("❌ Socket.IO not initialized, cannot emit event:", event);
+      return;
+    }
+    console.log(`📤 Emitting event: ${event} to all clients`);
+    console.log(`👥 Connected clients:`, this.io.sockets.sockets.size);
     this.io.emit(event, data);
   }
 }

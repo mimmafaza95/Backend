@@ -79,6 +79,7 @@ const allowedOrigins = [
   "http://localhost",
   "ionic://localhost",
   "chrome-extension://dmhljjnonlhapikmelaefohecogokhio",
+  "http://localhost:8080",
 ];
 
 app.use(

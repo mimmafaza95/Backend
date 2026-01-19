@@ -662,9 +662,13 @@ export const taskReplayCreate = async (req, res) => {
         id: taskManagementId,
       },
     });
-
+    console.log(getTask.memberId, "ini dia gaes");
     if (getTask.memberId) {
-      SocketIo.emit(`message_member_${taskManagementId}`, getReplay);
+      const eventName = `message_member_${taskManagementId}`;
+      console.log(
+        `📡 Emitting to member, event: ${eventName}, taskId: ${taskManagementId}`,
+      );
+      SocketIo.emit(eventName, getReplay);
     } else {
       const messages = {
         icon: "success",

@@ -234,7 +234,12 @@ export const sendMessage = async (req, res) => {
         ],
       });
 
-      SocketIo.emit(`message_member_${task.id}`, getTaskMessage);
+      // Emit to vendor (not member, because member already got response from API)
+      const eventName = `vendor_task_message_${task.id}`;
+      console.log(
+        `📡 Emitting to VENDOR from member message, event: ${eventName}`,
+      );
+      SocketIo.emit(eventName, getTaskMessage);
 
       await sendNotifUser(listUserId, messagesVendor);
     } else {
