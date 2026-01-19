@@ -514,9 +514,6 @@ export const getListCompanySubs = async (req, res) => {
         },
         attributes : []
       },
-      where : {
-        status : 1
-      },
       attributes : ['userId']
     });
 
