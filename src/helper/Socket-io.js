@@ -33,7 +33,7 @@ class SocketManager {
       if (!token) {
         return next(new Error("Authentication error: No token provided"));
       }
-
+      console.log(token, 'ini token')
       const rawToken = token.startsWith("Bearer ")
         ? token.split(" ")[1]
         : token;

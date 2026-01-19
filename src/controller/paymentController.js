@@ -42,6 +42,7 @@ import { sendNotifUser } from "../helper/WebPush.js";
 import WhatsappModule from "../models/WhatsappModule.js";
 import CompanyInformation from "../models/CompanyInformation.js";
 import HistoryPaymentDetail from "../models/HistoryPaymentDetail.js";
+import SocketIo from "../helper/Socket-io.js";
 
 dotenv.config();
 
@@ -1587,6 +1588,16 @@ async function sendNotifMember(req) {
                 `,
       },
       template: "reminder_member",
+    });
+
+    const getPaymentUpdate = await HistoryPayment.findOne({
+      where: {
+        id: historyPayment.id,
+      },
+    });
+
+    SocketIo.emit(`member_payment_${memberId}`, {
+      data: getPaymentUpdate,
     });
 
     return { success: true };
