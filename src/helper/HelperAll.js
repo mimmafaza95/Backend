@@ -926,9 +926,9 @@ export const isolateCustomer = async (req) => {
           `?name=${getMember.username}`
         ])
 
-        if (!getMember.useRadius) {
+        if (!getMember.useRadius && getUser.length > 0) {
           let dataUpdates = [
-            `=numbers=${getUser.length > 0 ? getUser[0]['.id'] : getMember.hotspotId}`
+            `=numbers=${getUser[0]['.id']}`
           ]
 
           if (isolir) {

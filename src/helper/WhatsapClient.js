@@ -11,26 +11,32 @@ class WhatsappClient {
     try {
       const lists = await WhatsappModule.findAll({
         where: {
-          deviceType: 'wiku'
+          deviceType: "wiku",
         },
         raw: true,
-        nest: true
-      })
+        nest: true,
+      });
 
       for (let i = 0; i < lists.length; i++) {
-        if (this.clientList[lists[i].token] === undefined && lists[i].status == 1) {
-          await WhatsappModule.update({
-            status: 0
-          }, {
-            where: {
-              token: lists[i].token
-            }
-          })
+        if (
+          this.clientList[lists[i].token] === undefined &&
+          lists[i].status == 1
+        ) {
+          await WhatsappModule.update(
+            {
+              status: 0,
+            },
+            {
+              where: {
+                token: lists[i].token,
+              },
+            },
+          );
         }
       }
     } catch (error) {
-      console.log(error)
-      Sentry.captureException(error)
+      console.log(error);
+      Sentry.captureException(error);
     }
   }
 
@@ -50,14 +56,17 @@ class WhatsappClient {
   static async removeClient(sessionId) {
     if (this.clientList[sessionId]) {
       delete this.clientList[sessionId];
-      await WhatsappModule.update({
-        status: 0
-      }, { where: { token: sessionId } })
+      await WhatsappModule.update(
+        {
+          status: 0,
+        },
+        { where: { token: sessionId } },
+      );
     }
   }
 
   static getListClient() {
-    return this.clientList
+    return this.clientList;
   }
 
   // Mengirim pesan ke nomor WhatsApp
@@ -65,68 +74,75 @@ class WhatsappClient {
     try {
       const getDevice = await WhatsappModule.findOne({
         where: {
-          token: sessionId
-        }
-      })
-      
+          token: sessionId,
+        },
+      });
+      let responseRess = {
+        success: false,
+        message: "Device not found",
+      };
+
       if (getDevice) {
-        if (getDevice.deviceType == 'wiku') {
+        if (getDevice.deviceType == "wiku") {
           const options = {
             method: "POST",
             url: `${process.env.HOST_BACKEND_WHATSAPP}/send_message`,
             headers: {
               "Content-Type": "application/json",
-              Authorization: sessionId
+              Authorization: sessionId,
             },
             data: {
-              target: target.map(item => {
+              target: target.map((item) => {
                 return {
                   number: this.convertToInternationalFormat(item.number),
-                  message: item.message
-                }
-              })
-            }
-          }
+                  message: item.message,
+                };
+              }),
+            },
+          };
 
-          await axios.request(options).then(response => {
-            console.log(response.data, 'hasil response')
-          })
+          const response = await axios.request(options);
+          responseRess.success = response.data?.success || false;
+          responseRess.message = response.data?.message || "";
         }
 
-        if (getDevice.deviceType == 'fonnte') {
-          for(const item of target){
-            await new Promise(resolve => setTimeout(resolve,1000))
-            let myForm = new FormData()
-            myForm.append("target", this.convertToInternationalFormat(item.number))
-            myForm.append("message", item.message)
+        if (getDevice.deviceType == "fonnte") {
+          for (const item of target) {
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            let myForm = new FormData();
+            myForm.append(
+              "target",
+              this.convertToInternationalFormat(item.number),
+            );
+            myForm.append("message", item.message);
             const options = {
               method: "POST",
               url: `https://api.fonnte.com/send`,
               headers: {
-                Authorization: getDevice.token
+                Authorization: getDevice.token,
               },
-              data: myForm
-            }
-            await axios.request(options).then(response => {
-              console.log(response.data, 'hasil response')
-            })
+              data: myForm,
+            };
+            const sendData = await axios.request(options);
+
+            responseRess.success = sendData.data?.status || false;
+            responseRess.message = sendData.data?.reason || "";
           }
         }
       }
 
-      return { success: true, message: `Pesan berhasil dikirim` };
+      return responseRess;
     } catch (error) {
       // Log atau tangani error
       console.error("Gagal mengirim pesan:", error.message);
-      return { success: false, error: error.message };
+      return { success: false, message: error.message };
     }
   }
 
-
   // Mengonversi nomor lokal ke format internasional dengan awalan 62
   static convertToInternationalFormat(number) {
-    if (number.startsWith('0')) {
-      return '62' + number.slice(1) + '@c.us'; // Format untuk whatsapp-web.js
+    if (number.startsWith("0")) {
+      return "62" + number.slice(1) + "@c.us"; // Format untuk whatsapp-web.js
     }
     return number;
   }

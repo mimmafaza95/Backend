@@ -229,6 +229,7 @@ router.post("/whatsapp/send_message", Whatsapps.sendMessage);
 
 // Whatsapp Bot
 router.get("/whatsapp_bot/list", WhatsappBot.getListBot);
+router.get("/whatsapp_bot/queue-status/:id", WhatsappBot.getQueueStatus);
 router.post("/whatsapp_bot/create", WhatsappBot.createBroadcast);
 router.put("/whatsapp_bot/update/:id", WhatsappBot.updateBot);
 router.delete("/whatsapp_bot/delete/:id", WhatsappBot.deleteBot);
@@ -348,6 +349,7 @@ router.delete(
 // Report
 router.post("/report/profit_loss", Reports.getProfitLoss);
 router.post("/report/cash_flow", Reports.getCashFlow);
+router.post("/report/balance_sheet", Reports.getBalanceSheet);
 router.get("/buffer_logo", Settings.getBufferLogo);
 
 router.get("/tax/list", TaxController.getTaxList);
