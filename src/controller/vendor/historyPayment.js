@@ -29,6 +29,7 @@ import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
 import TaxMasters from "../../models/TaxModule.js";
 import { sendNotifUser } from "../../helper/WebPush.js";
 import { createJobsWhatsappBroadcast } from "../../helper/job/jobWhatsappBot.js";
+import UserPermissions from "../../models/UserPermissions.js";
 
 export const getHistoryPayment = async (req, res) => {
   const {
@@ -45,11 +46,30 @@ export const getHistoryPayment = async (req, res) => {
     status = "",
     date = null,
     paymentType = null,
+    paymentMethod = "",
+    approveBy = "",
+    amountMin = null,
+    amountMax = null,
   } = req.query;
   try {
     let whereMikrotik = {
       userId: req.userId,
     };
+
+    const getPermission = await UserPermissions.findOne({
+      where: {
+        userId: req?.["userChildId"] || req.userId,
+      },
+      attributes: ["id", "mikrotikAccessList"],
+    });
+
+    if (getPermission?.mikrotikAccessList) {
+      whereMikrotik["vendorMikrotikId"] = {
+        [Op.in]: getPermission?.mikrotikAccessList
+          .split(",")
+          .map((item) => Number(item)),
+      };
+    }
 
     if (mikrotikId && mikrotikId != "Semua") {
       whereMikrotik["vendorMikrotikId"] = Number(mikrotikId);
@@ -127,6 +147,31 @@ export const getHistoryPayment = async (req, res) => {
       whereCondition["paymentType"] = paymentType;
     }
 
+    // If a chartOfAccountId filter is provided for payment method
+    let chartOfAccountFilter = null;
+    if (paymentMethod) {
+      chartOfAccountFilter = Number(paymentMethod);
+    }
+
+    if (approveBy) {
+      whereCondition["approveBy"] = approveBy;
+    }
+
+    if (amountMin && amountMax) {
+      whereCondition["amount"] = {
+        [Op.gte]: Number(amountMin),
+        [Op.lte]: Number(amountMax),
+      };
+    } else if (amountMin) {
+      whereCondition["amount"] = {
+        [Op.gte]: Number(amountMin),
+      };
+    } else if (amountMax) {
+      whereCondition["amount"] = {
+        [Op.lte]: Number(amountMax),
+      };
+    }
+
     let allWhere = {
       where: whereCondition,
       include: [
@@ -146,6 +191,41 @@ export const getHistoryPayment = async (req, res) => {
       order: [[sortKey, sortOrder]],
     };
 
+    // If chartOfAccountId filter is provided, we need to filter through JournalVoucher
+    if (chartOfAccountFilter) {
+      // First get the history payment IDs that have the specific chartOfAccountId
+      const journalVouchers = await JournalVoucher.findAll({
+        where: {
+          referenceTable: "history_payment",
+        },
+        include: [
+          {
+            model: JournalVoucherDetail,
+            required: true,
+            where: {
+              chartOfAccountId: chartOfAccountFilter,
+            },
+          },
+        ],
+        attributes: ["referenceId"],
+      });
+
+      const historyPaymentIds = journalVouchers
+        .map((jv) => jv.referenceId)
+        .filter((id) => id != null);
+
+      if (historyPaymentIds.length > 0) {
+        whereCondition["id"] = {
+          [Op.in]: historyPaymentIds,
+        };
+      } else {
+        // No matching records, return empty
+        whereCondition["id"] = {
+          [Op.in]: [],
+        };
+      }
+    }
+
     if (page != null) {
       allWhere["limit"] = Number(pageSize);
       allWhere["offset"] = (Number(page) - 1) * Number(pageSize);
@@ -162,12 +242,12 @@ export const getHistoryPayment = async (req, res) => {
       const monthYear = getHistory.rows[i].dataValues["monthYear"]; // e.g. "2025-11"
       const day = String(
         getHistory.rows[i].dataValues["member"]?.["billingDate"] ||
-          getVendorBilling.billingDate
+          getVendorBilling.billingDate,
       ).padStart(2, "0");
       const dateString = `${monthYear}-${day}`;
 
       getHistory.rows[i].dataValues["numberOfDaySuspend"] = DateTime.fromISO(
-        dateString
+        dateString,
       )
         .setLocale("id")
         .plus({ days: getVendorBilling.numberOfDaySuspend })
@@ -175,7 +255,7 @@ export const getHistoryPayment = async (req, res) => {
 
       getHistory.rows[i].dataValues["lasmMonthYearView"] = null;
       getHistory.rows[i].dataValues["monthYearView"] = DateTime.fromISO(
-        getHistory.rows[i].dataValues["monthYear"]
+        getHistory.rows[i].dataValues["monthYear"],
       )
         .setLocale("id")
         .toFormat("MMMM yyyy");
@@ -214,7 +294,7 @@ export const getHistoryPayment = async (req, res) => {
 
         if (cekBefore.length > 0) {
           getHistory.rows[i].dataValues["lasmMonthYearView"] = DateTime.fromISO(
-            cekBefore[0]?.["monthYear"]
+            cekBefore[0]?.["monthYear"],
           )
             .setLocale("id")
             .toFormat("MMMM yyyy");
@@ -228,7 +308,112 @@ export const getHistoryPayment = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+// Get payment method filter options from ChartOfAccount with type Aset
+export const getPaymentMethodFilter = async (req, res) => {
+  try {
+    const getVendor = await Vendor.findAll({
+      where: {
+        userId: req.userId,
+      },
+      attributes: ["id"],
+    });
+
+    // Get ChartOfAccount with type Aset that have related JournalVoucher
+    const chartOfAccounts = await ChartOfAccount.findAll({
+      where: {
+        userId: {
+          [Op.or]: [req.userId, null],
+        },
+        accountType: "Aset",
+      },
+      attributes: ["id", "accountNo", "accountName"],
+      include: [
+        {
+          model: JournalVoucherDetail,
+          required: true,
+          attributes: [],
+          include: [
+            {
+              model: JournalVoucher,
+              required: true,
+              attributes: [],
+              where: {
+                vendorId: {
+                  [Op.in]: getVendor.map((item) => item.id),
+                },
+              },
+            },
+          ],
+        },
+      ],
+      group: ["chart_of_account.id"],
+    });
+
+    return res.json({
+      success: true,
+      data: chartOfAccounts,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+// Get user list filter options
+export const getUserListFilter = async (req, res) => {
+  try {
+    // If user has userChildId, only return that specific user
+    if (req.userChildId) {
+      const user = await Users.findOne({
+        where: {
+          id: req.userChildId,
+        },
+        attributes: ["id", "name", "email"],
+      });
+
+      return res.json({
+        success: true,
+        data: user ? [user] : [],
+      });
+    }
+
+    // Otherwise return all users under this userId
+    const users = await Users.findAll({
+      where: {
+        userId: req.userId,
+      },
+      attributes: ["id", "name", "email"],
+      include: {
+        model: UserPermissions,
+        required: true,
+        attributes: [],
+      },
+      order: [["name", "ASC"]],
+    });
+
+    return res.json({
+      success: true,
+      data: users,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -357,7 +542,7 @@ export const getHistoryPaymentByMember = async (req, res) => {
     for (let i = 0; i < getHistory.rows.length; i++) {
       getHistory.rows[i].dataValues["lasmMonthYearView"] = null;
       getHistory.rows[i].dataValues["monthYearView"] = DateTime.fromISO(
-        getHistory.rows[i].dataValues["monthYear"]
+        getHistory.rows[i].dataValues["monthYear"],
       )
         .setLocale("id")
         .toFormat("MMMM yyyy");
@@ -396,7 +581,7 @@ export const getHistoryPaymentByMember = async (req, res) => {
 
         if (cekBefore.length > 0) {
           getHistory.rows[i].dataValues["lasmMonthYearView"] = DateTime.fromISO(
-            cekBefore[0]?.["monthYear"]
+            cekBefore[0]?.["monthYear"],
           )
             .setLocale("id")
             .toFormat("MMMM yyyy");
@@ -410,7 +595,7 @@ export const getHistoryPaymentByMember = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -447,7 +632,7 @@ export const detailInvoice = async (req, res) => {
     if (detailTrans) {
       detailTrans.dataValues["lasmMonthYearView"] = null;
       detailTrans.dataValues["monthYearView"] = DateTime.fromISO(
-        detailTrans.dataValues["monthYear"]
+        detailTrans.dataValues["monthYear"],
       )
         .setLocale("id")
         .toFormat("MMMM yyyy");
@@ -486,7 +671,7 @@ export const detailInvoice = async (req, res) => {
 
         if (cekBefore.length > 0) {
           detailTrans.dataValues["lasmMonthYearView"] = DateTime.fromISO(
-            cekBefore[0]?.["monthYear"]
+            cekBefore[0]?.["monthYear"],
           )
             .setLocale("id")
             .toFormat("MMMM yyyy");
@@ -500,7 +685,7 @@ export const detailInvoice = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -540,7 +725,7 @@ export const getHistoryBalance = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -684,7 +869,7 @@ export const createInvoice = async (req, res) => {
             },
             {
               where: { id: getHistorys.id },
-            }
+            },
           );
         }
 
@@ -696,7 +881,7 @@ export const createInvoice = async (req, res) => {
         if (getAllMember[i].taxable) {
           let harga = parseFloat(getAllMember[i].price);
           const getTax = await TaxMasters.findByPk(
-            Number(getAllMember[i].taxMasterId)
+            Number(getAllMember[i].taxMasterId),
           );
           if (getTax) {
             const taxRate = getTax.percentage / 100;
@@ -749,7 +934,7 @@ export const createInvoice = async (req, res) => {
             where: {
               id: create.id,
             },
-          }
+          },
         );
 
         if (historyDetail.length > 0) {
@@ -778,7 +963,7 @@ export const createInvoice = async (req, res) => {
       const create = await HistoryPayment.create({
         invoiceId,
         title: `Tagihan Bulan ${DateTime.fromISO(monthYear).toFormat(
-          "LL-yyyy"
+          "LL-yyyy",
         )}`,
         paymentType: "payment_subscription",
         description: `Tagihan Internet ${name}`,
@@ -851,7 +1036,7 @@ export const createInvoice = async (req, res) => {
           where: {
             id: create.id,
           },
-        }
+        },
       );
 
       if (historyDetail.length > 0) {
@@ -869,7 +1054,7 @@ export const createInvoice = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     if (error["name"] === "SequelizeValidationError") {
       validateData = validateData.concat(
@@ -878,7 +1063,7 @@ export const createInvoice = async (req, res) => {
             message: item.message,
             path: item.path,
           };
-        })
+        }),
       );
     }
     if (validateData.length > 0) {
@@ -982,7 +1167,7 @@ export const updateInvoice = async (req, res) => {
       if (journal) {
         let getCOa =
           journal?.journal_voucher_details.find(
-            (val) => val.amountType == "DEBIT"
+            (val) => val.amountType == "DEBIT",
           ) ?? null;
         if (getCOa) {
           const getCoaAccount = await ChartOfAccount.findOne({
@@ -998,7 +1183,7 @@ export const updateInvoice = async (req, res) => {
           "CSB",
           accountNo,
           "301",
-          "in"
+          "in",
         );
       }
     }
@@ -1015,7 +1200,7 @@ export const updateInvoice = async (req, res) => {
     });
   } catch (error) {
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     if (error["name"] === "SequelizeValidationError") {
       validateData = validateData.concat(
@@ -1024,7 +1209,7 @@ export const updateInvoice = async (req, res) => {
             message: item.message,
             path: item.path,
           };
-        })
+        }),
       );
     }
     if (validateData.length > 0) {
@@ -1101,7 +1286,7 @@ export const sendWhatsappCustomer = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1132,7 +1317,7 @@ export const deleteInvoice = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1228,7 +1413,7 @@ export const approvePayment = async (req, res) => {
         "CSB",
         coaDebit.accountNo,
         "301",
-        "in"
+        "in",
       );
 
       if (getMember?.["isolir"]) {
@@ -1270,7 +1455,7 @@ export const approvePayment = async (req, res) => {
           where: {
             id: getMember.id,
           },
-        }
+        },
       );
     }
 
@@ -1289,7 +1474,7 @@ export const approvePayment = async (req, res) => {
         where: {
           id: paymentId,
         },
-      }
+      },
     );
 
     return res.json({
@@ -1299,7 +1484,7 @@ export const approvePayment = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1335,7 +1520,7 @@ export const deleteMultipleInvoice = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1391,7 +1576,7 @@ export const approveMultipleInvoice = async (req, res) => {
             [Op.in]: invoiceIds,
           },
         },
-      }
+      },
     );
 
     // Get all invoices with details
@@ -1483,7 +1668,7 @@ export const approveMultipleInvoice = async (req, res) => {
                   style: "currency",
                   currency: "IDR",
                   maximumFractionDigits: 0,
-                }).format(invoice.totalAmount)
+                }).format(invoice.totalAmount),
               );
 
             createJobsWhatsappBroadcast({
@@ -1533,7 +1718,7 @@ export const approveMultipleInvoice = async (req, res) => {
           } catch (error) {
             console.log(
               `[ISOLIR ERROR] Member ${getMember.id}:`,
-              error.message
+              error.message,
             );
           }
         }
@@ -1546,7 +1731,7 @@ export const approveMultipleInvoice = async (req, res) => {
           "CSB",
           coaDebit.accountNo,
           "301",
-          "in"
+          "in",
         );
       }
     }
@@ -1562,7 +1747,7 @@ export const approveMultipleInvoice = async (req, res) => {
             [Op.in]: getAllInvoice.map((item) => item.memberId),
           },
         },
-      }
+      },
     );
 
     return res.json({
@@ -1572,7 +1757,7 @@ export const approveMultipleInvoice = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,

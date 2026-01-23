@@ -6,6 +6,7 @@ import * as Profiles from "../controller/member/profileController.js";
 import * as dashboardController from "../controller/member/dashboardController.js";
 import { resetPassword } from "../controller/vendor/settings.js";
 import * as supportController from "../controller/member/supportController.js";
+import * as acsController from "../controller/member/acsController.js";
 
 const router = express.Router();
 
@@ -30,4 +31,9 @@ router.post("/profile/reset_password", resetPassword);
 
 router.get("/support/chat_list", supportController.chatList);
 router.post("/support/send_message", supportController.sendMessage);
+
+// ACS
+router.get("/acs/get", acsController.getdeviceMember);
+router.post("/acs/update_parameter", acsController.updateParameterAcsMember);
+router.get("/acs/check_device", acsController.checkDevice);
 export default router;

@@ -798,6 +798,7 @@ export const getListVoucherComment = async (req, res) => {
     let whereCondition = {
       where: {
         vendorId: vendorId,
+        isVisible: true,
       },
       order: [["createdAt", "DESC"]],
       limit: Number(pageSize),
@@ -1476,5 +1477,90 @@ export const getVoucherActiveByMikrotik = async (req, res) => {
         hasPrevPage: false,
       },
     });
+  }
+};
+
+export const getVoucherComment = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { page = 1, pageSize = 10 } = req.query;
+
+    const offset = (page - 1) * pageSize;
+    const limit = parseInt(pageSize);
+
+    const getVendor = await Vendor.findOne({
+      where: {
+        vendorMikrotikId: id,
+      },
+    });
+
+    if (!getVendor) {
+      return res.json({
+        success: false,
+        message: "Vendor tidak ditemukan",
+      });
+    }
+
+    const getComment = await VendorVoucherComment.findAndCountAll({
+      where: {
+        vendorId: getVendor.id,
+      },
+      order: [["createdAt", "DESC"]],
+      limit: limit,
+      offset: offset,
+    });
+
+    return res.json({
+      success: true,
+      data: getComment.rows,
+      totalRows: getComment.count,
+      page: parseInt(page),
+      pageSize: parseInt(pageSize),
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: "Sepertinya ada yang salah",
+    });
+  }
+};
+
+export const hideVoucherComment = async (req, res) => {
+  try {
+    const { id, isVisible } = req.body;
+    await VendorVoucherComment.update({ isVisible }, { where: { id } });
+    return res.json({
+      success: true,
+      message: "Berhasil update status komentar",
+    });
+  } catch (error) {
+    console.log(error);
+    return res.json({ success: false, message: "Gagal update status" });
+  }
+};
+
+export const deleteVoucherComment = async (req, res) => {
+  try {
+    const { id } = req.params;
+    await VendorVoucherComment.destroy({ where: { id } });
+    return res.json({ success: true, message: "Berhasil hapus komentar" });
+  } catch (error) {
+    console.log(error);
+    return res.json({ success: false, message: "Gagal hapus komentar" });
+  }
+};
+
+export const replyVoucherComment = async (req, res) => {
+  try {
+    const { id, reply } = req.body;
+    await VendorVoucherComment.update({ reply }, { where: { id } });
+    return res.json({ success: true, message: "Berhasil balas komentar" });
+  } catch (error) {
+    console.log(error);
+    return res.json({ success: false, message: "Gagal balas komentar" });
   }
 };

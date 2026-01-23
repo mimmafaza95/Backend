@@ -122,6 +122,13 @@ export const createPackage = async (req, res) => {
             })
         }
 
+        if(mappingProfile.length == 0){
+            return res.json({
+                success: false,
+                message: "mapping profile wajib di isi setidak nya 1 profile."
+            })
+        }
+
         const savePackage = await VendorPackage.create({
             name,
             packageType,
@@ -177,6 +184,7 @@ export const updatePackage = async (req, res) => {
                 userId: req.userId
             }
         })
+        
         const getOne = await VendorPackage.findOne({
             where: {
                 name: req.body.name,
@@ -192,6 +200,13 @@ export const updatePackage = async (req, res) => {
             return res.json({
                 success: false,
                 message: "Nama paket sudah terdaftar sebelumnya."
+            })
+        }
+
+        if(mappingProfile.length == 0){
+            return res.json({
+                success: false,
+                message: "mapping profile wajib di isi setidak nya 1 profile."
             })
         }
 

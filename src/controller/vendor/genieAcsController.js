@@ -85,6 +85,7 @@ export const getListAcs = async (req, res) => {
         vendorMikrotikId: mikrotikId,
       },
     });
+    
     const acsModule = new GenieACSHelper(getVendor.id);
     const getDevice = await acsModule.getDevices();
 

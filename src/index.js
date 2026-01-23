@@ -76,11 +76,12 @@ const allowedOrigins = [
   "capacitor://localhost",
   "http://localhost:5173",
   "http://100.125.9.103:5173",
+  "http://100.125.9.103:8080",
   "http://localhost",
   "ionic://localhost",
   "chrome-extension://dmhljjnonlhapikmelaefohecogokhio",
   "http://localhost:8080",
-  "https://bxv5z95w-8080.asse.devtunnels.ms"
+  "https://bxv5z95w-8080.asse.devtunnels.ms",
 ];
 
 app.use(

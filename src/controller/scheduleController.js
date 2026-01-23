@@ -74,66 +74,106 @@ export const scheduleVendorSubscription = async (req, res) => {
       const tanggalSekarang = DateTime.now().setZone("Asia/Jakarta");
       for (let i = 0; i < getSubscript.length; i++) {
         try {
-          if (
-            DateTime.fromISO(getSubscript[i].endDate)
-              .plus({ days: 5 })
-              .toFormat("yyyy-LL-dd") == tanggalSekarang.toFormat("yyyy-LL-dd")
-          ) {
+          const endDate = DateTime.fromISO(getSubscript[i].endDate);
+          const diffDays = Math.floor(
+            tanggalSekarang.diff(endDate, "days").days,
+          );
+
+          // 1. Kondisi Deaktivasi (Setelah 5 hari atau lebih)
+          if (diffDays >= 5) {
             const getCompany = await CompanyInformation.findOne({
               where: {
                 userId: getSubscript[i].userId,
               },
             });
 
-            if (getCompany) {
+            if (getCompany && getCompany.status !== 0) {
+              // Update Status di CompanyInformation
               await CompanyInformation.update(
-                {
-                  status: 0,
-                },
-                {
-                  where: {
-                    id: getCompany.id,
-                  },
-                }
+                { status: 0 },
+                { where: { id: getCompany.id } },
               );
-            }
 
+              // Update Status di VendorSubscription juga agar konsisten
+              await VendorSubscription.update(
+                { status: "disable" },
+                { where: { id: getSubscript[i].id } },
+              );
+
+              const transports = transporter(
+                process.env.SMTP_HOST,
+                process.env.SMTP_USERNAME,
+                process.env.SMTP_PASSWORD,
+                process.env.SMTP_PORT,
+              );
+
+              transports.sendMail({
+                from: `Wiku ID <${process.env.SMTP_USERNAME}>`,
+                to: getSubscript[i].user.email,
+                subject: "Akun Anda Telah Dinonaktifkan",
+                context: {
+                  vendorLogo: `https://wiku.my.id/img/wiku.png`,
+                  content: `<div style="font-family: Arial, sans-serif;">
+                                  <p style="text-align: center; line-height: 1;"><span style="color: red; background-color: #ffffff; font-size: 14pt; font-weight: bold;">Pemberitahuan Penonaktifan Akun</span></p>
+                                  <p style="line-height: 1.5; text-align: left;"><span style="background-color: #ffffff; color: #333333;">Kepada Yth, </span><strong>${
+                                    getSubscript[i].user.name
+                                  }</strong></p>
+                                  <p style="margin: 10px 0px; color: #333333; line-height: 1.5;">
+                                      Kami informasikan bahwa hingga hari ini kami belum menerima pembayaran untuk perpanjangan paket Anda yang telah jatuh tempo pada <strong>${endDate.toFormat("dd MMMM yyyy")}</strong>.
+                                  </p>
+                                  <p style="margin: 10px 0px; color: #333333; line-height: 1.5;">
+                                      Sesuai dengan ketentuan layanan, kami terpaksa melakukan <strong>penonaktifan sementara</strong> pada akun Anda. Akses ke sistem saat ini telah dibatasi.
+                                  </p>
+                                  <p style="margin: 15px 0px; font-weight: bold; color: #d9534f;">Untuk mengaktifkan kembali layanan, silakan segera selesaikan pembayaran tagihan Anda.</p>
+                                  <p style="font-size: 13px; color: #777;">Jika Anda sudah melakukan pembayaran, sistem akan mengaktifkan akun Anda secara otomatis segera setelah pembayaran diverifikasi.</p>
+                                  <p style="font-size: 14px; margin-top: 20px;">Terima kasih atas kerjasamanya.</p>
+                                  <p style="font-size: 14px;">Salam hangat,<br /><strong>Tim Wiku ID</strong></p>
+                                  </div>`,
+                },
+                template: "reminder_member",
+              });
+            }
+          }
+          // 2. Reminder Menuju Deaktivasi (H+1 dan H+3)
+          else if (diffDays === 1 || diffDays === 3) {
+            const daysRemaining = 5 - diffDays;
             const transports = transporter(
               process.env.SMTP_HOST,
               process.env.SMTP_USERNAME,
               process.env.SMTP_PASSWORD,
-              process.env.SMTP_PORT
+              process.env.SMTP_PORT,
             );
 
             transports.sendMail({
-              from: `${getSubscript[i].user.name} <adehotspot2@gmail.com>`, // sender address
-              to: getSubscript[i].user.email, // list of receivers
-              subject: "Akun Anda Di Batasi",
+              from: `Wiku ID <${process.env.SMTP_USERNAME}>`,
+              to: getSubscript[i].user.email,
+              subject: `Peringatan: Akun Anda akan dinonaktifkan dalam ${daysRemaining} hari`,
               context: {
                 vendorLogo: `https://wiku.my.id/img/wiku.png`,
                 content: `<div style="font-family: Arial, sans-serif;">
-                                <p style="text-align: center; line-height: 1;"><span style="color: red; background-color: #ffffff; font-size: 10pt;">Pembatasan AKun</span></p>
-                                <p style="line-height: 1; text-align: left;"><span style="background-color: #ffffff; color: #333333;">Kepada Yth, </span><strong>${
-                                  getSubscript[i]?.["name"] ?? ""
+                                <p style="text-align: center; line-height: 1;"><span style="color: #f0ad4e; background-color: #ffffff; font-size: 14pt; font-weight: bold;">Peringatan Penting</span></p>
+                                <p style="line-height: 1.5; text-align: left;"><span style="background-color: #ffffff; color: #333333;">Halo, </span><strong>${
+                                  getSubscript[i].user.name
                                 }</strong></p>
-                                <p style="margin: 0px 0px 10px; color: #333333; background-color: #ffffff;">
-                                    Kami ingin memberitahukan bahwa hingga saat ini kami belum menerima pembayaran Anda untuk perpanjangan paket dengan jatuh tempo pada ${tanggalSekarang.toFormat(
-                                      "yyyy-LL-dd"
-                                    )}.
+                                <p style="margin: 10px 0px; color: #333333; line-height: 1.5;">
+                                    Paket layanan Anda telah berakhir pada <strong>${endDate.toFormat("dd MMMM yyyy")}</strong>. Kami memberikan masa tenggang selama 5 hari sebelum penonaktifan fitur.
                                 </p>
-                                <p style="margin: 0px 0px 10px; color: #333333; background-color: #ffffff;">
-                                    Karena itu, dengan berat hati kami terpaksa melakukan pembatasan akses akun Anda sesuai dengan ketentuan yang berlaku. Untuk dapat mengaktifkan kembali layanan, silakan segera melakukan pembayaran.
+                                <p style="margin: 10px 0px; color: #333333; font-weight: bold; font-size: 1.1em;">
+                                    Akun Anda akan dinonaktifkan dalam ${daysRemaining} hari ke depan jika pembayaran belum diselesaikan.
                                 </p>
-                                <p style="font-size: 14px;">Jika pembayaran telah dilakukan, layanan Anda akan diaktifkan kembali secara otomatis dalam waktu 1 x 24 jam.</p>
-                                <p style="font-size: 14px;">Terima kasih atas kepercayaan Anda menggunakan layanan kami.</p>
-                                <p style="font-size: 14px;">Salam hangat,<br /><strong>Wiku ID</strong></p>
+                                <p style="margin: 15px 0px;">Silakan segera melakukan perpanjangan paket melalui dashboard untuk tetap menikmati layanan tanpa gangguan.</p>
+                                <p style="font-size: 14px; margin-top: 20px;">Salam hangat,<br /><strong>Tim Wiku ID</strong></p>
                                 </div>`,
               },
-              template: "reminder_member", // html body
+              template: "reminder_member",
             });
           }
         } catch (error) {
-          throw error;
+          console.error(
+            `Error processing subscription ID ${getSubscript[i].id}:`,
+            error,
+          );
+          Sentry.captureException(error);
         }
       }
     } else {
@@ -145,7 +185,7 @@ export const scheduleVendorSubscription = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -220,7 +260,7 @@ export const reminderVendor = async (req, res) => {
                   where: {
                     id: getSubscript[i].id,
                   },
-                }
+                },
               );
             }
 
@@ -259,7 +299,7 @@ export const reminderVendor = async (req, res) => {
                     where: {
                       id: getSubscript[i].id,
                     },
-                  }
+                  },
                 );
 
                 const getPaymentList = await BussinessHistoryPayment.create({
@@ -283,7 +323,7 @@ export const reminderVendor = async (req, res) => {
                   process.env.SMTP_HOST,
                   process.env.SMTP_USERNAME,
                   process.env.SMTP_PASSWORD,
-                  process.env.SMTP_PORT
+                  process.env.SMTP_PORT,
                 );
                 transports.sendMail({
                   from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
@@ -319,7 +359,7 @@ export const reminderVendor = async (req, res) => {
                 Sentry.captureException(
                   error?.["response"]
                     ? JSON.stringify(error.response.data)
-                    : error
+                    : error,
                 );
                 console.log(error.response.data);
               });
@@ -342,7 +382,7 @@ export const reminderVendor = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -402,7 +442,7 @@ export const scheduleBillingMember = async (req, res) => {
       });
 
       console.log(
-        `[scheduleBillingMember] Found ${billings.length} matching billings out of ${allBillings.length} total`
+        `[scheduleBillingMember] Found ${billings.length} matching billings out of ${allBillings.length} total`,
       );
 
       for (let i = 0; i < billings.length; i++) {
@@ -415,7 +455,7 @@ export const scheduleBillingMember = async (req, res) => {
 
         if (!company) {
           console.log(
-            `[scheduleBillingMember] Company not found for userId ${billingData.userId}`
+            `[scheduleBillingMember] Company not found for userId ${billingData.userId}`,
           );
           continue;
         }
@@ -430,7 +470,7 @@ export const scheduleBillingMember = async (req, res) => {
 
         if (!subs) {
           console.log(
-            `[scheduleBillingMember] Subscription not found for userId ${billingData.userId}`
+            `[scheduleBillingMember] Subscription not found for userId ${billingData.userId}`,
           );
           continue;
         }
@@ -443,7 +483,7 @@ export const scheduleBillingMember = async (req, res) => {
 
         if (getAllVendor.length === 0) {
           console.log(
-            `[scheduleBillingMember] No vendors found for company ${company.id}`
+            `[scheduleBillingMember] No vendors found for company ${company.id}`,
           );
           continue;
         }
@@ -487,7 +527,7 @@ export const scheduleBillingMember = async (req, res) => {
         });
 
         console.log(
-          `[scheduleBillingMember] Processing ${getMember.length} members for company ${company.name}`
+          `[scheduleBillingMember] Processing ${getMember.length} members for company ${company.name}`,
         );
 
         for (let mbr = 0; mbr < getMember.length; mbr++) {
@@ -540,12 +580,12 @@ export const scheduleBillingMember = async (req, res) => {
 
               if (!created) {
                 console.log(
-                  `[scheduleBillingMember] Invoice already exists for member ${itemMember.id}, monthYear ${currentMonthYear}`
+                  `[scheduleBillingMember] Invoice already exists for member ${itemMember.id}, monthYear ${currentMonthYear}`,
                 );
                 itemMember.history_payments = [createInvoice.dataValues];
               } else {
                 console.log(
-                  `[scheduleBillingMember] Created new invoice for member ${itemMember.id}`
+                  `[scheduleBillingMember] Created new invoice for member ${itemMember.id}`,
                 );
 
                 // Check for unpaid invoice from previous month
@@ -573,7 +613,7 @@ export const scheduleBillingMember = async (req, res) => {
                     },
                     {
                       where: { id: createInvoice.id },
-                    }
+                    },
                   );
 
                   await HistoryPayment.update(
@@ -582,7 +622,7 @@ export const scheduleBillingMember = async (req, res) => {
                     },
                     {
                       where: { id: getInvoice.id },
-                    }
+                    },
                   );
                 }
 
@@ -594,7 +634,7 @@ export const scheduleBillingMember = async (req, res) => {
                 if (itemMember.taxable) {
                   let harga = parseFloat(itemMember.price);
                   const getTax = await TaxMasters.findByPk(
-                    Number(itemMember.taxMasterId)
+                    Number(itemMember.taxMasterId),
                   );
 
                   if (getTax) {
@@ -653,12 +693,12 @@ export const scheduleBillingMember = async (req, res) => {
                   },
                   {
                     where: { id: createInvoice.id },
-                  }
+                  },
                 );
 
                 // Refresh createInvoice data after updates
                 const updatedInvoice = await HistoryPayment.findByPk(
-                  createInvoice.id
+                  createInvoice.id,
                 );
                 itemMember.history_payments = [updatedInvoice.dataValues];
               }
@@ -715,7 +755,7 @@ export const scheduleBillingMember = async (req, res) => {
             // FIX: Log error and continue to next member instead of stopping
             console.error(
               `[scheduleBillingMember] Error processing member ${getMember[mbr].id}:`,
-              memberError
+              memberError,
             );
             Sentry.captureException(memberError);
           }
@@ -734,7 +774,7 @@ export const scheduleBillingMember = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -748,8 +788,8 @@ export const scheduleBillingMember = async (req, res) => {
 export const checkSuspendMemberJob = async (req, res) => {
   console.log(
     `[${DateTime.now().toFormat(
-      "yyyy-MM-dd HH:mm:ss"
-    )}] Running checkSuspendMemberJob...`
+      "yyyy-MM-dd HH:mm:ss",
+    )}] Running checkSuspendMemberJob...`,
   );
 
   try {
@@ -907,14 +947,14 @@ export const checkSuspendMemberJob = async (req, res) => {
                 });
 
                 console.log(
-                  `Job suspend dibuat untuk member: ${memberData.name}`
+                  `Job suspend dibuat untuk member: ${memberData.name}`,
                 );
               }
             } catch (err) {
               console.error(`Error memproses member ID ${member.id}:`, err);
               Sentry.captureException(err);
             }
-          })
+          }),
         );
       }
 
@@ -1084,7 +1124,7 @@ export const ResetMemberBillings = async (req, res) => {
                           [Op.in]: idTrans,
                         },
                       },
-                    }
+                    },
                   );
                   getMember[mbr]["referencePayment"] =
                     idTrans.length > 0 ? idTrans.toString() : null;
@@ -1135,7 +1175,7 @@ export const ResetMemberBillings = async (req, res) => {
                   referencePayment: mbr.referencePayment,
                   memberId: mbr.id,
                 };
-              })
+              }),
             );
 
             resolve({
@@ -1144,7 +1184,7 @@ export const ResetMemberBillings = async (req, res) => {
           } catch (error) {
             console.log(error);
             Sentry.captureException(
-              error?.["response"] ? JSON.stringify(error.response.data) : error
+              error?.["response"] ? JSON.stringify(error.response.data) : error,
             );
             reject(error);
           }
@@ -1159,7 +1199,7 @@ export const ResetMemberBillings = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1197,7 +1237,7 @@ export const backupDatabase = (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -1292,7 +1332,7 @@ export const checkDeviceFonnte = async (req, res) => {
                 where: {
                   id: item.id,
                 },
-              }
+              },
             );
           } else {
             await WhatsappModule.update(
@@ -1303,7 +1343,7 @@ export const checkDeviceFonnte = async (req, res) => {
                 where: {
                   id: item.id,
                 },
-              }
+              },
             );
           }
         }
@@ -1321,7 +1361,7 @@ export const checkDeviceFonnte = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,

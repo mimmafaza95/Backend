@@ -82,7 +82,8 @@ router.delete(
   AlertConfig.deleteMemberAlertConfig,
 );
 
-router.get("/member/dashboard", MemberDashboard.getMonitoringDashboard);
+router.get("/member/dashboard/summary", MemberDashboard.getDashboardSummary);
+router.get("/member/dashboard/charts", MemberDashboard.getDashboardCharts);
 router.get(
   "/member/dashboard/top_bandwidth_usage",
   MemberDashboard.getTopMemberUsage,
@@ -209,6 +210,14 @@ router.get(
   "/history_payment/get_history_balance",
   HistoryPayments.getHistoryBalance,
 );
+router.get(
+  "/history_payment/payment_method_filter",
+  HistoryPayments.getPaymentMethodFilter,
+);
+router.get(
+  "/history_payment/user_list_filter",
+  HistoryPayments.getUserListFilter,
+);
 router.post(
   "/history_payment/delete_multiple",
   HistoryPayments.deleteMultipleInvoice,
@@ -254,6 +263,10 @@ router.get("/voucher/history_payment/:invoiceId", Vouchers.detailInvoice);
 router.get("/voucher/resend_voucher/:id", Vouchers.sendVoucher);
 router.post("/voucher/shop_update", Vouchers.shopUpdate);
 router.get("/voucher/active_list", Vouchers.getVoucherActiveList);
+router.get("/voucher/comment/:id", Vouchers.getVoucherComment);
+router.post("/voucher/comment/hide", Vouchers.hideVoucherComment);
+router.delete("/voucher/comment/delete/:id", Vouchers.deleteVoucherComment);
+router.post("/voucher/comment/reply", Vouchers.replyVoucherComment);
 router.get(
   "/voucher/active_list/:mikrotikId",
   Vouchers.getVoucherActiveByMikrotik,

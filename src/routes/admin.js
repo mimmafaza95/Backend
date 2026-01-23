@@ -5,53 +5,89 @@ import * as Vendors from "../controller/admin/vendorController.js";
 import * as Coas from "../controller/admin/coaController.js";
 import * as WaController from "../controller/admin/whatsappController.js";
 import * as dashboards from "../controller/admin/dashboardController.js";
+import * as dashboardAnalytics from "../controller/admin/dashboardAnalyticsController.js";
 import * as Paymets from "../controller/admin/paymentController.js";
 import * as VoucherController from "../controller/admin/voucherOnline.js";
-import * as Vouchers from "../controller/vendor/voucherController.js"
+import * as Vouchers from "../controller/vendor/voucherController.js";
 import * as LogController from "../controller/admin/LogActivityController.js";
 import * as Payments from "../controller/admin/HistoryPaymentController.js";
-import * as TaxController from "../controller/admin/taxController.js"
+import * as Financial from "../controller/admin/financialController.js";
+import * as UsersAdmin from "../controller/admin/userController.js";
 
 const router = express.Router();
 
-router.get('/dashboard_summary',dashboards.summaryCard);
-router.get('/payment_method/list',paymentMethods.getPaymentMethodList);
-router.post('/payment_method/create',paymentMethods.createPaymentMethod);
+// Dashboard Analytics Routes
+router.get("/dashboard_summary", dashboards.summaryCard);
+router.get("/dashboard/analytics", dashboardAnalytics.getDashboardAnalytics);
+router.get("/dashboard/company-stats", dashboardAnalytics.getCompanyStats);
+router.get(
+  "/dashboard/transaction-analytics",
+  dashboardAnalytics.getTransactionAnalytics,
+);
+router.get("/payment_method/list", paymentMethods.getPaymentMethodList);
+router.post("/payment_method/create", paymentMethods.createPaymentMethod);
 
-router.get('/package/list',packageses.getListPackage);
-router.post('/package/create',packageses.createPackage);
-router.put('/package/update/:id',packageses.updatePackage);
+router.get("/package/list", packageses.getListPackage);
+router.post("/package/create", packageses.createPackage);
+router.put("/package/update/:id", packageses.updatePackage);
 
-router.get('/vendor/list', Vendors.listVendor)
-router.get('/vendor/detail/:id', Vendors.vendorDetail)
-router.put('/vendor/update_profile/:id',Vendors.updateVendorProfile)
-router.put('/vendor/update_package/:id',Vendors.updatePackageVendor)
-router.put('/vendor/update_permission/:id',Vendors.updatePermissions)
-router.delete('/vendor/delete/:id', Vendors.deleteUser);
+router.get("/vendor/list", Vendors.listVendor);
+router.get("/vendor/detail/:id", Vendors.vendorDetail);
+router.get("/vendor/stats/:id", Vendors.getVendorStats);
+router.get("/vendor/subscription-history/:id", Vendors.getSubscriptionHistory);
+router.get("/vendor/timeline/:id", Vendors.getVendorTimeline);
+router.get("/vendor/transactions/:id", Vendors.getVendorTransactions);
+router.get("/vendor/export", Vendors.exportVendorData);
+router.put("/vendor/update_profile/:id", Vendors.updateVendorProfile);
+router.put("/vendor/update_package/:id", Vendors.updatePackageVendor);
+router.put("/vendor/update_permission/:id", Vendors.updatePermissions);
+router.put("/vendor/update_status/:id", Vendors.updateSubscriptionStatus);
+router.put("/vendor/extend_subscription/:id", Vendors.extendSubscription);
+router.post("/vendor/bulk_update_status", Vendors.bulkUpdateStatus);
+router.post("/vendor/bulk_extend", Vendors.bulkExtendSubscription);
+router.delete("/vendor/delete/:id", Vendors.deleteUser);
 
-router.get('/coa/list',Coas.listCoa);
-router.post('/coa/create',Coas.createCoa);
-router.put('/coa/update/:id',Coas.updateCoaList);
-router.delete('/coa/delete/:id',Coas.deleteCoas);
+router.get("/coa/list", Coas.listCoa);
+router.post("/coa/create", Coas.createCoa);
+router.put("/coa/update/:id", Coas.updateCoaList);
+router.delete("/coa/delete/:id", Coas.deleteCoas);
 
-router.get('/whatsapp/get_status', WaController.getStatusDevice);
-router.get('/whatsapp/start/:id', WaController.startWhatsapp);
-router.post('/whatsapp/send_message',WaController.sendMessage);
-router.post('/whatsapp/send_message_follow_up',WaController.sendMessageFollowUp);
+router.get("/whatsapp/get_status", WaController.getStatusDevice);
+router.get("/whatsapp/start/:id", WaController.startWhatsapp);
+router.post("/whatsapp/send_message", WaController.sendMessage);
+router.post(
+  "/whatsapp/send_message_follow_up",
+  WaController.sendMessageFollowUp,
+);
 
+router.get("/history_payment/withdraw/list", Paymets.requesetWithdraw);
+router.put("/history_payment/withdraw/approve/:id", Paymets.approveRequest);
+router.get("/history_payment/list", Payments.getHistoryPayment);
 
-router.get('/history_payment/withdraw/list',Paymets.requesetWithdraw)
-router.put('/history_payment/withdraw/approve/:id',Paymets.approveRequest)
-router.get('/history_payment/list', Payments.getHistoryPayment)
+// Financial Management Routes
+router.get("/financial/overview", Financial.getFinancialOverview);
+router.get(
+  "/financial/subscription-payments",
+  Financial.getSubscriptionPayments,
+);
+router.get("/financial/export", Financial.exportFinancialData);
+router.get("/financial/revenue-analytics", Financial.getRevenueAnalytics);
 
-router.get('/voucher_online/list',VoucherController.voucherShopList)
-router.get('/voucher_online/transaction/:id',VoucherController.historyPaymentVoucher)
-router.get('/voucher/resend_voucher/:id',Vouchers.sendVoucher);
+router.get("/voucher_online/list", VoucherController.voucherShopList);
+router.get(
+  "/voucher_online/transaction/:id",
+  VoucherController.historyPaymentVoucher,
+);
+router.get("/voucher/resend_voucher/:id", Vouchers.sendVoucher);
 
-router.get('/log_activity',LogController.getLogActivity)
-router.post('/log_activity/delete',LogController.deleteLog)
+router.get("/log_activity", LogController.getLogActivity);
+router.post("/log_activity/delete", LogController.deleteLog);
 
+// User & Access Management Routes
+router.get("/users/admin/list", UsersAdmin.listAdmin);
+router.post("/users/admin/create", UsersAdmin.createAdmin);
+router.get("/users/admin/detail/:id", UsersAdmin.getAdminDetail);
+router.put("/users/admin/update/:id", UsersAdmin.updateAdmin);
+router.delete("/users/admin/delete/:id", UsersAdmin.deleteAdmin);
 
-
-// router.get()
 export default router;

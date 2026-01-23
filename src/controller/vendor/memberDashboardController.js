@@ -8,74 +8,117 @@ import Users from "../../models/Users.js";
 import MemberAlertConfig from "../../models/MemberAlertConfig.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import Vendor from "../../models/Vendor.js";
+import UserPermissions from "../../models/UserPermissions.js";
 
-export const getMonitoringDashboard = async (req, res) => {
-  try {
-    const userId = req.userId;
-    const { mikrotikId = null, last = "last_day" } = req.query;
+// Shared Context Loader
+const getDashboardContext = async (req) => {
+  const userId = req.userId;
+  const { mikrotikId = null, last = "last_day" } = req.query;
 
-    const company = await CompanyInformation.findOne({ where: { userId } });
-    if (!company)
-      return res.json({ success: false, message: "Company not found" });
+  const company = await CompanyInformation.findOne({ where: { userId } });
+  if (!company) throw new Error("Company not found");
 
-    let sinceDate = resolveDateRange(last);
+  let whereVendor = {
+    companyInformationId: company.id,
+  };
 
-    let vendorFilter = {};
-    let memberIncludeForLog = [];
+  const getUserPermission = await UserPermissions.findOne({
+    where: {
+      userId: req?.["userChildId"] || req.userId,
+    },
+  });
 
-    const vendor = await Vendor.findAll({
-      where: { companyInformationId: company.id },
-      attributes: ["id", "vendorMikrotikId"],
-    });
-
-    if (!vendor.length)
-      return res.json({ success: false, message: "Vendor not found" });
-
-    vendorFilter.vendorId = {
-      [Op.in]: vendor.map((item) => item.id),
+  if (getUserPermission?.mikrotikAccessList) {
+    whereVendor.vendorMikrotikId = {
+      [Op.in]: getUserPermission.mikrotikAccessList
+        .split(",")
+        .map((item) => Number(item)),
     };
+  }
 
-    memberIncludeForLog = [
-      {
-        model: Member,
-        attributes: [], // IMPORTANT: Don't select Member columns to avoid GROUP BY conflict
-        where: {
-          vendorId: {
-            [Op.in]: vendor.map((item) => item.id),
-          },
-        },
-        required: true,
-      },
-    ];
+  if (mikrotikId) {
+    whereVendor.vendorMikrotikId = mikrotikId;
+  }
 
-    const totalTraffic = await MemberBandwidthLog.findOne({
-      attributes: [[fn("SUM", literal("usageRx + usageTx")), "totalBytes"]],
-      where: { createdAt: { [Op.gte]: sinceDate } },
-      include: memberIncludeForLog,
-      raw: true,
-    });
-    const totalBandwidthBytes = Number(totalTraffic?.totalBytes || 0);
+  const vendor = await Vendor.findAll({
+    where: whereVendor,
+    attributes: ["id", "vendorMikrotikId"],
+  });
 
-    const vendorIds = vendor.map((item) => item.id);
-    const memberWhere = { vendorId: { [Op.in]: vendorIds } };
+  if (!vendor.length) throw new Error("Vendor not found");
 
-    const [totalMember, activeMember] = await Promise.all([
-      Member.count({ where: memberWhere }),
-      Member.count({ where: { ...memberWhere, isConnected: true } }),
-    ]);
+  const vendorIds = vendor.map((item) => item.id);
+  const memberWhere = { vendorId: { [Op.in]: vendorIds } };
 
-    // Rata-rata bandwidth speed menggunakan rateRx dan rateTx (dalam bps)
-    const avgTraffic = await MemberBandwidthLog.findOne({
-      attributes: [
-        [fn("AVG", col("member_bandwidth_log.rateRx")), "avgRateRx"],
-        [fn("AVG", col("member_bandwidth_log.rateTx")), "avgRateTx"],
-        [fn("MAX", col("member_bandwidth_log.rateRx")), "maxRateRx"],
-        [fn("MAX", col("member_bandwidth_log.rateTx")), "maxRateTx"],
-      ],
-      where: { createdAt: { [Op.gte]: sinceDate } },
-      include: memberIncludeForLog,
-      raw: true,
-    });
+  const memberIncludeForLog = [
+    {
+      model: Member,
+      attributes: [],
+      where: memberWhere,
+      required: true,
+    },
+  ];
+
+  return {
+    company,
+    vendorIds,
+    memberWhere,
+    memberIncludeForLog,
+    sinceDate: resolveDateRange(last),
+    last, // Return 'last' param for query logic
+    mikrotikId, // Return mikrotikId
+  };
+};
+
+export const getDashboardSummary = async (req, res) => {
+  try {
+    const { sinceDate, memberWhere, memberIncludeForLog } =
+      await getDashboardContext(req);
+
+    const [trafficStats, totalMember, activeMember, criticalAlerts] =
+      await Promise.all([
+        // 1. Combined Traffic Stats (Total + Avg/Max Rates)
+        MemberBandwidthLog.findOne({
+          attributes: [
+            [fn("SUM", literal("usageRx + usageTx")), "totalBytes"],
+            [fn("AVG", col("member_bandwidth_log.rateRx")), "avgRateRx"],
+            [fn("AVG", col("member_bandwidth_log.rateTx")), "avgRateTx"],
+            [fn("MAX", col("member_bandwidth_log.rateRx")), "maxRateRx"],
+            [fn("MAX", col("member_bandwidth_log.rateTx")), "maxRateTx"],
+          ],
+          where: { createdAt: { [Op.gte]: sinceDate } },
+          include: memberIncludeForLog,
+          raw: true,
+        }),
+
+        // 2. Total Members
+        Member.count({ where: memberWhere }),
+
+        // 3. Active Members
+        Member.count({ where: { ...memberWhere, isConnected: true } }),
+
+        // 4. Critical Alerts
+        MemberAlertLog.count({
+          include: [
+            {
+              model: MemberAlertConfig,
+              attributes: [],
+              where: { severity: "critical" },
+              required: true,
+            },
+            {
+              model: Member,
+              attributes: [],
+              where: memberWhere,
+              required: true,
+            },
+          ],
+          where: { status: { [Op.in]: ["triggered", "sent"] } },
+        }),
+      ]);
+
+    // Process Results
+    const totalBandwidthBytes = Number(trafficStats?.totalBytes || 0);
 
     // Helper function untuk format bandwidth
     const formatBandwidth = (bps) => {
@@ -90,10 +133,10 @@ export const getMonitoringDashboard = async (req, res) => {
       }
     };
 
-    const avgRateRxBps = Number(avgTraffic?.avgRateRx || 0); // Rx = user upload
-    const avgRateTxBps = Number(avgTraffic?.avgRateTx || 0); // Tx = user download
-    const maxRateRxBps = Number(avgTraffic?.maxRateRx || 0);
-    const maxRateTxBps = Number(avgTraffic?.maxRateTx || 0);
+    const avgRateRxBps = Number(trafficStats?.avgRateRx || 0); // Rx = user upload
+    const avgRateTxBps = Number(trafficStats?.avgRateTx || 0); // Tx = user download
+    const maxRateRxBps = Number(trafficStats?.maxRateRx || 0);
+    const maxRateTxBps = Number(trafficStats?.maxRateTx || 0);
     const totalAvgBps = avgRateRxBps + avgRateTxBps;
 
     // Format untuk display (Rx = upload, Tx = download dari perspektif user)
@@ -108,34 +151,71 @@ export const getMonitoringDashboard = async (req, res) => {
     const avgUploadMbps = (avgRateRxBps / 1048576).toFixed(2); // Rx = upload
     const avgBandwidthMbps = (totalAvgBps / 1048576).toFixed(2);
 
-    const criticalAlerts = await MemberAlertLog.count({
-      include: [
-        {
-          model: MemberAlertConfig,
-          attributes: [],
-          where: { severity: "critical" },
-          required: true,
-        },
-        {
-          model: Member,
-          attributes: [],
-          where: memberWhere,
-          required: true,
-        },
-      ],
-      where: { status: { [Op.in]: ["triggered", "sent"] } },
+    return res.json({
+      success: true,
+      data: {
+        totalBandwidth: totalBandwidthBytes,
+        sessionActive: { active: activeMember, total: totalMember },
+        // Backward compatible (always in Mbps)
+        avgBandwidthMbps: Number(avgBandwidthMbps),
+        avgDownloadMbps: Number(avgDownloadMbps),
+        avgUploadMbps: Number(avgUploadMbps),
+        // New format with auto unit (Mbps/Kbps/bps)
+        avgDownload,
+        avgUpload,
+        avgBandwidth,
+        maxDownload,
+        maxUpload,
+        criticalAlerts,
+      },
     });
+  } catch (error) {
+    console.error("getDashboardSummary error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const getDashboardCharts = async (req, res) => {
+  try {
+    const {
+      company,
+      memberWhere,
+      memberIncludeForLog,
+      sinceDate,
+      last,
+      mikrotikId,
+    } = await getDashboardContext(req);
 
     const { attributes, group, order, realtimeStart } =
       getTrafficQueryParams(last);
-    const trafficRaw = await MemberBandwidthLog.findAll({
-      attributes,
-      where: { createdAt: { [Op.gte]: sinceDate } },
-      include: memberIncludeForLog,
-      group,
-      order,
-      raw: true,
-    });
+
+    const [trafficRaw, packageDistributionRaw] = await Promise.all([
+      // 1. Raw Traffic Data for Chart
+      MemberBandwidthLog.findAll({
+        attributes,
+        where: { createdAt: { [Op.gte]: sinceDate } },
+        include: memberIncludeForLog,
+        group,
+        order,
+        raw: true,
+      }),
+
+      // 2. Package Distribution
+      VendorPackage.findAll({
+        attributes: ["id", "name", [fn("COUNT", col("members.id")), "total"]],
+        include: [
+          {
+            model: Member,
+            attributes: [],
+            required: false,
+            ...(mikrotikId ? { where: memberWhere } : {}),
+          },
+        ],
+        where: { companyInformationId: company.id, type: "monthly" },
+        group: ["vendor_package.id"],
+        raw: true,
+      }),
+    ]);
 
     const trafficAggregate = await buildTrafficAggregate(
       trafficRaw,
@@ -143,21 +223,6 @@ export const getMonitoringDashboard = async (req, res) => {
       realtimeStart,
       memberIncludeForLog,
     );
-
-    const packageDistributionRaw = await VendorPackage.findAll({
-      attributes: ["id", "name", [fn("COUNT", col("members.id")), "total"]],
-      include: [
-        {
-          model: Member,
-          attributes: [],
-          required: false,
-          ...(mikrotikId ? { where: memberWhere } : {}),
-        },
-      ],
-      where: { companyInformationId: company.id, type: "monthly" },
-      group: ["vendor_package.id"],
-      raw: true,
-    });
 
     const totalMemberCount = packageDistributionRaw.reduce(
       (sum, item) => sum + Number(item.total || 0),
@@ -175,27 +240,12 @@ export const getMonitoringDashboard = async (req, res) => {
     return res.json({
       success: true,
       data: {
-        summary: {
-          totalBandwidth: totalBandwidthBytes,
-          sessionActive: { active: activeMember, total: totalMember },
-          // Backward compatible (always in Mbps)
-          avgBandwidthMbps: Number(avgBandwidthMbps),
-          avgDownloadMbps: Number(avgDownloadMbps),
-          avgUploadMbps: Number(avgUploadMbps),
-          // New format with auto unit (Mbps/Kbps/bps)
-          avgDownload,
-          avgUpload,
-          avgBandwidth,
-          maxDownload,
-          maxUpload,
-          criticalAlerts,
-        },
         trafficAggregate,
         packageDistribution,
       },
     });
   } catch (error) {
-    console.error("getMonitoringDashboard error:", error);
+    console.error("getDashboardCharts error:", error);
     return res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -343,35 +393,30 @@ export const getTopMemberUsage = async (req, res) => {
     const userId = req.userId;
     const { mikrotikId = null, last = "last_day" } = req.query;
 
-    const company = await CompanyInformation.findOne({
-      where: { userId },
-    });
-
+    const company = await CompanyInformation.findOne({ where: { userId } });
     if (!company) {
-      return res.status(404).json({
-        success: false,
-        message: "Company not found",
-      });
+      return res
+        .status(404)
+        .json({ success: false, message: "Company not found" });
     }
 
-    let vendorWhere = {};
+    // Ambil semua vendor milik company
     const vendor = await Vendor.findAll({
+      where: { companyInformationId: company.id },
+    });
+
+    const getPermission = await UserPermissions.findOne({
       where: {
-        companyInformationId: company.id,
+        userId: req?.["userChildId"] || req.userId,
       },
     });
 
     if (!vendor.length) {
-      return res.status(404).json({
-        success: false,
-        message: "Vendor not found",
-      });
+      return res
+        .status(404)
+        .json({ success: false, message: "Vendor not found" });
     }
-
-    vendorWhere.vendorId = {
-      [Op.in]: vendor.map((v) => v.id),
-    };
-
+    // Tentukan rentang tanggal
     let startDate;
     switch (last) {
       case "last_week":
@@ -386,59 +431,67 @@ export const getTopMemberUsage = async (req, res) => {
         break;
     }
 
-    const whereLog = {
-      createdAt: {
-        [Op.gte]: startDate,
-      },
+    const whereLog = { 
+      createdAt: { [Op.gte]: startDate },
+      vendorMikrotikId: getPermission?.mikrotikAccessList?.split(",").map((item) => Number(item)).filter(Boolean)
     };
 
-    if (mikrotikId) {
-      whereLog.vendorMikrotikId = mikrotikId;
-    }
+    if (mikrotikId) whereLog.vendorMikrotikId = mikrotikId;
 
-    const topMembers = await MemberBandwidthLog.findAll({
+    // 1️⃣ Agregasi penggunaan per member (hanya 5 baris teratas)
+    const topAgg = await MemberBandwidthLog.findAll({
       attributes: [
         "memberId",
         [fn("SUM", literal("usageRx + usageTx")), "totalUsage"],
-        [fn("SUM", col("member_bandwidth_log.usageTx")), "download"], // Tx = user download
-        [fn("SUM", col("member_bandwidth_log.usageRx")), "upload"], // Rx = user upload
+        [fn("SUM", col("member_bandwidth_log.usageTx")), "download"],
+        [fn("SUM", col("member_bandwidth_log.usageRx")), "upload"],
       ],
       where: whereLog,
-      include: [
-        {
-          model: Member,
-          attributes: ["id", "username", "customerCode", "isConnected"],
-          where: vendorWhere,
-          required: true,
-          include: [
-            {
-              model: Users,
-              attributes: ["name", "email", "imageProfile"],
-              required: false,
-            },
-            {
-              model: VendorPackage,
-              attributes: ["name"],
-              required: false,
-            },
-          ],
-        },
-      ],
       group: ["memberId"],
       order: [[literal("totalUsage"), "DESC"]],
       limit: 5,
+      raw: true,
     });
 
-    return res.json({
-      success: true,
-      data: topMembers,
+    if (!topAgg.length) {
+      return res.json({ success: true, data: [] });
+    }
+
+    // 2️⃣ Ambil data member dengan User dan VendorPackage
+    const memberIds = topAgg.map((r) => r.memberId);
+    const members = await Member.findAll({
+      where: { id: { [Op.in]: memberIds } },
+      attributes: ["id", "username", "customerCode", "isConnected"],
+      include: [
+        {
+          model: Users,
+          attributes: ["name", "email", "imageProfile"],
+          required: false,
+        },
+        {
+          model: VendorPackage,
+          attributes: ["name"],
+          required: false,
+        },
+      ],
     });
+
+    // Gabungkan hasil agregasi dengan data member
+    const topMembers = topAgg.map((agg) => {
+      const mem = members.find((m) => m.id === agg.memberId);
+      return {
+        memberId: agg.memberId,
+        totalUsage: agg.totalUsage,
+        download: agg.download,
+        upload: agg.upload,
+        member: mem ? mem.get({ plain: true }) : null,
+      };
+    });
+
+    return res.json({ success: true, data: topMembers });
   } catch (error) {
     console.error("getTopMemberUsage error:", error);
-    return res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
