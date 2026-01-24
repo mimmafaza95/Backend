@@ -1,74 +1,108 @@
 import cron from "node-cron";
-import Member from "../../models/Member.js";
-import HistoryPayment from "../../models/HistoryPayment.js";
+import Users from "../../models/Users.js";
+import BussinessHistoryPayment from "../../models/BussinessHistoryPayment.js";
+import Vendor from "../../models/Vendor.js";
+import VendorSubscription from "../../models/VendorSubscription.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
 import { Op } from "sequelize";
+import CompanyInformation from "../../models/CompanyInformation.js";
 
 export const startFollowUpScheduler = () => {
   // Jalankan setiap jam 10 pagi: 0 10 * * *
-  // Untuk testing, kita bisa jalankan setiap menit (opsional)
   cron.schedule("0 10 * * *", async () => {
-    console.log("⏰ Running Automatic Follow-up Scheduler...");
+    console.log("⏰ Running Automatic Follow-up Scheduler (Business)...");
     try {
-      // 1. Cari Pembayaran Pending
-      const pendingPayments = await HistoryPayment.findAll({
+      // 1. Cari Pembayaran Pending dari Bisnis (Vendor)
+      const pendingPayments = await BussinessHistoryPayment.findAll({
         where: {
           status: {
-            [Op.in]: ["pending", "unpaid", "SETTLEMENT_PENDING"], // Sesuaikan dengan status payment gateway Kakak
+            [Op.in]: ["PENDING"],
           },
         },
         include: [
           {
-            model: Member,
+            model: Users,
             required: true,
+            include: [
+              {
+                model: CompanyInformation,
+              },
+            ],
           },
         ],
       });
 
       console.log(
-        `🔍 Found ${pendingPayments.length} pending payments to follow up.`,
+        `🔍 Found ${pendingPayments.length} pending business payments to follow up.`,
       );
 
       for (const payment of pendingPayments) {
-        const member = payment.member;
-        if (!member || !member.whatsappNo) continue;
+        const user = payment.user;
+        const companyInformation = user?.company_information; // Ambil vendor pertama yang terkait
 
-        const message = `Halo Kak *${member.username}*,\n\nKami dari *Wiku Internet* ingin mengingatkan bahwa tagihan Anda untuk periode *${payment.monthYear}* sebesar *Rp ${payment.totalAmount?.toLocaleString()}* masih berstatus *PENDING*.\n\nSilakan segera lakukan pembayaran melalui link berikut:\n\n🔗 ${payment.paymentUrl}\n\nAbaikan pesan ini jika sudah melakukan pembayaran. Terima kasih! 🙏`;
+        if (!companyInformation || !companyInformation.whatsappNo) continue;
 
-        // Kirim via WhatsappClient
-        // 'wiku_admin_devices' adalah token default yang saya lihat di whatsappController
+        const message = `Halo Kak *${user.name}*,\n\nKami dari *Wiku ID* ingin mengingatkan bahwa tagihan Anda untuk *${payment.title} (${payment.invoiceId})* sebesar *Rp ${payment.amount?.toLocaleString()}* masih berstatus *PENDING*.\n\nSilakan segera lakukan pembayaran melalui link berikut:\n\n🔗 ${payment.paymentUrl}\n\nAbaikan pesan ini jika sudah melakukan pembayaran. Terima kasih! 🙏`;
+
+        // Kirim via WhatsappClient menggunakan device admin
         await WhatsappClient.sendMessage(
-          [{ number: member.whatsappNo, message: message }],
-          "wiku_admin_devices",
+          [{ number: companyInformation.whatsappNo, message: message }],
+          "wiku_agent_ai",
         );
 
         console.log(
-          `✅ Follow-up sent to ${member.whatsappNo} (${member.username})`,
+          `✅ Follow-up (Pending) sent to ${companyInformation.whatsappNo} (${user.name})`,
         );
 
         // Beri delay sedikit agar tidak spam
         await new Promise((resolve) => setTimeout(resolve, 5000));
       }
 
-      // 2. Cari Member yang akan JATUH TEMPO (Billing Date)
-      // Logic ini bisa ditambahkan jika member.billingDate adalah tanggal (1-31)
-      const today = new Date().getDate();
-      const membersComingDue = await Member.findAll({
+      // 2. Cari Vendor yang akan HABIS MASA BERLANGGANAN (H-1)
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      const tomorrowStr = tomorrow.toISOString().split("T")[0];
+
+      const expiringSubscriptions = await VendorSubscription.findAll({
         where: {
-          billingDate: (today + 1).toString(), // H-1 Jatuh Tempo
-          status: 1,
+          endDate: tomorrowStr,
+          status: "active",
         },
+        include: [
+          {
+            model: Users,
+            required: true,
+            include: [
+              {
+                model: CompanyInformation,
+              },
+            ],
+          },
+        ],
       });
 
-      for (const member of membersComingDue) {
-        if (!member.whatsappNo) continue;
+      console.log(
+        `🔍 Found ${expiringSubscriptions.length} subscriptions expiring tomorrow.`,
+      );
 
-        const message = `Halo Kak *${member.username}*,\n\nIni adalah pengingat bahwa layanan internet *Wiku* Anda akan jatuh tempo BESOK. Pastikan saldo tercukupi atau segera hubungi admin untuk perpanjangan ya!\n\nTerima kasih! ✨`;
+      for (const sub of expiringSubscriptions) {
+        const user = sub.user;
+        const companyInformation = user?.company_information;
+
+        if (!companyInformation || !companyInformation.whatsappNo) continue;
+
+        const message = `Halo Kak *${user.name}*,\n\nKami dari *Wiku ID* ingin mengingatkan bahwa masa berlangganan layanan Wiku Anda akan *BERAKHIR BESOK*. \n\nPastikan untuk segera memperpanjang layanan agar tidak terjadi gangguan pada operasional bisnis Anda. Terima kasih! ✨`;
 
         await WhatsappClient.sendMessage(
-          [{ number: member.whatsappNo, message: message }],
-          "wiku_admin_devices",
+          [{ number: companyInformation.whatsappNo, message: message }],
+          "wiku_agent_ai",
         );
+
+        console.log(
+          `✅ Follow-up (Expiring) sent to ${companyInformation.whatsappNo} (${user.name})`,
+        );
+
+        await new Promise((resolve) => setTimeout(resolve, 5000));
       }
     } catch (error) {
       console.error("❌ Follow-up Scheduler Error:", error);

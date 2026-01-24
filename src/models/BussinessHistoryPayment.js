@@ -44,6 +44,7 @@ const BussinessHistoryPayment = db.define('bussiness_history_payment', {
 
 BussinessHistoryPayment.belongsTo(VendorSubscription, { onDelete: 'CASCADE' });
 VendorSubscription.hasMany(BussinessHistoryPayment);
+
 BussinessHistoryPayment.belongsTo(Users, { onDelete: 'CASCADE' })
 Users.hasOne(BussinessHistoryPayment);
 export default BussinessHistoryPayment;

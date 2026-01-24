@@ -35,7 +35,7 @@ const WhatsappModule = db.define('whatsapp_module', {
     }
   },
   deviceType: {
-    type: DataTypes.STRING,
+    type: DataTypes.ENUM('wiku', 'fonnte'),
     validate: {
       notEmpty: {
         msg: 'Tipe device wajib di isi'

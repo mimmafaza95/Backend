@@ -40,6 +40,7 @@ import * as AlertConfig from "../controller/vendor/memberAlertConfigController.j
 import * as ExcelTemplate from "../controller/vendor/excelTemplateController.js";
 import * as VoucherTemplates from "../controller/vendor/voucherTemplateController.js";
 import * as PdfController from "../controller/vendor/pdfController.js";
+import * as Announcement from "../controller/vendor/announcementController.js";
 
 const router = express.Router();
 
@@ -372,5 +373,8 @@ router.delete("/tax/delete/:id", TaxController.deleteTax);
 
 router.get("/monitoring/get", Monitoring.getMemberMonitoringConfig);
 router.post("/monitoring/save", Monitoring.upsertMemberMonitoringConfig);
+
+// Announcement
+router.get("/announcement/latest", Announcement.getLatestAnnouncement);
 
 export default router;

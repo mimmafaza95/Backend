@@ -15,6 +15,7 @@ import * as Financial from "../controller/admin/financialController.js";
 import * as UsersAdmin from "../controller/admin/userController.js";
 import * as Broadcast from "../controller/admin/broadcastController.js";
 import * as Notifications from "../controller/admin/notificationController.js";
+import * as Announcement from "../controller/admin/announcementController.js";
 
 const router = express.Router();
 
@@ -55,6 +56,8 @@ router.put("/coa/update/:id", Coas.updateCoaList);
 router.delete("/coa/delete/:id", Coas.deleteCoas);
 
 router.get("/whatsapp/get_status", WaController.getStatusDevice);
+router.post("/whatsapp/create", WaController.createDevice);
+router.delete("/whatsapp/delete/:id", WaController.deleteDevice);
 router.get("/whatsapp/start/:id", WaController.startWhatsapp);
 router.get("/whatsapp/stop", WaController.stopWhatsapp);
 router.post("/whatsapp/send_message", WaController.sendMessage);
@@ -110,5 +113,12 @@ router.delete(
   "/communication/notifications/delete/:id",
   Notifications.deleteNotification,
 );
+
+// Announcement Routes
+router.get("/announcements/list", Announcement.getAnnouncements);
+router.post("/announcements/create", Announcement.createAnnouncement);
+router.put("/announcements/update/:id", Announcement.updateAnnouncement);
+router.delete("/announcements/delete/:id", Announcement.deleteAnnouncement);
+router.put("/announcements/toggle/:id", Announcement.toggleAnnouncementStatus);
 
 export default router;
