@@ -29,6 +29,7 @@ export const getDashboardAnalytics = async (req, res) => {
       activeSubscriptions,
       pendingWithdraw,
       expiringSoon,
+      paidCompaniesCount,
     ] = await Promise.all([
       // Total Companies (Users with role vendor and no parent userId)
       Users.count({
@@ -64,6 +65,18 @@ export const getDashboardAnalytics = async (req, res) => {
               new Date(currentDate.getTime() + 7 * 24 * 60 * 60 * 1000),
             ],
           },
+        },
+      }),
+      // Total Companies that have successfully paid this month
+      BussinessHistoryPayment.count({
+        distinct: true,
+        col: "userId",
+        where: {
+          status: "SUCCESS",
+          [Op.and]: [
+            Sequelize.where(fn("MONTH", col("createdAt")), currentMonth),
+            Sequelize.where(fn("YEAR", col("createdAt")), currentYear),
+          ],
         },
       }),
     ]);
@@ -364,6 +377,7 @@ export const getDashboardAnalytics = async (req, res) => {
           newCompaniesThisMonth,
           onlineUsers: onlineUsers?.count || 0,
           totalVendorBalance: totalVendorBalance || 0,
+          paidCompaniesCount: paidCompaniesCount || 0,
         },
         // Revenue
         revenue: {

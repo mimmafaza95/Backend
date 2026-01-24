@@ -13,6 +13,8 @@ import * as LogController from "../controller/admin/LogActivityController.js";
 import * as Payments from "../controller/admin/HistoryPaymentController.js";
 import * as Financial from "../controller/admin/financialController.js";
 import * as UsersAdmin from "../controller/admin/userController.js";
+import * as Broadcast from "../controller/admin/broadcastController.js";
+import * as Notifications from "../controller/admin/notificationController.js";
 
 const router = express.Router();
 
@@ -54,6 +56,7 @@ router.delete("/coa/delete/:id", Coas.deleteCoas);
 
 router.get("/whatsapp/get_status", WaController.getStatusDevice);
 router.get("/whatsapp/start/:id", WaController.startWhatsapp);
+router.get("/whatsapp/stop", WaController.stopWhatsapp);
 router.post("/whatsapp/send_message", WaController.sendMessage);
 router.post(
   "/whatsapp/send_message_follow_up",
@@ -89,5 +92,23 @@ router.post("/users/admin/create", UsersAdmin.createAdmin);
 router.get("/users/admin/detail/:id", UsersAdmin.getAdminDetail);
 router.put("/users/admin/update/:id", UsersAdmin.updateAdmin);
 router.delete("/users/admin/delete/:id", UsersAdmin.deleteAdmin);
+
+// Communication Tools Routes
+router.get("/communication/broadcast/list", Broadcast.listBroadcasts);
+router.post("/communication/broadcast/whatsapp", Broadcast.sendWABroadcast);
+router.delete("/communication/broadcast/delete/:id", Broadcast.deleteBroadcast);
+
+router.get(
+  "/communication/notifications/list",
+  Notifications.listNotifications,
+);
+router.post(
+  "/communication/notifications/create",
+  Notifications.createNotification,
+);
+router.delete(
+  "/communication/notifications/delete/:id",
+  Notifications.deleteNotification,
+);
 
 export default router;
