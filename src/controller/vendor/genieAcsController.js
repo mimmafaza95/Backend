@@ -139,25 +139,20 @@ export const deviceList = async (req, res) => {
       };
     }
 
-    const getVendor = await Vendor.findAll({
-      where: whereVendor,
-    });
-
     const getAcsVendor = await VendorConfigAcs.findOne({
       where: {
         companyInformationId: getCompany.id,
       },
     });
 
-
-    let acsModule = null
-    if(getAcsVendor?.url){
-       acsModule = new GenieACSHelper(
+    let acsModule = null;
+    if (getAcsVendor?.url) {
+      acsModule = new GenieACSHelper(
         getAcsVendor?.["url"],
         getAcsVendor?.["jwtToken"],
       );
-    }else{
-      acsModule = new GenieACSHelper()
+    } else {
+      acsModule = new GenieACSHelper();
     }
 
     let whereCondition = {
@@ -260,10 +255,16 @@ export const deviceDetail = async (req, res) => {
       },
     });
 
-    const acsModule = new GenieACSHelper(
-      getAcsVendor?.["url"],
-      getAcsVendor?.["jwtToken"] || "",
-    );
+    let acsModule = null;
+    if (getAcsVendor?.url) {
+      acsModule = new GenieACSHelper(
+        getAcsVendor?.["url"],
+        getAcsVendor?.["jwtToken"] || "",
+      );
+    } else {
+      acsModule = new GenieACSHelper();
+    }
+    
     let tampungLan = [];
     let tampungActive = [];
     let overviewData = {};
@@ -460,8 +461,8 @@ export const mappingRouterAcs = async (req, res) => {
     let acsModule = null;
     if (acsUrl) {
       acsModule = new GenieACSHelper(acsUrl);
-    }else{
-      acsModule = new GenieACSHelper()
+    } else {
+      acsModule = new GenieACSHelper();
     }
 
     let filterDevice = await acsModule.getDevices(
