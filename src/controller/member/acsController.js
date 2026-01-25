@@ -79,7 +79,7 @@ export const getdeviceMember = async (req, res) => {
     });
 
     let acsModule = null;
-    if (getConfig?.["url"]) {
+    if (getConfig && getConfig?.["url"]) {
       acsModule = new GenieACSHelper(
         getConfig?.["url"],
         getConfig?.["jwtToken"],
