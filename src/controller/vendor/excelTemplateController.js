@@ -43,7 +43,7 @@ export const downloadExcelTemplate = (req, res) => {
       },
       {
         "Nama Lengkap": "John Doe 2",
-        Username: "johndoe2",
+        Username: "192.168.100.1",
         Password: "password123",
         Email: "john2@example.com",
         "No. WhatsApp": "08123456789",
