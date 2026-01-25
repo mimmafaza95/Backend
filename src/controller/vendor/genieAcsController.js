@@ -764,7 +764,7 @@ export const saveConfig = async (req, res) => {
   try {
     let { url, jwtToken } = req.body;
 
-    if (url.includes("http://203.194.112.96:7557")) {
+    if (url && url.includes("http://203.194.112.96:7557")) {
       return res.status(400).json({
         success: false,
         message: "Tidak di izinkan",
@@ -776,6 +776,23 @@ export const saveConfig = async (req, res) => {
     }
 
     VendorConfigAcs.build({ url }).validate();
+
+    let getByUsername = [];
+    if (url) {
+      try {
+        const acsModule = new GenieACSHelper(url, jwtToken || "");
+
+        getByUsername = await Promise.race([
+          acsModule.getDevices(),
+          timeout(15000),
+        ]);
+      } catch (error) {
+        return res.status(400).json({
+          success: false,
+          message: `Gagal terhubung ke GenieACS ${url}: ${error.message || "Pastikan URL benar"}`,
+        });
+      }
+    }
 
     const getCompany = await CompanyInformation.findOne({
       where: {
@@ -811,35 +828,14 @@ export const saveConfig = async (req, res) => {
     }
 
     if (url) {
-      const getPackage = await VendorSubscription.findOne({
-        where: {
-          userId: req.userId,
-        },
-        include: {
-          model: Package,
-        },
-      });
-
-      let limit = 2;
-      if (getPackage.package.slug != "free") {
-        limit = getPackage.maxCustomer;
-      }
-
-      const acsModule = new GenieACSHelper(url, "");
-
-      const getByUsername = await Promise.race([
-        acsModule.getDevices(),
-        timeout(60000),
-      ]);
-
       res.json({
         success: true,
         data: getByUsername,
-        message: "Data berhasil diambil",
+        message: "Data berhasil disimpan dan disinkronasi",
       });
 
       isRes = true;
-      
+
       try {
         for (let i = 0; i < getByUsername.length; i++) {
           const item = getByUsername[i];
@@ -849,54 +845,38 @@ export const saveConfig = async (req, res) => {
                 deviceId: item["_id"],
               },
             });
+
+            const deviceData = {
+              SSID: item["InternetGatewayDevice"]?.["LANDevice"]?.["1"]?.[
+                "WLANConfiguration"
+              ]?.["1"]?.["SSID"]?.["_value"],
+              macAddress:
+                item["VirtualParameters"]?.["PonMac"]?.["_value"] || null,
+              serialNumber:
+                item["VirtualParameters"]?.["getSerialNumber"]?.["_value"] ||
+                null,
+              deviceId: item["_id"],
+              companyInformationId: getCompany.id,
+            };
+
             if (!getBefore) {
-              await DeviceAcs.create({
-                SSID: item["InternetGatewayDevice"]?.["LANDevice"]["1"][
-                  "WLANConfiguration"
-                ]["1"]["SSID"]?.["_value"],
-                macAddress:
-                  item["VirtualParameters"]?.["PonMac"]?.["_value"] || null,
-                serialNumber:
-                  item["VirtualParameters"]?.["getSerialNumber"]?.["_value"] ||
-                  null,
-                deviceId: item["_id"],
-                companyInformationId: getCompany.id,
-              });
+              await DeviceAcs.create(deviceData);
             } else {
-              await DeviceAcs.update(
-                {
-                  SSID: item["InternetGatewayDevice"]?.["LANDevice"]["1"][
-                    "WLANConfiguration"
-                  ]["1"]["SSID"]?.["_value"],
-                  macAddress:
-                    item["VirtualParameters"]?.["PonMac"]?.["_value"] || null,
-                  serialNumber:
-                    item["VirtualParameters"]?.["getSerialNumber"]?.[
-                      "_value"
-                    ] || null,
-                  deviceId: item["_id"],
-                  companyInformationId: getCompany.id,
+              await DeviceAcs.update(deviceData, {
+                where: {
+                  id: getBefore.id,
                 },
-                {
-                  where: {
-                    id: getBefore.id,
-                  },
-                },
-              );
+              });
             }
           }
         }
       } catch (error) {
-        console.log(error);
-        return res.json({
-          success: false,
-          message: error.toString(),
-        });
+        console.log("Sync error:", error);
       }
     } else {
       return res.json({
         success: true,
-        message: "Data berhasil diambil",
+        message: "Konfigurasi berhasil dihapus",
       });
     }
   } catch (error) {
@@ -936,13 +916,6 @@ export const saveConfig = async (req, res) => {
   }
 };
 
-/**
- * Utility function to flatten nested GenieACS object into array of parameters
- * @param {object} obj - Nested object from GenieACS
- * @param {string} prefix - Current path prefix
- * @param {array} result - Accumulated result array
- * @returns {array} Array of {path, value, type} objects
- */
 function flattenAllParameters(obj, prefix = "", result = []) {
   if (!obj || typeof obj !== "object") return result;
 
