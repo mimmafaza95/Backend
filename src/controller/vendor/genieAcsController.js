@@ -451,9 +451,11 @@ export const mappingRouterAcs = async (req, res) => {
       });
     }
 
-    let acsModule = new GenieACSHelper();
+    let acsModule = null;
     if (acsUrl) {
       acsModule = new GenieACSHelper(acsUrl);
+    }else{
+      acsModule = new GenieACSHelper()
     }
 
     let filterDevice = await acsModule.getDevices(
