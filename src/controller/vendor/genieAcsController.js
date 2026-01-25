@@ -57,7 +57,7 @@ export const getMemberAvalilable = async (req, res) => {
     });
 
     let filterMember = getMember.filter(
-      (val) => !getAllDevice.find((d) => d.memberId == val.id)
+      (val) => !getAllDevice.find((d) => d.memberId == val.id),
     );
 
     return res.json({
@@ -68,7 +68,7 @@ export const getMemberAvalilable = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.status(401).json({
       success: false,
@@ -85,7 +85,7 @@ export const getListAcs = async (req, res) => {
         vendorMikrotikId: mikrotikId,
       },
     });
-    
+
     const acsModule = new GenieACSHelper(getVendor.id);
     const getDevice = await acsModule.getDevices();
 
@@ -101,7 +101,7 @@ export const getListAcs = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.status(401).json({
       success: false,
@@ -151,7 +151,7 @@ export const deviceList = async (req, res) => {
 
     const acsModule = new GenieACSHelper(
       getAcsVendor?.["url"],
-      getAcsVendor?.["jwtToken"]
+      getAcsVendor?.["jwtToken"],
     );
 
     let whereCondition = {
@@ -194,7 +194,7 @@ export const deviceList = async (req, res) => {
       getDevice.rows.map(async (row) => {
         try {
           const getAcs = await acsModule.getDevices(
-            JSON.stringify({ _id: row.deviceId })
+            JSON.stringify({ _id: row.deviceId }),
           );
           if (getAcs.length > 0) {
             let acsDetail = getAcs[0];
@@ -211,7 +211,7 @@ export const deviceList = async (req, res) => {
         } catch (error) {
           row.dataValues["errorMessage"] = error.toString();
         }
-      })
+      }),
     );
     return res.json({
       success: true,
@@ -220,7 +220,7 @@ export const deviceList = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.status(401).json({
       success: false,
@@ -256,14 +256,14 @@ export const deviceDetail = async (req, res) => {
 
     const acsModule = new GenieACSHelper(
       getAcsVendor?.["url"],
-      getAcsVendor?.["jwtToken"] || ""
+      getAcsVendor?.["jwtToken"] || "",
     );
     let tampungLan = [];
     let tampungActive = [];
     let overviewData = {};
     let networkList = {};
     const getAcs = await acsModule.getDevices(
-      JSON.stringify({ _id: getDevice.deviceId })
+      JSON.stringify({ _id: getDevice.deviceId }),
     );
     if (getAcs.length > 0) {
       let acsDetail = getAcs[0];
@@ -271,7 +271,7 @@ export const deviceDetail = async (req, res) => {
         ...acsDetail,
         ...{
           VirtualParameters: parseParameterValues(
-            acsDetail["VirtualParameters"]
+            acsDetail["VirtualParameters"],
           ),
         },
       };
@@ -292,7 +292,7 @@ export const deviceDetail = async (req, res) => {
           .AssociatedDevice;
       Object.keys(
         acsDetail.InternetGatewayDevice.LANDevice["1"].WLANConfiguration["1"]
-          .AssociatedDevice
+          .AssociatedDevice,
       ).forEach((item) => {
         if (ObjectActiveList[item]?.["X_HW_AssociatedDevicedescriptions"]) {
           tampungActive.push({
@@ -376,7 +376,7 @@ export const deviceDetail = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.status(401).json({
       success: false,
@@ -397,7 +397,7 @@ export const rebootDevices = async (req, res) => {
     });
     const acsModule = new GenieACSHelper(
       getAcsVendor?.["url"],
-      getAcsVendor?.["jwtToken"]
+      getAcsVendor?.["jwtToken"],
     );
 
     await acsModule.rebootDevice(getDevice.deviceId);
@@ -409,7 +409,7 @@ export const rebootDevices = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.status(401).json({
       success: false,
@@ -420,7 +420,7 @@ export const rebootDevices = async (req, res) => {
 
 export const mappingRouterAcs = async (req, res) => {
   const { macAddress, memberId } = req.body;
-  let acsUrl = null
+  let acsUrl = null;
   try {
     const getCompany = await CompanyInformation.findOne({
       where: {
@@ -434,8 +434,8 @@ export const mappingRouterAcs = async (req, res) => {
       },
     });
 
-    if(getAcsVendor){
-      acsUrl = getAcsVendor?.["url"]
+    if (getAcsVendor) {
+      acsUrl = getAcsVendor?.["url"];
     }
 
     if (!macAddress) {
@@ -453,19 +453,19 @@ export const mappingRouterAcs = async (req, res) => {
 
     const acsModule = new GenieACSHelper(
       getAcsVendor?.["url"],
-      getAcsVendor?.["jwtToken"]
+      getAcsVendor?.["jwtToken"],
     );
 
     let filterDevice = await acsModule.getDevices(
       JSON.stringify({
         "VirtualParameters.PonMac": macAddress,
-      })
+      }),
     );
     if (filterDevice.length == 0) {
       filterDevice = await acsModule.getDevices(
         JSON.stringify({
           "VirtualParameters.getSerialNumber": macAddress,
-        })
+        }),
       );
     }
     // return res.json(filterDevice)
@@ -524,7 +524,7 @@ export const mappingRouterAcs = async (req, res) => {
             where: {
               id: getAcsOld.id,
             },
-          }
+          },
         );
       }
 
@@ -543,7 +543,7 @@ export const mappingRouterAcs = async (req, res) => {
     console.log(error);
     let validateData = [];
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     if (error["name"] === "SequelizeValidationError") {
       validateData = validateData.concat(
@@ -552,7 +552,7 @@ export const mappingRouterAcs = async (req, res) => {
             message: item.message,
             path: item.path,
           };
-        })
+        }),
       );
     }
     if (validateData.length > 0) {
@@ -568,7 +568,9 @@ export const mappingRouterAcs = async (req, res) => {
           rows: [],
           count: 0,
         },
-        message: acsUrl ? `Tidak dapat terhubung ke ${acsUrl}` : error.toString(),
+        message: acsUrl
+          ? `Tidak dapat terhubung ke ${acsUrl}`
+          : error.toString(),
       });
     }
   }
@@ -600,7 +602,7 @@ export const editParameterDevice = async (req, res) => {
 
     const acsModule = new GenieACSHelper(
       getAcsVendor?.["url"],
-      getAcsVendor?.["jwtToken"]
+      getAcsVendor?.["jwtToken"],
     );
 
     // return res.json(deviceId)
@@ -617,7 +619,7 @@ export const editParameterDevice = async (req, res) => {
 
     const response = await acsModule.setParameterValues(
       getDevice.deviceId,
-      bodyParameter
+      bodyParameter,
     );
 
     await acsModule.rebootDevice(getDevice.deviceId);
@@ -629,7 +631,7 @@ export const editParameterDevice = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.status(401).json({
       success: false,
@@ -660,7 +662,7 @@ export const deleteDevice = async (req, res) => {
 
     const acsModule = new GenieACSHelper(
       getAcsVendor?.["url"],
-      getAcsVendor?.["jwtToken"]
+      getAcsVendor?.["jwtToken"],
     );
 
     if (!getDevice) {
@@ -685,7 +687,7 @@ export const deleteDevice = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.status(401).json({
       success: false,
@@ -742,7 +744,7 @@ export const getConfig = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.status(401).json({
       success: false,
@@ -769,8 +771,8 @@ export const saveConfig = async (req, res) => {
       });
     }
 
-    if(!url){
-      url = null
+    if (!url) {
+      url = null;
     }
 
     VendorConfigAcs.build({ url }).validate();
@@ -804,63 +806,51 @@ export const saveConfig = async (req, res) => {
           where: {
             id: getConfig.id,
           },
-        }
+        },
       );
     }
 
-    const getPackage = await VendorSubscription.findOne({
-      where: {
-        userId: req.userId,
-      },
-      include: {
-        model: Package,
-      },
-    });
+    if (url) {
+      const getPackage = await VendorSubscription.findOne({
+        where: {
+          userId: req.userId,
+        },
+        include: {
+          model: Package,
+        },
+      });
 
-    let limit = 2;
-    if (getPackage.package.slug != "free") {
-      limit = getPackage.maxCustomer;
-    }
+      let limit = 2;
+      if (getPackage.package.slug != "free") {
+        limit = getPackage.maxCustomer;
+      }
 
-    const acsModule = new GenieACSHelper(url, "");
+      const acsModule = new GenieACSHelper(url, "");
 
-    const getByUsername = await Promise.race([
-      acsModule.getDevices(),
-      timeout(60000),
-    ]);
+      const getByUsername = await Promise.race([
+        acsModule.getDevices(),
+        timeout(60000),
+      ]);
 
-    res.json({
-      success: true,
-      data: getByUsername,
-      message: "Data berhasil diambil",
-    });
-    isRes = true;
+      res.json({
+        success: true,
+        data: getByUsername,
+        message: "Data berhasil diambil",
+      });
 
-    try {
-      for (let i = 0; i < getByUsername.length; i++) {
-        const item = getByUsername[i];
-        if (getByUsername.length > 0) {
-          const getBefore = await DeviceAcs.findOne({
-            where: {
-              deviceId: item["_id"],
-            },
-          });
-          if (!getBefore) {
-            await DeviceAcs.create({
-              SSID: item["InternetGatewayDevice"]?.["LANDevice"]["1"][
-                "WLANConfiguration"
-              ]["1"]["SSID"]?.["_value"],
-              macAddress:
-                item["VirtualParameters"]?.["PonMac"]?.["_value"] || null,
-              serialNumber:
-                item["VirtualParameters"]?.["getSerialNumber"]?.["_value"] ||
-                null,
-              deviceId: item["_id"],
-              companyInformationId: getCompany.id,
+      isRes = true;
+      
+      try {
+        for (let i = 0; i < getByUsername.length; i++) {
+          const item = getByUsername[i];
+          if (getByUsername.length > 0) {
+            const getBefore = await DeviceAcs.findOne({
+              where: {
+                deviceId: item["_id"],
+              },
             });
-          } else {
-            await DeviceAcs.update(
-              {
+            if (!getBefore) {
+              await DeviceAcs.create({
                 SSID: item["InternetGatewayDevice"]?.["LANDevice"]["1"][
                   "WLANConfiguration"
                 ]["1"]["SSID"]?.["_value"],
@@ -871,28 +861,49 @@ export const saveConfig = async (req, res) => {
                   null,
                 deviceId: item["_id"],
                 companyInformationId: getCompany.id,
-              },
-              {
-                where: {
-                  id: getBefore.id,
+              });
+            } else {
+              await DeviceAcs.update(
+                {
+                  SSID: item["InternetGatewayDevice"]?.["LANDevice"]["1"][
+                    "WLANConfiguration"
+                  ]["1"]["SSID"]?.["_value"],
+                  macAddress:
+                    item["VirtualParameters"]?.["PonMac"]?.["_value"] || null,
+                  serialNumber:
+                    item["VirtualParameters"]?.["getSerialNumber"]?.[
+                      "_value"
+                    ] || null,
+                  deviceId: item["_id"],
+                  companyInformationId: getCompany.id,
                 },
-              }
-            );
+                {
+                  where: {
+                    id: getBefore.id,
+                  },
+                },
+              );
+            }
           }
         }
+      } catch (error) {
+        console.log(error);
+        return res.json({
+          success: false,
+          message: error.toString(),
+        });
       }
-    } catch (error) {
-      console.log(error);
+    } else {
       return res.json({
-        success: false,
-        message: error.toString(),
+        success: true,
+        message: "Data berhasil diambil",
       });
     }
   } catch (error) {
     console.log(error);
     let validateData = [];
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     if (error["name"] === "SequelizeValidationError") {
       validateData = validateData.concat(
@@ -901,7 +912,7 @@ export const saveConfig = async (req, res) => {
             message: item.message,
             path: item.path,
           };
-        })
+        }),
       );
     }
     if (!isRes) {
@@ -1037,14 +1048,14 @@ function extractArrayParameter(deviceData, template) {
       const value = getValueWithFallback(
         item,
         mapping.parameterPath,
-        mapping.fallbackPaths || []
+        mapping.fallbackPaths || [],
       );
       extractedItem[mapping.fieldName] = value;
     });
 
     // Only add if at least one field has value
     const hasValue = Object.values(extractedItem).some(
-      (v) => v !== null && v !== undefined
+      (v) => v !== null && v !== undefined,
     );
     if (hasValue) {
       result.push(extractedItem);
@@ -1079,10 +1090,10 @@ export const getRawParameters = async (req, res) => {
 
     const acsModule = new GenieACSHelper(
       getAcsVendor?.["url"],
-      getAcsVendor?.["jwtToken"] || ""
+      getAcsVendor?.["jwtToken"] || "",
     );
     const getAcs = await acsModule.getDevices(
-      JSON.stringify({ _id: getDevice.deviceId })
+      JSON.stringify({ _id: getDevice.deviceId }),
     );
 
     if (getAcs.length === 0) {
@@ -1109,7 +1120,7 @@ export const getRawParameters = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.status(500).json({
       success: false,
@@ -1165,7 +1176,7 @@ export const getParameterTemplates = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.status(500).json({
       success: false,
@@ -1246,7 +1257,7 @@ export const createParameterTemplate = async (req, res) => {
     console.log(error);
     let validateData = [];
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
 
     if (error["name"] === "SequelizeValidationError") {
@@ -1317,7 +1328,7 @@ export const updateParameterTemplate = async (req, res) => {
       },
       {
         where: { id: templateId },
-      }
+      },
     );
 
     const updatedTemplate = await AcsParameterTemplate.findByPk(templateId);
@@ -1330,7 +1341,7 @@ export const updateParameterTemplate = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.status(500).json({
       success: false,
@@ -1383,7 +1394,7 @@ export const deleteParameterTemplate = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.status(500).json({
       success: false,
