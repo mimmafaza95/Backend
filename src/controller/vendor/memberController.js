@@ -2243,6 +2243,7 @@ export const uploadExcelMember = async (req, res) => {
           profileData = {
             vendorPackageId: getVendorPackage.id,
             price: row.price,
+            profileName: row.profile.trim(),
           };
         } else {
           rowErrors.push({
