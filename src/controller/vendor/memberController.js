@@ -2241,6 +2241,7 @@ export const uploadExcelMember = async (req, res) => {
 
         if (getVendorPackage) {
           profileData = {
+            success: true,
             vendorPackageId: getVendorPackage.id,
             price: row.price,
             profileName: row.profile.trim(),
