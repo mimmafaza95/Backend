@@ -6,9 +6,6 @@ import { Op } from "sequelize";
 import dotenv from "dotenv";
 import VendorConfigAcs from "../../models/VendorConfigAcs.js";
 import Users from "../../models/Users.js";
-import axios from "axios";
-import VendorSubscription from "../../models/VendorSubscription.js";
-import Package from "../../models/Package.js";
 import Vendor from "../../models/Vendor.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import AcsParameterTemplate from "../../models/AcsParameterTemplate.js";
@@ -122,10 +119,6 @@ export const deviceList = async (req, res) => {
 
     const mikrotikId = req.query["mikrotikId"];
 
-    let whereVendor = {
-      userId: req.userId,
-    };
-
     const getCompany = await CompanyInformation.findOne({
       where: {
         userId: req.userId,
@@ -168,6 +161,7 @@ export const deviceList = async (req, res) => {
         [Op.or]: [
           { SSID: { [Op.like]: `%${search}%` } },
           { serialNumber: { [Op.like]: `%${search}%` } },
+          { deviceId : { [Op.like]: `%${search}%` } },
         ],
       };
     }
