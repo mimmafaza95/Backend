@@ -1,7 +1,6 @@
 import cron from "node-cron";
 import Users from "../../models/Users.js";
 import BussinessHistoryPayment from "../../models/BussinessHistoryPayment.js";
-import Vendor from "../../models/Vendor.js";
 import VendorSubscription from "../../models/VendorSubscription.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
 import { Op } from "sequelize";
@@ -12,14 +11,22 @@ export const startFollowUpScheduler = () => {
   cron.schedule("0 10 * * *", async () => {
     console.log("⏰ Running Automatic Follow-up Scheduler (Business)...");
     try {
-      // 1. Cari Pembayaran Pending dari Bisnis (Vendor)
+      const thirtyDaysAgo = new Date();
+      const thirtyDaysAgoStr = thirtyDaysAgo.toISOString().split("T")[0];
+
+      // 1. Cari Pembayaran Pending dari Bisnis (Vendor) yang masa aktifnya habis tepat 30 hari yang lalu
       const pendingPayments = await BussinessHistoryPayment.findAll({
         where: {
-          status: {
-            [Op.in]: ["PENDING"],
-          },
+          status: "PENDING",
         },
         include: [
+          {
+            model: VendorSubscription,
+            required: true,
+            where: {
+              endDate: thirtyDaysAgoStr,
+            },
+          },
           {
             model: Users,
             required: true,
