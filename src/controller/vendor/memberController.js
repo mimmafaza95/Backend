@@ -2244,6 +2244,7 @@ export const uploadExcelMember = async (req, res) => {
             vendorPackageId: getVendorPackage.id,
             price: row.price,
             profileName: row.profile.trim(),
+            packagePrice: getVendorPackage.price,
           };
         } else {
           rowErrors.push({
@@ -2354,9 +2355,7 @@ export const uploadExcelMember = async (req, res) => {
     // 11. Process dan insert data
     const salt = await bcrypt.genSalt();
     const membersToCreate = [];
-    const usersToCreate = [];
-    const paymentsToCreate = [];
-
+ 
     for (let i = 0; i < validRows.length; i++) {
       const validRow = validRows[i];
       const row = excelData[validRow.row - 2]; // Get original row data
@@ -2406,10 +2405,7 @@ export const uploadExcelMember = async (req, res) => {
         password: row.password.toString(),
         profile: validRow.profileData.profileName,
         price: price,
-        vendorPackageId:
-          row.memberType.toLowerCase() === "static"
-            ? null
-            : validRow.profileData.vendorPackageId,
+        vendorPackageId: validRow.profileData.vendorPackageId,
         whatsappNo: row.whatsappNo.toString(),
         isolir: false,
         useRadius: useRadius,
