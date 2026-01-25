@@ -98,18 +98,11 @@ export const getdeviceMember = async (req, res) => {
     Object.keys(lanDevice["WLANConfiguration"]).forEach((item, s) => {
       if (lanDevice["WLANConfiguration"][item]["SSID"]) {
         let dataLan = {
-          ParameterSSID: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${
-            s + 1
-          }.SSID`,
-          ParameterPassword: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${
-            s + 1
-          }.PreSharedKey.1.KeyPassphrase`,
+          ParameterSSID: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${s+1}.SSID`,
+          ParameterPassword: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${s+1}.PreSharedKey.1.KeyPassphrase`,
           SSID: lanDevice["WLANConfiguration"][item]["SSID"]?.["_value"],
           enable: lanDevice["WLANConfiguration"][item]["Enable"]?.["_value"],
-          password:
-            lanDevice?.["WLANConfiguration"]?.[item]?.["PreSharedKey"]?.["1"]?.[
-              "KeyPassphrase"
-            ]?.["_value"] || "",
+          password: lanDevice?.["WLANConfiguration"]?.[item]?.["PreSharedKey"]?.["1"]?.["KeyPassphrase"]?.["_value"] || "",
         };
         if (dataLan.enable || dataLan.enable == "true") {
           tampungLan.push(dataLan);
@@ -166,13 +159,6 @@ export const updateParameterAcsMember = async (req, res) => {
         companyInformationId: getDevice.companyInformationId,
       },
     });
-
-    if (!getConfig) {
-      return res.status(404).json({
-        success: false,
-        message: "Config tidak ditemukan",
-      });
-    }
 
     let acsModule = null;
     if (getConfig?.["url"]) {
