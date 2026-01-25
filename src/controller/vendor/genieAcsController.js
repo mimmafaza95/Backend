@@ -149,10 +149,16 @@ export const deviceList = async (req, res) => {
       },
     });
 
-    const acsModule = new GenieACSHelper(
-      getAcsVendor?.["url"],
-      getAcsVendor?.["jwtToken"],
-    );
+
+    let acsModule = null
+    if(getAcsVendor?.url){
+       acsModule = new GenieACSHelper(
+        getAcsVendor?.["url"],
+        getAcsVendor?.["jwtToken"],
+      );
+    }else{
+      acsModule = new GenieACSHelper()
+    }
 
     let whereCondition = {
       where: {
