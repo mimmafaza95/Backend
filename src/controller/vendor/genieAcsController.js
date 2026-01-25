@@ -420,6 +420,7 @@ export const rebootDevices = async (req, res) => {
 
 export const mappingRouterAcs = async (req, res) => {
   const { macAddress, memberId } = req.body;
+  let acsUrl = null
   try {
     const getCompany = await CompanyInformation.findOne({
       where: {
@@ -432,6 +433,10 @@ export const mappingRouterAcs = async (req, res) => {
         companyInformationId: getCompany.id,
       },
     });
+
+    if(getAcsVendor){
+      acsUrl = getAcsVendor?.["url"]
+    }
 
     if (!macAddress) {
       return res.status(400).json({
@@ -563,7 +568,7 @@ export const mappingRouterAcs = async (req, res) => {
           rows: [],
           count: 0,
         },
-        message: error.toString(),
+        message: acsUrl ? `Tidak dapat terhubung ke ${acsUrl}` : error.toString(),
       });
     }
   }
@@ -755,13 +760,17 @@ function timeout(ms) {
 export const saveConfig = async (req, res) => {
   let isRes = false;
   try {
-    const { url, jwtToken } = req.body;
+    let { url, jwtToken } = req.body;
 
     if (url.includes("http://203.194.112.96:7557")) {
       return res.status(400).json({
         success: false,
         message: "Tidak di izinkan",
       });
+    }
+
+    if(!url){
+      url = null
     }
 
     VendorConfigAcs.build({ url }).validate();
