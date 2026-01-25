@@ -264,7 +264,7 @@ export const deviceDetail = async (req, res) => {
     } else {
       acsModule = new GenieACSHelper();
     }
-    
+
     let tampungLan = [];
     let tampungActive = [];
     let overviewData = {};
@@ -402,10 +402,16 @@ export const rebootDevices = async (req, res) => {
         vendorId: getMember.vendorId,
       },
     });
-    const acsModule = new GenieACSHelper(
-      getAcsVendor?.["url"],
-      getAcsVendor?.["jwtToken"],
-    );
+
+    let acsModule = null;
+    if (getAcsVendor?.["url"]) {
+      acsModule = new GenieACSHelper(
+        getAcsVendor?.["url"],
+        getAcsVendor?.["jwtToken"],
+      );
+    } else {
+      acsModule = new GenieACSHelper();
+    }
 
     await acsModule.rebootDevice(getDevice.deviceId);
 
@@ -609,10 +615,15 @@ export const editParameterDevice = async (req, res) => {
       },
     });
 
-    const acsModule = new GenieACSHelper(
-      getAcsVendor?.["url"],
-      getAcsVendor?.["jwtToken"],
-    );
+    let acsModule = null;
+    if (getAcsVendor?.["url"]) {
+      acsModule = new GenieACSHelper(
+        getAcsVendor?.["url"],
+        getAcsVendor?.["jwtToken"],
+      );
+    } else {
+      acsModule = new GenieACSHelper();
+    }
 
     // return res.json(deviceId)
     if (!getDevice) {
@@ -669,10 +680,15 @@ export const deleteDevice = async (req, res) => {
       },
     });
 
-    const acsModule = new GenieACSHelper(
-      getAcsVendor?.["url"],
-      getAcsVendor?.["jwtToken"],
-    );
+    let acsModule = null;
+    if (getAcsVendor?.["url"]) {
+      acsModule = new GenieACSHelper(
+        getAcsVendor?.["url"],
+        getAcsVendor?.["jwtToken"],
+      );
+    } else {
+      acsModule = new GenieACSHelper();
+    }
 
     if (!getDevice) {
       return res.json({
@@ -789,7 +805,12 @@ export const saveConfig = async (req, res) => {
     let getByUsername = [];
     if (url) {
       try {
-        const acsModule = new GenieACSHelper(url, jwtToken || "");
+        let acsModule = null;
+        if (url) {
+          acsModule = new GenieACSHelper(url, jwtToken || "");
+        } else {
+          acsModule = new GenieACSHelper();
+        }
 
         getByUsername = await Promise.race([
           acsModule.getDevices(),
@@ -1070,10 +1091,16 @@ export const getRawParameters = async (req, res) => {
       where: { companyInformationId: getCompany.id },
     });
 
-    const acsModule = new GenieACSHelper(
-      getAcsVendor?.["url"],
-      getAcsVendor?.["jwtToken"] || "",
-    );
+    let acsModule = null;
+    if (getAcsVendor?.["url"]) {
+      acsModule = new GenieACSHelper(
+        getAcsVendor?.["url"],
+        getAcsVendor?.["jwtToken"] || "",
+      );
+    } else {
+      acsModule = new GenieACSHelper();
+    }
+
     const getAcs = await acsModule.getDevices(
       JSON.stringify({ _id: getDevice.deviceId }),
     );
