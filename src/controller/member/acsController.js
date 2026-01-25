@@ -78,13 +78,6 @@ export const getdeviceMember = async (req, res) => {
       },
     });
 
-    if (!getConfig) {
-      return res.status(404).json({
-        success: false,
-        message: "Config not found",
-      });
-    }
-
     let acsModule = null;
     if (getConfig?.["url"]) {
       acsModule = new GenieACSHelper(
