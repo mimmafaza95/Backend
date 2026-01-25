@@ -451,10 +451,10 @@ export const mappingRouterAcs = async (req, res) => {
       });
     }
 
-    const acsModule = new GenieACSHelper(
-      getAcsVendor?.["url"],
-      getAcsVendor?.["jwtToken"],
-    );
+    let acsModule = new GenieACSHelper();
+    if (acsUrl) {
+      acsModule = new GenieACSHelper(acsUrl);
+    }
 
     let filterDevice = await acsModule.getDevices(
       JSON.stringify({
