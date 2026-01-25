@@ -1074,10 +1074,15 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
     nest: true,
   });
 
+  let tanggalDepan = tanggalSekarang.plus({ days: 30 }).toFormat("yyyy-LL-dd");
+  if(getPackages?.termine == 'tahun'){
+    tanggalDepan = tanggalSekarang.plus({ years: 1 }).toFormat("yyyy-LL-dd");
+  }
+
   if (getPackages) {
     let dataUpdate = {
       startDate: tanggalSekarang.toFormat("yyyy-LL-dd"),
-      endDate: tanggalSekarang.plus({ days: 30 }).toFormat("yyyy-LL-dd"),
+      endDate: tanggalDepan,
       status: "active",
       paymentStatus: "SUCCESS",
       maxCustomer: getPackages.maxCustomer,

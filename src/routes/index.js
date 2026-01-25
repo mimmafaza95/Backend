@@ -47,6 +47,8 @@ import SocketIo from "../helper/Socket-io.js";
 import { sendNotifUser } from "../helper/WebPush.js";
 import Member from "../models/Member.js";
 import HistoryPayment from "../models/HistoryPayment.js";
+import * as AiInstructions from "../controller/admin/aiInstructionController.js";
+
 const router = express.Router();
 
 router.get("/", (req, res) => {
@@ -80,6 +82,10 @@ router.post("/payment/receive_notif", Payments.receiveNotif);
 
 router.post("/payment/voucher_pay", Payments.paymentVoucer);
 router.get("/package_vendor/list", getListPackages);
+router.get(
+  "/ai_instruction/active",
+  AiInstructions.getActiveInstructionInternal,
+);
 
 router.get("/notification", verifyToken, getNotification);
 router.put("/notification/read/:id", verifyToken, readNotification);

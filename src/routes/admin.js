@@ -16,6 +16,7 @@ import * as UsersAdmin from "../controller/admin/userController.js";
 import * as Broadcast from "../controller/admin/broadcastController.js";
 import * as Notifications from "../controller/admin/notificationController.js";
 import * as Announcement from "../controller/admin/announcementController.js";
+import * as AiInstructions from "../controller/admin/aiInstructionController.js";
 
 const router = express.Router();
 
@@ -120,5 +121,15 @@ router.post("/announcements/create", Announcement.createAnnouncement);
 router.put("/announcements/update/:id", Announcement.updateAnnouncement);
 router.delete("/announcements/delete/:id", Announcement.deleteAnnouncement);
 router.put("/announcements/toggle/:id", Announcement.toggleAnnouncementStatus);
+
+// AI Instruction Management
+router.get("/ai_instruction/list", AiInstructions.getAiInstructions);
+router.post("/ai_instruction/create", AiInstructions.createAiInstruction);
+router.put("/ai_instruction/update/:id", AiInstructions.updateAiInstruction);
+router.delete("/ai_instruction/delete/:id", AiInstructions.deleteAiInstruction);
+router.get(
+  "/ai_instruction/active",
+  AiInstructions.getActiveInstructionInternal,
+);
 
 export default router;

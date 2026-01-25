@@ -13,16 +13,16 @@ import { Op } from "sequelize";
  */
 export const EXCEL_HEADER_MAPPING = {
   "Nama Lengkap": "name",
-  Username: "username",
-  Password: "password",
-  Email: "email",
+  "Username": "username",
+  "Password": "password",
+  "Email": "email",
   "No. WhatsApp": "whatsappNo",
   "Harga Paket": "price",
   "Nama Profile": "profile",
-  "Tipe Member": "memberType",
+  "Service": "memberType",
   "Gunakan Radius": "useRadius",
   "Auto Isolir": "autoIsolir",
-  "Tanggal Billing": "billingDate",
+  "Tanggal Tagihan": "billingDate",
 };
 
 /**

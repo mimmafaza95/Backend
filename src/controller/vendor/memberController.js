@@ -2213,7 +2213,11 @@ export const uploadExcelMember = async (req, res) => {
 
       // Validasi profile dan dapatkan vendorPackageId
       let profileData = null;
-      if (row.profile && row.profile.toString().trim() !== "") {
+      if (
+        row.profile &&
+        row.profile.toString().trim() !== "" &&
+        row.memberType != "static"
+      ) {
         profileData = await getVendorPackageIdByProfile(
           row.profile.trim(),
           req.userId,
@@ -2225,6 +2229,25 @@ export const uploadExcelMember = async (req, res) => {
           rowErrors.push({
             field: "profile",
             message: profileData.message,
+          });
+        }
+      } else {
+        const getVendorPackage = await VendorPackage.findOne({
+          where: {
+            companyInformationId: vendor.companyInformationId,
+            name: row.profile.trim(),
+          },
+        });
+
+        if (getVendorPackage) {
+          profileData = {
+            vendorPackageId: getVendorPackage.id,
+            price: row.price,
+          };
+        } else {
+          rowErrors.push({
+            field: "profile",
+            message: "Paket tidak ditemukan",
           });
         }
       }

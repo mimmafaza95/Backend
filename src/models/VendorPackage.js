@@ -55,4 +55,5 @@ const VendorPackage = db.define('vendor_package', {
 VendorPackage.belongsTo(Vendor, { onDelete: 'SET NULL' });
 VendorPackage.belongsTo(CompanyInformation, {onDelete : 'CASCADE'})
 Vendor.hasMany(VendorPackage);
+
 export default VendorPackage;
