@@ -181,9 +181,11 @@ export function validateExcelHeaders(data) {
     "Nama Lengkap",
     "Username",
     "Password",
+    "Service",
     "No. WhatsApp",
     "Nama Profile",
-    "Tipe Member",
+    "Harga Paket",
+    "Tanggal Tagihan",
   ];
 
   const firstRow = data[0];
