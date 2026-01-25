@@ -36,7 +36,6 @@ export const checkDevice = async (req, res) => {
       message: "Device ditemukan",
       data: getDevice,
     });
-    
   } catch (error) {
     return res.status(500).json({
       success: false,
@@ -86,10 +85,15 @@ export const getdeviceMember = async (req, res) => {
       });
     }
 
-    const acsModule = new GenieACSHelper(
-      getConfig?.["url"],
-      getConfig?.["jwtToken"],
-    );
+    let acsModule = null;
+    if (getConfig?.["url"]) {
+      acsModule = new GenieACSHelper(
+        getConfig?.["url"],
+        getConfig?.["jwtToken"],
+      );
+    } else {
+      acsModule = new GenieACSHelper();
+    }
 
     const getAcsDevice = await acsModule.getDevices(
       JSON.stringify({ _id: getDevice.deviceId }),
@@ -177,10 +181,15 @@ export const updateParameterAcsMember = async (req, res) => {
       });
     }
 
-    const acsModule = new GenieACSHelper(
-      getConfig?.["url"],
-      getConfig?.["jwtToken"],
-    );
+    let acsModule = null;
+    if (getConfig?.["url"]) {
+      acsModule = new GenieACSHelper(
+        getConfig?.["url"],
+        getConfig?.["jwtToken"],
+      );
+    } else {
+      acsModule = new GenieACSHelper();
+    }
 
     let bodyParameter = parameter.map((item) => {
       return [item.parameter, item.value];
