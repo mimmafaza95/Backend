@@ -54,8 +54,8 @@ export const startPollingMikrotik = async () => {
         updateResourceMikrotik({
           mikrotikId: vendor.vendorMikrotikId,
           vendorId: vendor.id,
-        })
-      )
+        }),
+      ),
     );
 
     await Promise.allSettled(jobs);
@@ -76,7 +76,7 @@ const cleanResponse = (data) => {
   if (!Array.isArray(data)) return [];
 
   return data.filter(
-    (item) => item && item["!re"] !== "!empty" && item["!done"] !== true
+    (item) => item && item["!re"] !== "!empty" && item["!done"] !== true,
   );
 };
 
@@ -116,17 +116,17 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
       let hsActive = [];
       try {
         const hotspotUser = cleanResponse(
-          await client.write("/ip/hotspot/user/print")
+          await client.write("/ip/hotspot/user/print"),
         );
         const hs = await client.write("/ip/hotspot/active/print");
         hsActive = [
           ...new Set(
             cleanResponse(hs)
               .map((item) => item["user"])
-              .filter(Boolean)
+              .filter(Boolean),
           ),
         ];
-        updateDataMember({
+        await updateDataMember({
           listUsername: hsActive,
           vendorId,
           mikrotikId,
@@ -147,12 +147,12 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
     if (activeTypes.includes("ppoe")) {
       try {
         const pppActive = cleanResponse(
-          await client.write("/ppp/active/print")
+          await client.write("/ppp/active/print"),
         );
 
         // Get interface stats - PPPoE interfaces usually named <pppoe-username>
         const interfaceStats = cleanResponse(
-          await client.write("/interface/print", ["=stats="])
+          await client.write("/interface/print", ["=stats="]),
         );
 
         console.log(interfaceStats, "hasil interface stats");
@@ -178,12 +178,14 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
     if (activeTypes.includes("static")) {
       const limitStatic = pLimit(5); // maksimal 5 ping bersamaan
       let onlineStatic = [];
-      const getQueues = await client.write("/queue/simple/print", [
-        "=stats=yes",
-        "?dynamic=false",
-      ]);
+      const getQueues = cleanResponse(
+        await client.write("/queue/simple/print", [
+          "=stats=yes",
+          "?dynamic=false",
+        ]),
+      );
       try {
-        console.log(getQueues,'hasil static')
+        console.log(getQueues, "hasil static");
         const results = await Promise.all(
           getMemberAll
             .filter((val) => val.memberType == "static")
@@ -191,10 +193,12 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
               limitStatic(async () => {
                 try {
                   if (!member.username) return null;
-                  let findAddress = getQueues.find((val) =>
-                    val.target.includes(member.username)
+                  let findAddress = getQueues.find(
+                    (val) =>
+                      (val.target && val.target.includes(member.username)) ||
+                      (val.name && val.name === member.username),
                   );
-                  console.log(findAddress,'ini findAddress')
+                  console.log(findAddress, "ini findAddress");
                   if (findAddress) {
                     const { rx, tx } = parseQueueBytes(findAddress.bytes);
                     if (rx + tx > 0) {
@@ -207,11 +211,11 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
                   console.log(error);
                   return null;
                 }
-              })
-            )
+              }),
+            ),
         );
 
-        console.log(results,'hasil result static')
+        console.log(results, "hasil result static");
         onlineStatic = results.filter(Boolean);
 
         await updateDataMember({
@@ -229,7 +233,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
         });
 
         console.log(
-          `[STATIC] DONE → ONLINE ${onlineStatic.length}/${getMemberAll.length}`
+          `[STATIC] DONE → ONLINE ${onlineStatic.length}/${getMemberAll.length}`,
         );
       } catch (error) {
         console.log("[STATIC POLLING ERROR]", error);
@@ -268,7 +272,7 @@ const updateDataMember = async (req) => {
           [Op.in]: listUsername,
         },
       },
-    }
+    },
   );
 
   await Member.update(
@@ -283,7 +287,7 @@ const updateDataMember = async (req) => {
           [Op.notIn]: listUsername,
         },
       },
-    }
+    },
   );
 };
 
@@ -377,13 +381,13 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
         const interfaceData = interfaceStats.find(
           (i) =>
             i.name === `<pppoe-${member.username}>` ||
-            i.name === member.username
+            i.name === member.username,
         );
 
         console.log(
           { activeData, interfaceData },
           "PPPoE data for",
-          member.username
+          member.username,
         );
 
         if (interfaceData) {
@@ -406,7 +410,9 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
         // Fields available: target (contains IP/username), bytes (format: "rx/tx"), rate (format: "rx/tx")
         // Note: No uptime available for static users
         const queueData = mikrotikData.find(
-          (q) => q.target && q.target.includes(member.username)
+          (q) =>
+            (q.target && q.target.includes(member.username)) ||
+            (q.name && q.name === member.username),
         );
         if (queueData) {
           const { rx, tx } = parseQueueBytes(queueData.bytes || "");
@@ -471,20 +477,20 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
           } else {
             console.error(
               `[BANDWIDTH] Error for member ${usageData.memberId}:`,
-              err.message
+              err.message,
             );
           }
         }
       }
 
       console.log(
-        `[BANDWIDTH] ${memberType}: ${createdCount} created, ${updatedCount} updated`
+        `[BANDWIDTH] ${memberType}: ${createdCount} created, ${updatedCount} updated`,
       );
     }
   } catch (error) {
     console.error(
       `[BANDWIDTH ERROR] Failed to save ${memberType} usage:`,
-      error
+      error,
     );
   }
 };
