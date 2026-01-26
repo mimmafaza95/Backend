@@ -183,6 +183,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
         "?dynamic=false",
       ]);
       try {
+        console.log(getQueues,'hasil static')
         const results = await Promise.all(
           getMemberAll
             .filter((val) => val.memberType == "static")
@@ -193,6 +194,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
                   let findAddress = getQueues.find((val) =>
                     val.target.includes(member.username)
                   );
+                  console.log(findAddress,'ini findAddress')
                   if (findAddress) {
                     const { rx, tx } = parseQueueBytes(findAddress.bytes);
                     if (rx + tx > 0) {
@@ -209,6 +211,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
             )
         );
 
+        console.log(results,'hasil result static')
         onlineStatic = results.filter(Boolean);
 
         await updateDataMember({
