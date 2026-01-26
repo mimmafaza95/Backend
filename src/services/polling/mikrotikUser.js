@@ -195,8 +195,8 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
                   if (!member.username) return null;
                   let findAddress = getQueues.find(
                     (val) =>
-                      (val.target && val.target.includes(member.username)) ||
-                      (val.name && val.name === member.username),
+                      val.target &&
+                      val.target.split("/")[0] === member.username,
                   );
                   console.log(findAddress, "ini findAddress");
                   if (findAddress) {
@@ -411,8 +411,7 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
         // Note: No uptime available for static users
         const queueData = mikrotikData.find(
           (q) =>
-            (q.target && q.target.includes(member.username)) ||
-            (q.name && q.name === member.username),
+            q.target && q.target.split("/")[0] === member.username,
         );
         if (queueData) {
           const { rx, tx } = parseQueueBytes(queueData.bytes || "");
