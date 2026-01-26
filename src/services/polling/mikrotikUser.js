@@ -176,13 +176,17 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
     }
 
     if (activeTypes.includes("static")) {
-      const limitStatic = pLimit(5); // maksimal 5 ping bersamaan
+      const limitStatic = pLimit(5);
       let onlineStatic = [];
       const getQueues = cleanResponse(
         await client.write("/queue/simple/print", [
           "=stats=yes",
           "?dynamic=false",
         ]),
+      );
+      const getArp = cleanResponse(await client.write("/ip/arp/print"));
+      const getQueueTree = cleanResponse(
+        await client.write("/queue/tree/print", ["=stats=yes"]),
       );
       try {
         console.log(getQueues, "hasil static");
@@ -193,20 +197,38 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
               limitStatic(async () => {
                 try {
                   if (!member.username) return null;
-                  let findAddress = getQueues.find(
-                    (val) =>
-                      val.target &&
-                      val.target.split("/")[0] === member.username,
+
+                  // 1. Cek di ARP Table (Paling akurat buat Static Online di MikroTik)
+                  const inArp = getArp.find(
+                    (a) => a.address === member.username,
                   );
-                  console.log(findAddress, "ini findAddress");
+
+                  // 2. Cek di Simple Queue
+                  let findAddress = getQueues.find((val) => {
+                    const targetIp = val.target
+                      ? val.target.split("/")[0]
+                      : null;
+                    return (
+                      targetIp === member.username ||
+                      val.name === member.username
+                    );
+                  });
+
+                  // 3. Cek di Queue Tree (Jika pakai Mangle + Queue Tree)
+                  const inTree = getQueueTree.find((t) =>
+                    t.name.includes(member.username),
+                  );
+
+                  if (inArp || inTree) {
+                    return member.username;
+                  }
+
                   if (findAddress) {
                     const { rx, tx } = parseQueueBytes(findAddress.bytes);
-                    if (rx + tx > 0) {
-                      return member.username;
-                    } else {
-                      return false;
-                    }
+                    if (rx + tx > 0) return member.username;
                   }
+
+                  return false;
                 } catch (error) {
                   console.log(error);
                   return null;
@@ -228,7 +250,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
         // Save bandwidth usage for static users (from queue data)
         await saveBandwidthUsage({
           members: getMemberAll.filter((m) => m.memberType === "static"),
-          mikrotikData: getQueues,
+          mikrotikData: { getQueues, getQueueTree }, // Kirim dua-duanya
           memberType: "static",
         });
 
@@ -409,11 +431,25 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
         // For static: data comes from /queue/simple/print
         // Fields available: target (contains IP/username), bytes (format: "rx/tx"), rate (format: "rx/tx")
         // Note: No uptime available for static users
-        const queueData = mikrotikData.find((q) => {
+        const { getQueues = [], getQueueTree = [] } = mikrotikData || {};
+
+        // Cari di Simple Queue dulu
+        let queueData = getQueues.find((q) => {
           const targetIp = q.target ? q.target.split("/")[0] : null;
-          console.log(targetIp, member.username ,'ini perbandingan ip');
-          return targetIp.includes(member.username);
+          return targetIp === member.username || q.name === member.username;
         });
+
+        // Jika tidak ada di Simple Queue (mungkin karena Mangle), cari di Queue Tree
+        if (!queueData) {
+          queueData = getQueueTree.find((t) =>
+            t.name.includes(member.username),
+          );
+          if (queueData) {
+            // Queue tree format bytes single string, mapping ke format yang dimengerti parseQueueBytes
+            queueData.bytes = `0/${queueData.bytes || 0}`;
+          }
+        }
+
         console.log(
           `[STATIC] Matching ${member.username}:`,
           queueData ? "FOUND" : "NOT FOUND",
