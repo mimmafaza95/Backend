@@ -411,7 +411,7 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
         // Note: No uptime available for static users
         const queueData = mikrotikData.find((q) => {
           const targetIp = q.target ? q.target.split("/")[0] : null;
-          return targetIp === member.username || q.name === member.username;
+          return targetIp.includes(member.username);
         });
         console.log(
           `[STATIC] Matching ${member.username}:`,
