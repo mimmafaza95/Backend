@@ -40,7 +40,7 @@ export const startPollingMikrotik = async () => {
         required: false,
       },
     });
-    console.log(getCompany, "ini dapat getCompany");
+    
     const getListVendor = await Vendor.findAll({
       where: {
         companyInformationId: {
@@ -59,7 +59,6 @@ export const startPollingMikrotik = async () => {
     );
 
     await Promise.allSettled(jobs);
-    // console.log(getListVendor)
   } catch (e) {
     console.error("[POLL] error", e);
   } finally {
@@ -67,8 +66,6 @@ export const startPollingMikrotik = async () => {
   }
 
   const duration = Date.now() - startedAt;
-  console.log(`[POLL] completed in ${duration}ms`);
-  console.log(POLL_INTERVAL - duration, "ini dia");
   setTimeout(startPollingMikrotik, Math.max(0, POLL_INTERVAL - duration));
 };
 
@@ -155,8 +152,6 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
           await client.write("/interface/print", ["=stats="]),
         );
 
-        console.log(interfaceStats, "hasil interface stats");
-
         await updateDataMember({
           listUsername: pppActive.map((item) => item["name"]),
           vendorId,
@@ -189,7 +184,6 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
         await client.write("/queue/tree/print", ["=stats=yes"]),
       );
       try {
-        console.log(getQueues, "hasil static");
         const results = await Promise.all(
           getMemberAll
             .filter((val) => val.memberType == "static")
@@ -237,7 +231,6 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
             ),
         );
 
-        console.log(results, "hasil result static");
         onlineStatic = results.filter(Boolean);
 
         await updateDataMember({
@@ -253,10 +246,6 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
           mikrotikData: { getQueues, getQueueTree }, // Kirim dua-duanya
           memberType: "static",
         });
-
-        console.log(
-          `[STATIC] DONE → ONLINE ${onlineStatic.length}/${getMemberAll.length}`,
-        );
       } catch (error) {
         console.log("[STATIC POLLING ERROR]", error);
       }
@@ -428,9 +417,7 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
           };
         }
       } else if (memberType === "static") {
-        // For static: data comes from /queue/simple/print
-        // Fields available: target (contains IP/username), bytes (format: "rx/tx"), rate (format: "rx/tx")
-        // Note: No uptime available for static users
+        // For static: data comes from /queue/simple/print or /queue/tree/print
         const { getQueues = [], getQueueTree = [] } = mikrotikData || {};
 
         // Cari di Simple Queue dulu
@@ -439,24 +426,33 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
           return targetIp === member.username || q.name === member.username;
         });
 
-        // Jika tidak ada di Simple Queue (mungkin karena Mangle), cari di Queue Tree
+        let isTree = false;
         if (!queueData) {
           queueData = getQueueTree.find((t) =>
             t.name.includes(member.username),
           );
-          if (queueData) {
-            // Queue tree format bytes single string, mapping ke format yang dimengerti parseQueueBytes
-            queueData.bytes = `0/${queueData.bytes || 0}`;
-          }
+          if (queueData) isTree = true;
         }
 
-        console.log(
-          `[STATIC] Matching ${member.username}:`,
-          queueData ? "FOUND" : "NOT FOUND",
-        );
         if (queueData) {
-          const { rx, tx } = parseQueueBytes(queueData.bytes || "");
-          const { rateRx, rateTx } = parseRate(queueData.rate || "");
+          let rx, tx, rateRx, rateTx;
+
+          if (isTree) {
+            // Queue Tree: Format statistiknya tunggal (biasanya TX/Download)
+            rx = 0;
+            tx = parseBytes(queueData.bytes);
+            rateRx = 0;
+            rateTx = parseBytes(queueData.rate); // Rate di tree biasanya angka tunggal (bps)
+          } else {
+            // Simple Queue: Format "rx/tx"
+            const bytesParsed = parseQueueBytes(queueData.bytes || "");
+            const rateParsed = parseRate(queueData.rate || "");
+            rx = bytesParsed.rx;
+            tx = bytesParsed.tx;
+            rateRx = rateParsed.rateRx;
+            rateTx = rateParsed.rateTx;
+          }
+
           usageData = {
             memberId: member.id,
             memberType: "static",
