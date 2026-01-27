@@ -18,4 +18,5 @@ const VendorRegion = db.define('vendor_region', {
 })
 
 VendorRegion.belongsTo(CompanyInformation, { onDelete : 'CASCADE'});
+
 export default VendorRegion; 

@@ -142,6 +142,9 @@ export const getDeviceList = async (req, res) => {
                 }]
             }
         }
+        let whereConditionDevice = {
+            deviceType: 'fonnte'
+        }
         let dataDevice = await WhatsappModule.findAll({
             where: whereCondition,
             order: [['createdAt', 'DESC']],
@@ -150,7 +153,30 @@ export const getDeviceList = async (req, res) => {
         })
 
         for (let i = 0; i < dataDevice.length; i++) {
-            dataDevice[i]['device_status'] = dataDevice[i].status == 1 ? 'connect' : 'disconnect'
+            try {
+                if(dataDevice[i].deviceType == 'fonnte'){
+                    let option = {
+                        method: "POST",
+                        url : 'https://api.fonnte.com/device',
+                        headers: {
+                            "Authorization": 'dWvueWAx9aZGCMTTm9Ke',
+                            "Content-Type": 'application/json'
+                        }
+                    }
+                    
+                    const sendRequest = await axios.request(option)
+                    if(sendRequest.data.status){
+                        dataDevice[i]['device_status'] = sendRequest.data.device_status == 'connect' ? 'connect' : 'disconnect'
+                    }else{
+                        dataDevice[i]['device_status'] = 'disconnect'
+                    }
+                }else{
+                    dataDevice[i]['device_status'] = dataDevice[i].status == 1 ? 'connect' : 'disconnect'
+                }
+            } catch (error) {
+                console.log(error)
+                dataDevice[i]['device_status'] = 'disconnect'
+            }
         }
 
         return res.json({
@@ -295,47 +321,52 @@ export const updateDevice = async (req, res) => {
         let { name, deviceType, token } = req.body
         const getWa = await WhatsappModule.findByPk(id)
        
-        const checkDevice = await axios.request({
-            method: "GET",
-            url: `${process.env.HOST_BACKEND_WHATSAPP}/device_get`,
-            headers: {
-                "Content-Type": "application/json",
-                Authorization: getWa.token
-            }
-        })
-
-        if (deviceType == 'wiku') {
-            if (checkDevice.data?.data) {
-                const options = {
-                    method: "PUT",
-                    url: `${process.env.HOST_BACKEND_WHATSAPP}/device_update`,
-                    headers: {
-                        "Content-Type": "application/json",
-                        Authorization: getWa.token
-                    },
-                    data: {
-                        name,
-                    }
+        try {
+            const checkDevice = await axios.request({
+                method: "GET",
+                url: `${process.env.HOST_BACKEND_WHATSAPP}/device_get`,
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: getWa.token
                 }
-                await axios.request(options).then(response => {
-                    console.log(response, 'hasil update')
-                })
-            } else {
-                token = generateRandomString(20)
-                const options = {
-                    method: "POST",
-                    url: `${process.env.HOST_BACKEND_WHATSAPP}/device_create`,
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    data: {
-                        name,
-                        number : getWa.number,
-                        token: token
+            })
+    
+            if (deviceType == 'wiku') {
+                if (checkDevice.data?.data) {
+                    const options = {
+                        method: "PUT",
+                        url: `${process.env.HOST_BACKEND_WHATSAPP}/device_update`,
+                        headers: {
+                            "Content-Type": "application/json",
+                            Authorization: getWa.token
+                        },
+                        data: {
+                            name,
+                        }
                     }
+                    await axios.request(options).then(response => {
+                        console.log(response, 'hasil update')
+                    })
+                } else {
+                    token = generateRandomString(20)
+                    const options = {
+                        method: "POST",
+                        url: `${process.env.HOST_BACKEND_WHATSAPP}/device_create`,
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        data: {
+                            name,
+                            number : getWa.number,
+                            token: token
+                        }
+                    }
+                    await axios.request(options)
                 }
-                await axios.request(options)
             }
+            
+        } catch (error) {
+            console.log(error)
         }
 
         await WhatsappModule.update({

@@ -257,13 +257,13 @@ export const cekPackagesVendors = async (req) => {
     }
 
     if (name === 'device_cerate') {
-      const getSmtp = await WhatsappModule.count({
+      const getDevice = await WhatsappModule.count({
         where: {
           userId: userId
         }
       })
       // etPackages.maxCustomer
-      if (getSmtp > 1 && getSmtp >= getPackages.maxDevice) {
+      if (getDevice > 1 && getDevice >= getPackages.maxDevice) {
         return {
           success: false,
           message: `Maksimal Device anda adalah ${getPackages.maxDevice}. tingkatkan paket anda untuk menambahkan data Device`

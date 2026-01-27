@@ -12,6 +12,12 @@ import {
 } from "../../helper/job/jobWhatsappBot.js";
 import Vendor from "../../models/Vendor.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
+import VendorOdp from "../../models/vendorOdp.js";
+import VendorRegion from "../../models/VendorRegion.js";
+import VendorPackage from "../../models/VendorPackage.js";
+import TaxMasters from "../../models/TaxModule.js";
+import VendorBilling from "../../models/VendorBilling.js";
+import { DateTime } from "luxon";
 
 export const getListBot = async (req, res) => {
   try {
@@ -111,11 +117,10 @@ export const createBroadcast = async (req, res) => {
       message,
       targetAll,
     }).validate();
+
     if (dataValidate.length > 0) {
       throw new Error(JSON.stringify(dataValidate));
     }
-
-    // return res.json(bodyCreate)
 
     const create = await BroadcastBot.create(bodyCreate);
 
@@ -187,9 +192,9 @@ export const updateBot = async (req, res) => {
       },
     });
 
-    if (autoSend && getDevice.status == 0) {
-      throw new Error("Device tidak terhubung");
-    }
+    // if (autoSend && getDevice.status == 0) {
+    //   throw new Error("Device tidak terhubung");
+    // }
 
     if (!whatsappModuleId) {
       dataValidate.push({
@@ -363,6 +368,13 @@ export const sendMessageBot = async (req, res) => {
           id: getBot.whatsappModuleId,
         },
       });
+
+      const getVendorBilling = await VendorBilling.findOne({
+        where: {
+          userId: getModule.userId,
+        },
+      });
+
       const getCompany = await CompanyInformation.findByPk(
         getBot.companyInformationId,
       );
@@ -394,9 +406,28 @@ export const sendMessageBot = async (req, res) => {
             model: Users,
             required: true,
           },
+          {
+            model: Vendor,
+            required: true,
+          },
+          {
+            model: VendorOdp,
+            required: false,
+          },
+          {
+            model: VendorRegion,
+            as : 'vendorRegion',
+            required: false,
+          },
+          {
+            model: VendorPackage,
+            required: true,
+          },
+          {
+            model: TaxMasters,
+            required: false,
+          },
         ],
-        raw: true,
-        nest: true,
       });
 
       console.log(
@@ -404,31 +435,71 @@ export const sendMessageBot = async (req, res) => {
         "list member",
       );
 
-      const dataNomor = getMember.map((item) => {
-        return {
-          number: item.whatsappNo,
-          name: item.user.name,
-          customerCode: item.customerCode,
-        };
-      });
-
-      let target = dataNomor
-        .filter((items) => items.number)
+      let target = getMember
+        .filter((items) => items.whatsappNo)
         .map((item) => {
-          const replacements = {
-            nama_pelanggan: item.name,
-            kode_pelanggan: item.customerCode,
-          };
+          const harga = parseFloat(item?.price);
+          let taxAmount = 0;
+          let totalAmount = 0;
+          console.log(item,'ini item')
+          if (item.taxable) {
+            const taxRate = item.tax_master?.percentage / 100;
+            if (item?.inclusiveTax) {
+              const dpp = +(harga / (1 + taxRate)).toFixed(2);
+              taxAmount = +(harga - dpp).toFixed(2);
+              totalAmount = harga;
+            } else {
+              taxAmount = +(harga * taxRate).toFixed(2);
+              totalAmount = +(harga + taxAmount).toFixed(2);
+            }
+          }
 
+          let billingDate = item.billingDate || getVendorBilling?.billingDate;
+
+          let suspendDays = getVendorBilling?.numberOfDaySuspend || 0;
+          let timezone = getCompany?.timeZone || "Asia/Jakarta";
+
+          let now = DateTime.now().setZone(timezone);
+          let dueDate = now
+            .startOf("month")
+            .plus({ days: Number(billingDate) - 1 })
+            .plus({ days: Number(suspendDays) });
+
+          let jatuhTempo = dueDate.setLocale("id").toFormat("dd MMMM yyyy");
+
+          const replacements = {
+            nama_pelanggan: item.user?.name,
+            id_pelanggan: item.customerCode,
+            wilayah: item.vendorRegion?.name || '-',
+            odp: item.vendor_odp?.name || '-',
+            paket: item.vendor_package?.name || '-',
+            harga_paket: Intl.NumberFormat("id-ID", {
+              style: "currency",
+              currency: "IDR",
+            }).format(item?.price),
+            company_email: getCompany?.email || '-',
+            company_whatsapp: getCompany?.whatsappNo || '-',
+            username: item?.username || '-',
+            password: item?.password || '-',
+            ppn: Intl.NumberFormat("id-ID", {
+              style: "currency",
+              currency: "IDR",
+            }).format(taxAmount),
+            total: Intl.NumberFormat("id-ID", {
+              style: "currency",
+              currency: "IDR",
+            }).format(totalAmount),
+            jatuh_tempo: jatuhTempo || '-',
+            tanggal_tagihan: billingDate || '-',
+          };
           // paksa jadi string kosong jika null / undefined
           let dataMessage = String(getBot?.message ?? "");
 
           dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, (match, key) => {
             return replacements[key] ?? match;
           });
-
           return {
-            number: formatNumber(item.number),
+            number: formatNumber(item.whatsappNo),
             message: dataMessage,
           };
         });
