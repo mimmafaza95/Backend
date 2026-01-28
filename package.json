@@ -15,7 +15,8 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@bull-board/express": "^6.7.10",
+    "@bull-board/api": "^6.16.4",
+    "@bull-board/express": "^6.16.4",
     "@capacitor/app": "6.0.1",
     "@capacitor/core": "6.1.2",
     "@capacitor/haptics": "6.0.1",
@@ -29,7 +30,7 @@
     "base64-js": "^1.5.1",
     "bcryptjs": "^2.4.3",
     "body-parser": "^1.20.3",
-    "bull": "^4.16.5",
+    "bullmq": "^5.67.2",
     "child_process": "^1.0.2",
     "circular-json": "^0.5.9",
     "compression": "^1.7.4",

@@ -1,10 +1,16 @@
-import Queue from "bull";
+import { Queue } from "bullmq";
 import dotenv from "dotenv";
 import { registerQueue } from "./registerQueue.js";
 import { startWhatsappQueue } from "../../worker/whatsappBroadcast.js";
 dotenv.config();
 
+const connection = {
+  host: "127.0.0.1",
+  port: 6379,
+};
+
 const whatsappListQueues = new Map();
+
 export const getWhatsappQueue = (companyId) => {
   if (!companyId) {
     throw new Error("companyId wajib diisi");
@@ -12,14 +18,7 @@ export const getWhatsappQueue = (companyId) => {
 
   if (!whatsappListQueues.has(companyId)) {
     const queue = new Queue(`whatsappListQueue:${companyId}`, {
-      redis: {
-        host: "127.0.0.1",
-        port: 6379,
-      },
-      limiter: {
-        max: 1,
-        duration: 120000, // 2 menit per company
-      },
+      connection,
     });
 
     whatsappListQueues.set(companyId, queue);
@@ -45,7 +44,7 @@ export const createJobsWhatsappBroadcast = async (body) => {
       Math.random() * (120000 - 60000) + 60000, // 1–2 menit
     );
 
-    await whatsappQueue.add(body, {
+    await whatsappQueue.add("whatsapp-broadcast", body, {
       delay: randomDelay,
       attempts: 3,
       backoff: {

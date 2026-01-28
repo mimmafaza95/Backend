@@ -1,5 +1,5 @@
 import { createBullBoard } from '@bull-board/api';
-import { BullAdapter } from '@bull-board/api/bullAdapter.js';
+import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
 
 const queueRegistry = new Map();
 let bullBoardSetQueues = null;
@@ -16,7 +16,7 @@ export const registerQueue = (queue) => {
         if (bullBoardSetQueues) {
             bullBoardSetQueues(
                 Array.from(queueRegistry.values()).map(
-                    q => new BullAdapter(q)
+                    q => new BullMQAdapter(q)
                 )
             );
         }

@@ -743,7 +743,7 @@ export const scheduleBillingMember = async (req, res) => {
                   }
                 }
 
-                createJobsBilling({
+                await createJobsBilling({
                   companyId: company.vendorCode,
                   billingDate,
                   itemMember,
@@ -940,7 +940,7 @@ export const checkSuspendMemberJob = async (req, res) => {
                   }
                 }
 
-                createJobsSuspendMember({
+                await createJobsSuspendMember({
                   companyId: company.vendorCode,
                   itemMember: memberData,
                   billingData,
