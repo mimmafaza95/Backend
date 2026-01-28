@@ -1,5 +1,5 @@
-const pkg = require('@bull-board/api');
-const { BullAdapter, createBullBoard } = pkg;
+import { createBullBoard } from '@bull-board/api';
+import { BullAdapter } from '@bull-board/api/bullAdapter.js';
 
 const queueRegistry = new Map();
 let bullBoardSetQueues = null;

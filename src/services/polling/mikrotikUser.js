@@ -1,13 +1,12 @@
 import OnlineUsers from "../../helper/UserOnline.js";
 import pLimit from "p-limit";
 import CompanyInformation from "../../models/CompanyInformation.js";
-import { Op, Sequelize } from "sequelize";
+import { Op } from "sequelize";
 import Vendor from "../../models/Vendor.js";
 import { RouterOSAPI } from "node-routeros";
 import { decryptData } from "../../helper/HelperAll.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import Member from "../../models/Member.js";
-import MemberSession from "../../models/MemberSession.js";
 import * as Sentry from "@sentry/node";
 import MemberMonitoringConfig from "../../models/MemberMonitoringConfig.js";
 import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
@@ -40,7 +39,7 @@ export const startPollingMikrotik = async () => {
         required: false,
       },
     });
-    
+
     const getListVendor = await Vendor.findAll({
       where: {
         companyInformationId: {
@@ -463,7 +462,7 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
             rateRx,
             rateTx,
           };
-          console.log(usageData,'hasil usageData')
+          console.log(usageData, "hasil usageData");
         }
       }
 
