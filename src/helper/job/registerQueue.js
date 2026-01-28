@@ -1,4 +1,5 @@
-import { BullAdapter } from '@bull-board/api/bullAdapter.js';
+import pkg from '@bull-board/api';
+const { BullAdapter } = pkg;
 
 const queueRegistry = new Map();
 let bullBoardSetQueues = null;
