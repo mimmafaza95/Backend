@@ -1,5 +1,5 @@
-import pkg from '@bull-board/api';
-const { BullAdapter, createBullBoard } = pkg;
+import pkg from '@bull-board/api/bullAdapter.js';
+const { BullAdapter } = pkg;
 
 const queueRegistry = new Map();
 let bullBoardSetQueues = null;
@@ -8,7 +8,7 @@ export const setBullBoardSetter = (fn) => {
     bullBoardSetQueues = fn;
 };
 
-export const registerQueue = (queue) => {
+export const registerQueue = (queue) => {   
     if (!queueRegistry.has(queue.name)) {
         queueRegistry.set(queue.name, queue);
 
