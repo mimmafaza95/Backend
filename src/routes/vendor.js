@@ -41,6 +41,7 @@ import * as ExcelTemplate from "../controller/vendor/excelTemplateController.js"
 import * as VoucherTemplates from "../controller/vendor/voucherTemplateController.js";
 import * as PdfController from "../controller/vendor/pdfController.js";
 import * as Announcement from "../controller/vendor/announcementController.js";
+import * as CustomWidget from "../controller/vendor/customWidgetController.js";
 
 const router = express.Router();
 
@@ -376,5 +377,15 @@ router.post("/monitoring/save", Monitoring.upsertMemberMonitoringConfig);
 
 // Announcement
 router.get("/announcement/latest", Announcement.getLatestAnnouncement);
+
+// Custom Widgets
+router.get("/custom_widget/available_models", CustomWidget.getAvailableModels);
+router.get("/custom_widget/list", CustomWidget.getWidgetList);
+router.get("/custom_widget/all_data", CustomWidget.getAllWidgetsData);
+router.get("/custom_widget/data/:id", CustomWidget.getWidgetData);
+router.post("/custom_widget/create", CustomWidget.createWidget);
+router.put("/custom_widget/update/:id", CustomWidget.updateWidget);
+router.put("/custom_widget/positions", CustomWidget.updateWidgetPositions);
+router.delete("/custom_widget/delete/:id", CustomWidget.deleteWidget);
 
 export default router;

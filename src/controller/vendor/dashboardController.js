@@ -390,8 +390,7 @@ export const withdrawHistoryDetail = async (req, res) => {
 
 export const getDiagram = async (req, res) => {
     try {
-        const { searchYear = null } = req.query
-        const mikrotikId = req.query.mikrotikId
+        const { searchYear = null , mikrotikId } = req.query
 
         let whereVendor = {
             userId: req.userId
@@ -518,117 +517,6 @@ export const getDiagram = async (req, res) => {
     }
 }
 
-
-// export const getResouceMikrotik = async (req, res) => {
-//   try {
-//     const whereVendor = { userId: req.userId }
-
-//     if (req.query.mikrotikId) {
-//       whereVendor.vendorMikrotikId = {
-//         [Op.in]: req.query.mikrotikId.split(',').map(Number)
-//       }
-//     }
-
-//     const vendors = await Vendor.findAll({ where: whereVendor, raw: true })
-
-//     let hotspotActive = []
-//     let pppoeActive = []
-//     let staticActive = []
-
-//     const cleanResponse = (data) =>
-//       Array.isArray(data) ? data.filter(r => r['!re'] !== '!empty') : []
-
-//     for (const vendor of vendors) {
-//       if (!vendor.vendorMikrotikId) continue
-
-//       let client = null
-
-//       try {
-//         const mikrotik = await VendorMikrotik.findByPk(vendor.vendorMikrotikId, { raw: true })
-//         if (!mikrotik) continue
-
-//         client = new RouterOSAPI({
-//           host: decryptData(mikrotik.host),
-//           port: Number(decryptData(mikrotik.port)) || 8728,
-//           user: decryptData(mikrotik.username),
-//           password: decryptData(mikrotik.password),
-//           timeout: 5000,
-//           keepalive: false
-//         })
-
-//         await client.connect()
-
-//         // =====================
-//         // DETEKSI FEATURE
-//         // =====================
-//         let hasHotspot = true
-//         try {
-//           await client.write('/ip/hotspot/print')
-//         } catch {
-//           hasHotspot = false
-//         }
-
-//         // =====================
-//         // QUERY AMAN
-//         // =====================
-//         if (hasHotspot) {
-//           try {
-//             const hs = await client.write('/ip/hotspot/active/print')
-//             hotspotActive.push(
-//               ...cleanResponse(hs).map(it => ({ ...it, vendorId: vendor.id , vendorMikrotikId : mikrotik.id }))
-//             )
-//           } catch (e) {
-//             console.warn(`Hotspot active error @${vendor.vendorMikrotikId}`, e.message)
-//           }
-//         }
-
-//         try {
-//           const ppp = await client.write('/ppp/active/print')
-//           console.log(ppp,'ini dia ada padahal')
-//           pppoeActive.push(
-//             ...ppp.map(it => ({ ...it, vendorId: vendor.id, vendorMikrotikId : mikrotik.id }))
-//           )
-//         } catch (e) {
-//           console.warn(`PPP active error @${vendor.vendorMikrotikId}`, e.message)
-//         }
-
-//         try {
-//           const arp = await client.write('/ip/arp/print')
-//           staticActive.push(
-//             ...cleanResponse(arp).map(it => ({ ...it, vendorId: vendor.id , vendorMikrotikId : mikrotik.id }))
-//           )
-//         } catch (e) {
-//           console.warn(`ARP error @${vendor.vendorMikrotikId}`, e.message)
-//         }
-
-//       } catch (err) {
-//         console.error(`MikroTik ${vendor.vendorMikrotikId} error:`, err.message)
-//       } finally {
-//         if (client) {
-//           try {
-//             await client.close()
-//           } catch {}
-//         }
-//       }
-//     }
-
-//     return res.json({
-//       success: true,
-//       hotspotActive: hotspotActive.length,
-//       pppoeActive: pppoeActive.length,
-//       hotspotActiveList: hotspotActive,
-//       staticActiveList: staticActive,
-//       pppoeActiveList: pppoeActive
-//     })
-
-//   } catch (error) {
-//     console.error(error)
-//     return res.status(500).json({
-//       success: false,
-//       message: 'Gagal mengambil resource MikroTik'
-//     })
-//   }
-// }
 
 
 export const getResourceMikrotik = async (req, res) => {
