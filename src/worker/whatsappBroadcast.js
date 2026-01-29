@@ -16,7 +16,7 @@ export const startWhatsappQueue = (companyId) => {
   }
 
   const worker = new Worker(
-    `whatsappListQueue:${companyId}`,
+    `whatsappListQueue-${companyId}`,
     async (job) => {
       const { body, token } = job.data;
       const sendMessage = await WhatsappClient.sendMessage(body, token);

@@ -39,29 +39,34 @@ const scanKeys = async (pattern) => {
 
 // ---------- EXTRACT HELPER ----------
 const extractQueueInfo = (key) => {
-  // BullMQ format: bull:{queueName}:waiting / bull:{queueName}:active / etc
-  // Example: bull:billingQueue:223892545:waiting
+  // Key format could be:
+  // New format: bull:billingQueue-223892545:waiting (parts.length = 3)
+  // Old format: bull:billingQueue:223892545:waiting (parts.length = 4)
   const parts = key.split(":");
 
   if (parts.length < 3) return null;
 
-  // For BullMQ, the queue name contains the companyId
-  // Format: bull:{queueType}:{companyId}:{state}
-  const queueFullName = parts[1]; // billingQueue:223892545
-  const queueParts = queueFullName.split(":");
+  // New format: bull:queueName-companyId:state
+  if (parts.length === 3) {
+    const queueFullName = parts[1];
+    const dashIndex = queueFullName.indexOf("-");
+    if (dashIndex !== -1) {
+      return {
+        queueType: queueFullName.substring(0, dashIndex),
+        companyId: queueFullName.substring(dashIndex + 1),
+      };
+    }
+  }
 
-  if (queueParts.length < 2) {
-    // Try alternative format where queue name is parts[1] and companyId is parts[2]
+  // Old format: bull:queueType:companyId:state
+  if (parts.length >= 4) {
     return {
-      queueType: parts[1], // billingQueue | SuspendMember | whatsappListQueue
-      companyId: parts[2], // 223892545
+      queueType: parts[1],
+      companyId: parts[2],
     };
   }
 
-  return {
-    queueType: queueParts[0],
-    companyId: queueParts[1],
-  };
+  return null;
 };
 
 // ---------- MAIN INIT ----------
@@ -69,16 +74,28 @@ export const initActiveQueuesFromRedis = async () => {
   // BullMQ uses different key patterns than Bull
   // BullMQ stores queue data in: bull:{queueName}:waiting, bull:{queueName}:active, etc.
   const patterns = [
+    "bull:billingQueue-*:wait",
+    "bull:billingQueue-*:active",
+    "bull:billingQueue-*:delayed",
+    "bull:billingQueue-*:waiting",
     "bull:billingQueue:*:wait",
     "bull:billingQueue:*:active",
     "bull:billingQueue:*:delayed",
     "bull:billingQueue:*:waiting",
 
+    "bull:SuspendMember-*:wait",
+    "bull:SuspendMember-*:active",
+    "bull:SuspendMember-*:delayed",
+    "bull:SuspendMember-*:waiting",
     "bull:SuspendMember:*:wait",
     "bull:SuspendMember:*:active",
     "bull:SuspendMember:*:delayed",
     "bull:SuspendMember:*:waiting",
 
+    "bull:whatsappListQueue-*:wait",
+    "bull:whatsappListQueue-*:active",
+    "bull:whatsappListQueue-*:delayed",
+    "bull:whatsappListQueue-*:waiting",
     "bull:whatsappListQueue:*:wait",
     "bull:whatsappListQueue:*:active",
     "bull:whatsappListQueue:*:delayed",

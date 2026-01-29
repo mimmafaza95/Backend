@@ -30,7 +30,7 @@ export const startSuspendMember = (companyId) => {
   }
 
   const worker = new Worker(
-    `SuspendMember:${companyId}`,
+    `SuspendMember-${companyId}`,
     async (job) => {
       const { itemMember, billingData } = job.data;
 

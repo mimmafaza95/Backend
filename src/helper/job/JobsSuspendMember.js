@@ -17,7 +17,7 @@ export const getSuspendMemberQueue = (companyId) => {
   }
 
   if (!suspendMemberQueues.has(companyId)) {
-    const queue = new Queue(`SuspendMember:${companyId}`, {
+    const queue = new Queue(`SuspendMember-${companyId}`, {
       connection,
     });
 

@@ -17,7 +17,7 @@ export const getBillingQueue = (companyId) => {
   }
 
   if (!billingQueues.has(companyId)) {
-    const queue = new Queue(`billingQueue:${companyId}`, {
+    const queue = new Queue(`billingQueue-${companyId}`, {
       connection,
     });
 

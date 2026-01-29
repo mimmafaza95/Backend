@@ -17,7 +17,7 @@ export const getWhatsappQueue = (companyId) => {
   }
 
   if (!whatsappListQueues.has(companyId)) {
-    const queue = new Queue(`whatsappListQueue:${companyId}`, {
+    const queue = new Queue(`whatsappListQueue-${companyId}`, {
       connection,
     });
 

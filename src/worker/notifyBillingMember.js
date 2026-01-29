@@ -22,7 +22,7 @@ export const startBillingMember = (companyId) => {
   }
 
   const worker = new Worker(
-    `billingQueue:${companyId}`,
+    `billingQueue-${companyId}`,
     async (job) => {
       let { itemMember, billingData, billingDate } = job.data;
       await new Promise((resolve) => setTimeout(resolve, 3000));
