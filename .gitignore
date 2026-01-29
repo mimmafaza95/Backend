@@ -49,7 +49,6 @@ Thumbs.db
 *.wmv
 
 .wwebjs_cache
-build/config/dirname.js
 .wwebjs_auth
 cek_value.log
 deploy.sh
