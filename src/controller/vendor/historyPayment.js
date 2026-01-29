@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/node";
 import HistoryPayment from "../../models/HistoryPayment.js";
 import Member from "../../models/Member.js";
-import { Op } from "sequelize";
+import { Op, fn, col, Sequelize } from "sequelize";
 import Users from "../../models/Users.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import { DateTime } from "luxon";
@@ -30,6 +30,13 @@ import TaxMasters from "../../models/TaxModule.js";
 import { sendNotifUser } from "../../helper/WebPush.js";
 import { createJobsWhatsappBroadcast } from "../../helper/job/jobWhatsappBot.js";
 import UserPermissions from "../../models/UserPermissions.js";
+import VendorPackage from "../../models/VendorPackage.js";
+import AccountList from "../../models/AccountList.js";
+import MemberAttachment from "../../models/MemberAttachment.js";
+import VendorRegion from "../../models/VendorRegion.js";
+import MemberBandwidthLog from "../../models/MemberBandwidthLog.js";
+import VendorOdp from "../../models/vendorOdp.js";
+import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
 
 export const getHistoryPayment = async (req, res) => {
   const {
@@ -187,6 +194,10 @@ export const getHistoryPayment = async (req, res) => {
         {
           model: HistoryPaymentDetail,
         },
+        {
+          model: Users,
+          as: "approveByUser",
+        },
       ],
       order: [[sortKey, sortOrder]],
     };
@@ -230,7 +241,22 @@ export const getHistoryPayment = async (req, res) => {
       allWhere["limit"] = Number(pageSize);
       allWhere["offset"] = (Number(page) - 1) * Number(pageSize);
     }
+    allWhere.distinct = true;
     let getHistory = await HistoryPayment.findAndCountAll(allWhere);
+
+    // Calculate Recap Data based on filtered IDs or whereCondition
+    let recapWhere = { ...whereCondition };
+
+    const recapData = await HistoryPayment.findAll({
+      where: recapWhere,
+      attributes: [
+        "status",
+        [Sequelize.fn("SUM", Sequelize.col("amount")), "totalAmount"],
+        [Sequelize.fn("COUNT", Sequelize.col("id")), "totalCount"],
+      ],
+      group: ["status"],
+      raw: true,
+    });
 
     for (let i = 0; i < getHistory.rows.length; i++) {
       if (!getHistory.rows[i].dataValues.member?.billingDate) {
@@ -304,6 +330,7 @@ export const getHistoryPayment = async (req, res) => {
     return res.json({
       success: true,
       data: getHistory,
+      recap: recapData,
     });
   } catch (error) {
     console.log(error);
@@ -615,11 +642,49 @@ export const detailInvoice = async (req, res) => {
         {
           model: Member,
           required: false,
-          include: {
-            model: Users,
-            required: false,
-            attributes: ["imageProfile", "id", "name", "email"],
-          },
+          include: [
+            {
+              model: Users,
+              required: false,
+              attributes: ["imageProfile", "id", "name", "email"],
+            },
+            {
+              model: VendorPackage,
+            },
+            {
+              model: Vendor,
+              attributes: ["id", "name", "vendorMikrotikId", "vendorCode"],
+              include: {
+                model: VendorMikrotik,
+                attributes: ["name"],
+              },
+            },
+            {
+              model: AccountList,
+              required: false,
+            },
+            {
+              model: MemberAttachment,
+              required: false,
+            },
+            {
+              model: VendorRegion,
+              as: "vendorRegion",
+              required: false,
+            },
+            {
+              model: MemberBandwidthUsage,
+              required: false,
+            },
+            {
+              model: TaxMasters,
+              required: false,
+            },
+            {
+              model: VendorOdp,
+              required: false,
+            },
+          ],
         },
         {
           model: HistoryPaymentDetail,
@@ -1194,6 +1259,24 @@ export const updateInvoice = async (req, res) => {
       },
     });
 
+    if (req.userChildId) {
+      await LogActivity.create({
+        title: "Ubah Invoice",
+        message: `<b>${getUser.name}</b> telah mengubah invoice dari <b>${getLastPayment.invoiceId}</b>`,
+        logType: "update_invoice",
+        method: "POST",
+        payload: JSON.stringify({
+          memberId: getLastPayment.memberId,
+          name: getLastPayment.name,
+          invoiceId: getLastPayment.invoiceId,
+        }),
+        action: "edit",
+        icon: "bi bi-pencil-fill",
+        severity: "success",
+        userId: req.userId,
+      });
+    }
+
     return res.json({
       success: true,
       message: "Invoice berhasil di ubah",
@@ -1467,6 +1550,7 @@ export const approvePayment = async (req, res) => {
     await HistoryPayment.update(
       {
         status: "SUCCESS",
+        approveByUserId: getUser ? getUser.id : req.userId,
         approveBy: getUser ? getUser.name : "admin",
         adminFee: 0,
       },
@@ -1476,6 +1560,24 @@ export const approvePayment = async (req, res) => {
         },
       },
     );
+
+    if (req.userChildId) {
+      await LogActivity.create({
+        title: `${getUser.name} - Menerima Pembayaran`,
+        message: `Invoice <b>${getHistoryPayment.invoiceId}</b> berhasil di terima oleh <b>${getUser.name}</b>`,
+        logType: "receive_payment",
+        method: "POST",
+        payload: JSON.stringify({
+          memberId: getHistoryPayment.memberId,
+          name: getHistoryPayment.name,
+          invoiceId: getHistoryPayment.invoiceId,
+        }),
+        action: "receive",
+        icon: "bi bi-cash",
+        severity: "success",
+        userId: req.userId,
+      });
+    }
 
     return res.json({
       success: true,

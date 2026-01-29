@@ -1,445 +1,446 @@
 // import client from "../../config/WhatsappApi.js";
-import path from 'path';
-import fs from 'fs';
-import QRCode from "qrcode"
+import path from "path";
+import fs from "fs";
+import QRCode from "qrcode";
 import WhatsappModule from "../../models/WhatsappModule.js";
 import dirName from "../../config/dirname.js";
 import * as Sentry from "@sentry/node";
 import axios from "axios";
-import dotenv from "dotenv"
-import __dirname from '../../config/dirname.js';
-import { cekPackagesVendors } from '../../helper/HelperAll.js';
-import { Op } from 'sequelize';
-import Member from '../../models/Member.js';
-import WhatsappClient from '../../helper/WhatsapClient.js';
+import dotenv from "dotenv";
+import __dirname from "../../config/dirname.js";
+import { cekPackagesVendors } from "../../helper/HelperAll.js";
+import { Op } from "sequelize";
+import Member from "../../models/Member.js";
+import WhatsappClient from "../../helper/WhatsapClient.js";
 
 dotenv.config();
 
 // Start WhatsApp client
 export const startWhatsapp = async (req, res) => {
-    const deviceId = req.params.id;
-    let isResponseSent = false; // Untuk menghindari pengiriman response ganda
-    try {
-        const getDevice = await WhatsappModule.findByPk(deviceId);
-        if (!getDevice) {
-            return res.status(404).json({
-                success: false,
-                message: 'Device not found',
-            });
-        }
-        const options = {
-            method: "GET",
-            url: `${process.env.HOST_BACKEND_WHATSAPP}/start_whatsapp`,
-            headers: {
-                Authorization: getDevice.token
-            }
-        }
-        console.log(options, 'ini dia')
-        const sendRequest = await axios.request(options)
-        if (sendRequest.data.success) {
-            const qrCodeImage = await QRCode.toBuffer(sendRequest.data.data);
-            res.setHeader('Content-Type', 'image/png');
-            return res.status(200).send(qrCodeImage);
-        } else {
-            return res.json({
-                success: false,
-                message: 'Gagal terhubung'
-            })
-        }
-    } catch (error) {
-        console.error('Error initializing WhatsApp client:', error);
-        if (!isResponseSent) {
-            return res.status(500).json({
-                success: false,
-                message: error.message,
-            });
-        }
+  const deviceId = req.params.id;
+  let isResponseSent = false; // Untuk menghindari pengiriman response ganda
+  try {
+    const getDevice = await WhatsappModule.findByPk(deviceId);
+    if (!getDevice) {
+      return res.status(404).json({
+        success: false,
+        message: "Device not found",
+      });
     }
+    const options = {
+      method: "GET",
+      url: `${process.env.HOST_BACKEND_WHATSAPP}/start_whatsapp`,
+      headers: {
+        Authorization: getDevice.token,
+      },
+    };
+    console.log(options, "ini dia");
+    const sendRequest = await axios.request(options);
+    if (sendRequest.data.success) {
+      const qrCodeImage = await QRCode.toBuffer(sendRequest.data.data);
+      res.setHeader("Content-Type", "image/png");
+      return res.status(200).send(qrCodeImage);
+    } else {
+      return res.json({
+        success: false,
+        message: "Gagal terhubung",
+      });
+    }
+  } catch (error) {
+    console.error("Error initializing WhatsApp client:", error);
+    if (!isResponseSent) {
+      return res.status(500).json({
+        success: false,
+        message: error.message,
+      });
+    }
+  }
 };
-
 
 export const sendMessage = async (req, res) => {
-    const { memberId, message, whatsappDeviceId } = req.body
-    try {
-        const getMember = await Member.findByPk(memberId)
-        const getDevice = await WhatsappModule.findByPk(whatsappDeviceId)
-        // return res.json({getMember,getDevice, message})
-        if (getMember && getMember?.['whatsappNo'] && getDevice) {
-            let target = [
-                {
-                    number: getMember.whatsappNo.toString(),
-                    message: message
-                }
-            ]
-            await WhatsappClient.sendMessage(target, getDevice.token)
+  const { memberId, message, whatsappDeviceId } = req.body;
+  try {
+    const getMember = await Member.findByPk(memberId);
+    const getDevice = await WhatsappModule.findByPk(whatsappDeviceId);
+    // return res.json({getMember,getDevice, message})
+    if (getMember && getMember?.["whatsappNo"] && getDevice) {
+      let target = [
+        {
+          number: getMember.whatsappNo.toString(),
+          message: message,
+        },
+      ];
+      await WhatsappClient.sendMessage(target, getDevice.token);
 
-            return res.json({
-                success: true,
-                message: "Pesan sedang di kirim"
-            })
-        } else {
-            return res.json({
-                success: false,
-                message: 'Data tidak di temukan'
-            })
-        }
-    } catch (error) {
-        return res.json({
-            success: false,
-            message: error.toString(),
-        });
+      return res.json({
+        success: true,
+        message: "Pesan sedang di kirim",
+      });
+    } else {
+      return res.json({
+        success: false,
+        message: "Data tidak di temukan",
+      });
     }
-}
-
-
-export const sendImage = async (req, res) => {
-    const imageName = 'qrcode.png';
-    const imagePath = path.join(dirName, '../qrcode/', imageName);
-    const exists = await fs.access(imagePath).then(() => true).catch(() => false);
-    try {
-        if (exists) {
-
-            res.setHeader('Content-Type', 'image/png'); // Sesuaikan dengan format gambar Anda
-
-            // Gunakan stream untuk membaca dan mengirim gambar
-            const readStream = fs.createReadStream(imagePath);
-            readStream.on('error', (err) => {
-                console.error('Error reading file:', err);
-                res.status(500).send('Error reading image file');
-            });
-            readStream.pipe(res);
-        }
-    } catch (error) {
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        console.log(error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
-    }
-
+  } catch (error) {
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
 };
 
+export const sendImage = async (req, res) => {
+  const imageName = "qrcode.png";
+  const imagePath = path.join(dirName, "../qrcode/", imageName);
+  const exists = await fs
+    .access(imagePath)
+    .then(() => true)
+    .catch(() => false);
+  try {
+    if (exists) {
+      res.setHeader("Content-Type", "image/png"); // Sesuaikan dengan format gambar Anda
+
+      // Gunakan stream untuk membaca dan mengirim gambar
+      const readStream = fs.createReadStream(imagePath);
+      readStream.on("error", (err) => {
+        console.error("Error reading file:", err);
+        res.status(500).send("Error reading image file");
+      });
+      readStream.pipe(res);
+    }
+  } catch (error) {
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    console.log(error);
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const getDeviceList = async (req, res) => {
-    const {
-        search = '',
-        page = 1,
-        pageSize = 5,
-        isAdmin = 'false'
-    } = req.query
-    try {
-
-        let whereCondition = {
-            userId: req.userId
-        }
-        if (isAdmin == 'true') {
-            whereCondition = {
-                [Op.or]: [{
-                    userId: req.userId,
-                }, {
-                    userId: null
-                }]
-            }
-        }
-        let whereConditionDevice = {
-            deviceType: 'fonnte'
-        }
-        let dataDevice = await WhatsappModule.findAll({
-            where: whereCondition,
-            order: [['createdAt', 'DESC']],
-            raw: true,
-            nest: true
-        })
-
-        for (let i = 0; i < dataDevice.length; i++) {
-            try {
-                if(dataDevice[i].deviceType == 'fonnte'){
-                    let option = {
-                        method: "POST",
-                        url : 'https://api.fonnte.com/device',
-                        headers: {
-                            "Authorization": 'dWvueWAx9aZGCMTTm9Ke',
-                            "Content-Type": 'application/json'
-                        }
-                    }
-                    
-                    const sendRequest = await axios.request(option)
-                    if(sendRequest.data.status){
-                        dataDevice[i]['device_status'] = sendRequest.data.device_status == 'connect' ? 'connect' : 'disconnect'
-                    }else{
-                        dataDevice[i]['device_status'] = 'disconnect'
-                    }
-                }else{
-                    dataDevice[i]['device_status'] = dataDevice[i].status == 1 ? 'connect' : 'disconnect'
-                }
-            } catch (error) {
-                console.log(error)
-                dataDevice[i]['device_status'] = 'disconnect'
-            }
-        }
-
-        return res.json({
-            success: true,
-            data: dataDevice,
-            isAdmin
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
+  const { search = "", page = 1, pageSize = 5, isAdmin = "false" } = req.query;
+  try {
+    let whereCondition = {
+      userId: req.userId,
+    };
+    if (isAdmin == "true") {
+      whereCondition = {
+        [Op.or]: [
+          {
+            userId: null,
+            token : 'wiku_admin_devices'
+          },
+        ],
+      };
     }
-}
 
+    let dataDevice = await WhatsappModule.findAll({
+      where: whereCondition,
+      order: [["createdAt", "DESC"]],
+      raw: true,
+      nest: true,
+    });
+
+    for (let i = 0; i < dataDevice.length; i++) {
+      try {
+        if (dataDevice[i].deviceType == "fonnte") {
+          let option = {
+            method: "POST",
+            url: "https://api.fonnte.com/device",
+            headers: {
+              Authorization: "dWvueWAx9aZGCMTTm9Ke",
+              "Content-Type": "application/json",
+            },
+          };
+
+          const sendRequest = await axios.request(option);
+          if (sendRequest.data.status) {
+            dataDevice[i]["device_status"] =
+              sendRequest.data.device_status == "connect"
+                ? "connect"
+                : "disconnect";
+          } else {
+            dataDevice[i]["device_status"] = "disconnect";
+          }
+        } else {
+          dataDevice[i]["device_status"] =
+            dataDevice[i].status == 1 ? "connect" : "disconnect";
+        }
+      } catch (error) {
+        console.log(error);
+        dataDevice[i]["device_status"] = "disconnect";
+      }
+    }
+
+    return res.json({
+      success: true,
+      data: dataDevice,
+      isAdmin,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 function generateRandomString(length) {
-    const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    const charactersLength = characters.length;
-    let randomString = '';
+  const characters =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const charactersLength = characters.length;
+  let randomString = "";
 
-    for (let i = 0; i < length; i++) {
-        const randomIndex = Math.floor(Math.random() * charactersLength);
-        randomString += characters[randomIndex];
-    }
-    return randomString;
+  for (let i = 0; i < length; i++) {
+    const randomIndex = Math.floor(Math.random() * charactersLength);
+    randomString += characters[randomIndex];
+  }
+  return randomString;
 }
 
 export const addDeviceWa = async (req, res) => {
-    try {
-        let { name, number, deviceType, token } = req.body
-        let clientId = generateRandomString(20)
+  try {
+    let { name, number, deviceType, token } = req.body;
+    let clientId = generateRandomString(20);
 
-        const cekPermission = await cekPackagesVendors({
-            userId: req.userId,
-            name: 'device_cerate',
-        })
+    const cekPermission = await cekPackagesVendors({
+      userId: req.userId,
+      name: "device_cerate",
+    });
 
-        if (!cekPermission.success) {
-            return res.json({
-                success: cekPermission.success,
-                message: cekPermission.message
-            })
-        }
-
-        if (deviceType == 'fonnte') {
-            clientId = token
-        }
-
-        if (number) {
-            const cekNumber = await WhatsappModule.findOne({
-                where: {
-                    number: number
-                }
-            })
-
-            if (cekNumber) {
-                return res.status(400).json({
-                    success: false,
-                    message: 'SequelizeValidationError',
-                    error: [
-                        {
-                            path: 'number',
-                            message: 'Nomor whatsapp sudah terdaftar'
-                        }
-                    ]
-                })
-            }
-
-            let dataCreate = {
-                name,
-                number,
-                token: clientId.trim(),
-                deviceType,
-                status: deviceType == 'wiku' ? 0 : 1,
-                userId: req.userId,
-            }
-
-            if (deviceType == 'wiku') {
-                const options = {
-                    method: "POST",
-                    url: `${process.env.HOST_BACKEND_WHATSAPP}/device_create`,
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    data: {
-                        name,
-                        number,
-                        token: clientId
-                    }
-                }
-
-                await axios.request(options)
-            }
-
-            await WhatsappModule.create(dataCreate)
-
-            return res.json({
-                success: true,
-                message: "Device berhasil di tambahkan"
-            })
-        } else {
-            return res.status(400).json({
-                success: false,
-                message: 'SequelizeValidationError',
-                error: [
-                    {
-                        path: 'number',
-                        message: 'Nomor whatsapp sudah terdaftar'
-                    }
-                ]
-            })
-        }
-    } catch (error) {
-        console.log(error)
-        if (error['name'] === 'SequelizeValidationError') {
-            return res.status(400).json({
-                success: false,
-                message: error['name'],
-                error: error.errors.map(item => {
-                    return {
-                        message: item.message,
-                        path: item.path
-                    }
-                })
-            })
-        } else {
-            return res.status(400).json({
-                success: false,
-                message: error.toString(),
-            })
-        }
+    if (!cekPermission.success) {
+      return res.json({
+        success: cekPermission.success,
+        message: cekPermission.message,
+      });
     }
-}
 
+    if (deviceType == "fonnte") {
+      clientId = token;
+    }
+
+    if (number) {
+      const cekNumber = await WhatsappModule.findOne({
+        where: {
+          number: number,
+        },
+      });
+
+      if (cekNumber) {
+        return res.status(400).json({
+          success: false,
+          message: "SequelizeValidationError",
+          error: [
+            {
+              path: "number",
+              message: "Nomor whatsapp sudah terdaftar",
+            },
+          ],
+        });
+      }
+
+      let dataCreate = {
+        name,
+        number,
+        token: clientId.trim(),
+        deviceType,
+        status: deviceType == "wiku" ? 0 : 1,
+        userId: req.userId,
+      };
+
+      if (deviceType == "wiku") {
+        const options = {
+          method: "POST",
+          url: `${process.env.HOST_BACKEND_WHATSAPP}/device_create`,
+          headers: {
+            "Content-Type": "application/json",
+          },
+          data: {
+            name,
+            number,
+            token: clientId,
+          },
+        };
+
+        await axios.request(options);
+      }
+
+      await WhatsappModule.create(dataCreate);
+
+      return res.json({
+        success: true,
+        message: "Device berhasil di tambahkan",
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: "SequelizeValidationError",
+        error: [
+          {
+            path: "number",
+            message: "Nomor whatsapp sudah terdaftar",
+          },
+        ],
+      });
+    }
+  } catch (error) {
+    console.log(error);
+    if (error["name"] === "SequelizeValidationError") {
+      return res.status(400).json({
+        success: false,
+        message: error["name"],
+        error: error.errors.map((item) => {
+          return {
+            message: item.message,
+            path: item.path,
+          };
+        }),
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: error.toString(),
+      });
+    }
+  }
+};
 
 export const updateDevice = async (req, res) => {
+  try {
+    const id = req.params.id;
+    let { name, deviceType, token } = req.body;
+    const getWa = await WhatsappModule.findByPk(id);
+
     try {
-        const id = req.params.id
-        let { name, deviceType, token } = req.body
-        const getWa = await WhatsappModule.findByPk(id)
-       
-        try {
-            const checkDevice = await axios.request({
-                method: "GET",
-                url: `${process.env.HOST_BACKEND_WHATSAPP}/device_get`,
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: getWa.token
-                }
-            })
-    
-            if (deviceType == 'wiku') {
-                if (checkDevice.data?.data) {
-                    const options = {
-                        method: "PUT",
-                        url: `${process.env.HOST_BACKEND_WHATSAPP}/device_update`,
-                        headers: {
-                            "Content-Type": "application/json",
-                            Authorization: getWa.token
-                        },
-                        data: {
-                            name,
-                        }
-                    }
-                    await axios.request(options).then(response => {
-                        console.log(response, 'hasil update')
-                    })
-                } else {
-                    token = generateRandomString(20)
-                    const options = {
-                        method: "POST",
-                        url: `${process.env.HOST_BACKEND_WHATSAPP}/device_create`,
-                        headers: {
-                            "Content-Type": "application/json"
-                        },
-                        data: {
-                            name,
-                            number : getWa.number,
-                            token: token
-                        }
-                    }
-                    await axios.request(options)
-                }
-            }
-            
-        } catch (error) {
-            console.log(error)
-        }
+      const checkDevice = await axios.request({
+        method: "GET",
+        url: `${process.env.HOST_BACKEND_WHATSAPP}/device_get`,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: getWa.token,
+        },
+      });
 
-        await WhatsappModule.update({
-            name: name,
-            userId: req.userId,
-            token,
-            status: deviceType == 'fonnte' ? 1 : 0,
-            deviceType
-        }, {
-            where: {
-                id: id
-            }
-        })
-
-        return res.json({
-            success: true,
-            message: "Device berhasil di update"
-        })
-    } catch (error) {
-        console.log(error)
-        if (error['name'] === 'SequelizeValidationError') {
-            return res.status(400).json({
-                success: false,
-                message: error['name'],
-                error: error.errors.map(item => {
-                    return {
-                        message: item.message,
-                        path: item.path
-                    }
-                })
-            })
+      if (deviceType == "wiku") {
+        if (checkDevice.data?.data) {
+          const options = {
+            method: "PUT",
+            url: `${process.env.HOST_BACKEND_WHATSAPP}/device_update`,
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: getWa.token,
+            },
+            data: {
+              name,
+            },
+          };
+          await axios.request(options).then((response) => {
+            console.log(response, "hasil update");
+          });
         } else {
-            return res.status(400).json({
-                success: false,
-                message: error.toString(),
-            })
+          token = generateRandomString(20);
+          const options = {
+            method: "POST",
+            url: `${process.env.HOST_BACKEND_WHATSAPP}/device_create`,
+            headers: {
+              "Content-Type": "application/json",
+            },
+            data: {
+              name,
+              number: getWa.number,
+              token: token,
+            },
+          };
+          await axios.request(options);
         }
+      }
+    } catch (error) {
+      console.log(error);
     }
-}
+
+    await WhatsappModule.update(
+      {
+        name: name,
+        userId: req.userId,
+        token,
+        status: deviceType == "fonnte" ? 1 : 0,
+        deviceType,
+      },
+      {
+        where: {
+          id: id,
+        },
+      },
+    );
+
+    return res.json({
+      success: true,
+      message: "Device berhasil di update",
+    });
+  } catch (error) {
+    console.log(error);
+    if (error["name"] === "SequelizeValidationError") {
+      return res.status(400).json({
+        success: false,
+        message: error["name"],
+        error: error.errors.map((item) => {
+          return {
+            message: item.message,
+            path: item.path,
+          };
+        }),
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: error.toString(),
+      });
+    }
+  }
+};
 
 export const deleteDevice = async (req, res) => {
-    try {
-        const waId = req.params.id
+  try {
+    const waId = req.params.id;
 
-        const getWa = await WhatsappModule.findByPk(waId)
+    const getWa = await WhatsappModule.findByPk(waId);
 
-        if (getWa.deviceType == 'wiku') {
-            const options = {
-                method: "DELETE",
-                url: `${process.env.HOST_BACKEND_WHATSAPP}/device_delete/${getWa.token}`,
-                headers: {
-                    "Content-Type": "application/json"
-                },
-            }
-            await axios.request(options)
-        }
-
-        await WhatsappModule.destroy({
-            where: {
-                id: waId
-            }
-        })
-        return res.json({
-            success: true,
-            message: "Device berhasil di hapus"
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
+    if (getWa.deviceType == "wiku") {
+      const options = {
+        method: "DELETE",
+        url: `${process.env.HOST_BACKEND_WHATSAPP}/device_delete/${getWa.token}`,
+        headers: {
+          "Content-Type": "application/json",
+        },
+      };
+      await axios.request(options);
     }
-}
 
+    await WhatsappModule.destroy({
+      where: {
+        id: waId,
+      },
+    });
+    return res.json({
+      success: true,
+      message: "Device berhasil di hapus",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};

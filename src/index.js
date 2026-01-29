@@ -9,10 +9,7 @@ import compression from "compression";
 import { createServer } from "http";
 import * as Sentry from "@sentry/node";
 import rateLimit from "express-rate-limit";
-import {
-  startRadiusServer,
-  startAccountingRadius,
-} from "./helper/ServerRadius.js";
+import { startRadiusServer } from "./helper/ServerRadius.js";
 import SocketIo from "./helper/Socket-io.js";
 import { startPollingMikrotik } from "./services/polling/mikrotikUser.js";
 import { initActiveQueuesFromRedis } from "./worker/initBullQueue.js";
@@ -61,7 +58,7 @@ Sentry.init({
 app.use(Sentry.Handlers.requestHandler());
 app.use(Sentry.Handlers.tracingHandler());
 
-try {
+try { 
   db.authenticate();
 } catch (error) {
   console.error(error);
@@ -84,7 +81,7 @@ const allowedOrigins = [
   "chrome-extension://dmhljjnonlhapikmelaefohecogokhio",
   "http://localhost:8080",
   "https://bxv5z95w-8080.asse.devtunnels.ms",
-];
+]; 
 
 app.use(
   cors({

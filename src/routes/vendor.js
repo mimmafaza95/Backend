@@ -42,6 +42,7 @@ import * as VoucherTemplates from "../controller/vendor/voucherTemplateControlle
 import * as PdfController from "../controller/vendor/pdfController.js";
 import * as Announcement from "../controller/vendor/announcementController.js";
 import * as CustomWidget from "../controller/vendor/customWidgetController.js";
+import * as MessageTemplateController from "../controller/vendor/messageTemplateController.js";
 
 const router = express.Router();
 
@@ -387,5 +388,36 @@ router.post("/custom_widget/create", CustomWidget.createWidget);
 router.put("/custom_widget/update/:id", CustomWidget.updateWidget);
 router.put("/custom_widget/positions", CustomWidget.updateWidgetPositions);
 router.delete("/custom_widget/delete/:id", CustomWidget.deleteWidget);
+
+// Message Templates
+router.get("/message_template/list", MessageTemplateController.getTemplateList);
+router.get(
+  "/message_template/detail/:id",
+  MessageTemplateController.getTemplateDetail,
+);
+router.get(
+  "/message_template/default/:type",
+  MessageTemplateController.getDefaultTemplateByType,
+);
+router.get(
+  "/message_template/variables",
+  MessageTemplateController.getAvailableVariables,
+);
+router.post(
+  "/message_template/create",
+  MessageTemplateController.createTemplate,
+);
+router.put(
+  "/message_template/update/:id",
+  MessageTemplateController.updateTemplate,
+);
+router.put(
+  "/message_template/set_default/:id",
+  MessageTemplateController.setAsDefault,
+);
+router.delete(
+  "/message_template/delete/:id",
+  MessageTemplateController.deleteTemplate,
+);
 
 export default router;

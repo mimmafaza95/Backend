@@ -49,11 +49,11 @@ export const getBalanceSummary = async (req, res) => {
             }
         }
 
-        let income = await HistoryPayment.sum('amount', { where: { ...whereSuccess, ...{ status: 'SUCCESS' } } })
+        let income = await HistoryPayment.sum('totalAmount', { where: { ...whereSuccess, ...{ status: 'SUCCESS' } } })
 
         let countIncome = await HistoryPayment.count({ where: { ...whereSuccess, ...{ status: 'SUCCESS' } } })
 
-        let receivable = await HistoryPayment.sum('amount', {
+        let receivable = await HistoryPayment.sum('totalAmount', {
             where: {
                 ...whereSuccess, ...{
                     status: {
@@ -90,7 +90,7 @@ export const getBalanceSummary = async (req, res) => {
 
         let voucherSales = await HistoryPayment.findOne({
             attributes: [
-                [Sequelize.fn('SUM', Sequelize.literal('amount - adminFee')), 'totalSales']
+                [Sequelize.fn('SUM', Sequelize.literal('totalAmount - adminFee')), 'totalSales']
             ],
             ...whereSales,
             raw: true
@@ -100,7 +100,7 @@ export const getBalanceSummary = async (req, res) => {
 
         let type = 'nothing'
         let percentage = 0
-        let lastMonthIncome = await HistoryPayment.sum('amount', {
+        let lastMonthIncome = await HistoryPayment.sum('totalAmount', {
             where: {
                 monthYear: DateTime.now().minus({ months: 1 }).setZone('Asia/Jakarta').toFormat('yyyy-MM'),
                 status: 'SUCCESS',

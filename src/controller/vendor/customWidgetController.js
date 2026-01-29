@@ -1,13 +1,72 @@
 import * as Sentry from "@sentry/node";
-import { Op, fn, col, literal, Sequelize } from "sequelize";
+import { Op, fn, col } from "sequelize";
 import { DateTime } from "luxon";
 import VendorCustomWidget from "../../models/VendorCustomWidget.js";
 import Vendor from "../../models/Vendor.js";
 import Member from "../../models/Member.js";
 import HistoryPayment from "../../models/HistoryPayment.js";
 import VendorVoucher from "../../models/VendorVoucher.js";
-import VoucherGenerator from "../../models/VoucherGenerator.js";
 import TaskManagement from "../../models/TaskManagement.js";
+import TaskGroup from "../../models/TaskGroup.js";
+import CompanyInformation from "../../models/CompanyInformation.js";
+import UserPermissions from "../../models/UserPermissions.js";
+
+// Helper function to get vendor IDs based on user permissions
+const getVendorIdsByPermission = async (req, mikrotikId = null) => {
+  try {
+    const getUserPermission = await UserPermissions.findOne({
+      where: {
+        userId: Number(req["userChildId"]) || Number(req.userId),
+      },
+    });
+
+    if (!getUserPermission || !getUserPermission.mikrotikAccessList) {
+      return [];
+    }
+
+    const mikrotikAccessList = getUserPermission.mikrotikAccessList
+      .split(",")
+      .map((item) => Number(item));
+
+    let whereVendor = {
+      vendorMikrotikId: {
+        [Op.in]: mikrotikAccessList,
+      },
+    };
+
+    // If specific mikrotikId is provided, filter by it
+    if (mikrotikId) {
+      whereVendor.vendorMikrotikId = Number(mikrotikId);
+    }
+
+    const vendors = await Vendor.findAll({
+      where: whereVendor,
+      attributes: ["id"],
+    });
+
+    return vendors.map((v) => v.id);
+  } catch (error) {
+    console.error("Error getting vendor IDs by permission:", error);
+    return [];
+  }
+};
+
+// Helper function to get company ID from user
+const getCompanyIdByUser = async (req) => {
+  try {
+    const company = await CompanyInformation.findOne({
+      where: {
+        userId: req.userId,
+      },
+      attributes: ["id"],
+    });
+
+    return company ? company.id : null;
+  } catch (error) {
+    console.error("Error getting company ID:", error);
+    return null;
+  }
+};
 
 // Available models for widget configuration - whitelist for security
 const AVAILABLE_MODELS = {
@@ -15,15 +74,29 @@ const AVAILABLE_MODELS = {
     model: Member,
     label: "Pelanggan",
     columns: [
-      { key: "id", label: "ID", type: "number" },
-      { key: "customerCode", label: "Kode Pelanggan", type: "string" },
+      { key: "customerCode", label: "ID Pelanggan", type: "string" },
       { key: "username", label: "Username", type: "string" },
-      { key: "profile", label: "Paket", type: "string" },
+      { key: "profile", label: "Profile", type: "string" },
       { key: "price", label: "Harga", type: "number", aggregatable: true },
-      { key: "whatsappNo", label: "No. WhatsApp", type: "string" },
-      { key: "isolir", label: "Status Isolir", type: "boolean" },
-      { key: "status", label: "Status", type: "number" },
-      { key: "memberType", label: "Tipe Member", type: "string" },
+      {
+        key: "isolir",
+        label: "Status Isolir",
+        type: "boolean",
+        options: [
+          { value: true, label: "Terisolir", color: "#D12A2A" },
+          { value: false, label: "Aktif", color: "#D1AD2A" },
+        ],
+      },
+      {
+        key: "status",
+        label: "Status",
+        type: "number",
+        options: [
+          { value: 1, label: "Aktif", color: "#E8D551" },
+          { value: 0, label: "Disable", color: "#8FC9C1" },
+        ],
+      },
+      { key: "memberType", label: "Servis", type: "string" },
       { key: "createdAt", label: "Tanggal Daftar", type: "date" },
       { key: "updatedAt", label: "Tanggal Update", type: "date" },
     ],
@@ -38,7 +111,17 @@ const AVAILABLE_MODELS = {
       { key: "invoiceId", label: "No. Invoice", type: "string" },
       { key: "title", label: "Judul", type: "string" },
       { key: "name", label: "Nama", type: "string" },
-      { key: "status", label: "Status", type: "string" },
+      {
+        key: "status",
+        label: "Status",
+        type: "string",
+        options: [
+          { value: "SUCCESS", label: "Sukses", color: "#10b981" },
+          { value: "PENDING", label: "Pending", color: "#8FC9C1" },
+          { value: "FAILED", label: "Gagal", color: "#ef4444" },
+          { value: "CANCEL", label: "Dibatalkan", color: "#9ca3af" },
+        ],
+      },
       { key: "paymentType", label: "Tipe Pembayaran", type: "string" },
       { key: "paymentMethod", label: "Metode Pembayaran", type: "string" },
       { key: "amount", label: "Jumlah", type: "number", aggregatable: true },
@@ -59,10 +142,18 @@ const AVAILABLE_MODELS = {
     ],
     dateColumns: ["createdAt", "updatedAt"],
     defaultVendorField: "vendorId",
-    defaultFilters: {
-      status: "success", // Only count successful payments
-    },
     filterOptions: [
+      {
+        key: "status",
+        label: "Status Pembayaran",
+        type: "select",
+        options: [
+          { value: "SUCCESS", label: "Sukses", color: "#10b981" },
+          { value: "PENDING", label: "Pending", color: "#f59e0b" },
+          { value: "FAILED", label: "Gagal", color: "#ef4444" },
+          { value: "CANCEL", label: "Dibatalkan", color: "#9ca3af" },
+        ],
+      },
       {
         key: "paymentType",
         label: "Tipe Pembayaran",
@@ -84,7 +175,7 @@ const AVAILABLE_MODELS = {
   },
   voucher: {
     model: VendorVoucher,
-    label: "Voucher",
+    label: "Voucher Online",
     columns: [
       { key: "id", label: "ID", type: "number" },
       { key: "name", label: "Nama", type: "string" },
@@ -97,33 +188,32 @@ const AVAILABLE_MODELS = {
     dateColumns: ["createdAt", "updatedAt"],
     defaultVendorField: "vendorId",
   },
-  voucher_generator: {
-    model: VoucherGenerator,
-    label: "Voucher Generator",
-    columns: [
-      { key: "id", label: "ID", type: "number" },
-      { key: "code", label: "Kode", type: "string" },
-      { key: "status", label: "Status", type: "string" },
-      { key: "usedBy", label: "Digunakan Oleh", type: "string" },
-      { key: "createdAt", label: "Tanggal Dibuat", type: "date" },
-      { key: "usedAt", label: "Tanggal Digunakan", type: "date" },
-    ],
-    dateColumns: ["createdAt", "updatedAt", "usedAt"],
-    defaultVendorField: "vendorId",
-  },
   task: {
     model: TaskManagement,
     label: "Manajemen Tugas",
     columns: [
       { key: "id", label: "ID", type: "number" },
       { key: "title", label: "Judul", type: "string" },
-      { key: "priority", label: "Prioritas", type: "string" },
+      {
+        key: "priority",
+        label: "Prioritas",
+        type: "string",
+        options: [
+          { value: "Tinggi", label: "Tinggi", color: "#ef4444" },
+          { value: "Sedang", label: "Sedang", color: "#f59e0b" },
+          { value: "Rendah", label: "Rendah", color: "#10b981" },
+        ],
+      },
       { key: "createdAt", label: "Tanggal Dibuat", type: "date" },
       { key: "updatedAt", label: "Tanggal Update", type: "date" },
     ],
     dateColumns: ["createdAt", "updatedAt"],
-    defaultVendorField: null, // Task uses taskGroupId -> companyId
-    requiresJoin: true,
+    defaultVendorField: null, // Task uses taskGroupId -> vendorId in TaskGroup
+    vendorRelation: {
+      model: TaskGroup,
+      field: "vendorId",
+      relationName: "task_group",
+    },
   },
 };
 
@@ -155,21 +245,18 @@ export const getAvailableModels = async (req, res) => {
 // Get widget list for vendor (widgets are per company, not per vendor)
 export const getWidgetList = async (req, res) => {
   try {
-    const vendor = await Vendor.findOne({
-      where: { userId: req.userId },
-      attributes: ["id", "companyInformationId"],
-    });
+    const companyId = await getCompanyIdByUser(req);
 
-    if (!vendor) {
+    if (!companyId) {
       return res.status(404).json({
         success: false,
-        message: "Vendor tidak ditemukan",
+        message: "Company tidak ditemukan",
       });
     }
 
     const widgets = await VendorCustomWidget.findAll({
       where: {
-        companyInformationId: vendor.companyInformationId,
+        companyInformationId: companyId,
         isActive: true,
       },
       order: [["position", "ASC"]],
@@ -192,15 +279,12 @@ export const getWidgetList = async (req, res) => {
 // Create new widget
 export const createWidget = async (req, res) => {
   try {
-    const vendor = await Vendor.findOne({
-      where: { userId: req.userId },
-      attributes: ["id", "companyInformationId"],
-    });
+    const companyId = await getCompanyIdByUser(req);
 
-    if (!vendor) {
+    if (!companyId) {
       return res.status(404).json({
         success: false,
-        message: "Vendor tidak ditemukan",
+        message: "Company tidak ditemukan",
       });
     }
 
@@ -233,13 +317,13 @@ export const createWidget = async (req, res) => {
 
     // Get max position for this company
     const maxPosition = await VendorCustomWidget.max("position", {
-      where: { companyInformationId: vendor.companyInformationId },
+      where: { companyInformationId: companyId },
     });
 
     const widget = await VendorCustomWidget.create({
       // vendorId is optional - only set if we want to filter data by specific vendor
       vendorId: null,
-      companyInformationId: vendor.companyInformationId,
+      companyInformationId: companyId,
       name,
       widgetType: widgetType || "counter",
       sourceModel,
@@ -282,20 +366,17 @@ export const createWidget = async (req, res) => {
 export const updateWidget = async (req, res) => {
   try {
     const { id } = req.params;
-    const vendor = await Vendor.findOne({
-      where: { userId: req.userId },
-      attributes: ["id", "companyInformationId"],
-    });
+    const companyId = await getCompanyIdByUser(req);
 
-    if (!vendor) {
+    if (!companyId) {
       return res.status(404).json({
         success: false,
-        message: "Vendor tidak ditemukan",
+        message: "Company tidak ditemukan",
       });
     }
 
     const widget = await VendorCustomWidget.findOne({
-      where: { id, companyInformationId: vendor.companyInformationId },
+      where: { id, companyInformationId: companyId },
     });
 
     if (!widget) {
@@ -336,20 +417,17 @@ export const updateWidget = async (req, res) => {
 export const deleteWidget = async (req, res) => {
   try {
     const { id } = req.params;
-    const vendor = await Vendor.findOne({
-      where: { userId: req.userId },
-      attributes: ["id", "companyInformationId"],
-    });
+    const companyId = await getCompanyIdByUser(req);
 
-    if (!vendor) {
+    if (!companyId) {
       return res.status(404).json({
         success: false,
-        message: "Vendor tidak ditemukan",
+        message: "Company tidak ditemukan",
       });
     }
 
     const widget = await VendorCustomWidget.findOne({
-      where: { id, companyInformationId: vendor.companyInformationId },
+      where: { id, companyInformationId: companyId },
     });
 
     if (!widget) {
@@ -379,22 +457,19 @@ export const deleteWidget = async (req, res) => {
 export const updateWidgetPositions = async (req, res) => {
   try {
     const { positions } = req.body; // Array of { id, position }
-    const vendor = await Vendor.findOne({
-      where: { userId: req.userId },
-      attributes: ["id"],
-    });
+    const companyId = await getCompanyIdByUser(req);
 
-    if (!vendor) {
+    if (!companyId) {
       return res.status(404).json({
         success: false,
-        message: "Vendor tidak ditemukan",
+        message: "Company tidak ditemukan",
       });
     }
 
     for (const pos of positions) {
       await VendorCustomWidget.update(
         { position: pos.position },
-        { where: { id: pos.id, vendorId: vendor.id } },
+        { where: { id: pos.id, companyInformationId: companyId } },
       );
     }
 
@@ -473,20 +548,28 @@ const getDateRangeWithDebug = (filterType) => {
 export const getWidgetData = async (req, res) => {
   try {
     const { id } = req.params;
-    const vendor = await Vendor.findOne({
-      where: { userId: req.userId },
-      attributes: ["id", "companyInformationId"],
-    });
+    const { mikrotikId } = req.query;
 
-    if (!vendor) {
+    // Get company
+    const companyId = await getCompanyIdByUser(req);
+    if (!companyId) {
       return res.status(404).json({
         success: false,
-        message: "Vendor tidak ditemukan",
+        message: "Company tidak ditemukan",
+      });
+    }
+
+    // Get vendor IDs based on permission
+    const vendorIds = await getVendorIdsByPermission(req, mikrotikId);
+    if (vendorIds.length === 0) {
+      return res.status(403).json({
+        success: false,
+        message: "Anda tidak memiliki akses ke mikrotik manapun",
       });
     }
 
     const widget = await VendorCustomWidget.findOne({
-      where: { id, companyInformationId: vendor.companyInformationId },
+      where: { id, companyInformationId: companyId },
     });
 
     if (!widget) {
@@ -506,15 +589,53 @@ export const getWidgetData = async (req, res) => {
 
     const Model = modelConfig.model;
     let whereCondition = {};
+    let include = [];
 
-    // Add vendor filter if applicable
+    // Add vendor filter if applicable - use vendorIds array
     if (modelConfig.defaultVendorField) {
-      whereCondition[modelConfig.defaultVendorField] = vendor.id;
+      whereCondition[modelConfig.defaultVendorField] = {
+        [Op.in]: vendorIds,
+      };
+    } else if (modelConfig.vendorRelation) {
+      const { model, field, relationName } = modelConfig.vendorRelation;
+      whereCondition[`$${relationName || model.name}.${field}$`] = {
+        [Op.in]: vendorIds,
+      };
+      include.push({
+        model: model,
+        as: relationName || model.name,
+        attributes: [],
+      });
     }
 
-    // Add model default filters (e.g., status='success' for payments)
+    // Add additional filters first to check what user explicitly set
+    const additionalFilters = parseJsonField(widget.additionalFilters);
+    const userDefinedFilters = {};
+    if (additionalFilters && typeof additionalFilters === "object") {
+      for (const [key, value] of Object.entries(additionalFilters)) {
+        if (value !== null && value !== undefined && value !== "") {
+          userDefinedFilters[key] = value;
+          whereCondition[key] = value;
+        }
+      }
+    }
+
+    // Add model default filters (e.g., status='SUCCESS' for payments)
+    // For chart widgets, skip defaultFilters if user hasn't explicitly set them
+    // This allows charts to show all statuses unless user filters them
     if (modelConfig.defaultFilters) {
-      Object.assign(whereCondition, modelConfig.defaultFilters);
+      if (widget.widgetType === "chart") {
+        // Only apply default filters that user hasn't explicitly overridden
+        for (const [key, value] of Object.entries(modelConfig.defaultFilters)) {
+          if (!(key in userDefinedFilters)) {
+            // Skip this default filter for chart - let it show all values
+            continue;
+          }
+        }
+      } else {
+        // For counter and list widgets, apply all default filters
+        Object.assign(whereCondition, modelConfig.defaultFilters);
+      }
     }
 
     // Add date filter
@@ -527,27 +648,32 @@ export const getWidgetData = async (req, res) => {
       }
     }
 
-    // Add additional filters if any
-    const additionalFilters = parseJsonField(widget.additionalFilters);
-    if (additionalFilters && typeof additionalFilters === "object") {
-      for (const [key, value] of Object.entries(additionalFilters)) {
-        if (value !== null && value !== undefined && value !== "") {
-          whereCondition[key] = value;
-        }
-      }
-    }
-
     let result = null;
 
     switch (widget.widgetType) {
       case "counter":
-        result = await executeCounterWidget(Model, whereCondition, widget);
+        result = await executeCounterWidget(
+          Model,
+          whereCondition,
+          widget,
+          include,
+        );
         break;
       case "chart":
-        result = await executeChartWidget(Model, whereCondition, widget);
+        result = await executeChartWidget(
+          Model,
+          whereCondition,
+          widget,
+          include,
+        );
         break;
       case "list":
-        result = await executeListWidget(Model, whereCondition, widget);
+        result = await executeListWidget(
+          Model,
+          whereCondition,
+          widget,
+          include,
+        );
         break;
       default:
         return res.status(400).json({
@@ -578,7 +704,12 @@ export const getWidgetData = async (req, res) => {
 };
 
 // Execute counter widget query
-const executeCounterWidget = async (Model, whereCondition, widget) => {
+const executeCounterWidget = async (
+  Model,
+  whereCondition,
+  widget,
+  include = [],
+) => {
   let value = 0;
 
   // Debug log
@@ -590,22 +721,25 @@ const executeCounterWidget = async (Model, whereCondition, widget) => {
     JSON.stringify(whereCondition, null, 2),
   );
 
+  const queryOptions = { where: whereCondition };
+  if (include.length > 0) {
+    queryOptions.include = include;
+  }
+
   switch (widget.aggregationType) {
     case "count":
-      value = await Model.count({ where: whereCondition });
+      value = await Model.count(queryOptions);
       console.log(`[Widget Debug] Count Result: ${value}`);
       break;
     case "sum":
       if (widget.aggregationColumn) {
-        value = await Model.sum(widget.aggregationColumn, {
-          where: whereCondition,
-        });
+        value = await Model.sum(widget.aggregationColumn, queryOptions);
       }
       break;
     case "avg":
       if (widget.aggregationColumn) {
         const result = await Model.findOne({
-          where: whereCondition,
+          ...queryOptions,
           attributes: [[fn("AVG", col(widget.aggregationColumn)), "average"]],
           raw: true,
         });
@@ -625,7 +759,21 @@ const executeCounterWidget = async (Model, whereCondition, widget) => {
 };
 
 // Execute chart widget query
-const executeChartWidget = async (Model, whereCondition, widget) => {
+const executeChartWidget = async (
+  Model,
+  whereCondition,
+  widget,
+  include = [],
+) => {
+  // Debug log
+  console.log(
+    `[Chart Widget Debug] Model: ${widget.sourceModel}, GroupBy: ${widget.chartGroupBy}`,
+  );
+  console.log(
+    `[Chart Widget Debug] Where Condition:`,
+    JSON.stringify(whereCondition, null, 2),
+  );
+
   const groupByColumn = widget.chartGroupBy || "createdAt";
 
   let groupByExpression;
@@ -656,11 +804,11 @@ const executeChartWidget = async (Model, whereCondition, widget) => {
       break;
     case "count":
     default:
-      aggregationFn = fn("COUNT", col("id"));
+      aggregationFn = fn("COUNT", col(`${Model.name}.id`));
       break;
   }
 
-  const results = await Model.findAll({
+  const queryOptions = {
     where: whereCondition,
     attributes: [
       [groupByExpression, "groupKey"],
@@ -670,24 +818,99 @@ const executeChartWidget = async (Model, whereCondition, widget) => {
     group: [groupByExpression],
     order: [[groupByExpression, "ASC"]],
     raw: true,
-  });
-
-  return {
-    labels: results.map((r) => r.label || r.groupKey),
-    datasets: [
-      {
-        label: widget.name,
-        data: results.map((r) => parseFloat(r.value) || 0),
-        backgroundColor: widget.displayConfig?.color || "#769CFB",
-        borderColor: widget.displayConfig?.color || "#769CFB",
-      },
-    ],
-    chartType: widget.chartType || "bar",
   };
+
+  if (include.length > 0) {
+    queryOptions.include = include;
+  }
+
+  const results = await Model.findAll(queryOptions);
+
+  console.log(`[Chart Widget Debug] Results Count: ${results.length}`);
+  console.log(
+    `[Chart Widget Debug] Results:`,
+    JSON.stringify(results, null, 2),
+  );
+
+  // Check if this is categorical grouping (like status)
+  const isCategorical = !isDateColumn;
+
+  // Extract labels and data
+  const labels = results.map((r) => {
+    const rawLabel = r.label || r.groupKey;
+    // Apply options mapping if available
+    const columnConfig = modelConfig.columns.find(
+      (c) => c.key === groupByColumn,
+    );
+    if (columnConfig && columnConfig.options) {
+      const option = columnConfig.options.find((o) => o.value == rawLabel);
+      if (option) return option.label;
+    }
+    return rawLabel;
+  });
+  const data = results.map((r) => parseFloat(r.value) || 0);
+
+  // Send clean data without colors - frontend will handle colors
+  if (isCategorical) {
+    // For categorical data, try to extract colors from options
+    const columnConfig = modelConfig.columns.find(
+      (c) => c.key === groupByColumn,
+    );
+    const backgroundColors = results.map((r) => {
+      const rawLabel = r.label || r.groupKey;
+      if (columnConfig && columnConfig.options) {
+        const option = columnConfig.options.find((o) => o.value == rawLabel);
+        if (option && option.color) return option.color;
+      }
+      return null;
+    });
+
+    const dataset = {
+      label: widget.name,
+      data: data,
+    };
+
+    // Only add backgroundColor if we found colors in options
+    if (backgroundColors.some((c) => c !== null)) {
+      dataset.backgroundColor = backgroundColors.map((c) => c || "#9ca3af");
+    }
+
+    return {
+      labels: labels,
+      datasets: [dataset],
+      chartType: widget.chartType || "bar",
+      isCategorical: true,
+      chartGroupBy: groupByColumn,
+    };
+  } else {
+    // For time-series data
+    const color = widget.displayConfig?.color || "#769CFB";
+    return {
+      labels: labels,
+      datasets: [
+        {
+          label: widget.name,
+          data: data,
+          backgroundColor: color + "80", // Add transparency
+          borderColor: color,
+          borderWidth: 2,
+          tension: 0.4, // Smooth curves for line charts
+          fill: true,
+        },
+      ],
+      chartType: widget.chartType || "bar",
+      isCategorical: false,
+    };
+  }
 };
 
 // Execute list widget query
-const executeListWidget = async (Model, whereCondition, widget) => {
+const executeListWidget = async (
+  Model,
+  whereCondition,
+  widget,
+  include = [],
+) => {
   const columnsFromDb = parseJsonField(widget.listColumns);
   const columns = Array.isArray(columnsFromDb)
     ? columnsFromDb
@@ -696,12 +919,38 @@ const executeListWidget = async (Model, whereCondition, widget) => {
   const sortColumn = widget.listSortColumn || "createdAt";
   const sortDirection = widget.listSortDirection || "desc";
 
-  const results = await Model.findAll({
+  const queryOptions = {
     where: whereCondition,
     attributes: columns,
     order: [[sortColumn, sortDirection.toUpperCase()]],
     limit: limit,
     raw: true,
+  };
+
+  if (include.length > 0) {
+    queryOptions.include = include;
+  }
+
+  const queryResults = await Model.findAll(queryOptions);
+
+  // Apply options mapping for list data
+  const modelConfig = AVAILABLE_MODELS[widget.sourceModel];
+  const results = queryResults.map((row) => {
+    const mappedRow = { ...row };
+    columns.forEach((colKey) => {
+      const colConfig = modelConfig.columns.find((c) => c.key === colKey);
+      if (colConfig && colConfig.options) {
+        const option = colConfig.options.find((o) => o.value == row[colKey]);
+        if (option) {
+          mappedRow[colKey] = {
+            label: option.label,
+            color: option.color || null,
+            isOption: true,
+          };
+        }
+      }
+    });
+    return mappedRow;
   });
 
   return {
@@ -735,21 +984,29 @@ const formatNumber = (value, aggregationType, column) => {
 // Get all widgets data at once (for dashboard load)
 export const getAllWidgetsData = async (req, res) => {
   try {
-    const vendor = await Vendor.findOne({
-      where: { userId: req.userId },
-      attributes: ["id", "companyInformationId"],
-    });
+    const { mikrotikId } = req.query;
 
-    if (!vendor) {
+    // Get company
+    const companyId = await getCompanyIdByUser(req);
+    if (!companyId) {
       return res.status(404).json({
         success: false,
-        message: "Vendor tidak ditemukan",
+        message: "Company tidak ditemukan",
+      });
+    }
+
+    // Get vendor IDs based on permission
+    const vendorIds = await getVendorIdsByPermission(req, mikrotikId);
+    if (vendorIds.length === 0) {
+      return res.status(403).json({
+        success: false,
+        message: "Anda tidak memiliki akses ke mikrotik manapun",
       });
     }
 
     const widgets = await VendorCustomWidget.findAll({
       where: {
-        companyInformationId: vendor.companyInformationId,
+        companyInformationId: companyId,
         isActive: true,
       },
       order: [["position", "ASC"]],
@@ -764,14 +1021,55 @@ export const getAllWidgetsData = async (req, res) => {
 
         const Model = modelConfig.model;
         let whereCondition = {};
+        let include = [];
 
+        // Add vendor filter if applicable - use vendorIds array
         if (modelConfig.defaultVendorField) {
-          whereCondition[modelConfig.defaultVendorField] = vendor.id;
+          whereCondition[modelConfig.defaultVendorField] = {
+            [Op.in]: vendorIds,
+          };
+        } else if (modelConfig.vendorRelation) {
+          const { model, field, relationName } = modelConfig.vendorRelation;
+          whereCondition[`$${relationName || model.name}.${field}$`] = {
+            [Op.in]: vendorIds,
+          };
+          include.push({
+            model: model,
+            as: relationName || model.name,
+            attributes: [],
+          });
+        }
+
+        // Add additional filters first to check what user explicitly set
+        const additionalFilters = parseJsonField(widget.additionalFilters);
+        const userDefinedFilters = {};
+        if (additionalFilters && typeof additionalFilters === "object") {
+          for (const [key, value] of Object.entries(additionalFilters)) {
+            if (value !== null && value !== undefined && value !== "") {
+              userDefinedFilters[key] = value;
+              whereCondition[key] = value;
+            }
+          }
         }
 
         // Add model default filters (e.g., status='success' for payments)
+        // For chart widgets, skip defaultFilters if user hasn't explicitly set them
+        // This allows charts to show all statuses unless user filters them
         if (modelConfig.defaultFilters) {
-          Object.assign(whereCondition, modelConfig.defaultFilters);
+          if (widget.widgetType === "chart") {
+            // Only apply default filters that user hasn't explicitly overridden
+            for (const [key, value] of Object.entries(
+              modelConfig.defaultFilters,
+            )) {
+              if (!(key in userDefinedFilters)) {
+                // Skip this default filter for chart - let it show all values
+                continue;
+              }
+            }
+          } else {
+            // For counter and list widgets, apply all default filters
+            Object.assign(whereCondition, modelConfig.defaultFilters);
+          }
         }
 
         if (widget.dateFilterType && widget.dateFilterType !== "all") {
@@ -783,26 +1081,32 @@ export const getAllWidgetsData = async (req, res) => {
           }
         }
 
-        const additionalFilters = parseJsonField(widget.additionalFilters);
-        if (additionalFilters && typeof additionalFilters === "object") {
-          for (const [key, value] of Object.entries(additionalFilters)) {
-            if (value !== null && value !== undefined && value !== "") {
-              whereCondition[key] = value;
-            }
-          }
-        }
-
         let result = null;
 
         switch (widget.widgetType) {
           case "counter":
-            result = await executeCounterWidget(Model, whereCondition, widget);
+            result = await executeCounterWidget(
+              Model,
+              whereCondition,
+              widget,
+              include,
+            );
             break;
           case "chart":
-            result = await executeChartWidget(Model, whereCondition, widget);
+            result = await executeChartWidget(
+              Model,
+              whereCondition,
+              widget,
+              include,
+            );
             break;
           case "list":
-            result = await executeListWidget(Model, whereCondition, widget);
+            result = await executeListWidget(
+              Model,
+              whereCondition,
+              widget,
+              include,
+            );
             break;
         }
 

@@ -50,6 +50,11 @@ export const listPermission = [
   "vendor_region_update",
   "vendor_region_delete",
 
+  "vendor_message_template_index",
+  "vendor_message_template_create",
+  "vendor_message_template_update",
+  "vendor_message_template_delete",
+
   "vendor_router_index",
   "vendor_router_create",
   "vendor_router_update",

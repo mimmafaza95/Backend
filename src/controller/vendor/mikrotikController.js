@@ -189,14 +189,14 @@ export const mikrotikCreate = async (req, res) => {
     });
 
     await VendorMikrotik.build({
-      name: identity[0]?.["name"],
+      name: identity[0]?.["name"] || "Mikrotik",
       host,
       username,
       password,
     }).validate();
 
     const createMikrotiks = await VendorMikrotik.create({
-      name: identity[0]?.["name"],
+      name: identity[0]?.["name"] || "Mikrotik",
       host: encryptData(host),
       username: encryptData(username),
       userId: req.userId,

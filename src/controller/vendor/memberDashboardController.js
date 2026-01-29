@@ -2,6 +2,8 @@ import { Op, fn, col, literal } from "sequelize";
 import { DateTime } from "luxon";
 import Member from "../../models/Member.js";
 import MemberBandwidthLog from "../../models/MemberBandwidthLog.js";
+import MemberBandwidthLogDaily from "../../models/MemberBandwidthLogDaily.js";
+import MemberBandwidthLogMonthly from "../../models/MemberBandwidthLogMonthly.js";
 import MemberAlertLog from "../../models/MemberAlertLog.js";
 import VendorPackage from "../../models/VendorPackage.js";
 import Users from "../../models/Users.js";
@@ -9,6 +11,31 @@ import MemberAlertConfig from "../../models/MemberAlertConfig.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import Vendor from "../../models/Vendor.js";
 import UserPermissions from "../../models/UserPermissions.js";
+
+// Helper function untuk mendapatkan model bandwidth berdasarkan parameter 'last'
+const getBandwidthModel = (last) => {
+  switch (last) {
+    case "last_month":
+      return MemberBandwidthLogDaily;
+    case "last_year":
+      return MemberBandwidthLogMonthly;
+    default:
+      // last_day, last_week, 14_day tetap pakai MemberBandwidthLog
+      return MemberBandwidthLog;
+  }
+};
+
+// Helper function untuk mendapatkan table alias berdasarkan parameter 'last'
+const getBandwidthTableAlias = (last) => {
+  switch (last) {
+    case "last_month":
+      return "member_bandwidth_log_daily";
+    case "last_year":
+      return "member_bandwidth_log_monthly";
+    default:
+      return "member_bandwidth_log";
+  }
+};
 
 // Shared Context Loader
 const getDashboardContext = async (req) => {
@@ -59,6 +86,9 @@ const getDashboardContext = async (req) => {
     },
   ];
 
+  const BandwidthModel = getBandwidthModel(last);
+  const tableAlias = getBandwidthTableAlias(last);
+
   return {
     company,
     vendorIds,
@@ -67,24 +97,31 @@ const getDashboardContext = async (req) => {
     sinceDate: resolveDateRange(last),
     last, // Return 'last' param for query logic
     mikrotikId, // Return mikrotikId
+    BandwidthModel, // Model bandwidth yang sesuai
+    tableAlias, // Table alias untuk query
   };
 };
 
 export const getDashboardSummary = async (req, res) => {
   try {
-    const { sinceDate, memberWhere, memberIncludeForLog } =
-      await getDashboardContext(req);
+    const {
+      sinceDate,
+      memberWhere,
+      memberIncludeForLog,
+      BandwidthModel,
+      tableAlias,
+    } = await getDashboardContext(req);
 
     const [trafficStats, totalMember, activeMember, criticalAlerts] =
       await Promise.all([
         // 1. Combined Traffic Stats (Total + Avg/Max Rates)
-        MemberBandwidthLog.findOne({
+        BandwidthModel.findOne({
           attributes: [
             [fn("SUM", literal("usageRx + usageTx")), "totalBytes"],
-            [fn("AVG", col("member_bandwidth_log.rateRx")), "avgRateRx"],
-            [fn("AVG", col("member_bandwidth_log.rateTx")), "avgRateTx"],
-            [fn("MAX", col("member_bandwidth_log.rateRx")), "maxRateRx"],
-            [fn("MAX", col("member_bandwidth_log.rateTx")), "maxRateTx"],
+            [fn("AVG", col(`${tableAlias}.rateRx`)), "avgRateRx"],
+            [fn("AVG", col(`${tableAlias}.rateTx`)), "avgRateTx"],
+            [fn("MAX", col(`${tableAlias}.rateRx`)), "maxRateRx"],
+            [fn("MAX", col(`${tableAlias}.rateTx`)), "maxRateTx"],
           ],
           where: { createdAt: { [Op.gte]: sinceDate } },
           include: memberIncludeForLog,
@@ -184,14 +221,18 @@ export const getDashboardCharts = async (req, res) => {
       sinceDate,
       last,
       mikrotikId,
+      BandwidthModel,
+      tableAlias,
     } = await getDashboardContext(req);
 
-    const { attributes, group, order, realtimeStart } =
-      getTrafficQueryParams(last);
+    const { attributes, group, order, realtimeStart } = getTrafficQueryParams(
+      last,
+      tableAlias,
+    );
 
     const [trafficRaw, packageDistributionRaw] = await Promise.all([
       // 1. Raw Traffic Data for Chart
-      MemberBandwidthLog.findAll({
+      BandwidthModel.findAll({
         attributes,
         where: { createdAt: { [Op.gte]: sinceDate } },
         include: memberIncludeForLog,
@@ -222,6 +263,7 @@ export const getDashboardCharts = async (req, res) => {
       last,
       realtimeStart,
       memberIncludeForLog,
+      BandwidthModel,
     );
 
     const totalMemberCount = packageDistributionRaw.reduce(
@@ -250,32 +292,56 @@ export const getDashboardCharts = async (req, res) => {
   }
 };
 
-const getTrafficQueryParams = (last) => {
+const getTrafficQueryParams = (last, tableAlias = "member_bandwidth_log") => {
   let attributes = [],
     group = [],
     order = [],
     realtimeStart = null;
 
   if (last === "last_week") {
+    // 7 hari terakhir dengan nama hari
     const sinceDate = DateTime.now()
       .minus({ days: 6 })
       .startOf("day")
       .toJSDate();
     attributes = [
-      [fn("DATE", col("member_bandwidth_log.createdAt")), "dateKey"],
+      [fn("DATE", col(`${tableAlias}.createdAt`)), "dateKey"],
       [fn("SUM", col("usageTx")), "download"], // Tx = user download
       [fn("SUM", col("usageRx")), "upload"], // Rx = user upload
     ];
     group = [literal("dateKey")];
     order = [[literal("dateKey"), "ASC"]];
     realtimeStart = sinceDate;
+  } else if (last === "last_month") {
+    // Tanggal 1 sampai akhir bulan ini dari MemberBandwidthLogDaily
+    const startOfMonth = DateTime.now().startOf("month").toJSDate();
+    attributes = [
+      [fn("DATE", col(`${tableAlias}.createdAt`)), "dateKey"],
+      [fn("SUM", col("usageTx")), "download"], // Tx = user download
+      [fn("SUM", col("usageRx")), "upload"], // Rx = user upload
+    ];
+    group = [literal("dateKey")];
+    order = [[literal("dateKey"), "ASC"]];
+    realtimeStart = startOfMonth;
+  } else if (last === "last_year") {
+    // List bulan dari MemberBandwidthLogMonthly (12 bulan terakhir)
+    const startOfYear = DateTime.now()
+      .minus({ months: 11 })
+      .startOf("month")
+      .toJSDate();
+    attributes = [
+      [fn("DATE_FORMAT", col(`${tableAlias}.createdAt`), "%Y-%m"), "monthKey"],
+      [fn("SUM", col("usageTx")), "download"], // Tx = user download
+      [fn("SUM", col("usageRx")), "upload"], // Rx = user upload
+    ];
+    group = [literal("monthKey")];
+    order = [[literal("monthKey"), "ASC"]];
+    realtimeStart = startOfYear;
   } else {
+    // last_day: 24 jam terakhir per jam
     const sinceDate = DateTime.now().minus({ days: 1 }).toJSDate();
     attributes = [
-      [
-        fn("DATE_FORMAT", col("member_bandwidth_log.createdAt"), "%H:00"),
-        "label",
-      ],
+      [fn("DATE_FORMAT", col(`${tableAlias}.createdAt`), "%H:00"), "label"],
       [fn("SUM", col("usageTx")), "download"], // Tx = user download
       [fn("SUM", col("usageRx")), "upload"], // Rx = user upload
     ];
@@ -292,8 +358,10 @@ const buildTrafficAggregate = async (
   last,
   realtimeStart,
   memberIncludeForLog,
+  BandwidthModel = MemberBandwidthLog,
 ) => {
   if (last === "last_week") {
+    // 7 hari terakhir dengan nama hari
     const days = [];
     for (let i = 6; i >= 0; i--) {
       const d = DateTime.now().minus({ days: i });
@@ -321,6 +389,66 @@ const buildTrafficAggregate = async (
       label: d.label,
       download: d.download,
       upload: d.upload,
+    }));
+  } else if (last === "last_month") {
+    // Tanggal 1 sampai akhir bulan ini
+    const now = DateTime.now();
+    const daysInMonth = now.daysInMonth;
+    const days = [];
+
+    for (let i = 1; i <= daysInMonth; i++) {
+      const d = now.set({ day: i });
+      days.push({
+        dateKey: d.toFormat("yyyy-LL-dd"),
+        label: d.toFormat("d"), // Hanya tanggal
+        download: 0,
+        upload: 0,
+      });
+    }
+
+    for (const row of trafficRaw) {
+      if (!row.dateKey) continue;
+      const dateKey = DateTime.fromJSDate(new Date(row.dateKey)).toFormat(
+        "yyyy-LL-dd",
+      );
+      const idx = days.findIndex((d) => d.dateKey === dateKey);
+      if (idx !== -1) {
+        days[idx].download = Number(row.download || 0);
+        days[idx].upload = Number(row.upload || 0);
+      }
+    }
+
+    return days.map((d) => ({
+      label: d.label,
+      download: d.download,
+      upload: d.upload,
+    }));
+  } else if (last === "last_year") {
+    // 12 bulan terakhir
+    const months = [];
+    for (let i = 11; i >= 0; i--) {
+      const d = DateTime.now().minus({ months: i });
+      months.push({
+        monthKey: d.toFormat("yyyy-LL"),
+        label: d.setLocale("id").toFormat("LLL yyyy"), // Format: Jan 2026
+        download: 0,
+        upload: 0,
+      });
+    }
+
+    for (const row of trafficRaw) {
+      if (!row.monthKey) continue;
+      const idx = months.findIndex((m) => m.monthKey === row.monthKey);
+      if (idx !== -1) {
+        months[idx].download = Number(row.download || 0);
+        months[idx].upload = Number(row.upload || 0);
+      }
+    }
+
+    return months.map((m) => ({
+      label: m.label,
+      download: m.download,
+      upload: m.upload,
     }));
   } else {
     // Generate last 24 hours in chronological order based on current time
@@ -350,7 +478,7 @@ const buildTrafficAggregate = async (
       }
     }
 
-    const realtime = await MemberBandwidthLog.findOne({
+    const realtime = await BandwidthModel.findOne({
       attributes: [
         [fn("SUM", col("usageTx")), "download"], // Tx = user download
         [fn("SUM", col("usageRx")), "upload"], // Rx = user upload
@@ -371,20 +499,28 @@ const buildTrafficAggregate = async (
 };
 
 const resolveDateRange = (last) => {
-  const now = new Date();
+  const now = DateTime.now();
 
   switch (last) {
     case "last_day":
-      return new Date(now.getTime() - 1 * 24 * 60 * 60 * 1000);
+      return now.minus({ days: 1 }).toJSDate();
 
     case "last_week":
-      return new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      return now.minus({ days: 7 }).toJSDate();
+
+    case "last_month":
+      // Dari tanggal 1 bulan ini
+      return now.startOf("month").toJSDate();
+
+    case "last_year":
+      // 12 bulan terakhir
+      return now.minus({ months: 11 }).startOf("month").toJSDate();
 
     case "14_day":
-      return new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
+      return now.minus({ days: 14 }).toJSDate();
 
     default:
-      return new Date(now.getTime() - 24 * 60 * 60 * 1000); // default 24 jam
+      return now.minus({ days: 1 }).toJSDate(); // default 24 jam
   }
 };
 
@@ -416,11 +552,25 @@ export const getTopMemberUsage = async (req, res) => {
         .status(404)
         .json({ success: false, message: "Vendor not found" });
     }
-    // Tentukan rentang tanggal
+    // Tentukan rentang tanggal dan model yang sesuai
     let startDate;
+    const BandwidthModel = getBandwidthModel(last);
+    const tableAlias = getBandwidthTableAlias(last);
+
     switch (last) {
       case "last_week":
         startDate = DateTime.now().minus({ days: 7 }).toJSDate();
+        break;
+      case "last_month":
+        // Dari tanggal 1 bulan ini
+        startDate = DateTime.now().startOf("month").toJSDate();
+        break;
+      case "last_year":
+        // 12 bulan terakhir
+        startDate = DateTime.now()
+          .minus({ months: 11 })
+          .startOf("month")
+          .toJSDate();
         break;
       case "14_day":
         startDate = DateTime.now().minus({ days: 14 }).toJSDate();
@@ -431,20 +581,23 @@ export const getTopMemberUsage = async (req, res) => {
         break;
     }
 
-    const whereLog = { 
+    const whereLog = {
       createdAt: { [Op.gte]: startDate },
-      vendorMikrotikId: getPermission?.mikrotikAccessList?.split(",").map((item) => Number(item)).filter(Boolean)
+      vendorMikrotikId: getPermission?.mikrotikAccessList
+        ?.split(",")
+        .map((item) => Number(item))
+        .filter(Boolean),
     };
 
     if (mikrotikId) whereLog.vendorMikrotikId = mikrotikId;
 
     // 1️⃣ Agregasi penggunaan per member (hanya 5 baris teratas)
-    const topAgg = await MemberBandwidthLog.findAll({
+    const topAgg = await BandwidthModel.findAll({
       attributes: [
         "memberId",
         [fn("SUM", literal("usageRx + usageTx")), "totalUsage"],
-        [fn("SUM", col("member_bandwidth_log.usageTx")), "download"],
-        [fn("SUM", col("member_bandwidth_log.usageRx")), "upload"],
+        [fn("SUM", col(`${tableAlias}.usageTx`)), "download"],
+        [fn("SUM", col(`${tableAlias}.usageRx`)), "upload"],
       ],
       where: whereLog,
       group: ["memberId"],

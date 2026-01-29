@@ -479,6 +479,7 @@ export const sendMessageBot = async (req, res) => {
             }).format(item?.price),
             company_email: getCompany?.email || '-',
             company_whatsapp: getCompany?.whatsappNo || '-',
+            company_name: getCompany?.name || '-',
             username: item?.username || '-',
             password: item?.password || '-',
             ppn: Intl.NumberFormat("id-ID", {

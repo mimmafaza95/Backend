@@ -345,6 +345,13 @@ export const detailMember = async (req, res) => {
         {
           model: MemberBandwidthUsage,
         },
+        {
+          model: TaxMasters,
+        },
+        {
+          model: VendorOdp,
+          required : false
+        },
       ],
     });
 

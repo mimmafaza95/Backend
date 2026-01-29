@@ -78,11 +78,19 @@ const HistoryPayment = db.define('history_payment', {
 
 HistoryPayment.belongsTo(Member, { onDelete: 'SET NULL' });
 Member.hasMany(HistoryPayment);
+
 HistoryPayment.belongsTo(Vendor, { onDelete: 'SET NULL' })
 Vendor.hasMany(HistoryPayment);
+
 HistoryPayment.belongsTo(Users, { onDelete: 'SET NULL' });
 Users.hasMany(HistoryPayment);
+
 HistoryPayment.belongsTo(AccountList, { foreignKey : 'referenceId' , as : 'voucher'});
+
 HistoryPayment.belongsTo(HistoryPayment, { foreignKey: 'referenceId', as: 'reference' });
 HistoryPayment.hasMany(HistoryPayment, { foreignKey: 'referenceId', as: 'references' });
+
+HistoryPayment.belongsTo(Users, { foreignKey : 'approveByUserId' , as : 'approveByUser' });
+Users.hasMany(HistoryPayment, { foreignKey : 'approveByUserId' , as : 'approveByUser' });
+
 export default HistoryPayment;
