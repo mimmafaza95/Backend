@@ -78,6 +78,7 @@
     "short-uuid": "^5.2.0",
     "snmp-native": "^1.2.0",
     "socket.io": "^4.8.1",
+    "systeminformation": "^5.30.6",
     "uuid": "^10.0.0",
     "web-push": "^3.6.7",
     "whatsapp-web.js": "^1.26.0",

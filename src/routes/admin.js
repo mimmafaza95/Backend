@@ -17,6 +17,7 @@ import * as Broadcast from "../controller/admin/broadcastController.js";
 import * as Notifications from "../controller/admin/notificationController.js";
 import * as Announcement from "../controller/admin/announcementController.js";
 import * as AiInstructions from "../controller/admin/aiInstructionController.js";
+import * as System from "../controller/admin/systemController.js";
 
 const router = express.Router();
 
@@ -131,5 +132,8 @@ router.get(
   "/ai_instruction/active",
   AiInstructions.getActiveInstructionInternal,
 );
+
+// System Monitoring Route
+router.get("/system/stats", System.getSystemStats);
 
 export default router;
