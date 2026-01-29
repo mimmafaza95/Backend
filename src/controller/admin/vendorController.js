@@ -59,10 +59,11 @@ export const listVendor = async (req, res) => {
             "status",
             "whatsappNo",
           ],
+          required: false,
         },
         {
           model: VendorSubscription,
-          required: true,
+          required: false,
           where: wherePackage,
           attributes: [
             "id",
@@ -82,6 +83,7 @@ export const listVendor = async (req, res) => {
         {
           model: RekeningVendor,
           attributes: ["id", "balance"],
+          required : false
         },
       ],
       attributes: [
@@ -93,6 +95,7 @@ export const listVendor = async (req, res) => {
         "createdAt",
         "role",
       ],
+      distinct: true,
       order: [[sortBy, sortOrder]],
     };
 
@@ -120,7 +123,7 @@ export const listVendor = async (req, res) => {
       include: [
         {
           model: VendorSubscription,
-          required: true,
+          required: false,
           where: wherePackage,
         },
       ],
@@ -132,6 +135,7 @@ export const listVendor = async (req, res) => {
       let countMember = await Member.count({
         include: {
           model: Vendor,
+          attributes : ["id"],
           where: {
             userId: userDetial.id,
           },
