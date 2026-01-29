@@ -78,7 +78,7 @@ function generateAuthenticatorResponse(
   ntResponse,
   peerChallenge,
   challenge,
-  username
+  username,
 ) {
   const passwordBuffer = Buffer.from(password, "utf16le");
   const ntHashHex = md4(passwordBuffer);
@@ -144,14 +144,14 @@ function verifyMSChapV2(
   challenge,
   peerChallenge,
   response,
-  username
+  username,
 ) {
   try {
     const expectedResponse = generateNTResponse(
       challenge,
       peerChallenge,
       username,
-      password
+      password,
     );
     return expectedResponse.equals(response);
   } catch (error) {
@@ -263,7 +263,7 @@ async function verifyUser(server, msg, rinfo) {
         if (vendorAttrs["MS-CHAP2-Response"]) {
           console.log("Using MS-CHAPv2 authentication");
           const msChapResponse = Buffer.isBuffer(
-            vendorAttrs["MS-CHAP2-Response"]
+            vendorAttrs["MS-CHAP2-Response"],
           )
             ? vendorAttrs["MS-CHAP2-Response"]
             : Buffer.from(vendorAttrs["MS-CHAP2-Response"], "binary");
@@ -280,7 +280,7 @@ async function verifyUser(server, msg, rinfo) {
             challenge,
             peerChallenge,
             ntResponse,
-            username
+            username,
           );
 
           if (isAuthenticated) {
@@ -290,7 +290,7 @@ async function verifyUser(server, msg, rinfo) {
               ntResponse,
               peerChallenge,
               challenge,
-              username
+              username,
             );
 
             const ident = msChapResponse[0];
@@ -322,7 +322,7 @@ async function verifyUser(server, msg, rinfo) {
         // MS-CHAP Authentication
         else if (vendorAttrs["MS-CHAP-Response"]) {
           const msChapResponse = Buffer.isBuffer(
-            vendorAttrs["MS-CHAP-Response"]
+            vendorAttrs["MS-CHAP-Response"],
           )
             ? vendorAttrs["MS-CHAP-Response"]
             : Buffer.from(vendorAttrs["MS-CHAP-Response"], "binary");
@@ -336,7 +336,7 @@ async function verifyUser(server, msg, rinfo) {
           isAuthenticated = verifyMSChap(
             cekMember.password || cekMember.username,
             challenge,
-            ntResponse
+            ntResponse,
           );
         }
         // CHAP Authentication
@@ -347,7 +347,7 @@ async function verifyUser(server, msg, rinfo) {
           isAuthenticated = verifyChap(
             cekMember.password || cekMember.username,
             packet.attributes["CHAP-Password"],
-            packet.attributes["CHAP-Challenge"]
+            packet.attributes["CHAP-Challenge"],
           );
         } else if (password) {
           isAuthenticated = password === cekMember.password;
@@ -363,7 +363,7 @@ async function verifyUser(server, msg, rinfo) {
               where: {
                 id: cekMember.id,
               },
-            }
+            },
           );
         }
 
@@ -406,12 +406,10 @@ async function verifyUser(server, msg, rinfo) {
           ];
 
           if (parameters["msChap2SuccessVsa"]) {
-            if (!parameters["attributes"]["Vendor-Specific"]) {
-              parameters["attributes"]["Vendor-Specific"] = [];
-            }
-            parameters["attributes"]["Vendor-Specific"].push(
-              parameters["msChap2SuccessVsa"]
-            );
+            parameters["attributes"].push([
+              "Vendor-Specific",
+              parameters["msChap2SuccessVsa"],
+            ]);
           }
         }
 
@@ -443,7 +441,7 @@ async function verifyUser(server, msg, rinfo) {
           if (err) {
             console.log("Error sending response to ", rinfo);
           }
-        }
+        },
       );
     } else {
       packet = radius.decode({
@@ -466,7 +464,7 @@ async function verifyUser(server, msg, rinfo) {
           if (err) {
             console.log("Error sending response to ", rinfo);
           }
-        }
+        },
       );
     }
     return true;
@@ -491,13 +489,13 @@ function debounce(func, wait) {
 export const startRadiusServer = () => {
   try {
     radius.add_dictionary(
-      path.join(__dirname, "../../dictionary_mikrotik/share/dictionary")
+      path.join(__dirname, "../../dictionary_mikrotik/share/dictionary"),
     );
     radius.add_dictionary(
       path.join(
         __dirname,
-        "../../dictionary_mikrotik/share/dictionary.mikrotik"
-      )
+        "../../dictionary_mikrotik/share/dictionary.mikrotik",
+      ),
     );
 
     const server = dgram.createSocket("udp4");
@@ -513,7 +511,7 @@ export const startRadiusServer = () => {
     server.on("listening", () => {
       const address = server.address();
       console.log(
-        "RADIUS server listening on " + address.address + ":" + address.port
+        "RADIUS server listening on " + address.address + ":" + address.port,
       );
     });
 
@@ -527,13 +525,13 @@ export const startRadiusServer = () => {
 export const startAccountingRadius = () => {
   try {
     radius.add_dictionary(
-      path.join(__dirname, "../../dictionary_mikrotik/share/dictionary")
+      path.join(__dirname, "../../dictionary_mikrotik/share/dictionary"),
     );
     radius.add_dictionary(
       path.join(
         __dirname,
-        "../../dictionary_mikrotik/share/dictionary.mikrotik"
-      )
+        "../../dictionary_mikrotik/share/dictionary.mikrotik",
+      ),
     );
 
     const server = dgram.createSocket("udp4");
@@ -549,7 +547,7 @@ export const startAccountingRadius = () => {
     server.on("listening", () => {
       const address = server.address();
       console.log(
-        "RADIUS server listening on " + address.address + ":" + address.port
+        "RADIUS server listening on " + address.address + ":" + address.port,
       );
     });
 
@@ -638,7 +636,7 @@ const accountingUser = async (server, msg, rinfo) => {
         server,
         packet,
         getRadius.secret.toString(),
-        rinfo
+        rinfo,
       );
       return;
     }
@@ -674,7 +672,7 @@ const accountingUser = async (server, msg, rinfo) => {
                 memberId: memberId,
                 ipAddress: framedIpAddress,
               },
-            }
+            },
           );
         } else {
           // No existing session with this IP - create new one
@@ -709,7 +707,7 @@ const accountingUser = async (server, msg, rinfo) => {
                     memberId: memberId,
                     ipAddress: framedIpAddress,
                   },
-                }
+                },
               );
             } else {
               throw createError;
@@ -731,7 +729,7 @@ const accountingUser = async (server, msg, rinfo) => {
               sessionId: sessionId,
               memberId: memberId,
             },
-          }
+          },
         );
         break;
 
@@ -747,7 +745,7 @@ const accountingUser = async (server, msg, rinfo) => {
               sessionId: sessionId,
               memberId: memberId,
             },
-          }
+          },
         );
 
         const [bandwidthUsage, created] =
@@ -798,7 +796,7 @@ const accountingUser = async (server, msg, rinfo) => {
             },
             {
               where: { memberId: memberId },
-            }
+            },
           );
         }
 
@@ -845,7 +843,7 @@ const sendAccountingResponse = (server, packet, secret, rinfo) => {
         } else {
           console.log("Accounting response sent successfully");
         }
-      }
+      },
     );
   } catch (error) {
     console.log("Error encoding accounting response:", error);
