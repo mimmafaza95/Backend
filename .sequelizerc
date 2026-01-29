@@ -1,12 +1,17 @@
 const path = require("path");
 const fs = require("fs");
 
-// Cek apakah sedang di production (menggunakan build) atau development (menggunakan src)
-const useBuild = fs.existsSync(path.resolve(__dirname, "build"));
-const rootDir = useBuild ? "./build" : "./src";
+// Cari file config di build dulu (production), baru ke src (development)
+const configPath = fs.existsSync(
+  path.resolve(__dirname, "build/config/DatabaseMigration.cjs"),
+)
+  ? path.resolve(__dirname, "build/config/DatabaseMigration.cjs")
+  : path.resolve(__dirname, "src/config/DatabaseMigration.cjs");
+
+const rootDir = configPath.includes("build") ? "./build" : "./src";
 
 module.exports = {
-  config: path.resolve(rootDir, "config/DatabaseMigration.cjs"),
+  config: configPath,
   "models-path": path.resolve(rootDir, "models"),
   "seeders-path": path.resolve(rootDir, "seeders"),
   "migrations-path": path.resolve(rootDir, "migrations"),
