@@ -13,6 +13,9 @@ export const listPermission = [
   "user_management",
 
   "vendor_history_payment",
+  "vendor_history_payment_delete",
+  "vendor_history_payment_update",
+  "vendor_history_payment_create",
   "approve_history_payment",
 
   "whatsapp_bot_index",
