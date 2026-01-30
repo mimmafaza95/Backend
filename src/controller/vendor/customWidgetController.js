@@ -532,15 +532,6 @@ const getDateRange = (filterType) => {
 // Wrapper to add debug logging to getDateRange
 const getDateRangeWithDebug = (filterType) => {
   const range = getDateRange(filterType);
-  if (range) {
-    console.log(
-      `[Widget Debug] Date Filter: ${filterType}, Start: ${range.start.toISOString()}, End: ${range.end.toISOString()}`,
-    );
-  } else {
-    console.log(
-      `[Widget Debug] Date Filter: ${filterType}, No range (all dates)`,
-    );
-  }
   return range;
 };
 
@@ -711,16 +702,6 @@ const executeCounterWidget = async (
   include = [],
 ) => {
   let value = 0;
-
-  // Debug log
-  console.log(
-    `[Widget Debug] Model: ${widget.sourceModel}, Aggregation: ${widget.aggregationType}`,
-  );
-  console.log(
-    `[Widget Debug] Where Condition:`,
-    JSON.stringify(whereCondition, null, 2),
-  );
-
   const queryOptions = { where: whereCondition };
   if (include.length > 0) {
     queryOptions.include = include;
@@ -729,7 +710,6 @@ const executeCounterWidget = async (
   switch (widget.aggregationType) {
     case "count":
       value = await Model.count(queryOptions);
-      console.log(`[Widget Debug] Count Result: ${value}`);
       break;
     case "sum":
       if (widget.aggregationColumn) {
@@ -765,14 +745,6 @@ const executeChartWidget = async (
   widget,
   include = [],
 ) => {
-  // Debug log
-  console.log(
-    `[Chart Widget Debug] Model: ${widget.sourceModel}, GroupBy: ${widget.chartGroupBy}`,
-  );
-  console.log(
-    `[Chart Widget Debug] Where Condition:`,
-    JSON.stringify(whereCondition, null, 2),
-  );
 
   const groupByColumn = widget.chartGroupBy || "createdAt";
 
@@ -825,12 +797,6 @@ const executeChartWidget = async (
   }
 
   const results = await Model.findAll(queryOptions);
-
-  console.log(`[Chart Widget Debug] Results Count: ${results.length}`);
-  console.log(
-    `[Chart Widget Debug] Results:`,
-    JSON.stringify(results, null, 2),
-  );
 
   // Check if this is categorical grouping (like status)
   const isCategorical = !isDateColumn;
@@ -1132,7 +1098,6 @@ export const getAllWidgetsData = async (req, res) => {
           data: result,
         });
       } catch (err) {
-        console.error(`Error fetching data for widget ${widget.id}:`, err);
         widgetsData.push({
           id: widget.id,
           name: widget.name,

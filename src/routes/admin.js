@@ -18,6 +18,7 @@ import * as Notifications from "../controller/admin/notificationController.js";
 import * as Announcement from "../controller/admin/announcementController.js";
 import * as AiInstructions from "../controller/admin/aiInstructionController.js";
 import * as System from "../controller/admin/systemController.js";
+import * as Support from "../controller/admin/supportController.js";
 
 const router = express.Router();
 
@@ -135,5 +136,12 @@ router.get(
 
 // System Monitoring Route
 router.get("/system/stats", System.getSystemStats);
+
+// Support Management
+router.get("/support/tickets", Support.listTickets);
+router.get("/support/ticket/:id", Support.ticketDetail);
+router.post("/support/ticket/:id/reply", Support.adminReply);
+router.post("/support/ticket/:id/resolve", Support.resolveTicket);
+router.delete("/support/ticket/:id", Support.deleteTicket);
 
 export default router;

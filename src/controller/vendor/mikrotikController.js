@@ -78,10 +78,10 @@ export const getMikrotikConfig = async (req, res) => {
       mikrotikData[i]["username"] = decryptData(mikrotikData[i]["username"]);
       mikrotikData[i]["password"] = decryptData(mikrotikData[i]["password"]);
       mikrotikData[i]["usernameVpn"] = decryptData(
-        mikrotikData[i]["usernameVpn"]
+        mikrotikData[i]["usernameVpn"],
       );
       mikrotikData[i]["passwordVpn"] = decryptData(
-        mikrotikData[i]["passwordVpn"]
+        mikrotikData[i]["passwordVpn"],
       );
       mikrotikData[i]["port"] = decryptData(mikrotikData[i]["port"]);
     }
@@ -92,7 +92,7 @@ export const getMikrotikConfig = async (req, res) => {
     });
   } catch (error) {
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
@@ -227,7 +227,7 @@ export const mikrotikCreate = async (req, res) => {
         vendorId: createVendor.id,
         mikrotikId: createMikrotiks.id,
         companyInformationId: getCompany.id,
-      })
+      }),
     );
 
     await Vendor.update(
@@ -238,7 +238,7 @@ export const mikrotikCreate = async (req, res) => {
         where: {
           id: createVendor.id,
         },
-      }
+      },
     );
 
     let mikrotikList = [createMikrotiks.id];
@@ -264,7 +264,7 @@ export const mikrotikCreate = async (req, res) => {
         where: {
           id: getPermission.id,
         },
-      }
+      },
     );
 
     return res.status(201).json({
@@ -275,7 +275,7 @@ export const mikrotikCreate = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     if (error["name"] === "SequelizeValidationError") {
       return res.status(400).json({
@@ -350,7 +350,7 @@ export const requestNewVpn = async (req, res) => {
         where: {
           vendorId: getVendor.id,
         },
-      }
+      },
     );
 
     await VendorMikrotik.update(
@@ -368,7 +368,7 @@ export const requestNewVpn = async (req, res) => {
         where: {
           id: getVendor.vendorMikrotikId,
         },
-      }
+      },
     );
     // return
     return res.json({
@@ -377,7 +377,7 @@ export const requestNewVpn = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     if (error["name"] === "SequelizeValidationError") {
       return res.status(400).json({
@@ -460,7 +460,7 @@ export const mikrotikConfigUpdate = async (req, res) => {
     if (accessType == "privat") {
       const getListSecret = await getListUserSecret();
       let findUsername = getListSecret.find(
-        (val) => val.username == decryptData(getMikrotik.usernameVpn)
+        (val) => val.username == decryptData(getMikrotik.usernameVpn),
       );
       if (!findUsername) {
         let usernameVpn = generateRandomString(6);
@@ -501,7 +501,7 @@ export const mikrotikConfigUpdate = async (req, res) => {
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     if (error["name"] === "SequelizeValidationError") {
       return res.status(400).json({
@@ -580,7 +580,7 @@ export const deleteMikrotik = async (req, res) => {
           where: {
             id: getPermission.id,
           },
-        }
+        },
       );
     }
 
@@ -596,7 +596,7 @@ export const deleteMikrotik = async (req, res) => {
     });
   } catch (error) {
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.status(400).json({
       success: false,
@@ -661,7 +661,7 @@ export const testConnectionMikrotik = async (req, res) => {
       try {
         const profiles = await clientMikrotik.write(
           "/ip/hotspot/user/profile/print",
-          [`?name=${map.profile}`]
+          [`?name=${map.profile}`],
         );
         console.log(profiles, "ini ada profile");
         if (!profiles?.length) continue;
@@ -695,7 +695,7 @@ export const testConnectionMikrotik = async (req, res) => {
       },
       {
         where: { id: mikrotikId },
-      }
+      },
     );
 
     return res.json({
@@ -772,7 +772,7 @@ export const updateHostRemote = async (req, res) => {
       },
       {
         where: { id },
-      }
+      },
     );
 
     const getMikrotikConfig = await VendorMikrotik.findOne({
@@ -804,6 +804,244 @@ export const updateHostRemote = async (req, res) => {
       message: error.toString(),
     });
   }
+};
+
+export const getMikrotikSummary = async (req, res) => {
+  const mikrotikId = req.params.id;
+  let clientMikrotik = null;
+
+  try {
+    const getMikrotiks = await VendorMikrotik.findByPk(mikrotikId, {
+      raw: true,
+    });
+
+    if (!getMikrotiks) {
+      return res.status(404).json({
+        success: false,
+        message: "Mikrotik tidak ditemukan",
+      });
+    }
+
+    clientMikrotik = new RouterOSAPI({
+      host: decryptData(getMikrotiks.host),
+      port: Number(decryptData(getMikrotiks.port)) || 8728,
+      user: decryptData(getMikrotiks.username),
+      password: decryptData(getMikrotiks.password),
+      timeout: 10000,
+      keepalive: false,
+      logging: false,
+    });
+
+    await clientMikrotik.connect();
+
+    // Get System Identity
+    const [identity] = await clientMikrotik.write("/system/identity/print");
+
+    // Get System Resource (CPU, Memory, Uptime, etc)
+    const [resource] = await clientMikrotik.write("/system/resource/print");
+
+    // Get RouterOS Version
+    const [routerboard] = await clientMikrotik
+      .write("/system/routerboard/print")
+      .catch(() => [{}]);
+
+    // Get PPP Active Connections
+    let pppActive = [];
+    try {
+      pppActive = await clientMikrotik.write("/ppp/active/print");
+    } catch (e) {
+      console.log("PPP Active not available:", e.message);
+    }
+
+    // Get PPP Secrets (Total registered PPP users)
+    let pppSecrets = [];
+    try {
+      pppSecrets = await clientMikrotik.write("/ppp/secret/print");
+    } catch (e) {
+      console.log("PPP Secrets not available:", e.message);
+    }
+
+    // Get PPP Profiles
+    let pppProfiles = [];
+    try {
+      pppProfiles = await clientMikrotik.write("/ppp/profile/print");
+    } catch (e) {
+      console.log("PPP Profiles not available:", e.message);
+    }
+
+    // Get Hotspot Active Users
+    let hotspotActive = [];
+    try {
+      hotspotActive = await clientMikrotik.write("/ip/hotspot/active/print");
+    } catch (e) {
+      console.log("Hotspot Active not available:", e.message);
+    }
+
+    // Get Hotspot Users (Total registered hotspot users)
+    let hotspotUsers = [];
+    try {
+      hotspotUsers = await clientMikrotik.write("/ip/hotspot/user/print");
+    } catch (e) {
+      console.log("Hotspot Users not available:", e.message);
+    }
+
+    // Get Hotspot User Profiles
+    let hotspotProfiles = [];
+    try {
+      hotspotProfiles = await clientMikrotik.write(
+        "/ip/hotspot/user/profile/print",
+      );
+    } catch (e) {
+      console.log("Hotspot Profiles not available:", e.message);
+    }
+
+    // Get DHCP Leases
+    let dhcpLeases = [];
+    try {
+      dhcpLeases = await clientMikrotik.write("/ip/dhcp-server/lease/print");
+    } catch (e) {
+      console.log("DHCP Leases not available:", e.message);
+    }
+
+    // Get Interfaces
+    let interfaces = [];
+    try {
+      interfaces = await clientMikrotik.write("/interface/print");
+    } catch (e) {
+      console.log("Interfaces not available:", e.message);
+    }
+
+    // Get Queues
+    let queues = [];
+    try {
+      queues = await clientMikrotik.write("/queue/simple/print");
+    } catch (e) {
+      console.log("Queues not available:", e.message);
+    }
+
+    // Get Firewall Rules Count
+    let firewallFilter = [];
+    try {
+      firewallFilter = await clientMikrotik.write("/ip/firewall/filter/print");
+    } catch (e) {
+      console.log("Firewall Filter not available:", e.message);
+    }
+
+    // Parse memory info
+    const freeMemory = parseInt(resource["free-memory"]) || 0;
+    const totalMemory = parseInt(resource["total-memory"]) || 0;
+    const usedMemory = totalMemory - freeMemory;
+    const memoryPercentage =
+      totalMemory > 0 ? Math.round((usedMemory / totalMemory) * 100) : 0;
+
+    // Parse HDD/Storage info
+    const freeHddSpace = parseInt(resource["free-hdd-space"]) || 0;
+    const totalHddSpace = parseInt(resource["total-hdd-space"]) || 0;
+    const usedHddSpace = totalHddSpace - freeHddSpace;
+    const storagePercentage =
+      totalHddSpace > 0 ? Math.round((usedHddSpace / totalHddSpace) * 100) : 0;
+
+    // Count active interfaces
+    const activeInterfaces = interfaces.filter(
+      (iface) => iface.running === "true" || iface.running === true,
+    ).length;
+
+    // Count active DHCP leases
+    const activeDhcpLeases = dhcpLeases.filter(
+      (lease) => lease.status === "bound",
+    ).length;
+
+    const summaryData = {
+      // System Information
+      system: {
+        identity: identity?.name || "Unknown",
+        model: resource?.["board-name"] || "Unknown",
+        serialNumber: routerboard?.["serial-number"] || "N/A",
+        routerOsVersion: resource?.version || "Unknown",
+        firmwareVersion: routerboard?.["current-firmware"] || "N/A",
+        uptime: resource?.uptime || "Unknown",
+        architecture: resource?.["architecture-name"] || "Unknown",
+        cpuModel: resource?.cpu || "Unknown",
+        cpuCount: resource?.["cpu-count"] || 1,
+        cpuFrequency: resource?.["cpu-frequency"] || "Unknown",
+        cpuLoad: `${resource?.["cpu-load"] || 0}%`,
+      },
+
+      // Memory Information
+      memory: {
+        total: totalMemory,
+        used: usedMemory,
+        free: freeMemory,
+        percentage: memoryPercentage,
+        totalFormatted: formatBytes(totalMemory),
+        usedFormatted: formatBytes(usedMemory),
+        freeFormatted: formatBytes(freeMemory),
+      },
+
+      // Storage Information
+      storage: {
+        total: totalHddSpace,
+        used: usedHddSpace,
+        free: freeHddSpace,
+        percentage: storagePercentage,
+        totalFormatted: formatBytes(totalHddSpace),
+        usedFormatted: formatBytes(usedHddSpace),
+        freeFormatted: formatBytes(freeHddSpace),
+      },
+
+      // PPP Statistics
+      ppp: {
+        activeConnections: pppActive.length,
+        totalSecrets: pppSecrets.length,
+        totalProfiles: pppProfiles.length,
+      },
+
+      // Hotspot Statistics
+      hotspot: {
+        activeUsers: hotspotActive.length,
+        totalUsers: hotspotUsers.length,
+        totalProfiles: hotspotProfiles.length,
+      },
+
+      // Network Statistics
+      network: {
+        totalInterfaces: interfaces.length,
+        activeInterfaces: activeInterfaces,
+        dhcpLeases: dhcpLeases.length,
+        activeDhcpLeases: activeDhcpLeases,
+        simpleQueues: queues.length,
+        firewallRules: firewallFilter.length,
+      },
+    };
+
+    return res.json({
+      success: true,
+      data: summaryData,
+    });
+  } catch (error) {
+    console.error("Mikrotik summary error:", error);
+    Sentry.captureException(error);
+    return res.status(400).json({
+      success: false,
+      message:
+        "Gagal mengambil summary MikroTik. Periksa koneksi atau kredensial.",
+    });
+  } finally {
+    if (clientMikrotik) {
+      try {
+        await clientMikrotik.close();
+      } catch (_) {}
+    }
+  }
+};
+
+// Helper function to format bytes
+const formatBytes = (bytes) => {
+  if (!bytes || bytes === 0) return "0 B";
+  const k = 1024;
+  const sizes = ["B", "KB", "MB", "GB", "TB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
 };
 
 const ensureNatExists = async (clientMikrotik, dstPort, address) => {

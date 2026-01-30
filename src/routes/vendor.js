@@ -9,6 +9,7 @@ import {
   requestNewVpn,
   testConnectionMikrotik,
   updateHostRemote,
+  getMikrotikSummary,
 } from "../controller/vendor/mikrotikController.js";
 import * as SmtpVendor from "../controller/vendor/smtpController.js";
 import * as Profile from "../controller/vendor/profileController.js";
@@ -43,6 +44,7 @@ import * as PdfController from "../controller/vendor/pdfController.js";
 import * as Announcement from "../controller/vendor/announcementController.js";
 import * as CustomWidget from "../controller/vendor/customWidgetController.js";
 import * as MessageTemplateController from "../controller/vendor/messageTemplateController.js";
+import * as Support from "../controller/vendor/supportController.js";
 
 const router = express.Router();
 
@@ -157,6 +159,7 @@ router.put("/mikrotik/update/:id", mikrotikConfigUpdate);
 router.delete("/mikrotik/delete/:id", deleteMikrotik);
 router.post("/mikrotik/test_connection/:id", testConnectionMikrotik);
 router.put("/mikrotik/update_remote/:id", updateHostRemote);
+router.get("/mikrotik/summary/:id", getMikrotikSummary);
 
 // LOG MIKROTIK
 router.get("/mikrotik_log/list", LogMikrotik.logActivityList);
@@ -419,5 +422,10 @@ router.delete(
   "/message_template/delete/:id",
   MessageTemplateController.deleteTemplate,
 );
+
+// Support AI Ticketing
+router.get("/support/chat", Support.getSupportChat);
+router.post("/support/send", Support.sendSupportMessage);
+router.post("/support/close", Support.closeSupportSession);
 
 export default router;
