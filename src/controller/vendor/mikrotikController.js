@@ -994,6 +994,23 @@ export const getMikrotikSummary = async (req, res) => {
         activeConnections: pppActive.length,
         totalSecrets: pppSecrets.length,
         totalProfiles: pppProfiles.length,
+        activeList: pppActive.map((item) => ({
+          name: item.name,
+          uptime: item.uptime,
+          address: item.address,
+          callerId: item["caller-id"] || "-",
+        })),
+        inactiveList: pppSecrets
+          .filter(
+            (secret) =>
+              !pppActive.find((active) => active.name === secret.name),
+          )
+          .map((item) => ({
+            name: item.name,
+            service: item.service || "any",
+            profile: item.profile || "default",
+            comment: item.comment || "",
+          })),
       },
 
       // Hotspot Statistics
@@ -1001,6 +1018,22 @@ export const getMikrotikSummary = async (req, res) => {
         activeUsers: hotspotActive.length,
         totalUsers: hotspotUsers.length,
         totalProfiles: hotspotProfiles.length,
+        activeList: hotspotActive.map((item) => ({
+          user: item.user,
+          address: item.address,
+          uptime: item.uptime,
+          macAddress: item["mac-address"] || "-",
+        })),
+        inactiveList: hotspotUsers
+          .filter(
+            (user) =>
+              !hotspotActive.find((active) => active.user === user.name),
+          )
+          .map((item) => ({
+            name: item.name,
+            profile: item.profile || "default",
+            comment: item.comment || "",
+          })),
       },
 
       // Network Statistics
