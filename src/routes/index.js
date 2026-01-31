@@ -141,6 +141,16 @@ router.get("/update_data_permission", async (req, res) => {
       },
     );
 
+    for (let i = 0; i < getUser.length; i++) {
+      const element = getUser[i];
+      const getVendor = await Vendor.findAll({
+        where: {
+          userId: element.id,
+        },
+      });
+    }
+    
+
     return res.json({
       success: true,
     });

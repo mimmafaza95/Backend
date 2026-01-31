@@ -7,141 +7,160 @@ import VendorOdp from "./vendorOdp.js";
 import VendorRegion from "./VendorRegion.js";
 import TaxMasters from "./TaxModule.js";
 
-const Member = db.define('member', {
+const Member = db.define(
+  "member",
+  {
     customerCode: {
-        type: DataTypes.STRING,
+      type: DataTypes.STRING,
     },
     hotspotId: {
-        type: DataTypes.STRING,
-        validate: {
-            notEmpty: {
-                msg: 'ID hotspot wajib di isi',
-            }
-        }
+      type: DataTypes.STRING,
+      validate: {
+        notEmpty: {
+          msg: "ID hotspot wajib di isi",
+        },
+      },
     },
     username: {
-        type: DataTypes.STRING,
-        validate: {
-            notEmpty: {
-                msg: "Username wajib di isi"
-            }
-        }
+      type: DataTypes.STRING,
+      validate: {
+        notEmpty: {
+          msg: "Username wajib di isi",
+        },
+      },
     },
     password: {
-        type: DataTypes.STRING,
-        validate: {
-            notEmpty: {
-                msg: "Password wajib di isi"
-            }
-        }
+      type: DataTypes.STRING,
+      validate: {
+        notEmpty: {
+          msg: "Password wajib di isi",
+        },
+      },
     },
     profile: {
-        type: DataTypes.STRING,
-        validate: {
-            notEmpty: {
-                msg: 'Profile wajib di isi',
-            },
-        }
+      type: DataTypes.STRING,
+      validate: {
+        notEmpty: {
+          msg: "Profile wajib di isi",
+        },
+      },
     },
     price: {
-        type: DataTypes.INTEGER,
-        validate: {
-            notEmpty: {
-                msg: 'Harga wajib di isi',
-            },
-        }
+      type: DataTypes.INTEGER,
+      validate: {
+        notEmpty: {
+          msg: "Harga wajib di isi",
+        },
+      },
     },
     whatsappNo: {
-        type: DataTypes.STRING,
+      type: DataTypes.STRING,
     },
     isolir: {
-        type: DataTypes.BOOLEAN,
-        validate: {
-            notEmpty: {
-                msg: "Status isolir wajib di isi false atau true"
-            }
-        }
+      type: DataTypes.BOOLEAN,
+      validate: {
+        notEmpty: {
+          msg: "Status isolir wajib di isi false atau true",
+        },
+      },
     },
     memberType: {
-        type: DataTypes.STRING,
-        allowNull: true
+      type: DataTypes.STRING,
+      allowNull: true,
     },
     useRadius: {
-        type: DataTypes.BOOLEAN,
-        defaultValue: false
+      type: DataTypes.BOOLEAN,
+      defaultValue: false,
     },
     status: {
-        type: DataTypes.INTEGER,
-        defaultValue: 1
+      type: DataTypes.INTEGER,
+      defaultValue: 1,
     },
     vendorOdpId: {
-        type: DataTypes.INTEGER,
-        allowNull: true,
+      type: DataTypes.INTEGER,
+      allowNull: true,
     },
     address: {
-        type: DataTypes.TEXT('long'),
-        allowNull: true,
+      type: DataTypes.TEXT("long"),
+      allowNull: true,
     },
     billingDate: {
-        type: DataTypes.STRING,
-        allowNull: true,
+      type: DataTypes.STRING,
+      allowNull: true,
     },
     billingTime: {
-        type: DataTypes.STRING,
-        allowNull: true,
-        defaultValue: '12:30'
+      type: DataTypes.STRING,
+      allowNull: true,
+      defaultValue: "12:30",
     },
     imageHome: {
-        type: DataTypes.TEXT('long'),
-        allowNull: true
+      type: DataTypes.TEXT("long"),
+      allowNull: true,
     },
     nik: {
-        type: DataTypes.STRING,
-        allowNull: true
+      type: DataTypes.STRING,
+      allowNull: true,
     },
     latitude: {
-        type: DataTypes.STRING,
-        allowNull: true
+      type: DataTypes.STRING,
+      allowNull: true,
     },
     longitude: {
-        type: DataTypes.STRING,
-        allowNull: true
+      type: DataTypes.STRING,
+      allowNull: true,
     },
     autoSuspend: {
-        type: DataTypes.BOOLEAN,
-        defaultValue: true
+      type: DataTypes.BOOLEAN,
+      defaultValue: true,
     },
     taxable: {
-        type: DataTypes.BOOLEAN,
-        defaultValue: false
+      type: DataTypes.BOOLEAN,
+      defaultValue: false,
     },
     inclusiveTax: {
-        type: DataTypes.BOOLEAN,
-        defaultValue: false
+      type: DataTypes.BOOLEAN,
+      defaultValue: false,
     },
     isConnected: {
-        type: DataTypes.BOOLEAN,
-        defaultValue: false
+      type: DataTypes.BOOLEAN,
+      defaultValue: false,
     },
-}, {
-    freezeTableName: true
-})
+    billingType: {
+      type: DataTypes.STRING,
+      defaultValue: "postpaid",
+    },
+    dueDateInterval: {
+      type: DataTypes.INTEGER,
+      defaultValue: 5,
+    },
+    isolirInterval: {
+      type: DataTypes.INTEGER,
+      defaultValue: 3,
+    },
+  },
+  {
+    freezeTableName: true,
+  },
+);
 
-Member.belongsTo(Users, { onDelete: 'cascade' });
+Member.belongsTo(Users, { onDelete: "cascade" });
 Users.hasOne(Member);
 
-Member.belongsTo(Vendor, { onDelete: 'cascade' });
+Member.belongsTo(Vendor, { onDelete: "cascade" });
 Vendor.hasMany(Member);
 
-Member.belongsTo(VendorPackage, { onDelete: 'SET NULL', onUpdate: 'CASCADE' })
+Member.belongsTo(VendorPackage, { onDelete: "SET NULL", onUpdate: "CASCADE" });
 VendorPackage.hasMany(Member);
 
-Member.belongsTo(VendorOdp, { onDelete: "CASCADE" })
+Member.belongsTo(VendorOdp, { onDelete: "CASCADE" });
 VendorOdp.hasMany(Member);
 
-VendorRegion.hasMany(Member, { as: 'members', foreignKey: 'vendorRegionId' });
-Member.belongsTo(VendorRegion, { as: 'vendorRegion', foreignKey: 'vendorRegionId' });
+VendorRegion.hasMany(Member, { as: "members", foreignKey: "vendorRegionId" });
+Member.belongsTo(VendorRegion, {
+  as: "vendorRegion",
+  foreignKey: "vendorRegionId",
+});
 
-Member.belongsTo(TaxMasters, { onDelete : 'SET NULL'})
+Member.belongsTo(TaxMasters, { onDelete: "SET NULL" });
 TaxMasters.hasMany(Member);
 export default Member;

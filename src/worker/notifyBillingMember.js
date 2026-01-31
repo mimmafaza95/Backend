@@ -79,21 +79,77 @@ export const startBillingMember = (companyId) => {
             .toFormat("MMMM yyyy"),
         );
 
+      // Calculate Tax and Total
+      let price = parseFloat(itemMember.price || 0);
+      let taxAmount = 0;
+      let totalAmount = price;
+
+      if (itemMember.taxable) {
+        const taxRate = (itemMember.tax_master?.percentage || 0) / 100;
+        if (itemMember.inclusiveTax) {
+          const dpp = +(price / (1 + taxRate)).toFixed(2);
+          taxAmount = +(price - dpp).toFixed(2);
+          totalAmount = price;
+        } else {
+          taxAmount = +(price * taxRate).toFixed(2);
+          totalAmount = +(price + taxAmount).toFixed(2);
+        }
+      }
+
+      // Add Admin Fee if exists in the invoice
+      if (itemMember.history_payments[0].adminFee) {
+        totalAmount += parseFloat(itemMember.history_payments[0].adminFee);
+      }
+
+      const billingDay = Number(
+        itemMember.billingDate || billingData.billingDate,
+      );
+      const dueDateInterval =
+        itemMember.dueDateInterval !== undefined &&
+        itemMember.dueDateInterval !== null
+          ? Number(itemMember.dueDateInterval)
+          : 5;
+
+      const billingDateTime = DateTime.now()
+        .setZone(company.timeZone)
+        .set({ day: billingDay });
+      const dueDate = billingDateTime.plus({ days: dueDateInterval });
+
       let replacements = {
-        nama_pelanggan: itemMember.user.name,
-        billing_date: billingDate,
-        id_pelanggan: itemMember.customerCode,
+        nama_pelanggan: itemMember.user?.name || "-",
+        id_pelanggan: itemMember.customerCode || "-",
+        wilayah: itemMember.vendorRegion?.name || "-",
+        odp: itemMember.vendor_odp?.name || "-",
+        paket: itemMember.vendor_package?.name || "-",
+        harga_paket: new Intl.NumberFormat("id-ID", {
+          style: "currency",
+          currency: "IDR",
+          maximumFractionDigits: 0,
+        }).format(price),
+        company_email: company.email || "-",
+        company_whatsapp: company.whatsappNo || "-",
+        company_name: company.name || "-",
+        username: itemMember.username || "-",
+        password: itemMember.password || "-",
+        ppn: new Intl.NumberFormat("id-ID", {
+          style: "currency",
+          currency: "IDR",
+          maximumFractionDigits: 0,
+        }).format(taxAmount),
+        total: new Intl.NumberFormat("id-ID", {
+          style: "currency",
+          currency: "IDR",
+          maximumFractionDigits: 0,
+        }).format(totalAmount),
+        jatuh_tempo: dueDate.setLocale("id").toFormat("dd MMMM yyyy"),
+        tanggal_tagihan: listTanggal.join(", "),
+        billing_date: billingDate, // backward compatibility
         jumlah_tagihan: new Intl.NumberFormat("id-ID", {
           style: "currency",
           currency: "IDR",
           maximumFractionDigits: 0,
-        }).format(itemMember.history_payments[0].amount),
-        tanggal_tagihan: listTanggal.join(", "),
-        expired_date: DateTime.now()
-          .setZone(company.timeZone)
-          .setLocale("id")
-          .plus({ days: billingData.numberOfDaySuspend })
-          .toFormat("dd LLLL yyyy"),
+        }).format(itemMember.history_payments[0].amount), // backward compatibility
+        expired_date: dueDate.setLocale("id").toFormat("dd MMMM yyyy"), // backward compatibility
         payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${itemMember.history_payments[0].invoiceId}`,
         contact: company.email,
       };

@@ -32,7 +32,10 @@ export const startSuspendMember = (companyId) => {
   const worker = new Worker(
     `SuspendMember-${companyId}`,
     async (job) => {
-      const { itemMember, billingData } = job.data;
+      const { itemMember, billingData, type } = job.data;
+      console.log(
+        `[SuspendQueue] Processing member ${itemMember.id} for type: ${type}`,
+      );
 
       try {
         // ===============================
@@ -47,16 +50,12 @@ export const startSuspendMember = (companyId) => {
           !itemMember.history_payments ||
           itemMember.history_payments.length === 0
         ) {
-          console.log(
-            `No history payment for member ${itemMember.id}, skip isolate`,
-          );
+          console.log(`No history payment for member ${itemMember.id}, skip`);
           return;
         }
 
         // ===============================
         // FRESH CHECK: Cek ulang status invoice terbaru dari database
-        // Untuk menghindari race condition jika pelanggan sudah bayar
-        // saat job masih dalam queue
         // ===============================
         const latestInvoice = await HistoryPayment.findOne({
           where: { id: itemMember.history_payments[0].id },
@@ -66,20 +65,8 @@ export const startSuspendMember = (companyId) => {
 
         if (!latestInvoice || latestInvoice.status === "SUCCESS") {
           console.log(
-            `Invoice ${itemMember.history_payments[0].id} sudah SUCCESS atau tidak ditemukan, skip isolate untuk member ${itemMember.id}`,
+            `Invoice ${itemMember.history_payments[0].id} sudah SUCCESS atau tidak ditemukan, skip process untuk member ${itemMember.id}`,
           );
-          return;
-        }
-
-        // Cek apakah member sudah terisolir
-        const currentMember = await Member.findOne({
-          where: { id: itemMember.id },
-          attributes: ["id", "isolir"],
-          raw: true,
-        });
-
-        if (currentMember?.isolir === true) {
-          console.log(`Member ${itemMember.id} sudah terisolir, skip isolate`);
           return;
         }
 
@@ -150,16 +137,75 @@ export const startSuspendMember = (companyId) => {
         // ===============================
         // 7. BUILD REPLACEMENTS
         // ===============================
+        // Calculate Tax and Total
+        let price = parseFloat(itemMember.price || 0);
+        let taxAmount = 0;
+        let totalAmount = price;
+
+        if (itemMember.taxable) {
+          const taxRate = (itemMember.tax_master?.percentage || 0) / 100;
+          if (itemMember.inclusiveTax) {
+            const dpp = +(price / (1 + taxRate)).toFixed(2);
+            taxAmount = +(price - dpp).toFixed(2);
+            totalAmount = price;
+          } else {
+            taxAmount = +(price * taxRate).toFixed(2);
+            totalAmount = +(price + taxAmount).toFixed(2);
+          }
+        }
+
+        // Add Admin Fee if exists in the invoice
+        if (itemMember.history_payments[0].adminFee) {
+          totalAmount += parseFloat(itemMember.history_payments[0].adminFee);
+        }
+
+        const billingDay = Number(
+          itemMember.billingDate || billingData.billingDate,
+        );
+        const dueDateInterval =
+          itemMember.dueDateInterval !== undefined &&
+          itemMember.dueDateInterval !== null
+            ? Number(itemMember.dueDateInterval)
+            : 5;
+        const billingDateTime = DateTime.now()
+          .setZone(getVendor.timeZone)
+          .set({ day: billingDay });
+        const dueDateObj = billingDateTime.plus({ days: dueDateInterval });
+
         const replacements = {
           nama_pelanggan: itemMember.user?.name || "-",
+          id_pelanggan: itemMember.customerCode || "-",
+          wilayah: itemMember.vendorRegion?.name || "-",
+          odp: itemMember.vendor_odp?.name || "-",
+          paket: itemMember.vendor_package?.name || "-",
+          harga_paket: new Intl.NumberFormat("id-ID", {
+            style: "currency",
+            currency: "IDR",
+            maximumFractionDigits: 0,
+          }).format(price),
+          company_email: company?.email || "-",
+          company_whatsapp: company?.whatsappNo || "-",
+          company_name: company?.name || "-",
+          username: itemMember.username || "-",
+          password: itemMember.password || "-",
+          ppn: new Intl.NumberFormat("id-ID", {
+            style: "currency",
+            currency: "IDR",
+            maximumFractionDigits: 0,
+          }).format(taxAmount),
+          total: new Intl.NumberFormat("id-ID", {
+            style: "currency",
+            currency: "IDR",
+            maximumFractionDigits: 0,
+          }).format(totalAmount),
+          jatuh_tempo: dueDateObj.setLocale("id").toFormat("dd MMMM yyyy"),
+          tanggal_tagihan: listTanggal.join(", "),
           billing_date: billingData.billingDate,
-          id_pelanggan: itemMember.customerCode,
           jumlah_tagihan: new Intl.NumberFormat("id-ID", {
             style: "currency",
             currency: "IDR",
             maximumFractionDigits: 0,
           }).format(itemMember.history_payments[0].amount),
-          tanggal_tagihan: listTanggal.join(", "),
           payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${itemMember.history_payments[0].invoiceId}`,
           contact: company?.email || "-",
         };
@@ -172,7 +218,11 @@ export const startSuspendMember = (companyId) => {
         const INTERNAL_MAX_RETRIES = 3;
         const RETRY_DELAY_MS = 5000; // 5 detik antara retry
 
-        if (itemMember.autoSuspend && billingData.autoSuspend) {
+        if (
+          type === "isolir" &&
+          itemMember.autoSuspend &&
+          billingData.autoSuspend
+        ) {
           for (let attempt = 1; attempt <= INTERNAL_MAX_RETRIES; attempt++) {
             try {
               console.log(
@@ -326,13 +376,16 @@ export const startSuspendMember = (companyId) => {
           getDevice.status === 1 &&
           itemMember.whatsappNo
         ) {
-          let dataMessage = billingData.messageWhatsappIsolir || "";
+          let dataMessage =
+            type === "isolir"
+              ? billingData.messageWhatsappIsolir
+              : billingData.messageWhatsappDueDate;
 
-          dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, (match, key) => {
-            return replacements[key] || match;
-          });
+          if (dataMessage) {
+            dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, (match, key) => {
+              return replacements[key] || match;
+            });
 
-          if (dataMessage && dataMessage !== "null") {
             const target = [
               {
                 number: itemMember.whatsappNo.toString(),
@@ -345,9 +398,10 @@ export const startSuspendMember = (companyId) => {
         }
 
         // ===============================
-        // 11. REMINDER (NON ISOLATE)
+        // 11. REMINDER (NON ISOLATE - ONLY FOR ISOLIR TYPE)
         // ===============================
         if (
+          type === "isolir" &&
           !billingData.autoSuspend &&
           billingData.isWhatsapp &&
           getDevice &&
