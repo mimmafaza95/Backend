@@ -964,7 +964,7 @@ export const getAllWidgetsData = async (req, res) => {
     // Get vendor IDs based on permission
     const vendorIds = await getVendorIdsByPermission(req, mikrotikId);
     if (vendorIds.length === 0) {
-      return res.status(403).json({
+      return res.json({
         success: false,
         message: "Anda tidak memiliki akses ke mikrotik manapun",
       });
