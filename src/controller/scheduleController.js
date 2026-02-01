@@ -671,7 +671,7 @@ export const scheduleBillingMember = async (req, res) => {
                 const currentInvoice = await HistoryPayment.findByPk(
                   createInvoice.id,
                 );
-
+                console.log(currentInvoice,'ini dia invoice nya')
                 // Process tax if applicable
                 let baseAmount = parseFloat(currentInvoice.amount);
                 let totalAmount = baseAmount;
