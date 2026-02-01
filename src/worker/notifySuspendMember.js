@@ -106,8 +106,6 @@ export const startSuspendMember = (companyId) => {
 
           if (members.length === 0) return;
 
-          const queue = job.worker.queue;
-
           for (let i = 0; i < members.length; i++) {
             const member = members[i];
             try {
