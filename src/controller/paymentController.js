@@ -798,6 +798,21 @@ Selamat menggunakan internet! 😊`;
                   await changeMemberActive(members);
                 }
 
+                if (members && members.billingType === "rolling") {
+                  await Member.update(
+                    {
+                      billingDate: DateTime.now()
+                        .setZone("Asia/Jakarta")
+                        .toFormat("dd"),
+                    },
+                    {
+                      where: {
+                        id: members.id,
+                      },
+                    },
+                  );
+                }
+
                 await createJournalData(
                   getPaymentList,
                   members.vendorId,
@@ -1075,7 +1090,7 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
   });
 
   let tanggalDepan = tanggalSekarang.plus({ days: 30 }).toFormat("yyyy-LL-dd");
-  if(getPackages?.termine == 'tahun'){
+  if (getPackages?.termine == "tahun") {
     tanggalDepan = tanggalSekarang.plus({ years: 1 }).toFormat("yyyy-LL-dd");
   }
 
@@ -1174,11 +1189,12 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
     process.env.SMTP_PASSWORD,
     process.env.SMTP_PORT,
   );
+
   transports.sendMail({
     from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
-    to: getPaymentList.user.email, // list of receivers
-    cc: process.env.NODE_ENV == "development" ? "" : "adeabdurahman7@gmail.com",
-    subject: "Pembayaran Berhasil",
+    bcc: process.env.NODE_ENV == "development" ? "" : "adeabdurahman7@gmail.com",
+    to: getPaymentList.user.email,
+    subject: `${getPaymentList.title} ${getPackages.name} Berhasil`,
     context: {
       title: "Pembelian Paket Berhasil",
       text: `Terimakasih telah melakukan pembayaran berikut adalah detail transaksi anda`,
@@ -1525,7 +1541,7 @@ async function sendNotifMember(req) {
       title: `Pembayaran Diterima`,
       message: `Pembayaran ${historyPayment.invoiceId} berhasil diterima.`,
       type: "notif",
-      notifType : "payment",
+      notifType: "payment",
       isStore: false,
       store: [],
     };

@@ -1,4 +1,4 @@
-import Vendor from "../../models/Vendor.js"
+import Vendor from "../../models/Vendor.js";
 import dotenv from "dotenv";
 import bcrypt from "bcryptjs";
 import Users from "../../models/Users.js";
@@ -6,12 +6,16 @@ import PaymentMethod from "../../models/PaymentMethod.js";
 import axios from "axios";
 import Package from "../../models/Package.js";
 import PackageList from "../../models/PackageList.js";
-import { decryptData, encryptData, generateInvoiceID } from "../../helper/HelperAll.js";
+import {
+  decryptData,
+  encryptData,
+  generateInvoiceID,
+} from "../../helper/HelperAll.js";
 import { transporter } from "../../config/Mailer.js";
 import RekeningVendor from "../../models/RekeningVendor.js";
 import BussinessHistoryPayment from "../../models/BussinessHistoryPayment.js";
 import VendorSubscription from "../../models/VendorSubscription.js";
-import { DateTime } from "luxon"
+import { DateTime } from "luxon";
 import { Op } from "sequelize";
 import * as Sentry from "@sentry/node";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
@@ -22,733 +26,845 @@ import CompanyInformation from "../../models/CompanyInformation.js";
 dotenv.config();
 
 export const getPaymentSetting = async (req, res) => {
-    try {
-        let Rekenings = await RekeningVendor.findOne({
-            where: {
-                userId: req.userId
-            }
-        })
+  try {
+    let Rekenings = await RekeningVendor.findOne({
+      where: {
+        userId: req.userId,
+      },
+    });
 
-        Rekenings['keySaved'] = false
-        if (Rekenings && (Rekenings.key1 || Rekenings.key2)) {
-            Rekenings['keySaved'] = true
-            Rekenings['key1'] = decryptData(Rekenings['key1'] ?? null)
-            Rekenings['key2'] = decryptData(Rekenings['key2'] ?? null)
-        }
-
-        return res.json({
-            success: true,
-            data: Rekenings
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.status(401).json({
-            success: false,
-            message: error.toString()
-        })
+    Rekenings["keySaved"] = false;
+    if (Rekenings && (Rekenings.key1 || Rekenings.key2)) {
+      Rekenings["keySaved"] = true;
+      Rekenings["key1"] = decryptData(Rekenings["key1"] ?? null);
+      Rekenings["key2"] = decryptData(Rekenings["key2"] ?? null);
     }
-}
 
-
+    return res.json({
+      success: true,
+      data: Rekenings,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.status(401).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const updatePaymentSetting = async (req, res) => {
-    try {
-        const userId = req.userId
-        let { key1, key2, vendorPaymentType, bank, bankName, accountNumber, customerAdminFee } = req.body
+  try {
+    const userId = req.userId;
+    let {
+      key1,
+      key2,
+      vendorPaymentType,
+      bank,
+      bankName,
+      accountNumber,
+      customerAdminFee,
+    } = req.body;
 
-        let datacreate = {
-            bank: bank.value,
-            name: bankName,
-            key1: encryptData(key1),
-            key2: encryptData(key2),
-            accountNumber: accountNumber,
-            vendorPaymentType: vendorPaymentType,
-            customerAdminFee: vendorPaymentType.value == 'default' ? 0 : customerAdminFee
-        }
+    let datacreate = {
+      bank: bank.value,
+      name: bankName,
+      key1: encryptData(key1),
+      key2: encryptData(key2),
+      accountNumber: accountNumber,
+      vendorPaymentType: vendorPaymentType,
+      customerAdminFee:
+        vendorPaymentType.value == "default" ? 0 : customerAdminFee,
+    };
 
-        await RekeningVendor.build({ bank: bank.value, name: bankName, accountNumber: accountNumber }).validate()
+    await RekeningVendor.build({
+      bank: bank.value,
+      name: bankName,
+      accountNumber: accountNumber,
+    }).validate();
 
-        await RekeningVendor.update(datacreate, {
-            where: {
-                userId: userId
-            }
-        })
+    await RekeningVendor.update(datacreate, {
+      where: {
+        userId: userId,
+      },
+    });
 
-        return res.json({
-            success: true,
-            message: "API key berhasil di ubah"
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        if (error['name'] === 'SequelizeValidationError') {
-            return res.status(400).json({
-                success: false,
-                message: error['name'],
-                error: error.errors.map(item => {
-                    return {
-                        message: item.message,
-                        path: item.path
-                    }
-                })
-            })
-        } else {
-            return res.status(400).json({
-                success: false,
-                message: error.toString(),
-            })
-        }
+    return res.json({
+      success: true,
+      message: "API key berhasil di ubah",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    if (error["name"] === "SequelizeValidationError") {
+      return res.status(400).json({
+        success: false,
+        message: error["name"],
+        error: error.errors.map((item) => {
+          return {
+            message: item.message,
+            path: item.path,
+          };
+        }),
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: error.toString(),
+      });
     }
-}
-
+  }
+};
 
 export const resetPassword = async (req, res) => {
-    try {
-        const { oldPassword, newPassword, confirmPassword } = req.body
-        const salt = await bcrypt.genSalt()
-        let validate = []
-        Object.keys(req.body).forEach(item => {
-            if (!req.body[item]) {
-                validate.push({
-                    message: `${item == 'oldPassword' ? 'Password lama' : item == 'newPassword' ? 'Password baru' : item == 'confirmPassword' ? 'Konfirmasi password' : 'Password'} wajib di isi`,
-                    path: item
-                })
-            }
-        })
+  try {
+    const { oldPassword, newPassword, confirmPassword } = req.body;
+    const salt = await bcrypt.genSalt();
+    let validate = [];
+    Object.keys(req.body).forEach((item) => {
+      if (!req.body[item]) {
+        validate.push({
+          message: `${item == "oldPassword" ? "Password lama" : item == "newPassword" ? "Password baru" : item == "confirmPassword" ? "Konfirmasi password" : "Password"} wajib di isi`,
+          path: item,
+        });
+      }
+    });
 
-        const cekUser = await Users.findOne({
-            where: {
-                id: req.userId
-            },
-            raw: true,
-            nest: true
-        })
+    const cekUser = await Users.findOne({
+      where: {
+        id: req.userId,
+      },
+      raw: true,
+      nest: true,
+    });
 
-        if (validate.length > 0) {
-            return res.json({
-                success: false,
-                message: "SequelizeValidationError",
-                error: validate
-            })
-        }
-
-        const compare = await bcrypt.compare(oldPassword, cekUser.password)
-        if (!compare) {
-            validate.push({
-                message: `Password salah`,
-                path: 'oldPassword'
-            })
-        }
-
-        if (newPassword !== confirmPassword) {
-            validate.push({
-                message: `Password tidak sama`,
-                path: 'newPassword'
-            })
-        }
-
-        if (validate.length > 0) {
-            return res.json({
-                success: false,
-                message: "SequelizeValidationError",
-                error: validate
-            })
-        }
-
-        await Users.update({
-            password: await bcrypt.hash(newPassword, salt)
-        }, {
-            where: {
-                id: req.userId
-            }
-        })
-
-        return res.json({
-            success: true,
-            message: "Password berhasil di ubah"
-        })
-
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        if (error['name'] === 'SequelizeValidationError') {
-            return res.status(400).json({
-                success: false,
-                message: error['name'],
-                error: error.errors.map(item => {
-                    return {
-                        message: item.message,
-                        path: item.path
-                    }
-                })
-            })
-        } else {
-            return res.status(400).json({
-                success: false,
-                message: error.toString(),
-            })
-        }
+    if (validate.length > 0) {
+      return res.json({
+        success: false,
+        message: "SequelizeValidationError",
+        error: validate,
+      });
     }
-}
 
+    const compare = await bcrypt.compare(oldPassword, cekUser.password);
+    if (!compare) {
+      validate.push({
+        message: `Password salah`,
+        path: "oldPassword",
+      });
+    }
+
+    if (newPassword !== confirmPassword) {
+      validate.push({
+        message: `Password tidak sama`,
+        path: "newPassword",
+      });
+    }
+
+    if (validate.length > 0) {
+      return res.json({
+        success: false,
+        message: "SequelizeValidationError",
+        error: validate,
+      });
+    }
+
+    await Users.update(
+      {
+        password: await bcrypt.hash(newPassword, salt),
+      },
+      {
+        where: {
+          id: req.userId,
+        },
+      },
+    );
+
+    return res.json({
+      success: true,
+      message: "Password berhasil di ubah",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    if (error["name"] === "SequelizeValidationError") {
+      return res.status(400).json({
+        success: false,
+        message: error["name"],
+        error: error.errors.map((item) => {
+          return {
+            message: item.message,
+            path: item.path,
+          };
+        }),
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: error.toString(),
+      });
+    }
+  }
+};
 
 export const getPaymentMethodList = async (req, res) => {
-    try {
-        const getVendorSubs = await VendorSubscription.findOne({
-            where: {
-                userId: req.userId
-            },
-            include: {
-                model: Package
-            },
-        })
+  try {
+    const getVendorSubs = await VendorSubscription.findOne({
+      where: {
+        userId: req.userId,
+      },
+      include: {
+        model: Package,
+      },
+    });
 
-        let listApi = getVendorSubs.listApiAcceptPayment.split(',')
-        let data = await PaymentMethod.findAll({
-            where: {
-                paymentMethod: {
-                    [Op.in]: listApi
-                }
-            }
-        })
+    let listApi = getVendorSubs.listApiAcceptPayment.split(",");
+    let data = await PaymentMethod.findAll({
+      where: {
+        paymentMethod: {
+          [Op.in]: listApi,
+        },
+      },
+    });
 
-        data.forEach(item => {
-            if (!getVendorSubs.isPaymentCustom && item.paymentMethod != 'default') {
-                item.isActive = false
-            }
-        })
+    data.forEach((item) => {
+      if (!getVendorSubs.isPaymentCustom && item.paymentMethod != "default") {
+        item.isActive = false;
+      }
+    });
 
-        return res.json({
-            success: true,
-            data: data,
-        })
-
-    } catch (error) {
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString(),
-        })
-    }
-}
+    return res.json({
+      success: true,
+      data: data,
+    });
+  } catch (error) {
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const getPackageList = async (req, res) => {
-    try {
-        let dataPackage = await Package.findAll({
-            include: [{
-                model: PackageList
-            }],
-        })
+  try {
+    let dataPackage = await Package.findAll({
+      include: [
+        {
+          model: PackageList,
+        },
+      ],
+    });
 
-        const mikrotiks = await VendorMikrotik.findOne({
-            where: {
-                userId: req.userId,
-                isActive: true
-            }
-        })
+    const mikrotiks = await VendorMikrotik.findOne({
+      where: {
+        userId: req.userId,
+        isActive: true,
+      },
+    });
 
-        const getVendorPackages = await VendorSubscription.findOne({
-            where: {
-                userId: req.userId,
-            },
-            include: [{
-                model: Package
-            }],
-            raw: true,
-            nest: true
-        })
+    const getVendorPackages = await VendorSubscription.findOne({
+      where: {
+        userId: req.userId,
+      },
+      include: [
+        {
+          model: Package,
+        },
+      ],
+      raw: true,
+      nest: true,
+    });
 
-        const getHistoryBusinessPayment = await BussinessHistoryPayment.findOne({
-            where: {
-                userId: req.userId,
-                paymentType: 'payment_package',
-                status: 'PENDING'
-            },
-            order: [['createdAt', 'DESC']],
-            raw: true,
-            nest: true
-        })
+    const getHistoryBusinessPayment = await BussinessHistoryPayment.findOne({
+      where: {
+        userId: req.userId,
+        paymentType: "payment_package",
+        status: "PENDING",
+      },
+      order: [["createdAt", "DESC"]],
+      raw: true,
+      nest: true,
+    });
 
-        let packageGet = null
-        if (getHistoryBusinessPayment) {
-            let idPackage = JSON.parse(getHistoryBusinessPayment.payload)
-            packageGet = await Package.findOne({
-                where: {
-                    id: idPackage.packageId
-                },
-                raw: true,
-                nest: true
-            })
-        }
-
-        dataPackage.forEach((item, i) => {
-            item.dataValues['loading'] = false
-            item.dataValues['disable'] = item.slug === getVendorPackages?.package.slug
-            item.dataValues['isPayment'] = packageGet && packageGet.id === item.id
-            item.dataValues['statusPayment'] = getHistoryBusinessPayment ? getHistoryBusinessPayment.status : null
-            item.dataValues['paymentUrl'] = getHistoryBusinessPayment ? getHistoryBusinessPayment.paymentUrl : null
-        })
-
-        return res.json({
-            success: true,
-            data: dataPackage,
-            getVendorPackages
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString(),
-        })
+    let packageGet = null;
+    if (getHistoryBusinessPayment) {
+      let idPackage = JSON.parse(getHistoryBusinessPayment.payload);
+      packageGet = await Package.findOne({
+        where: {
+          id: idPackage.packageId,
+        },
+        raw: true,
+        nest: true,
+      });
     }
-}
 
+    dataPackage.forEach((item, i) => {
+      item.dataValues["loading"] = false;
+      item.dataValues["disable"] =
+        item.slug === getVendorPackages?.package.slug;
+      item.dataValues["isPayment"] = packageGet && packageGet.id === item.id;
+      item.dataValues["statusPayment"] = getHistoryBusinessPayment
+        ? getHistoryBusinessPayment.status
+        : null;
+      item.dataValues["paymentUrl"] = getHistoryBusinessPayment
+        ? getHistoryBusinessPayment.paymentUrl
+        : null;
+    });
+
+    return res.json({
+      success: true,
+      data: dataPackage,
+      getVendorPackages,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const updatePackageVendor = async (req, res) => {
-    try {
-        const { packageId } = req.body
-        const getVendor = await CompanyInformation.findOne({
-            where: {
-                userId: req.userId
-            },
-            include: {
-                model: Users
-            },
-            raw: true,
-            nest: true
-        })
+  try {
+    const { packageId } = req.body;
+    const getVendor = await CompanyInformation.findOne({
+      where: {
+        userId: req.userId,
+      },
+      include: {
+        model: Users,
+      },
+      raw: true,
+      nest: true,
+    });
 
-        const cekUser = await Users.findOne({
-            where: {
-                id: req.userId
-            }
-        })
+    const cekUser = await Users.findOne({
+      where: {
+        id: req.userId,
+      },
+    });
 
-        const getPackage = await Package.findOne({
-            where: {
-                id: packageId
-            }
-        })
+    const getPackage = await Package.findOne({
+      where: {
+        id: packageId,
+      },
+    });
 
-        if (!getPackage) {
-            return res.json({
-                success: false,
-                message: "Paket tidak di temukan"
-            })
-        }
-
-        // return res.json(getPackage);
-        const invoiceId = generateInvoiceID()
-        let cekVendorSubscript = await VendorSubscription.findOne({
-            where: {
-                userId: req.userId,
-            },
-            raw: true,
-            nest: true
-        })
-
-        const tanggalSekarang = DateTime.now().setZone('Asia/Jakarta');
-
-        if (parseFloat(getPackage.price) > 0) {
-            if (getPackage && cekUser) {
-                const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`)
-                let baseURrl = process.env.NODE_ENV == 'development' ?
-                    'https://bigflip.id/big_sandbox_api/v2/pwf/bill' :
-                    'https://bigflip.id/api/v2/pwf/bill'
-
-                let config = {
-                    method: 'POST',
-                    maxBodyLength: Infinity,
-                    url: baseURrl,
-                    headers: {
-                        'Content-Type': 'application/x-www-form-urlencoded',
-                        'Accept': 'application/json',
-                        'Authorization': 'Basic ' + btoaEncode
-                    },
-                    data: qs.stringify({
-                        title: invoiceId,
-                        type: "SINGLE",
-                        step: "2",
-                        sender_name: cekUser.name,
-                        sender_email: cekUser.email,
-                        amount: getPackage.price,
-                        expired_date: tanggalSekarang.plus({ days: 1 }).toFormat('yyyy-LL-dd HH:mm'),
-                        is_address_required: 0,
-                        is_phone_number_required: 0,
-                    })
-                }
-
-                axios.request(config).then(async (response) => {
-                    if (!cekVendorSubscript) {
-                        const getPackageLast = await Package.findOne({
-                            where: {
-                                slug: 'free'
-                            }
-                        })
-                        cekVendorSubscript = await VendorSubscription.create({
-                            packageId: getPackageLast.id,
-                            userId: req.userId,
-                            startDate: tanggalSekarang.toFormat('yyyy-LL-dd'),
-                            endDate: tanggalSekarang.plus({ days: 30 }).toFormat('yyyy-LL-dd'),
-                            status: 'active',
-                            paymentStatus: 'SUCCESS',
-                            maxCustomer: getPackageLast.maxCustomer,
-                            maxRouter: getPackageLast.maxRouter,
-                            maxSmtp: getPackageLast.maxSmtp,
-                            maxDevice: getPackageLast.maxDevice,
-                            accessRadius: getPackageLast.accessRadius,
-                            accessPushNotification: getPackageLast.accessPushNotification,
-                            autoSuspend: getPackageLast.autoSuspend,
-                            price: getPackageLast.price,
-                            isPaymentCustom: false,
-                            listApiAcceptPayment: 'default,flip,midtrans,xendit,tripay',
-                        })
-                    }
-
-                    const getPaymentBefore = await BussinessHistoryPayment.findOne({
-                        where: {
-                            vendorSubcriptionId: cekVendorSubscript.id,
-                            userId: req.userId,
-                            paymentType: 'payment_package',
-                            status: 'PENDING'
-                        },
-                        order: [['createdAt', 'DESC']]
-                    })
-
-                    if (getPaymentBefore) {
-                        await BussinessHistoryPayment.update({
-                            status: 'FAILED'
-                        }, {
-                            where: {
-                                id: getPaymentBefore.id
-                            }
-                        })
-                    }
-
-                    const getPaymentList = await BussinessHistoryPayment.create({
-                        title: "Pembelian Paket",
-                        invoiceId: invoiceId,
-                        paymentId: response.data.link_id,
-                        paymentType: 'payment_package',
-                        paymentMethod: null,
-                        amount: parseFloat(response.data.amount),
-                        paymentUrl: "https://" + response.data.link_url,
-                        status: "PENDING",
-                        userId: req.userId,
-                        payload: JSON.stringify({
-                            userId: req.userId,
-                            packageId: getPackage.id
-                        }),
-                        vendorSubcriptionId: cekVendorSubscript.id
-                    });
-
-                    const transports = transporter(process.env.SMTP_HOST, process.env.SMTP_USERNAME, process.env.SMTP_PASSWORD, process.env.SMTP_PORT, process.env.SMTP_SECURITY)
-                    transports.sendMail({
-                        from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
-                        to: getVendor.user.email, // list of receivers
-                        subject: 'Menunggu Pembayaran Paket Anda',
-                        cc: 'adeabdurahman7@gmail.com',
-                        context: {
-                            title: `Pembelian Paket ${getPackage.name}`,
-                            text: `Terima kasih telah memilih layanan kami! Kami ingin mengingatkan Anda bahwa paket yang Anda pilih masih menunggu pembayaran.`,
-                            textBottom: "Untuk menyelesaikan pembayaran dan mengaktifkan paket Anda, silakan klik tombol di bawah ini:",
-                            invoiceId: getPaymentList.invoiceId || null,
-                            name: getVendor.name || null,
-                            harga: new Intl.NumberFormat('id-ID', {
-                                style: 'currency',
-                                currency: 'IDR',
-                                maximumFractionDigits: 0
-                            }).format(getPaymentList.amount),
-                            tanggal: new Intl.DateTimeFormat('id-ID', {
-                                day: 'numeric',
-                                month: 'long',
-                                year: 'numeric',
-                                hour: '2-digit',
-                                minute: '2-digit'
-                            }).format(getPaymentList.createdAt),
-                            paket: getPackage.name,
-                            status: 'PENDING',
-                            paymentUrl: "https://" + response.data.link_url
-                        },
-                        template: 'notif_pay_to_users', // html body
-                    });
-
-                    return res.json({
-                        success: true,
-                        message: "Permintaan berhasil di kirim",
-                        data: response.data,
-                        redirect: cekUser.imageProfile ? 'vendor_dashboard' : 'register_step_tree'
-                    })
-                }).catch(error => {
-                    console.log(error?.['response'] ? JSON.stringify(error.response.data) : error)
-                    Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-                    return res.json({
-                        success: false,
-                        message: error?.response?.data.code ?? error.toString()
-                    })
-                })
-            } else {
-                return res.json({
-                    success: false,
-                    message: "Paket tidak di temukan"
-                })
-            }
-        } else {
-            if (!cekVendorSubscript) {
-                await VendorSubscription.create({
-                    packageId: getPackage.id,
-                    userId: req.userId,
-                    startDate: tanggalSekarang.toFormat('yyyy-LL-dd'),
-                    endDate: tanggalSekarang.plus({ days: 30 }).toFormat('yyyy-LL-dd'),
-                    status: 'active',
-                    paymentStatus: 'SUCCESS',
-                    maxCustomer: getPackage.maxCustomer,
-                    maxDevice: getPackage.maxDevice,
-                    maxRouter: getPackage.maxRouter,
-                    accessRadius: getPackage.accessRadius,
-                    autoSuspend: getPackage.autoSuspend,
-                    maxSmtp: getPackage.maxSmtp,
-                    price: getPackage.price,
-                    listApiAcceptPayment: 'default,flip,midtrans,xendit,tripay',
-                    isPaymentCustom: false,
-                })
-            }
-            return res.json({
-                success: true,
-                message: "Paket berhasil di pilih",
-                redirect: cekUser.imageProfile ? 'vendor_dashboard' : 'register_step_tree'
-            })
-        }
-    } catch (error) {
-        console.log(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString(),
-        })
+    if (!getPackage) {
+      return res.json({
+        success: false,
+        message: "Paket tidak di temukan",
+      });
     }
-}
+
+    // return res.json(getPackage);
+    const invoiceId = generateInvoiceID();
+    let cekVendorSubscript = await VendorSubscription.findOne({
+      where: {
+        userId: req.userId,
+      },
+      raw: true,
+      nest: true,
+    });
+
+    const tanggalSekarang = DateTime.now().setZone("Asia/Jakarta");
+
+    if (parseFloat(getPackage.price) > 0) {
+      if (getPackage && cekUser) {
+        const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`);
+        let baseURrl =
+          process.env.NODE_ENV == "development"
+            ? "https://bigflip.id/big_sandbox_api/v2/pwf/bill"
+            : "https://bigflip.id/api/v2/pwf/bill";
+
+        let config = {
+          method: "POST",
+          maxBodyLength: Infinity,
+          url: baseURrl,
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            Accept: "application/json",
+            Authorization: "Basic " + btoaEncode,
+          },
+          data: qs.stringify({
+            title: invoiceId,
+            type: "SINGLE",
+            step: "2",
+            sender_name: cekUser.name,
+            sender_email: cekUser.email,
+            amount: getPackage.price,
+            expired_date: tanggalSekarang
+              .plus({ days: 1 })
+              .toFormat("yyyy-LL-dd HH:mm"),
+            is_address_required: 0,
+            is_phone_number_required: 0,
+          }),
+        };
+
+        axios
+          .request(config)
+          .then(async (response) => {
+            if (!cekVendorSubscript) {
+              const getPackageLast = await Package.findOne({
+                where: {
+                  slug: "free",
+                },
+              });
+              cekVendorSubscript = await VendorSubscription.create({
+                packageId: getPackageLast.id,
+                userId: req.userId,
+                startDate: tanggalSekarang.toFormat("yyyy-LL-dd"),
+                endDate: tanggalSekarang
+                  .plus({ days: 30 })
+                  .toFormat("yyyy-LL-dd"),
+                status: "active",
+                paymentStatus: "SUCCESS",
+                maxCustomer: getPackageLast.maxCustomer,
+                maxRouter: getPackageLast.maxRouter,
+                maxSmtp: getPackageLast.maxSmtp,
+                maxDevice: getPackageLast.maxDevice,
+                accessRadius: getPackageLast.accessRadius,
+                accessPushNotification: getPackageLast.accessPushNotification,
+                autoSuspend: getPackageLast.autoSuspend,
+                price: getPackageLast.price,
+                isPaymentCustom: false,
+                listApiAcceptPayment: "default,flip,midtrans,xendit,tripay",
+              });
+            }
+
+            const getPaymentBefore = await BussinessHistoryPayment.findOne({
+              where: {
+                vendorSubcriptionId: cekVendorSubscript.id,
+                userId: req.userId,
+                paymentType: "payment_package",
+                status: "PENDING",
+              },
+              order: [["createdAt", "DESC"]],
+            });
+
+            if (getPaymentBefore) {
+              await BussinessHistoryPayment.update(
+                {
+                  status: "FAILED",
+                },
+                {
+                  where: {
+                    id: getPaymentBefore.id,
+                  },
+                },
+              );
+            }
+
+            const getPaymentList = await BussinessHistoryPayment.create({
+              title: "Pembelian Paket",
+              invoiceId: invoiceId,
+              paymentId: response.data.link_id,
+              paymentType: "payment_package",
+              paymentMethod: null,
+              amount: parseFloat(response.data.amount),
+              paymentUrl: "https://" + response.data.link_url,
+              status: "PENDING",
+              userId: req.userId,
+              payload: JSON.stringify({
+                userId: req.userId,
+                packageId: getPackage.id,
+              }),
+              vendorSubcriptionId: cekVendorSubscript.id,
+            });
+
+            const transports = transporter(
+              process.env.SMTP_HOST,
+              process.env.SMTP_USERNAME,
+              process.env.SMTP_PASSWORD,
+              process.env.SMTP_PORT,
+              process.env.SMTP_SECURITY,
+            );
+            transports.sendMail({
+              from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
+              to: getVendor.user.email, // list of receivers
+              subject: "Menunggu Pembayaran Paket Anda",
+              cc: "adeabdurahman7@gmail.com",
+              context: {
+                title: `Pembelian Paket ${getPackage.name}`,
+                text: `Terima kasih telah memilih layanan kami! Kami ingin mengingatkan Anda bahwa paket yang Anda pilih masih menunggu pembayaran.`,
+                textBottom:
+                  "Untuk menyelesaikan pembayaran dan mengaktifkan paket Anda, silakan klik tombol di bawah ini:",
+                invoiceId: getPaymentList.invoiceId || null,
+                name: getVendor.name || null,
+                harga: new Intl.NumberFormat("id-ID", {
+                  style: "currency",
+                  currency: "IDR",
+                  maximumFractionDigits: 0,
+                }).format(getPaymentList.amount),
+                tanggal: new Intl.DateTimeFormat("id-ID", {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                }).format(getPaymentList.createdAt),
+                paket: getPackage.name,
+                status: "PENDING",
+                paymentUrl: "https://" + response.data.link_url,
+              },
+              template: "notif_pay_to_users", // html body
+            });
+
+            return res.json({
+              success: true,
+              message: "Permintaan berhasil di kirim",
+              data: response.data,
+              redirect: cekUser.imageProfile
+                ? "vendor_dashboard"
+                : "register_step_tree",
+            });
+          })
+          .catch((error) => {
+            console.log(
+              error?.["response"] ? JSON.stringify(error.response.data) : error,
+            );
+            Sentry.captureException(
+              error?.["response"] ? JSON.stringify(error.response.data) : error,
+            );
+            return res.json({
+              success: false,
+              message: error?.response?.data.code ?? error.toString(),
+            });
+          });
+      } else {
+        return res.json({
+          success: false,
+          message: "Paket tidak di temukan",
+        });
+      }
+    } else {
+      if (!cekVendorSubscript) {
+        await VendorSubscription.create({
+          packageId: getPackage.id,
+          userId: req.userId,
+          startDate: tanggalSekarang.toFormat("yyyy-LL-dd"),
+          endDate: tanggalSekarang.plus({ days: 30 }).toFormat("yyyy-LL-dd"),
+          status: "active",
+          paymentStatus: "SUCCESS",
+          maxCustomer: getPackage.maxCustomer,
+          maxDevice: getPackage.maxDevice,
+          maxRouter: getPackage.maxRouter,
+          accessRadius: getPackage.accessRadius,
+          autoSuspend: getPackage.autoSuspend,
+          maxSmtp: getPackage.maxSmtp,
+          price: getPackage.price,
+          listApiAcceptPayment: "default,flip,midtrans,xendit,tripay",
+          isPaymentCustom: false,
+        });
+      }
+      return res.json({
+        success: true,
+        message: "Paket berhasil di pilih",
+        redirect: cekUser.imageProfile
+          ? "vendor_dashboard"
+          : "register_step_tree",
+      });
+    }
+  } catch (error) {
+    console.log(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const getBankAccount = async (req, res) => {
-    try {
+  try {
+    const bank = await RekeningVendor.findOne({
+      where: {
+        userId: req.userId,
+      },
+    });
 
-        const bank = await RekeningVendor.findOne({
-            where: {
-                userId: req.userId
-            }
-        })
-
-        return res.json({
-            success: true,
-            data: bank
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString(),
-        })
-    }
-}
-
+    return res.json({
+      success: true,
+      data: bank,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const getBufferLogo = async (req, res) => {
-    try {
-        const vendor = await CompanyInformation.findOne({
-            where: {
-                userId: req.userId
-            },
-        })
+  try {
+    const vendor = await CompanyInformation.findOne({
+      where: {
+        userId: req.userId,
+      },
+    });
 
-        const defaultImageUrl = vendor.vendorLogo ?? `${process.env.HOST_FRONTEND}/img/wiku.png`;
-        if (vendor.vendorLogo) {
-            const response = await fetch(defaultImageUrl);
-            if (!response.ok) {
-                throw new Error('Failed to fetch default image');
-            }
-            const arrayBuffer = await response.arrayBuffer();
-            const buffer = Buffer.from(arrayBuffer);
+    const defaultImageUrl =
+      vendor.vendorLogo ?? `${process.env.HOST_FRONTEND}/img/wiku.png`;
+    if (vendor.vendorLogo) {
+      const response = await fetch(defaultImageUrl);
+      if (!response.ok) {
+        throw new Error("Failed to fetch default image");
+      }
+      const arrayBuffer = await response.arrayBuffer();
+      const buffer = Buffer.from(arrayBuffer);
 
-            const base64Image = buffer.toString('base64');
-            const dataUrl = `data:image/png;base64,${base64Image}`;
-            return res.json({
-                success: true,
-                data: dataUrl
-            })
-        } else {
-            return res.json({
-                success: true,
-                data: null
-            })
-        }
-
-    } catch (error) {
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
+      const base64Image = buffer.toString("base64");
+      const dataUrl = `data:image/png;base64,${base64Image}`;
+      return res.json({
+        success: true,
+        data: dataUrl,
+      });
+    } else {
+      return res.json({
+        success: true,
+        data: null,
+      });
     }
-}
-
+  } catch (error) {
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const updatePermissionVendor = async (req, res) => {
-    try {
-        const getListPermission = await UserPermissions.findAll({
-            include: {
-                model: Users,
-                where: {
-                    role: 'vendor',
-                    userId: null
-                }
-            }
-        })
+  try {
+    const getListPermission = await UserPermissions.findAll({
+      include: {
+        model: Users,
+        where: {
+          role: "vendor",
+          userId: null,
+        },
+      },
+    });
 
-        await UserPermissions.update({
-            name: listPermission.toString()
-        }, {
-            where: {
-                id: {
-                    [Op.in]: getListPermission.map(item => item.id)
-                }
-            }
-        })
+    await UserPermissions.update(
+      {
+        name: listPermission.toString(),
+      },
+      {
+        where: {
+          id: {
+            [Op.in]: getListPermission.map((item) => item.id),
+          },
+        },
+      },
+    );
 
-        return res.json({
-            success: true,
-            data: getListPermission.map(item => item.id)
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
-    }
-}
-
+    return res.json({
+      success: true,
+      data: getListPermission.map((item) => item.id),
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const deleteAccount = async (req, res) => {
-    try {
-        await Users.destroy({
-            where: {
-                id: req.userId
-            }
-        })
+  try {
+    await Users.destroy({
+      where: {
+        id: req.userId,
+      },
+    });
 
-        return res.json({
-            success: true,
-            message: "Akun berhasil di hapus"
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
-    }
-}
+    return res.json({
+      success: true,
+      message: "Akun berhasil di hapus",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 const listPermission = [
-    "vendor_dashboard",
+  "vendor_dashboard",
 
-    "vendor_customer_index",
-    "vendor_customer_create",
-    "vendor_customer_update",
-    "vendor_customer_delete",
+  "vendor_customer_index",
+  "vendor_customer_create",
+  "vendor_customer_update",
+  "vendor_customer_delete",
 
-    "user_management",
+  "user_management",
 
-    "vendor_history_payment",
-    "approve_history_payment",
+  "vendor_history_payment",
+  "approve_history_payment",
 
-    "whatsapp_bot_index",
-    "whatsapp_bot_create",
-    "whatsapp_bot_update",
-    "whatsapp_bot_delete",
+  "whatsapp_bot_index",
+  "whatsapp_bot_create",
+  "whatsapp_bot_update",
+  "whatsapp_bot_delete",
 
-    "vendor_package_index",
-    "vendor_package_create",
-    "vendor_package_update",
-    "vendor_package_delete",
+  "vendor_package_index",
+  "vendor_package_create",
+  "vendor_package_update",
+  "vendor_package_delete",
 
-    "vendor_package_hotspot",
-    "vendor_package_hotspot_create",
-    "vendor_package_hotspot_update",
-    "vendor_package_hotspot_delete",
+  "vendor_package_hotspot",
+  "vendor_package_hotspot_create",
+  "vendor_package_hotspot_update",
+  "vendor_package_hotspot_delete",
 
-    "vendor_smtp_index",
-    "vendor_smtp_create",
-    "vendor_smtp_update",
-    "vendor_smtp_delete",
+  "vendor_smtp_index",
+  "vendor_smtp_create",
+  "vendor_smtp_update",
+  "vendor_smtp_delete",
 
-    "vendor_coa_index",
-    "vendor_coa_create",
-    "vendor_coa_update",
-    "vendor_coa_delete",
+  "vendor_coa_index",
+  "vendor_coa_create",
+  "vendor_coa_update",
+  "vendor_coa_delete",
 
-    "whatsapp_config_index",
-    "whatsapp_config_create",
-    "whatsapp_config_update",
-    "whatsapp_config_delete",
+  "whatsapp_config_index",
+  "whatsapp_config_create",
+  "whatsapp_config_update",
+  "whatsapp_config_delete",
 
-    "vendor_odp_index",
-    "vendor_odp_create",
-    "vendor_odp_update",
-    "vendor_odp_delete",
+  "vendor_odp_index",
+  "vendor_odp_create",
+  "vendor_odp_update",
+  "vendor_odp_delete",
 
-    "vendor_router_index",
-    "vendor_router_create",
-    "vendor_router_update",
-    "vendor_router_delete",
+  "vendor_router_index",
+  "vendor_router_create",
+  "vendor_router_update",
+  "vendor_router_delete",
 
-    "vendor_mikrotik_log_index",
+  "vendor_mikrotik_log_index",
 
-    "vendor_voucher_index",
-    "vendor_voucher_create",
-    "vendor_voucher_update",
-    "vendor_voucher_delete",
-    "voucher_transaction",
-    "approve_payment_voucher",
+  "vendor_voucher_index",
+  "vendor_voucher_create",
+  "vendor_voucher_update",
+  "vendor_voucher_delete",
+  "voucher_transaction",
+  "approve_payment_voucher",
 
-    "voucher_reseller_index",
-    "voucher_reseller_create",
-    "voucher_reseller_update",
-    "voucher_reseller_delete",
-    "voucher_reseller_transaction",
-    "voucher_reseller_approve_transaction",
+  "voucher_reseller_index",
+  "voucher_reseller_create",
+  "voucher_reseller_update",
+  "voucher_reseller_delete",
+  "voucher_reseller_transaction",
+  "voucher_reseller_approve_transaction",
 
-    "setting_payment_index",
-    "setting_payment_update",
+  "setting_payment_index",
+  "setting_payment_update",
 
-    "setting_billing_index",
-    "setting_billing_update",
+  "setting_billing_index",
+  "setting_billing_update",
 
-    "setting_package_index",
-    "setting_package_update",
+  "setting_package_index",
+  "setting_package_update",
 
-    "vendor_radius_index",
-    "vendor_radius_update",
+  "vendor_radius_index",
+  "vendor_radius_update",
 
-    "vendor_acs_index",
-    "vendor_acs_create",
-    "vendor_acs_update",
-    "vendor_acs_delete",
+  "vendor_acs_index",
+  "vendor_acs_create",
+  "vendor_acs_update",
+  "vendor_acs_delete",
 
-    "vendor_task_manajement_index",
-    "vendor_task_manajement_create",
-    "vendor_task_manajement_update",
-    "vendor_task_manajement_delete",
+  "vendor_task_manajement_index",
+  "vendor_task_manajement_create",
+  "vendor_task_manajement_update",
+  "vendor_task_manajement_delete",
 
-    "vendor_journal_index",
-    "vendor_journal_create",
-    "vendor_journal_update",
-    "vendor_journal_delete",
+  "vendor_journal_index",
+  "vendor_journal_create",
+  "vendor_journal_update",
+  "vendor_journal_delete",
 
+  "vendor_finance_index",
+];
 
-    "vendor_finance_index"
-]
+export const getUserPreferences = async (req, res) => {
+  try {
+    const user = await Users.findByPk(req.userChildId || req.userId, {
+      attributes: ["preferences"],
+    });
+
+    return res.json({
+      success: true,
+      data: user?.preferences || {},
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const updatePreferences = async (req, res) => {
+  try {
+    const { preferences } = req.body;
+
+    await Users.update(
+      {
+        preferences,
+      },
+      {
+        where: {
+          id: req.userChildId || req.userId,
+        },
+      },
+    );
+
+    return res.json({
+      success: true,
+      message: "Preferensi berhasil diperbarui",
+      data: preferences,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};

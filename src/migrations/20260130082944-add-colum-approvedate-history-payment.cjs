@@ -4,7 +4,7 @@
 module.exports = {
   async up(queryInterface, Sequelize) {
     await queryInterface.addColumn("history_payment", "approveDate", {
-      type: Sequelize.DATEONLY,
+      type: Sequelize.DATE,
       allowNull: true,
     });
   },

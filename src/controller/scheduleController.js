@@ -31,6 +31,9 @@ import { createJobsSuspendMember } from "../helper/job/JobsSuspendMember.js";
 import CompanyInformation from "../models/CompanyInformation.js";
 import TaxMasters from "../models/TaxModule.js";
 import HistoryPaymentDetail from "../models/HistoryPaymentDetail.js";
+import VendorOdp from "../models/vendorOdp.js";
+import VendorPackage from "../models/VendorPackage.js";
+import VendorRegion from "../models/VendorRegion.js";
 
 // di jalankan 1 kali sehari setiap jam 1 malam
 export const scheduleVendorSubscription = async (req, res) => {
@@ -241,7 +244,8 @@ export const reminderVendor = async (req, res) => {
             name: getSubscript[i].user.name,
           });
           if (
-            getSubscript[i].endDate == tanggalSekarang.toFormat("yyyy-LL-dd")
+            getSubscript[i].endDate == tanggalSekarang.toFormat("yyyy-LL-dd") &&
+            getSubscript[i].paymentStatus !== "PENDING"
           ) {
             const invoiceId = generateInvoiceID();
             const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`);
@@ -250,19 +254,18 @@ export const reminderVendor = async (req, res) => {
                 ? "https://bigflip.id/big_sandbox_api/v2/pwf/bill"
                 : "https://bigflip.id/api/v2/pwf/bill";
 
-            if (getSubscript[i].price == 0) {
-              getSubscript[i].dataValues.price = getSubscript[i].package.price;
-              await VendorSubscription.update(
-                {
-                  price: getSubscript[i].package.price,
+            getSubscript[i].dataValues.price = getSubscript[i].package.price;
+
+            await VendorSubscription.update(
+              {
+                price: getSubscript[i].package.price,
+              },
+              {
+                where: {
+                  id: getSubscript[i].id,
                 },
-                {
-                  where: {
-                    id: getSubscript[i].id,
-                  },
-                },
-              );
-            }
+              },
+            );
 
             let config = {
               method: "POST",
@@ -446,31 +449,19 @@ export const scheduleBillingMember = async (req, res) => {
       );
 
       for (let i = 0; i < billings.length; i++) {
-        const billingData = billings[i].dataValues;
-        const company = await CompanyInformation.findOne({
-          where: {
-            userId: billingData.userId,
-          },
-        });
-
-        if (!company) {
-          console.log(
-            `[scheduleBillingMember] Company not found for userId ${billingData.userId}`,
-          );
-          continue;
-        }
-
+        const billing = billings[i];
+        const company = billing.user.company_information;
         const timeZone = company.timeZone || "Asia/Jakarta";
 
         const subs = await VendorSubscription.findOne({
           where: {
-            userId: billingData.userId,
+            userId: billing.userId,
           },
         });
 
         if (!subs) {
           console.log(
-            `[scheduleBillingMember] Subscription not found for userId ${billingData.userId}`,
+            `[scheduleBillingMember] Subscription not found for userId ${billing.userId}`,
           );
           continue;
         }
@@ -511,16 +502,29 @@ export const scheduleBillingMember = async (req, res) => {
                 "invoiceId",
                 "referencePayment",
               ],
-              where: {
-                monthYear: DateTime.now().setZone(timeZone).toFormat("yyyy-MM"),
-              },
-              limit: 1,
-              required: false, // FIX: Include members without history_payments
+              required: false, // Include all history payments to filter manually by type
             },
             {
               model: Users,
               required: true,
               attributes: ["name", "email"],
+            },
+            {
+              model: VendorRegion,
+              as: "vendorRegion",
+              required: false,
+            },
+            {
+              model: VendorOdp,
+              required: false,
+            },
+            {
+              model: VendorPackage,
+              required: false,
+            },
+            {
+              model: TaxMasters,
+              required: false,
             },
           ],
           limit: subs.maxCustomer,
@@ -531,41 +535,46 @@ export const scheduleBillingMember = async (req, res) => {
         );
 
         for (let mbr = 0; mbr < getMember.length; mbr++) {
-          // FIX: Wrap each member processing in try-catch
+          const member = getMember[mbr];
           try {
-            let billingDate =
-              getMember[mbr].billingDate || billingData.billingDate;
+            let billingDate = member.billingDate || billing.billingDate;
             const tanggalSekarang = DateTime.now().setZone(timeZone);
 
-            if (billingDate != tanggalSekarang.toFormat("dd")) {
+            if (
+              Number(billingDate) !== Number(tanggalSekarang.toFormat("dd"))
+            ) {
               continue;
             }
 
-            const itemMember = getMember[mbr].dataValues;
+            const itemMember = member.dataValues;
+            const billingType = member.billingType || "fixed";
 
-            // Create invoice if no history_payments for this month
-            if (
-              itemMember.history_payments.length === 0 &&
-              itemMember.status == 1
-            ) {
-              const currentMonthYear = DateTime.now()
-                .setZone(timeZone)
-                .toFormat("yyyy-MM");
+            // Calculate which month this bill is for
+            let billMonth = DateTime.now().setZone(timeZone);
+            if (billingType === "postpaid" || billingType === "fixed") {
+              billMonth = billMonth.minus({ months: 1 });
+            }
+            const targetMonthYear = billMonth.toFormat("yyyy-MM");
 
+            // Filter history payments to see if an invoice for the target month exists
+            const existingInvoice = itemMember.history_payments.find(
+              (hp) => hp.monthYear === targetMonthYear,
+            );
+
+            // Create invoice if no history_payments for the target month
+            if (!existingInvoice && itemMember.status == 1) {
               // FIX: Use findOrCreate to prevent race conditions
               const [createInvoice, created] =
                 await HistoryPayment.findOrCreate({
                   where: {
                     memberId: itemMember.id,
-                    monthYear: currentMonthYear,
+                    monthYear: targetMonthYear,
                   },
                   defaults: {
                     userId: itemMember.userId,
                     amount: itemMember.price,
                     paymentMethod: null,
-                    title: `Tagihan bulan ${DateTime.now()
-                      .setZone(timeZone)
-                      .toLocaleString({ month: "long", year: "numeric" })}`,
+                    title: `Tagihan bulan ${billMonth.toLocaleString({ month: "long", year: "numeric" })}`,
                     paymentUrl: null,
                     status: "PENDING",
                     adminFee: 3000,
@@ -580,7 +589,7 @@ export const scheduleBillingMember = async (req, res) => {
 
               if (!created) {
                 console.log(
-                  `[scheduleBillingMember] Invoice already exists for member ${itemMember.id}, monthYear ${currentMonthYear}`,
+                  `[scheduleBillingMember] Invoice already exists for member ${itemMember.id}, monthYear ${targetMonthYear}`,
                 );
                 itemMember.history_payments = [createInvoice.dataValues];
               } else {
@@ -588,17 +597,14 @@ export const scheduleBillingMember = async (req, res) => {
                   `[scheduleBillingMember] Created new invoice for member ${itemMember.id}`,
                 );
 
-                // Check for unpaid invoice from previous month
+                // Check for unpaid invoice from previous period
                 const getInvoice = await HistoryPayment.findOne({
                   where: {
                     memberId: itemMember.id,
-                    monthYear: DateTime.now()
-                      .setZone(timeZone)
-                      .minus({ month: 1 })
+                    monthYear: billMonth
+                      .minus({ months: 1 })
                       .toFormat("yyyy-MM"),
-                    status: {
-                      [Op.not]: "SUCCESS",
-                    },
+                    status: "PENDING",
                   },
                 });
 
@@ -626,26 +632,30 @@ export const scheduleBillingMember = async (req, res) => {
                   );
                 }
 
+                // Refresh invoice data to get actual amount (price + debt)
+                const currentInvoice = await HistoryPayment.findByPk(
+                  createInvoice.id,
+                );
+
                 // Process tax if applicable
-                let totalAmount = parseFloat(itemMember.price);
+                let baseAmount = parseFloat(currentInvoice.amount);
+                let totalAmount = baseAmount;
                 let taxAmount = 0;
                 let historyDetail = [];
 
-                if (itemMember.taxable) {
-                  let harga = parseFloat(itemMember.price);
-                  const getTax = await TaxMasters.findByPk(
-                    Number(itemMember.taxMasterId),
-                  );
+                if (member.taxable) {
+                  let harga = parseFloat(itemMember.price); // Tax only on current month's price
+                  const getTax = member.tax_master;
 
                   if (getTax) {
                     const taxRate = getTax.percentage / 100;
                     if (itemMember.inclusiveTax) {
                       const dpp = +(harga / (1 + taxRate)).toFixed(2);
                       taxAmount = +(harga - dpp).toFixed(2);
-                      totalAmount = harga;
+                      // totalAmount stays as baseAmount because baseAmount already includes the price (which includes tax)
                     } else {
                       taxAmount = +(harga * taxRate).toFixed(2);
-                      totalAmount = +(harga + taxAmount).toFixed(2);
+                      totalAmount = +(baseAmount + taxAmount).toFixed(2);
                     }
 
                     historyDetail.push({
@@ -705,11 +715,27 @@ export const scheduleBillingMember = async (req, res) => {
             }
 
             // Send billing notification
+            // Refresh member data specifically for history_payments if it was created/updated
+            const finalMemberData = { ...itemMember };
+            if (!existingInvoice) {
+              const updatedInvoice = await HistoryPayment.findOne({
+                where: {
+                  memberId: itemMember.id,
+                  monthYear: targetMonthYear,
+                },
+              });
+              if (updatedInvoice) {
+                finalMemberData.history_payments = [updatedInvoice.dataValues];
+              }
+            } else {
+              finalMemberData.history_payments = [existingInvoice];
+            }
+
             if (
-              itemMember.history_payments.length > 0 &&
-              itemMember.status == 1
+              finalMemberData.history_payments.length > 0 &&
+              finalMemberData.status == 1
             ) {
-              if (itemMember.history_payments[0].status == "PENDING") {
+              if (finalMemberData.history_payments[0].status == "PENDING") {
                 // Get reference payments if any
                 let idPayment = itemMember.history_payments[0].referencePayment
                   ? String(itemMember.history_payments[0].referencePayment)
@@ -746,8 +772,8 @@ export const scheduleBillingMember = async (req, res) => {
                 await createJobsBilling({
                   companyId: company.vendorCode,
                   billingDate,
-                  itemMember,
-                  billingData,
+                  itemMember: finalMemberData,
+                  billingData: billing,
                 });
               }
             }
@@ -794,13 +820,10 @@ export const checkSuspendMemberJob = async (req, res) => {
 
   try {
     if (req.query.params == "7h3W0rLd1nY0urH4n") {
-      const jamSekarang = DateTime.now().toFormat("HH:mm");
-
-      // Ambil hanya vendor billing yang aktif DAN waktu billingnya sama dengan jam sekarang
-      const billings = await VendorBilling.findAll({
+      // Get all active billings
+      const allBillings = await VendorBilling.findAll({
         where: {
           isActive: true,
-          billingTime: jamSekarang,
         },
         attributes: [
           "id",
@@ -822,18 +845,31 @@ export const checkSuspendMemberJob = async (req, res) => {
         ],
         include: {
           model: Users,
+          include: {
+            model: CompanyInformation,
+            where: { status: 1 },
+          },
         },
       });
 
-      console.log(billings, "ini dapat nih");
+      // Filter billings where current time matches billingTime in company's timezone
+      const billings = allBillings.filter((billing) => {
+        const timeZone =
+          billing.user?.company_information?.timeZone || "Asia/Jakarta";
+        const currentTimeInTz = DateTime.now()
+          .setZone(timeZone)
+          .toFormat("HH:mm");
+        return billing.billingTime === currentTimeInTz;
+      });
+
+      console.log(
+        `[checkSuspendMemberJob] Found ${billings.length} matching billings out of ${allBillings.length} total`,
+      );
 
       for (const billing of billings) {
         const billingData = billing.dataValues;
-        const company = await CompanyInformation.findOne({
-          where: {
-            userId: billingData.userId,
-          },
-        });
+        const company = billing.user?.company_information;
+        if (!company) continue;
 
         const subs = await VendorSubscription.findOne({
           where: {
@@ -852,14 +888,13 @@ export const checkSuspendMemberJob = async (req, res) => {
 
         console.log(`Processing billing vendor: ${vendor.name} (${vendor.id})`);
 
-        // Ambil member aktif yang belum isolir dengan status pembayaran "PENDING"
+        // Ambil member aktif (isolir false dikirim reminder, isolir true diabaikan)
         const members = await Member.findAll({
           where: {
             vendorId: {
               [Op.in]: getAllVendor.map((item) => item.id),
             },
             status: 1,
-            autoSuspend: true,
             isolir: false,
           },
           include: [
@@ -877,17 +912,29 @@ export const checkSuspendMemberJob = async (req, res) => {
                 "referencePayment",
                 "invoiceId",
               ],
-              where: {
-                monthYear: DateTime.now().setZone(timeZone).toFormat("yyyy-MM"),
-                status: "PENDING",
-              },
-              order: [["createdAt", "ASC"]],
-              limit: 1,
+              required: false, // Filter manually inside for dynamic monthYear
             },
             {
               model: Users,
               required: true,
               attributes: ["name", "email"],
+            },
+            {
+              model: VendorRegion,
+              as: "vendorRegion",
+              required: false,
+            },
+            {
+              model: VendorOdp,
+              required: false,
+            },
+            {
+              model: VendorPackage,
+              required: false,
+            },
+            {
+              model: TaxMasters,
+              required: false,
             },
           ],
           limit: subs?.maxCustomer || 500,
@@ -902,19 +949,60 @@ export const checkSuspendMemberJob = async (req, res) => {
           members.map(async (member) => {
             try {
               const memberData = member.dataValues;
-              const tanggalSekarang = DateTime.now().setZone(timeZone);
-              const dueDate =
-                Number(memberData.billingDate || billingData.billingDate) +
-                Number(billingData.numberOfDaySuspend);
+              const billingType = memberData.billingType || "fixed";
+              const dueDateInterval =
+                memberData.dueDateInterval !== undefined &&
+                memberData.dueDateInterval !== null
+                  ? Number(memberData.dueDateInterval)
+                  : 5;
+              const isolirInterval =
+                memberData.isolirInterval !== undefined &&
+                memberData.isolirInterval !== null
+                  ? Number(memberData.isolirInterval)
+                  : 0;
 
-              if (
-                padToTwoDigits(dueDate) === tanggalSekarang.toFormat("dd") &&
-                memberData.history_payments.length > 0
-              ) {
+              const tanggalSekarang = DateTime.now().setZone(timeZone);
+              const billingDay = Number(
+                memberData.billingDate || billing.billingDate || 5,
+              );
+
+              // Calculate target check month
+              let checkMonth = DateTime.now().setZone(timeZone);
+              if (billingType === "postpaid" || billingType === "fixed") {
+                checkMonth = checkMonth.minus({ months: 1 });
+              }
+              const checkMonthYear = checkMonth.toFormat("yyyy-MM");
+
+              // Check if recent unpaid invoice exists
+              const pendingInvoice = memberData.history_payments.find(
+                (hp) =>
+                  hp.monthYear === checkMonthYear && hp.status === "PENDING",
+              );
+
+              if (!pendingInvoice) return;
+
+              // 1. Calculate actual billing date for the pending invoice
+              // If postpaid: Invoice for 2025-12 was generated on 2026-01-billingDay
+
+              let billingDateTime = DateTime.fromFormat(
+                pendingInvoice.monthYear,
+                "yyyy-MM",
+                { zone: timeZone },
+              ).set({ day: billingDay });
+
+              if (billingType === "postpaid" || billingType === "fixed") {
+                billingDateTime = billingDateTime.plus({ months: 1 });
+              }
+
+              const isolirDate = billingDateTime.plus({
+                days: dueDateInterval + isolirInterval,
+              });
+
+              // Check for Isolir Process
+              if (isolirDate.hasSame(tanggalSekarang, "day")) {
                 // Ambil history payment sebelumnya jika ada referencePayment
-                let referenceIds = memberData.history_payments[0]
-                  ?.referencePayment
-                  ? String(memberData.history_payments[0].referencePayment)
+                let referenceIds = pendingInvoice.referencePayment
+                  ? String(pendingInvoice.referencePayment)
                       ?.split(",")
                       .map(Number)
                   : [];
@@ -944,10 +1032,11 @@ export const checkSuspendMemberJob = async (req, res) => {
                   companyId: company.vendorCode,
                   itemMember: memberData,
                   billingData,
+                  type: "isolir",
                 });
 
                 console.log(
-                  `Job suspend dibuat untuk member: ${memberData.name}`,
+                  `Job isolir dibuat untuk member: ${memberData.customerCode}`,
                 );
               }
             } catch (err) {
@@ -975,9 +1064,129 @@ export const checkSuspendMemberJob = async (req, res) => {
   }
 };
 
-function padToTwoDigits(number) {
-  return number < 10 ? "0" + number : number.toString();
-}
+// Scheduler khusus untuk Reminder Jatuh Tempo
+export const checkDueDateJob = async (req, res) => {
+  console.log(
+    `[${DateTime.now().toFormat(
+      "yyyy-MM-dd HH:mm:ss",
+    )}] Running checkDueDateJob...`,
+  );
+
+  try {
+    if (req.query.params == "7h3W0rLd1nY0urH4n") {
+      // Get all active billings
+      const allBillings = await VendorBilling.findAll({
+        where: {
+          isActive: true,
+        },
+        include: {
+          model: Users,
+          include: {
+            model: CompanyInformation,
+            where: { status: 1 },
+          },
+        },
+      });
+
+      // Filter billings where current time matches billingTime in company's timezone
+      const billings = allBillings.filter((billing) => {
+        const timeZone =
+          billing.user?.company_information?.timeZone || "Asia/Jakarta";
+        const currentTimeInTz = DateTime.now()
+          .setZone(timeZone)
+          .toFormat("HH:mm");
+        return billing.billingTime === currentTimeInTz;
+      });
+
+      console.log(
+        `[checkDueDateJob] Found ${billings.length} matching billings out of ${allBillings.length} total`,
+      );
+
+      for (const billing of billings) {
+        const company = billing.user?.company_information;
+        if (!company) continue;
+
+        const getAllVendor = await Vendor.findAll({
+          where: { companyInformationId: company.id },
+        });
+
+        const timeZone = company.timeZone || "Asia/Jakarta";
+
+        const members = await Member.findAll({
+          where: {
+            vendorId: { [Op.in]: getAllVendor.map((v) => v.id) },
+            status: 1,
+            isolir: false,
+          },
+          include: [
+            {
+              model: HistoryPayment,
+              where: { status: "PENDING" },
+              required: true,
+            },
+            { model: Users, required: true, attributes: ["name", "email"] },
+            { model: VendorRegion, as: "vendorRegion", required: false },
+            { model: VendorOdp, required: false },
+            { model: VendorPackage, required: false },
+            { model: TaxMasters, required: false },
+          ],
+        });
+
+        if (members.length === 0) continue;
+
+        await Promise.all(
+          members.map(async (member) => {
+            try {
+              const memberData = member.dataValues;
+              const dueDateInterval = memberData.dueDateInterval ?? 5;
+              const tanggalSekarang = DateTime.now().setZone(timeZone);
+
+              const billingType = member.billingType || "fixed";
+              const billingDay = Number(
+                memberData.billingDate || billing.billingDate || 5,
+              );
+
+              for (const pendingInvoice of member.history_payments) {
+                let billingDateTime = DateTime.fromFormat(
+                  pendingInvoice.monthYear,
+                  "yyyy-MM",
+                  { zone: timeZone },
+                ).set({ day: billingDay });
+
+                if (billingType === "postpaid" || billingType === "fixed") {
+                  billingDateTime = billingDateTime.plus({ months: 1 });
+                }
+
+                const dueDate = billingDateTime.plus({ days: dueDateInterval });
+
+                if (dueDate.hasSame(tanggalSekarang, "day")) {
+                  await createJobsSuspendMember({
+                    companyId: company.vendorCode,
+                    itemMember: memberData,
+                    billingData: billing,
+                    type: "due_date",
+                  });
+                }
+              }
+            } catch (err) {
+              console.error(
+                `Error processing Due Date for member ${member.id}:`,
+                err,
+              );
+            }
+          }),
+        );
+      }
+
+      res.json({ success: true });
+    } else {
+      res.status(403).json({ success: false, message: "Forbidden" });
+    }
+  } catch (error) {
+    console.error("❌ Error di checkDueDateJob:", error);
+    Sentry.captureException(error);
+  }
+};
 
 // di jalankan setiap tanggal 1 jam 1 malam
 export const ResetMemberBillings = async (req, res) => {
@@ -1068,7 +1277,7 @@ export const ResetMemberBillings = async (req, res) => {
                 .setZone(item.timeZone)
                 .toFormat("dd");
               if (
-                DateTime.now().setZone(item.timaZone).toFormat("dd") ===
+                DateTime.now().setZone(item.timeZone).toFormat("dd") ===
                 cekTanggal
               ) {
                 getMember[mbr]["invoiceId"] = await generateInvoiceIDCustomer();

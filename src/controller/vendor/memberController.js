@@ -152,7 +152,7 @@ export const listMember = async (req, res) => {
         model: Users,
         as: "user",
         required: true,
-        attributes: ["name", "email", "imageProfile"],
+        attributes: ["name", "email"], // Hapus imageProfile karena datanya sangat besar (Base64)
       },
       {
         model: VendorPackage,
@@ -350,7 +350,7 @@ export const detailMember = async (req, res) => {
         },
         {
           model: VendorOdp,
-          required : false
+          required: false,
         },
       ],
     });
@@ -398,6 +398,9 @@ export const createMember = async (req, res) => {
     taxable,
     inclusiveTax,
     taxMasterId,
+    billingType,
+    dueDateInterval,
+    isolirInterval,
   } = req.body;
 
   // Start transaction for atomic operations
@@ -685,6 +688,9 @@ export const createMember = async (req, res) => {
       taxable: taxable == "true",
       inclusiveTax: inclusiveTax == "true",
       taxMasterId: taxMasterId ? Number(taxMasterId) : null,
+      billingType: billingType || "fixed",
+      dueDateInterval: dueDateInterval || 5,
+      isolirInterval: isolirInterval || 3,
     };
 
     if (imageHomeFile) {
@@ -987,92 +993,6 @@ export const createMember = async (req, res) => {
   }
 };
 
-function parseDocumentList(body) {
-  const documentList = [];
-
-  Object.keys(body).forEach((key) => {
-    const match = key.match(/^documentList\[(\d+)\]\[(.+)\]$/);
-    if (match) {
-      const index = parseInt(match[1], 10);
-      const field = match[2];
-
-      if (!documentList[index]) {
-        documentList[index] = {};
-      }
-      documentList[index][field] = body[key];
-    }
-  });
-
-  return documentList;
-}
-
-export const disabledMember = async (req, res) => {
-  try {
-    const { isDisabled } = req.body;
-    // return res.json(isDisabled)
-    const getMember = await Member.findByPk(Number(req.params.id), {
-      include: {
-        model: Vendor,
-        attributes: ["vendorMikrotikId"],
-      },
-    });
-    // return res.json(getMember)
-    if (getMember) {
-      const getMikrotikConfig = await VendorMikrotik.findOne({
-        where: {
-          id: getMember.vendor.vendorMikrotikId,
-        },
-        raw: true,
-        nest: true,
-      });
-      const clientMikrotik = new RouterOSAPI({
-        host: decryptData(getMikrotikConfig.host),
-        port: decryptData(getMikrotikConfig.port),
-        user: decryptData(getMikrotikConfig.username),
-        password: decryptData(getMikrotikConfig.password),
-        logging: true,
-      });
-      await clientMikrotik.connect();
-      await isolateCustomer({
-        clientMikrotik: clientMikrotik,
-        getMember: getMember,
-        connectionType: getMember?.["memberType"],
-        redirectUrl: "203.194.112.96",
-        isolir: false,
-        isDisabled: isDisabled,
-      });
-
-      const updateMember = await Member.update(
-        {
-          status: isDisabled ? 0 : 1,
-        },
-        {
-          where: {
-            id: getMember.id,
-          },
-        },
-      );
-      console.log(updateMember, "hasil update");
-      await clientMikrotik.close();
-      return res.json({
-        success: true,
-        message: "Pelanggan berhasil di ubah",
-      });
-    } else {
-      return res.json({
-        success: false,
-        message: "Pelanggan tidak ditemukan",
-      });
-    }
-  } catch (error) {
-    console.log(error);
-    return res.status(400).json({
-      success: false,
-      message: error.toString(),
-    });
-  }
-};
-
 export const updateMember = async (req, res) => {
   let {
     name,
@@ -1101,6 +1021,9 @@ export const updateMember = async (req, res) => {
     taxable,
     inclusiveTax,
     taxMasterId,
+    billingType,
+    dueDateInterval,
+    isolirInterval,
   } = req.body;
 
   // return res.json(req.body)
@@ -1286,6 +1209,9 @@ export const updateMember = async (req, res) => {
         taxable: taxable == "true",
         inclusiveTax: inclusiveTax == "true",
         taxMasterId: taxMasterId ? Number(taxMasterId) : null,
+        billingType: billingType,
+        dueDateInterval: dueDateInterval,
+        isolirInterval: isolirInterval,
       };
 
       if (customerCode) {
@@ -1575,6 +1501,92 @@ export const updateMember = async (req, res) => {
         count: 0,
       },
       message: "Konfigurasi router belum di tambahkan",
+    });
+  }
+};
+
+function parseDocumentList(body) {
+  const documentList = [];
+
+  Object.keys(body).forEach((key) => {
+    const match = key.match(/^documentList\[(\d+)\]\[(.+)\]$/);
+    if (match) {
+      const index = parseInt(match[1], 10);
+      const field = match[2];
+
+      if (!documentList[index]) {
+        documentList[index] = {};
+      }
+      documentList[index][field] = body[key];
+    }
+  });
+
+  return documentList;
+}
+
+export const disabledMember = async (req, res) => {
+  try {
+    const { isDisabled } = req.body;
+    // return res.json(isDisabled)
+    const getMember = await Member.findByPk(Number(req.params.id), {
+      include: {
+        model: Vendor,
+        attributes: ["vendorMikrotikId"],
+      },
+    });
+    // return res.json(getMember)
+    if (getMember) {
+      const getMikrotikConfig = await VendorMikrotik.findOne({
+        where: {
+          id: getMember.vendor.vendorMikrotikId,
+        },
+        raw: true,
+        nest: true,
+      });
+      const clientMikrotik = new RouterOSAPI({
+        host: decryptData(getMikrotikConfig.host),
+        port: decryptData(getMikrotikConfig.port),
+        user: decryptData(getMikrotikConfig.username),
+        password: decryptData(getMikrotikConfig.password),
+        logging: true,
+      });
+      await clientMikrotik.connect();
+      await isolateCustomer({
+        clientMikrotik: clientMikrotik,
+        getMember: getMember,
+        connectionType: getMember?.["memberType"],
+        redirectUrl: "203.194.112.96",
+        isolir: false,
+        isDisabled: isDisabled,
+      });
+
+      const updateMember = await Member.update(
+        {
+          status: isDisabled ? 0 : 1,
+        },
+        {
+          where: {
+            id: getMember.id,
+          },
+        },
+      );
+      console.log(updateMember, "hasil update");
+      await clientMikrotik.close();
+      return res.json({
+        success: true,
+        message: "Pelanggan berhasil di ubah",
+      });
+    } else {
+      return res.json({
+        success: false,
+        message: "Pelanggan tidak ditemukan",
+      });
+    }
+  } catch (error) {
+    console.log(error);
+    return res.status(400).json({
+      success: false,
+      message: error.toString(),
     });
   }
 };
@@ -2363,7 +2375,7 @@ export const uploadExcelMember = async (req, res) => {
     // 11. Process dan insert data
     const salt = await bcrypt.genSalt();
     const membersToCreate = [];
- 
+
     for (let i = 0; i < validRows.length; i++) {
       const validRow = validRows[i];
       const row = excelData[validRow.row - 2]; // Get original row data

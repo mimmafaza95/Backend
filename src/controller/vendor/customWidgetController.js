@@ -967,6 +967,7 @@ export const getAllWidgetsData = async (req, res) => {
       return res.json({
         success: false,
         message: "Anda tidak memiliki akses ke mikrotik manapun",
+        data : []
       });
     }
 

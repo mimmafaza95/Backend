@@ -48,6 +48,9 @@ import { sendNotifUser } from "../helper/WebPush.js";
 import Member from "../models/Member.js";
 import HistoryPayment from "../models/HistoryPayment.js";
 import * as AiInstructions from "../controller/admin/aiInstructionController.js";
+import VendorBilling from "../models/VendorBilling.js";
+import Vendor from "../models/Vendor.js";
+import { DateTime } from "luxon";
 
 const router = express.Router();
 
@@ -119,6 +122,83 @@ router.post("/subs", async (req, res) => {
 
 router.post("/monitoring_receive", receiveDataQueues);
 
+router.get("/update_billing", async (req, res) => {
+  try {
+    const getBilling = await VendorBilling.findAll({
+      attributes: ["id", "billingDate", "numberOfDaySuspend", "userId"],
+    });
+
+    res.json({
+      success: true,
+    });
+
+    for (let i = 0; i < getBilling.length; i++) {
+      const element = getBilling[i];
+      const getVendor = await Vendor.findAll({
+        where: {
+          userId: element.userId,
+        },
+        attributes: ["id"],
+      });
+
+      await Member.update(
+        {
+          dueDateInterval: element.numberOfDaySuspend || 0,
+          isolirInterval: 0,
+        },
+        {
+          where: {
+            vendorId: {
+              [Op.in]: getVendor.map((item) => item.id),
+            },
+          },
+        },
+      );
+    }
+  } catch (error) {
+    return res.json({
+      success: false,
+      error: error.toString(),
+    });
+  }
+});
+
+router.get("/update_approve", async (req, res) => {
+  try {
+    const getHistoryPayment = await HistoryPayment.findAll({
+      where: {
+        status: "SUCCESS",
+        approveDate: null,
+      },
+    });
+
+    for (let i = 0; i < getHistoryPayment.length; i++) {
+      const element = getHistoryPayment[i];
+      await HistoryPayment.update(
+        {
+          approveDate: DateTime.fromJSDate(element.updatedAt)
+            .setZone("Asia/Jakarta")
+            .toFormat("yyyy-MM-dd HH:mm:ss"),
+        },
+        {
+          where: {
+            id: element.id,
+          },
+        },
+      );
+    }
+
+    return res.json({
+      success: true,
+    });
+  } catch (error) {
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+});
+
 router.get("/update_data_permission", async (req, res) => {
   try {
     const getUser = await Users.findAll({
@@ -140,6 +220,15 @@ router.get("/update_data_permission", async (req, res) => {
         },
       },
     );
+
+    for (let i = 0; i < getUser.length; i++) {
+      const element = getUser[i];
+      const getVendor = await Vendor.findAll({
+        where: {
+          userId: element.id,
+        },
+      });
+    }
 
     return res.json({
       success: true,
