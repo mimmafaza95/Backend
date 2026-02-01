@@ -765,7 +765,7 @@ export const scheduleBillingMember = async (req, res) => {
             } else {
               finalMemberData.history_payments = [existingInvoice];
             }
-
+            console.log(finalMemberData,'hasil finalMemberData')
             if (
               finalMemberData.history_payments.length > 0 &&
               finalMemberData.status == 1
@@ -803,7 +803,7 @@ export const scheduleBillingMember = async (req, res) => {
                     ];
                   }
                 }
-
+                console.log('job berjalan')
                 await createJobsBilling({
                   companyId: company.vendorCode,
                   billingDate,
