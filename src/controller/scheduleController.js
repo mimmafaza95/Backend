@@ -436,23 +436,34 @@ export const scheduleBillingMember = async (req, res) => {
 
       // Filter billings where current time matches billingTime in company's timezone
       const billings = allBillings.filter((billing) => {
+        // Support manual force trigger via query param
+        if (req.query.force === "true") return true;
+
         const timeZone =
           billing.user?.company_information?.timeZone || "Asia/Jakarta";
         const currentTimeInTz = DateTime.now()
           .setZone(timeZone)
           .toFormat("HH:mm");
-        return billing.billingTime === currentTimeInTz;
+
+        // Use trim() to avoid issues with extra spaces in DB
+        return (billing.billingTime || "").trim() === currentTimeInTz;
       });
 
       console.log(
-        `[scheduleBillingMember] Found ${billings.length} matching billings out of ${allBillings.length} total`,
+        `[scheduleBillingMember] Found ${billings.length} matching billings out of ${allBillings.length} total at ${DateTime.now().setZone("Asia/Jakarta").toFormat("HH:mm")}`,
       );
+      if (billings.length > 0) {
+        console.log(
+          `[scheduleBillingMember] Matching Vendor IDs: ${billings.map((b) => b.vendorId).join(", ")}`,
+        );
+      }
 
       for (let i = 0; i < billings.length; i++) {
         const billing = billings[i];
         const company = billing.user.company_information;
         const timeZone = company.timeZone || "Asia/Jakarta";
-
+        const tanggalSekarang = DateTime.now().setZone(timeZone);
+        console.log(company?.name, "billing company");
         const subs = await VendorSubscription.findOne({
           where: {
             userId: billing.userId,
@@ -479,14 +490,35 @@ export const scheduleBillingMember = async (req, res) => {
           continue;
         }
 
-        // FIX: Add required: false to include members WITHOUT history_payments
-        const getMember = await Member.findAll({
-          where: {
-            vendorId: {
-              [Op.in]: getAllVendor.map((item) => item.id),
-            },
-            status: 1,
+        const currentDayStr = tanggalSekarang.toFormat("dd"); // "01", "02"
+        const currentDayInt = Number(currentDayStr); // 1, 2
+
+        // Members to process:
+        // 1. Individual billingDate matches today (01, 1, etc.)
+        // 2. No individual billingDate AND vendor default matches today
+        const billingDateFilters = [
+          currentDayStr,
+          String(currentDayInt),
+          currentDayInt,
+        ];
+
+        let memberCriteria = {
+          vendorId: {
+            [Op.in]: getAllVendor.map((item) => item.id),
           },
+          status: 1,
+          [Op.or]: [{ billingDate: { [Op.in]: billingDateFilters } }],
+        };
+
+        // If vendor default billing date is today, also include members with no individual date
+        if (Number(billing.billingDate) === currentDayInt) {
+          memberCriteria[Op.or].push({ billingDate: null });
+          memberCriteria[Op.or].push({ billingDate: "" });
+        }
+        console.log(memberCriteria, "memberCriteria");
+        // Fetch members matching today's billing date
+        const getMember = await Member.findAll({
+          where: memberCriteria,
           include: [
             {
               model: HistoryPayment,
@@ -502,7 +534,7 @@ export const scheduleBillingMember = async (req, res) => {
                 "invoiceId",
                 "referencePayment",
               ],
-              required: false, // Include all history payments to filter manually by type
+              required: false,
             },
             {
               model: Users,
@@ -527,8 +559,12 @@ export const scheduleBillingMember = async (req, res) => {
               required: false,
             },
           ],
-          limit: subs.maxCustomer,
+          limit: subs.maxCustomer || 500,
         });
+
+        console.log(
+          `[scheduleBillingMember] Comp: ${company.name} | Found ${getMember.length} members for today (Day: ${currentDayStr})`,
+        );
 
         console.log(
           `[scheduleBillingMember] Processing ${getMember.length} members for company ${company.name}`,
@@ -538,11 +574,9 @@ export const scheduleBillingMember = async (req, res) => {
           const member = getMember[mbr];
           try {
             let billingDate = member.billingDate || billing.billingDate;
-            const tanggalSekarang = DateTime.now().setZone(timeZone);
 
-            if (
-              Number(billingDate) !== Number(tanggalSekarang.toFormat("dd"))
-            ) {
+            // Query already filters by date, this is an extra safety check
+            if (Number(billingDate) !== currentDayInt) {
               continue;
             }
 
