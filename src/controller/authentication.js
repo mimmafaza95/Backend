@@ -640,24 +640,6 @@ export const Register = async (req, res) => {
         },
       );
 
-    //   const transports = transporter(
-    //     process.env.SMTP_HOST,
-    //     process.env.SMTP_USERNAME,
-    //     process.env.SMTP_PASSWORD,
-    //     process.env.SMTP_PORT,
-    //     process.env.SMTP_SECURITY,
-    //   );
-    //   transports.sendMail({
-    //     from: `Wiku ${process.env.SMTP_USERNAME}`,
-    //     to: userCreate.email,
-    //     subject: "Verifikasi Akun Anda",
-    //     context: {
-    //       name: userCreate.name || null,
-    //       otp: codeOTP,
-    //     },
-    //     template: "verify_email",
-    //   });
-
       if (whatsappNo) {
         await WhatsappClient.sendMessage(
           [

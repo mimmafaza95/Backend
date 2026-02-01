@@ -374,7 +374,8 @@ export const startSuspendMember = (companyId) => {
           billingData.isWhatsapp &&
           getDevice &&
           getDevice.status === 1 &&
-          itemMember.whatsappNo
+          itemMember.whatsappNo &&
+          (type === "due_date" || (type === "isolir" && itemMember.autoSuspend))
         ) {
           let dataMessage =
             type === "isolir"
@@ -402,7 +403,7 @@ export const startSuspendMember = (companyId) => {
         // ===============================
         if (
           type === "isolir" &&
-          !billingData.autoSuspend &&
+          (!billingData.autoSuspend || !itemMember.autoSuspend) &&
           billingData.isWhatsapp &&
           getDevice &&
           getDevice.status === 1 &&

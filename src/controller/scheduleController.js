@@ -1139,6 +1139,12 @@ export const checkDueDateJob = async (req, res) => {
             try {
               const memberData = member.dataValues;
               const dueDateInterval = memberData.dueDateInterval ?? 5;
+              const isolirInterval =
+                memberData.isolirInterval !== undefined &&
+                memberData.isolirInterval !== null
+                  ? Number(memberData.isolirInterval)
+                  : 0;
+
               const tanggalSekarang = DateTime.now().setZone(timeZone);
 
               const billingType = member.billingType || "fixed";
@@ -1160,12 +1166,16 @@ export const checkDueDateJob = async (req, res) => {
                 const dueDate = billingDateTime.plus({ days: dueDateInterval });
 
                 if (dueDate.hasSame(tanggalSekarang, "day")) {
-                  await createJobsSuspendMember({
-                    companyId: company.vendorCode,
-                    itemMember: memberData,
-                    billingData: billing,
-                    type: "due_date",
-                  });
+                  // Jika isolirInterval 0, maka ini juga merupakan hari isolir.
+                  // Kita lewatkan notif jatuh tempo agar tidak double dengan notif isolir.
+                  if (isolirInterval > 0) {
+                    await createJobsSuspendMember({
+                      companyId: company.vendorCode,
+                      itemMember: memberData,
+                      billingData: billing,
+                      type: "due_date",
+                    });
+                  }
                 }
               }
             } catch (err) {
