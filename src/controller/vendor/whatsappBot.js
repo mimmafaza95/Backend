@@ -416,7 +416,7 @@ export const sendMessageBot = async (req, res) => {
           },
           {
             model: VendorRegion,
-            as : 'vendorRegion',
+            as: "vendorRegion",
             required: false,
           },
           {
@@ -441,7 +441,7 @@ export const sendMessageBot = async (req, res) => {
           const harga = parseFloat(item?.price);
           let taxAmount = 0;
           let totalAmount = 0;
-          console.log(item,'ini item')
+          console.log(item, "ini item");
           if (item.taxable) {
             const taxRate = item.tax_master?.percentage / 100;
             if (item?.inclusiveTax) {
@@ -470,18 +470,18 @@ export const sendMessageBot = async (req, res) => {
           const replacements = {
             nama_pelanggan: item.user?.name,
             id_pelanggan: item.customerCode,
-            wilayah: item.vendorRegion?.name || '-',
-            odp: item.vendor_odp?.name || '-',
-            paket: item.vendor_package?.name || '-',
+            wilayah: item.vendorRegion?.name || "-",
+            odp: item.vendor_odp?.name || "-",
+            paket: item.vendor_package?.name || "-",
             harga_paket: Intl.NumberFormat("id-ID", {
               style: "currency",
               currency: "IDR",
             }).format(item?.price),
-            company_email: getCompany?.email || '-',
-            company_whatsapp: getCompany?.whatsappNo || '-',
-            company_name: getCompany?.name || '-',
-            username: item?.username || '-',
-            password: item?.password || '-',
+            company_email: getCompany?.email || "-",
+            company_whatsapp: getCompany?.whatsappNo || "-",
+            company_name: getCompany?.name || "-",
+            username: item?.username || "-",
+            password: item?.password || "-",
             ppn: Intl.NumberFormat("id-ID", {
               style: "currency",
               currency: "IDR",
@@ -490,8 +490,8 @@ export const sendMessageBot = async (req, res) => {
               style: "currency",
               currency: "IDR",
             }).format(totalAmount),
-            jatuh_tempo: jatuhTempo || '-',
-            tanggal_tagihan: billingDate || '-',
+            jatuh_tempo: jatuhTempo || "-",
+            tanggal_tagihan: billingDate || "-",
           };
           // paksa jadi string kosong jika null / undefined
           let dataMessage = String(getBot?.message ?? "");
@@ -507,21 +507,16 @@ export const sendMessageBot = async (req, res) => {
 
       console.log(target, "ini target");
 
-      let bagiArrays = bagiArray(target, 50);
-
       if (getModule.status == 1) {
-        const delay = (ms) => new Promise((res) => setTimeout(res, ms));
-        for (let i = 0; i < bagiArrays.length; i++) {
+        for (let i = 0; i < target.length; i++) {
           let companyCode = `${getCompany.vendorCode}-${getBot.id}`;
           await createJobsWhatsappBroadcast({
             companyId: companyCode,
             token: getModule.token,
-            body: bagiArrays[i],
+            body: [target[i]],
             broadcastId: getBot.id,
             broadcastTitle: getBot.title,
           });
-
-          await delay(3000);
         }
 
         if (fromType === "backend") {
@@ -580,14 +575,6 @@ export const sendMessageBot = async (req, res) => {
     }
   }
 };
-
-function bagiArray(array, ukuran) {
-  const hasil = [];
-  for (var i = 0; i < array.length; i += ukuran) {
-    hasil.push(array.slice(i, i + ukuran));
-  }
-  return hasil;
-}
 
 function formatNumber(number) {
   if (!number) return null; // ⬅️ PENTING

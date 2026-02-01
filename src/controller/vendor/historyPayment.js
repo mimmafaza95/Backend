@@ -834,6 +834,13 @@ export const createInvoice = async (req, res) => {
       dataValidate["amount"] = null;
     }
 
+    if(amount < 10000){
+      validateData.push({
+        message: "Jumlah minimal 10000",
+        path: "amount",
+      });
+    }
+
     await HistoryPayment.build(dataValidate).validate();
 
     if (!monthYear) {
@@ -958,7 +965,7 @@ export const createInvoice = async (req, res) => {
 
         const create = await HistoryPayment.create(body);
 
-        let totalAmount = parseFloat(getAllMember[i].price);
+        let totalAmount = parseFloat(body.amount);
         let taxAmount = 0;
         let historyDetail = [];
         if (getAllMember[i].taxable) {
@@ -968,22 +975,22 @@ export const createInvoice = async (req, res) => {
           );
           if (getTax) {
             const taxRate = getTax.percentage / 100;
-            if (getMember.inclusiveTax) {
+            if (getAllMember[i].inclusiveTax) {
               const dpp = +(harga / (1 + taxRate)).toFixed(2);
               taxAmount = +(harga - dpp).toFixed(2);
-              totalAmount = harga;
+              totalAmount = parseFloat(body.amount);
             } else {
               taxAmount = +(harga * taxRate).toFixed(2);
-              totalAmount = +(harga + taxAmount).toFixed(2);
+              totalAmount = +(parseFloat(body.amount) + taxAmount).toFixed(2);
             }
 
             historyDetail.push({
-              title: getMember.inclusiveTax
+              title: getAllMember[i].inclusiveTax
                 ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
                 : `PPN (${parseFloat(getTax.percentage)}%)`,
               amount: taxAmount,
               description: getTax.description,
-              inclusiveTax: getMember.inclusiveTax,
+              inclusiveTax: getAllMember[i].inclusiveTax,
               showInvoice: true,
             });
 
@@ -1174,6 +1181,12 @@ export const updateInvoice = async (req, res) => {
     monthYear = null,
   } = req.body;
   try {
+    if(amount < 10000){
+      validateData.push({
+        message: "Jumlah minimal 10000",
+        path: "amount",
+      });
+    }
     await HistoryPayment.build({ monthYear, amount }).validate();
 
     if (!monthYear) {
@@ -1193,11 +1206,21 @@ export const updateInvoice = async (req, res) => {
     }
 
     const getLastPayment = await HistoryPayment.findByPk(paymentId);
+    if (!getLastPayment) {
+      return res.status(404).json({
+        success: false,
+        message: "Invoice tidak ditemukan",
+      });
+    }
+
+    const finalAmount = req.body.hasOwnProperty("amount")
+      ? amount
+      : getLastPayment.amount;
 
     if (getLastPayment.monthYear !== monthsYears) {
       const getHistory = await HistoryPayment.findOne({
         where: {
-          memberId: memberId,
+          memberId: getLastPayment.memberId,
           monthYear: monthsYears,
         },
       });
@@ -1215,9 +1238,45 @@ export const updateInvoice = async (req, res) => {
       getUser = await Users.findByPk(req.userChildId);
     }
 
+    const getMember = await Member.findByPk(getLastPayment.memberId, {
+      include: { model: TaxMasters },
+    });
+
+    let totalAmount = parseFloat(finalAmount);
+    let historyDetail = [];
+
+    if (getMember && getMember.taxable) {
+      const getTax = getMember.tax_master;
+      if (getTax) {
+        const harga = parseFloat(finalAmount);
+        const taxRate = getTax.percentage / 100;
+        let taxAmount = 0;
+
+        if (getMember.inclusiveTax) {
+          const dpp = +(harga / (1 + taxRate)).toFixed(2);
+          taxAmount = +(harga - dpp).toFixed(2);
+          totalAmount = harga;
+        } else {
+          taxAmount = +(harga * taxRate).toFixed(2);
+          totalAmount = +(harga + taxAmount).toFixed(2);
+        }
+
+        historyDetail.push({
+          title: getMember.inclusiveTax
+            ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
+            : `PPN (${parseFloat(getTax.percentage)}%)`,
+          amount: taxAmount,
+          description: getTax.description,
+          inclusiveTax: getMember.inclusiveTax,
+          showInvoice: true,
+          historyPaymentId: paymentId,
+        });
+      }
+    }
+
     let dataUpdate = {
-      amount,
-      totalAmount: amount,
+      amount: finalAmount,
+      totalAmount: totalAmount,
       monthYear: monthsYears,
       status: status,
       approveBy: getUser ? getUser.name : "admin",
@@ -1276,6 +1335,13 @@ export const updateInvoice = async (req, res) => {
         id: paymentId,
       },
     });
+
+    if (historyDetail.length > 0) {
+      await HistoryPaymentDetail.destroy({
+        where: { historyPaymentId: paymentId },
+      });
+      await HistoryPaymentDetail.bulkCreate(historyDetail);
+    }
 
     if (req.userChildId) {
       await LogActivity.create({
