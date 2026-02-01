@@ -574,7 +574,7 @@ export const scheduleBillingMember = async (req, res) => {
           const member = getMember[mbr];
           try {
             let billingDate = member.billingDate || billing.billingDate;
-
+            console.log(billingDate,currentDayInt, "billingDate nya");
             // Query already filters by date, this is an extra safety check
             if (Number(billingDate) !== currentDayInt) {
               continue;

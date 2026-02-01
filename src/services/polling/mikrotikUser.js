@@ -462,7 +462,6 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
             rateRx,
             rateTx,
           };
-          console.log(usageData, "hasil usageData");
         }
       }
 
