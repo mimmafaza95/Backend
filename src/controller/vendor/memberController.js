@@ -152,7 +152,7 @@ export const listMember = async (req, res) => {
         model: Users,
         as: "user",
         required: true,
-        attributes: ["name", "email", "imageProfile"],
+        attributes: ["name", "email"], // Hapus imageProfile karena datanya sangat besar (Base64)
       },
       {
         model: VendorPackage,
@@ -688,7 +688,7 @@ export const createMember = async (req, res) => {
       taxable: taxable == "true",
       inclusiveTax: inclusiveTax == "true",
       taxMasterId: taxMasterId ? Number(taxMasterId) : null,
-      billingType: billingType || "postpaid",
+      billingType: billingType || "fixed",
       dueDateInterval: dueDateInterval || 5,
       isolirInterval: isolirInterval || 3,
     };

@@ -127,7 +127,7 @@ const Member = db.define(
     },
     billingType: {
       type: DataTypes.STRING,
-      defaultValue: "postpaid",
+      defaultValue: "fixed",
     },
     dueDateInterval: {
       type: DataTypes.INTEGER,
@@ -135,7 +135,7 @@ const Member = db.define(
     },
     isolirInterval: {
       type: DataTypes.INTEGER,
-      defaultValue: 3,
+      defaultValue: 0,
     },
   },
   {

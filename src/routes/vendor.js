@@ -195,6 +195,8 @@ router.get("/settings/delete_account", Settings.deleteAccount);
 router.get("/settings/payment_method_list", Settings.getPaymentMethodList);
 router.get("/settings/package_list", Settings.getPackageList);
 router.post("/settings/select_package", Settings.updatePackageVendor);
+router.get("/settings/preferences", Settings.getUserPreferences);
+router.post("/settings/preferences", Settings.updatePreferences);
 router.get("/bank_account", Settings.getBankAccount);
 
 // History Payment

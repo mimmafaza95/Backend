@@ -34,7 +34,6 @@ import VendorPackage from "../../models/VendorPackage.js";
 import AccountList from "../../models/AccountList.js";
 import MemberAttachment from "../../models/MemberAttachment.js";
 import VendorRegion from "../../models/VendorRegion.js";
-import MemberBandwidthLog from "../../models/MemberBandwidthLog.js";
 import VendorOdp from "../../models/vendorOdp.js";
 import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
 
@@ -185,11 +184,30 @@ export const getHistoryPayment = async (req, res) => {
         {
           model: Member,
           required: false,
-          include: {
-            model: Users,
-            required: false,
-            attributes: ["imageProfile", "id", "name", "email"],
-          },
+          include: [
+            {
+              model: Users,
+              required: false,
+              attributes: ["imageProfile", "id", "name", "email"],
+            },
+            {
+              model: TaxMasters,
+              required: false,
+            },
+            {
+              model: VendorPackage,
+              required: false,
+            },
+            {
+              model: VendorRegion,
+              as: "vendorRegion",
+              required: false,
+            },
+            {
+              model: VendorOdp,
+              required: false,
+            },
+          ],
         },
         {
           model: HistoryPaymentDetail,
@@ -1530,16 +1548,21 @@ export const approvePayment = async (req, res) => {
         }
       }
 
-      await Member.update(
-        {
-          isolir: false,
+      const dataUpdateMember = {
+        isolir: false,
+      };
+
+      if (getMember.billingType === "rolling") {
+        dataUpdateMember["billingDate"] = DateTime.now()
+          .setZone("Asia/Jakarta")
+          .toFormat("dd");
+      }
+
+      await Member.update(dataUpdateMember, {
+        where: {
+          id: getMember.id,
         },
-        {
-          where: {
-            id: getMember.id,
-          },
-        },
-      );
+      });
     }
 
     let getUser = null;
@@ -1553,6 +1576,9 @@ export const approvePayment = async (req, res) => {
         approveByUserId: getUser ? getUser.id : req.userId,
         approveBy: getUser ? getUser.name : "admin",
         adminFee: 0,
+        approveDate: DateTime.now()
+          .setZone("Asia/Jakarta")
+          .toFormat("yyyy-MM-dd"),
       },
       {
         where: {
@@ -1825,6 +1851,23 @@ export const approveMultipleInvoice = async (req, res) => {
           }
         }
 
+        // Update member status and rolling date
+        const dataUpdateMember = {
+          isolir: false,
+        };
+
+        if (getMember.billingType === "rolling") {
+          dataUpdateMember["billingDate"] = DateTime.now()
+            .setZone("Asia/Jakarta")
+            .toFormat("dd");
+        }
+
+        await Member.update(dataUpdateMember, {
+          where: {
+            id: getMember.id,
+          },
+        });
+
         // Create journal data
         invoice.dataValues["description"] = getMember.user?.name || "";
         await createJournalData(
@@ -1837,20 +1880,6 @@ export const approveMultipleInvoice = async (req, res) => {
         );
       }
     }
-
-    // Update all members isolir status
-    await Member.update(
-      {
-        isolir: false,
-      },
-      {
-        where: {
-          id: {
-            [Op.in]: getAllInvoice.map((item) => item.memberId),
-          },
-        },
-      },
-    );
 
     return res.json({
       success: true,

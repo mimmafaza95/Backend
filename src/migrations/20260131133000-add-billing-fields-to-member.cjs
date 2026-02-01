@@ -6,7 +6,7 @@ module.exports = {
     await queryInterface.addColumn("member", "billingType", {
       type: Sequelize.STRING,
       allowNull: true,
-      defaultValue: "postpaid",
+      defaultValue: "fixed",
     });
     await queryInterface.addColumn("member", "dueDateInterval", {
       type: Sequelize.INTEGER,
@@ -16,7 +16,7 @@ module.exports = {
     await queryInterface.addColumn("member", "isolirInterval", {
       type: Sequelize.INTEGER,
       allowNull: true,
-      defaultValue: 3,
+      defaultValue: 0,
     });
   },
 
