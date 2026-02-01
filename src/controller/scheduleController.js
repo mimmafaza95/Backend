@@ -572,6 +572,7 @@ export const scheduleBillingMember = async (req, res) => {
 
         for (let mbr = 0; mbr < getMember.length; mbr++) {
           const member = getMember[mbr];
+          console.log(company?.name , member,'ini member')
           try {
             let billingDate = member.billingDate || billing.billingDate;
             console.log(billingDate,currentDayInt, "billingDate nya");
