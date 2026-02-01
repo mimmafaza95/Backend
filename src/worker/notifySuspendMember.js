@@ -122,7 +122,7 @@ export const startSuspendMember = (companyId) => {
               );
 
               let checkMonth = DateTime.now().setZone(timeZone);
-              if (billingType === "postpaid" || billingType === "fixed") {
+              if (billingType === "postpaid") {
                 checkMonth = checkMonth.minus({ months: 1 });
               }
               const checkMonthYear = checkMonth.toFormat("yyyy-MM");
@@ -142,7 +142,7 @@ export const startSuspendMember = (companyId) => {
                 day: billingDay,
               });
 
-              if (billingType === "postpaid" || billingType === "fixed") {
+              if (billingType === "postpaid") {
                 billingDateTime = billingDateTime.plus({ months: 1 });
               }
 
@@ -262,7 +262,7 @@ export const startSuspendMember = (companyId) => {
                   day: billingDay,
                 });
 
-                if (billingType === "postpaid" || billingType === "fixed") {
+                if (billingType === "postpaid") {
                   billingDateTime = billingDateTime.plus({ months: 1 });
                 }
 

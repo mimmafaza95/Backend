@@ -148,7 +148,7 @@ export const startBillingMember = (companyId) => {
               const billingType = member.billingType || "fixed";
 
               let billMonth = tanggalSekarang;
-              if (billingType === "postpaid" || billingType === "fixed") {
+              if (billingType === "postpaid") {
                 billMonth = billMonth.minus({ months: 1 });
               }
               const targetMonthYear = billMonth.toFormat("yyyy-MM");
