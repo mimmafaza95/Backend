@@ -1,7 +1,6 @@
 import BussinessHistoryPayment from "../models/BussinessHistoryPayment.js";
 import Vendor from "../models/Vendor.js";
 import VendorSubscription from "../models/VendorSubscription.js";
-import { DateTime } from "luxon";
 
 import qs from "qs";
 import { exec } from "child_process";
@@ -21,8 +20,8 @@ import axios from "axios";
 import VendorBilling from "../models/VendorBilling.js";
 import HistoryPayment from "../models/HistoryPayment.js";
 import Member from "../models/Member.js";
-import * as Sentry from "@sentry/node";
-import { Op } from "sequelize";
+import { DateTime } from "luxon";
+import { Op, Sequelize } from "sequelize";
 import RekeningVendor from "../models/RekeningVendor.js";
 import WhatsappModule from "../models/WhatsappModule.js";
 import nodemailer from "nodemailer";
@@ -398,433 +397,76 @@ export const reminderVendor = async (req, res) => {
 export const scheduleBillingMember = async (req, res) => {
   try {
     if (req.query.params === "7h3W0rLd1nY0urH4n") {
-      // Get all active billings with company info
-      const allBillings = await VendorBilling.findAll({
+      // 1. Dapatkan daftar semua timezone unik yang digunakan oleh perusahaan yang aktif
+      const activeTimeZones = await CompanyInformation.findAll({
+        where: { status: 1 },
+        attributes: [
+          [Sequelize.fn("DISTINCT", Sequelize.col("timeZone")), "timeZone"],
+        ],
+        raw: true,
+      });
+
+      // 2. Untuk setiap timezone, hitung jam sekarang dalam format "HH:mm"
+      let timeConditions = [];
+      for (const tz of activeTimeZones) {
+        const zone = tz.timeZone || "Asia/Jakarta";
+        const currentTime = DateTime.now().setZone(zone).toFormat("HH:mm");
+
+        // Push filter: billingTime cocok DAN timezone user cocok
+        timeConditions.push({
+          billingTime: currentTime.trim(),
+          "$user.company_information.timeZone$": zone,
+        });
+      }
+
+      console.log(
+        "[scheduleBillingMember] Time conditions:",
+        JSON.stringify(timeConditions, null, 2),
+      );
+      // return res.json(timeConditions)
+      // Jika tidak ada timezone, skip
+      if (timeConditions.length === 0)
+        return res.json({ success: true, message: "No active timezones" });
+
+      // 3. Query database hanya untuk records yang COCOK jamnya (Sangat Cepat & Skalabel)
+      const billings = await VendorBilling.findAll({
         where: {
           isActive: true,
+          ...(req.query.force === "true" ? {} : { [Op.or]: timeConditions }),
         },
-        attributes: [
-          "id",
-          "billingDate",
-          "billingTime",
-          "messageWhatsapp",
-          "messageEmail",
-          "isEmail",
-          "isWhatsapp",
-          "pushNotification",
-          "autoSuspend",
-          "isActive",
-          "vendorSmtpId",
-          "vendorId",
-          "whatsappModuleId",
-          "numberOfDaySuspend",
-          "messageWhatsappIsolir",
-          "userId",
-        ],
+        attributes: ["id", "userId", "billingTime"],
         include: {
           model: Users,
           required: true,
+          attributes: ["id"],
           include: {
             required: true,
             model: CompanyInformation,
-            where: {
-              status: 1,
-            },
+            where: { status: 1 },
+            attributes: ["id", "timeZone", "vendorCode"],
           },
         },
       });
 
-      // Filter billings where current time matches billingTime in company's timezone
-      const billings = allBillings.filter((billing) => {
-        // Support manual force trigger via query param
-        if (req.query.force === "true") return true;
-
-        const timeZone =
-          billing.user?.company_information?.timeZone || "Asia/Jakarta";
-        const currentTimeInTz = DateTime.now()
-          .setZone(timeZone)
-          .toFormat("HH:mm");
-
-        // Use trim() to avoid issues with extra spaces in DB
-        return (billing.billingTime || "").trim() === currentTimeInTz;
-      });
+      // return res.json(billings)
 
       console.log(
-        `[scheduleBillingMember] Found ${billings.length} matching billings out of ${allBillings.length} total at ${DateTime.now().setZone("Asia/Jakarta").toFormat("HH:mm")}`,
+        `[scheduleBillingMember] Found ${billings.length} vendors to process at ${DateTime.now().setZone("Asia/Jakarta").toFormat("HH:mm")}`,
       );
-      if (billings.length > 0) {
-        console.log(
-          `[scheduleBillingMember] Matching Vendor IDs: ${billings.map((b) => b.vendorId).join(", ")}`,
-        );
-      }
 
-      for (let i = 0; i < billings.length; i++) {
-        const billing = billings[i];
-        const company = billing.user.company_information;
-        const timeZone = company.timeZone || "Asia/Jakarta";
-        const tanggalSekarang = DateTime.now().setZone(timeZone);
-        console.log(company?.name, "billing company");
-        const subs = await VendorSubscription.findOne({
-          where: {
-            userId: billing.userId,
-          },
+      for (const billing of billings) {
+        // Trigger ONE job per vendor. The worker will handle the member loop.
+        await createJobsBilling({
+          type: "TRIGGER_BILLING",
+          companyId: billing.user.company_information.vendorCode,
+          billingId: billing.id,
+          userId: billing.userId,
         });
-
-        if (!subs) {
-          console.log(
-            `[scheduleBillingMember] Subscription not found for userId ${billing.userId}`,
-          );
-          continue;
-        }
-
-        const getAllVendor = await Vendor.findAll({
-          where: {
-            companyInformationId: company.id,
-          },
-        });
-
-        if (getAllVendor.length === 0) {
-          console.log(
-            `[scheduleBillingMember] No vendors found for company ${company.id}`,
-          );
-          continue;
-        }
-
-        const currentDayStr = tanggalSekarang.toFormat("dd"); // "01", "02"
-        const currentDayInt = Number(currentDayStr); // 1, 2
-
-        // Members to process:
-        // 1. Individual billingDate matches today (01, 1, etc.)
-        // 2. No individual billingDate AND vendor default matches today
-        const billingDateFilters = [
-          currentDayStr,
-          String(currentDayInt),
-          currentDayInt,
-        ];
-
-        let memberCriteria = {
-          vendorId: {
-            [Op.in]: getAllVendor.map((item) => item.id),
-          },
-          status: 1,
-          [Op.or]: [{ billingDate: { [Op.in]: billingDateFilters } }],
-        };
-
-        // If vendor default billing date is today, also include members with no individual date
-        if (Number(billing.billingDate) === currentDayInt) {
-          memberCriteria[Op.or].push({ billingDate: null });
-          memberCriteria[Op.or].push({ billingDate: "" });
-        }
-        console.log(memberCriteria, "memberCriteria");
-        // Fetch members matching today's billing date
-        const getMember = await Member.findAll({
-          where: memberCriteria,
-          include: [
-            {
-              model: HistoryPayment,
-              attributes: [
-                "id",
-                "memberId",
-                "amount",
-                "paymentMethod",
-                "title",
-                "paymentUrl",
-                "status",
-                "monthYear",
-                "invoiceId",
-                "referencePayment",
-              ],
-              required: false,
-            },
-            {
-              model: Users,
-              required: true,
-              attributes: ["name", "email"],
-            },
-            {
-              model: VendorRegion,
-              as: "vendorRegion",
-              required: false,
-            },
-            {
-              model: VendorOdp,
-              required: false,
-            },
-            {
-              model: VendorPackage,
-              required: false,
-            },
-            {
-              model: TaxMasters,
-              required: false,
-            },
-          ],
-          limit: subs.maxCustomer || 500,
-        });
-
-        console.log(
-          `[scheduleBillingMember] Comp: ${company.name} | Found ${getMember.length} members for today (Day: ${currentDayStr})`,
-        );
-
-        console.log(
-          `[scheduleBillingMember] Processing ${getMember.length} members for company ${company.name}`,
-        );
-
-        for (let mbr = 0; mbr < getMember.length; mbr++) {
-          const member = getMember[mbr];
-          console.log(company?.name , member,'ini member')
-          try {
-            let billingDate = member.billingDate || billing.billingDate;
-            console.log(billingDate,currentDayInt, "billingDate nya");
-            // Query already filters by date, this is an extra safety check
-            if (Number(billingDate) !== currentDayInt) {
-              continue;
-            }
-
-            const itemMember = member.dataValues;
-            const billingType = member.billingType || "fixed";
-
-            // Calculate which month this bill is for
-            let billMonth = DateTime.now().setZone(timeZone);
-            if (billingType === "postpaid" || billingType === "fixed") {
-              billMonth = billMonth.minus({ months: 1 });
-            }
-            const targetMonthYear = billMonth.toFormat("yyyy-MM");
-
-            // Filter history payments to see if an invoice for the target month exists
-            const existingInvoice = itemMember.history_payments.find(
-              (hp) => hp.monthYear === targetMonthYear,
-            );
-
-            // Create invoice if no history_payments for the target month
-            if (!existingInvoice && itemMember.status == 1) {
-              // FIX: Use findOrCreate to prevent race conditions
-              const [createInvoice, created] =
-                await HistoryPayment.findOrCreate({
-                  where: {
-                    memberId: itemMember.id,
-                    monthYear: targetMonthYear,
-                  },
-                  defaults: {
-                    userId: itemMember.userId,
-                    amount: itemMember.price,
-                    paymentMethod: null,
-                    title: `Tagihan bulan ${billMonth.toLocaleString({ month: "long", year: "numeric" })}`,
-                    paymentUrl: null,
-                    status: "PENDING",
-                    adminFee: 3000,
-                    paymentType: "payment_subscription",
-                    name: itemMember.user.name,
-                    description: "Tagihan Internet " + itemMember.user.name,
-                    vendorId: itemMember.vendorId,
-                    invoiceId: await generateInvoiceIDCustomer(),
-                    referencePayment: null,
-                  },
-                });
-
-              if (!created) {
-                console.log(
-                  `[scheduleBillingMember] Invoice already exists for member ${itemMember.id}, monthYear ${targetMonthYear}`,
-                );
-                itemMember.history_payments = [createInvoice.dataValues];
-              } else {
-                console.log(
-                  `[scheduleBillingMember] Created new invoice for member ${itemMember.id}`,
-                );
-
-                // Check for unpaid invoice from previous period
-                const getInvoice = await HistoryPayment.findOne({
-                  where: {
-                    memberId: itemMember.id,
-                    monthYear: billMonth
-                      .minus({ months: 1 })
-                      .toFormat("yyyy-MM"),
-                    status: "PENDING",
-                  },
-                });
-
-                // If there's an unpaid invoice, add it to current invoice amount
-                if (getInvoice) {
-                  await HistoryPayment.update(
-                    {
-                      amount:
-                        parseFloat(getInvoice.amount) +
-                        parseFloat(itemMember.price),
-                      referencePayment: getInvoice.id,
-                    },
-                    {
-                      where: { id: createInvoice.id },
-                    },
-                  );
-
-                  await HistoryPayment.update(
-                    {
-                      status: "CANCEL",
-                    },
-                    {
-                      where: { id: getInvoice.id },
-                    },
-                  );
-                }
-
-                // Refresh invoice data to get actual amount (price + debt)
-                const currentInvoice = await HistoryPayment.findByPk(
-                  createInvoice.id,
-                );
-                console.log(currentInvoice,'ini dia invoice nya')
-                // Process tax if applicable
-                let baseAmount = parseFloat(currentInvoice.amount);
-                let totalAmount = baseAmount;
-                let taxAmount = 0;
-                let historyDetail = [];
-
-                if (member.taxable) {
-                  let harga = parseFloat(itemMember.price); // Tax only on current month's price
-                  const getTax = member.tax_master;
-
-                  if (getTax) {
-                    const taxRate = getTax.percentage / 100;
-                    if (itemMember.inclusiveTax) {
-                      const dpp = +(harga / (1 + taxRate)).toFixed(2);
-                      taxAmount = +(harga - dpp).toFixed(2);
-                      // totalAmount stays as baseAmount because baseAmount already includes the price (which includes tax)
-                    } else {
-                      taxAmount = +(harga * taxRate).toFixed(2);
-                      totalAmount = +(baseAmount + taxAmount).toFixed(2);
-                    }
-
-                    historyDetail.push({
-                      title: itemMember.inclusiveTax
-                        ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
-                        : `PPN (${parseFloat(getTax.percentage)}%)`,
-                      amount: taxAmount,
-                      description: getTax.description,
-                      inclusiveTax: itemMember.inclusiveTax,
-                      showInvoice: true,
-                    });
-
-                    if (getTax.isBhpUso) {
-                      const taxBhp = harga * (getTax.bhpPercentage / 100);
-                      historyDetail.push({
-                        title: "Utang BHP",
-                        amount: taxBhp,
-                        description: getTax.description,
-                        inclusiveTax: false,
-                        showInvoice: getTax.showBhpUso,
-                      });
-
-                      const taxUso = harga * (getTax.usoPercentage / 100);
-                      historyDetail.push({
-                        title: "Utang USO",
-                        amount: taxUso,
-                        description: getTax.description,
-                        inclusiveTax: false,
-                        showInvoice: getTax.showBhpUso,
-                      });
-                    }
-                  }
-                }
-
-                if (historyDetail.length > 0) {
-                  let bodyDetail = historyDetail.map((item) => {
-                    return { ...item, historyPaymentId: createInvoice.id };
-                  });
-                  await HistoryPaymentDetail.bulkCreate(bodyDetail);
-                }
-
-                await HistoryPayment.update(
-                  {
-                    totalAmount,
-                  },
-                  {
-                    where: { id: createInvoice.id },
-                  },
-                );
-
-                // Refresh createInvoice data after updates
-                const updatedInvoice = await HistoryPayment.findByPk(
-                  createInvoice.id,
-                );
-                itemMember.history_payments = [updatedInvoice.dataValues];
-              }
-            }
-
-            // Send billing notification
-            // Refresh member data specifically for history_payments if it was created/updated
-            const finalMemberData = { ...itemMember };
-            if (!existingInvoice) {
-              const updatedInvoice = await HistoryPayment.findOne({
-                where: {
-                  memberId: itemMember.id,
-                  monthYear: targetMonthYear,
-                },
-              });
-              if (updatedInvoice) {
-                finalMemberData.history_payments = [updatedInvoice.dataValues];
-              }
-            } else {
-              finalMemberData.history_payments = [existingInvoice];
-            }
-            console.log(finalMemberData,'hasil finalMemberData')
-            if (
-              finalMemberData.history_payments.length > 0 &&
-              finalMemberData.status == 1
-            ) {
-              if (finalMemberData.history_payments[0].status == "PENDING") {
-                // Get reference payments if any
-                let idPayment = itemMember.history_payments[0].referencePayment
-                  ? String(itemMember.history_payments[0].referencePayment)
-                      .split(",")
-                      .map((n) => Number(n))
-                  : [];
-
-                if (idPayment.length > 0) {
-                  const getHistoryBefor = await HistoryPayment.findAll({
-                    where: {
-                      id: { [Op.in]: idPayment },
-                    },
-                    attributes: [
-                      "id",
-                      "memberId",
-                      "amount",
-                      "paymentMethod",
-                      "title",
-                      "paymentUrl",
-                      "status",
-                      "monthYear",
-                      "referencePayment",
-                    ],
-                  });
-
-                  if (getHistoryBefor.length > 0) {
-                    itemMember.history_payments = [
-                      ...itemMember.history_payments,
-                      ...getHistoryBefor,
-                    ];
-                  }
-                }
-                console.log('job berjalan')
-                await createJobsBilling({
-                  companyId: company.vendorCode,
-                  billingDate,
-                  itemMember: finalMemberData,
-                  billingData: billing,
-                });
-              }
-            }
-          } catch (memberError) {
-            // FIX: Log error and continue to next member instead of stopping
-            console.error(
-              `[scheduleBillingMember] Error processing member ${getMember[mbr].id}:`,
-              memberError,
-            );
-            Sentry.captureException(memberError);
-          }
-        }
       }
 
       return res.json({
         success: true,
+        message: `Queued ${billings.length} vendors for billing processing`,
       });
     } else {
       return res.status(403).json({
@@ -855,244 +497,66 @@ export const checkSuspendMemberJob = async (req, res) => {
 
   try {
     if (req.query.params == "7h3W0rLd1nY0urH4n") {
-      // Get all active billings
-      const allBillings = await VendorBilling.findAll({
+      const activeTimeZones = await CompanyInformation.findAll({
+        where: { status: 1 },
+        attributes: [
+          [Sequelize.fn("DISTINCT", Sequelize.col("timeZone")), "timeZone"],
+        ],
+        raw: true,
+      });
+
+      let timeConditions = [];
+      for (const tz of activeTimeZones) {
+        const zone = tz.timeZone || "Asia/Jakarta";
+        const currentTime = DateTime.now().setZone(zone).toFormat("HH:mm");
+        timeConditions.push({
+          [Op.and]: [
+            { billingTime: currentTime.trim() },
+            { "$user.company_information.timeZone$": zone },
+          ],
+        });
+      }
+
+      if (timeConditions.length === 0)
+        return res.json({ success: true, message: "No active timezones" });
+
+      const billings = await VendorBilling.findAll({
         where: {
           isActive: true,
+          ...(req.query.force === "true" ? {} : { [Op.or]: timeConditions }),
         },
-        attributes: [
-          "id",
-          "billingDate",
-          "billingTime",
-          "messageWhatsapp",
-          "messageEmail",
-          "isEmail",
-          "isWhatsapp",
-          "pushNotification",
-          "autoSuspend",
-          "isActive",
-          "vendorSmtpId",
-          "vendorId",
-          "whatsappModuleId",
-          "numberOfDaySuspend",
-          "messageWhatsappIsolir",
-          "userId",
-        ],
+        attributes: ["id", "userId"],
         include: {
           model: Users,
+          required: true,
+          attributes: ["id"],
           include: {
             model: CompanyInformation,
             where: { status: 1 },
+            attributes: ["id", "vendorCode"],
           },
         },
       });
 
-      // Filter billings where current time matches billingTime in company's timezone
-      const billings = allBillings.filter((billing) => {
-        const timeZone =
-          billing.user?.company_information?.timeZone || "Asia/Jakarta";
-        const currentTimeInTz = DateTime.now()
-          .setZone(timeZone)
-          .toFormat("HH:mm");
-        return billing.billingTime === currentTimeInTz;
-      });
-
       console.log(
-        `[checkSuspendMemberJob] Found ${billings.length} matching billings out of ${allBillings.length} total`,
+        `[checkSuspendMemberJob] Found ${billings.length} vendors to process`,
       );
 
       for (const billing of billings) {
-        const billingData = billing.dataValues;
-        const company = billing.user?.company_information;
-        if (!company) continue;
-
-        const subs = await VendorSubscription.findOne({
-          where: {
-            userId: billingData.userId,
-          },
+        await createJobsSuspendMember({
+          type: "TRIGGER_SUSPEND",
+          companyId: billing.user.company_information.vendorCode,
+          billingId: billing.id,
+          userId: billing.userId,
         });
-
-        const getAllVendor = await Vendor.findAll({
-          where: {
-            companyInformationId: company.id,
-          },
-        });
-        //   return res.json(company)
-        const vendor = company;
-        const timeZone = vendor.timeZone || "Asia/Jakarta";
-
-        console.log(`Processing billing vendor: ${vendor.name} (${vendor.id})`);
-
-        // Ambil member aktif (isolir false dikirim reminder, isolir true diabaikan)
-        const members = await Member.findAll({
-          where: {
-            vendorId: {
-              [Op.in]: getAllVendor.map((item) => item.id),
-            },
-            status: 1,
-            isolir: false,
-          },
-          include: [
-            {
-              model: HistoryPayment,
-              attributes: [
-                "id",
-                "memberId",
-                "amount",
-                "paymentMethod",
-                "title",
-                "paymentUrl",
-                "status",
-                "monthYear",
-                "referencePayment",
-                "invoiceId",
-              ],
-              required: false, // Filter manually inside for dynamic monthYear
-            },
-            {
-              model: Users,
-              required: true,
-              attributes: ["name", "email"],
-            },
-            {
-              model: VendorRegion,
-              as: "vendorRegion",
-              required: false,
-            },
-            {
-              model: VendorOdp,
-              required: false,
-            },
-            {
-              model: VendorPackage,
-              required: false,
-            },
-            {
-              model: TaxMasters,
-              required: false,
-            },
-          ],
-          limit: subs?.maxCustomer || 500,
-        });
-
-        // return res.json(members)
-
-        if (members.length === 0) continue;
-
-        // Proses setiap member secara paralel (batasi agar tidak overload DB)
-        await Promise.all(
-          members.map(async (member) => {
-            try {
-              const memberData = member.dataValues;
-              const billingType = memberData.billingType || "fixed";
-              const dueDateInterval =
-                memberData.dueDateInterval !== undefined &&
-                memberData.dueDateInterval !== null
-                  ? Number(memberData.dueDateInterval)
-                  : 5;
-              const isolirInterval =
-                memberData.isolirInterval !== undefined &&
-                memberData.isolirInterval !== null
-                  ? Number(memberData.isolirInterval)
-                  : 0;
-
-              const tanggalSekarang = DateTime.now().setZone(timeZone);
-              const billingDay = Number(
-                memberData.billingDate || billing.billingDate || 5,
-              );
-
-              // Calculate target check month
-              let checkMonth = DateTime.now().setZone(timeZone);
-              if (billingType === "postpaid" || billingType === "fixed") {
-                checkMonth = checkMonth.minus({ months: 1 });
-              }
-              const checkMonthYear = checkMonth.toFormat("yyyy-MM");
-
-              // Check if recent unpaid invoice exists
-              const pendingInvoice = memberData.history_payments.find(
-                (hp) =>
-                  hp.monthYear === checkMonthYear && hp.status === "PENDING",
-              );
-
-              if (!pendingInvoice) return;
-
-              // 1. Calculate actual billing date for the pending invoice
-              // If postpaid: Invoice for 2025-12 was generated on 2026-01-billingDay
-
-              let billingDateTime = DateTime.fromFormat(
-                pendingInvoice.monthYear,
-                "yyyy-MM",
-                { zone: timeZone },
-              ).set({ day: billingDay });
-
-              if (billingType === "postpaid" || billingType === "fixed") {
-                billingDateTime = billingDateTime.plus({ months: 1 });
-              }
-
-              const isolirDate = billingDateTime.plus({
-                days: dueDateInterval + isolirInterval,
-              });
-
-              // Check for Isolir Process
-              if (isolirDate.hasSame(tanggalSekarang, "day")) {
-                // Ambil history payment sebelumnya jika ada referencePayment
-                let referenceIds = pendingInvoice.referencePayment
-                  ? String(pendingInvoice.referencePayment)
-                      ?.split(",")
-                      .map(Number)
-                  : [];
-
-                if (referenceIds.length > 0) {
-                  const historyBefore = await HistoryPayment.findAll({
-                    where: { id: { [Op.in]: referenceIds } },
-                    attributes: [
-                      "id",
-                      "memberId",
-                      "amount",
-                      "paymentMethod",
-                      "title",
-                      "paymentUrl",
-                      "status",
-                      "monthYear",
-                      "referencePayment",
-                    ],
-                  });
-
-                  if (historyBefore.length > 0) {
-                    memberData.history_payments.push(...historyBefore);
-                  }
-                }
-
-                await createJobsSuspendMember({
-                  companyId: company.vendorCode,
-                  itemMember: memberData,
-                  billingData,
-                  type: "isolir",
-                });
-
-                console.log(
-                  `Job isolir dibuat untuk member: ${memberData.customerCode}`,
-                );
-              }
-            } catch (err) {
-              console.error(`Error memproses member ID ${member.id}:`, err);
-              Sentry.captureException(err);
-            }
-          }),
-        );
       }
 
-      res.json({
+      return res.json({
         success: true,
-      });
-
-      console.log("✅ checkSuspendMemberJob selesai dijalankan.");
-    } else {
-      return res.status(403).json({
-        success: false,
-        message: "Forbidden",
+        message: `Queued ${billings.length} vendors for suspend processing`,
       });
     }
+    return res.status(403).json({ success: false, message: "Forbidden" });
   } catch (error) {
     console.error("❌ Error di checkSuspendMemberJob:", error);
     Sentry.captureException(error);
@@ -1109,124 +573,66 @@ export const checkDueDateJob = async (req, res) => {
 
   try {
     if (req.query.params == "7h3W0rLd1nY0urH4n") {
-      // Get all active billings
-      const allBillings = await VendorBilling.findAll({
+      const activeTimeZones = await CompanyInformation.findAll({
+        where: { status: 1 },
+        attributes: [
+          [Sequelize.fn("DISTINCT", Sequelize.col("timeZone")), "timeZone"],
+        ],
+        raw: true,
+      });
+
+      let timeConditions = [];
+      for (const tz of activeTimeZones) {
+        const zone = tz.timeZone || "Asia/Jakarta";
+        const currentTime = DateTime.now().setZone(zone).toFormat("HH:mm");
+        timeConditions.push({
+          [Op.and]: [
+            { billingTime: currentTime.trim() },
+            { "$user.company_information.timeZone$": zone },
+          ],
+        });
+      }
+
+      if (timeConditions.length === 0)
+        return res.json({ success: true, message: "No active timezones" });
+
+      const billings = await VendorBilling.findAll({
         where: {
           isActive: true,
+          ...(req.query.force === "true" ? {} : { [Op.or]: timeConditions }),
         },
+        attributes: ["id", "userId"],
         include: {
           model: Users,
+          required: true,
+          attributes: ["id"],
           include: {
             model: CompanyInformation,
             where: { status: 1 },
+            attributes: ["id", "vendorCode"],
           },
         },
       });
 
-      // Filter billings where current time matches billingTime in company's timezone
-      const billings = allBillings.filter((billing) => {
-        const timeZone =
-          billing.user?.company_information?.timeZone || "Asia/Jakarta";
-        const currentTimeInTz = DateTime.now()
-          .setZone(timeZone)
-          .toFormat("HH:mm");
-        return billing.billingTime === currentTimeInTz;
-      });
-
       console.log(
-        `[checkDueDateJob] Found ${billings.length} matching billings out of ${allBillings.length} total`,
+        `[checkDueDateJob] Found ${billings.length} vendors to process`,
       );
 
       for (const billing of billings) {
-        const company = billing.user?.company_information;
-        if (!company) continue;
-
-        const getAllVendor = await Vendor.findAll({
-          where: { companyInformationId: company.id },
+        await createJobsSuspendMember({
+          type: "TRIGGER_DUE_DATE",
+          companyId: billing.user.company_information.vendorCode,
+          billingId: billing.id,
+          userId: billing.userId,
         });
-
-        const timeZone = company.timeZone || "Asia/Jakarta";
-
-        const members = await Member.findAll({
-          where: {
-            vendorId: { [Op.in]: getAllVendor.map((v) => v.id) },
-            status: 1,
-            isolir: false,
-          },
-          include: [
-            {
-              model: HistoryPayment,
-              where: { status: "PENDING" },
-              required: true,
-            },
-            { model: Users, required: true, attributes: ["name", "email"] },
-            { model: VendorRegion, as: "vendorRegion", required: false },
-            { model: VendorOdp, required: false },
-            { model: VendorPackage, required: false },
-            { model: TaxMasters, required: false },
-          ],
-        });
-
-        if (members.length === 0) continue;
-
-        await Promise.all(
-          members.map(async (member) => {
-            try {
-              const memberData = member.dataValues;
-              const dueDateInterval = memberData.dueDateInterval ?? 5;
-              const isolirInterval =
-                memberData.isolirInterval !== undefined &&
-                memberData.isolirInterval !== null
-                  ? Number(memberData.isolirInterval)
-                  : 0;
-
-              const tanggalSekarang = DateTime.now().setZone(timeZone);
-
-              const billingType = member.billingType || "fixed";
-              const billingDay = Number(
-                memberData.billingDate || billing.billingDate || 5,
-              );
-
-              for (const pendingInvoice of member.history_payments) {
-                let billingDateTime = DateTime.fromFormat(
-                  pendingInvoice.monthYear,
-                  "yyyy-MM",
-                  { zone: timeZone },
-                ).set({ day: billingDay });
-
-                if (billingType === "postpaid" || billingType === "fixed") {
-                  billingDateTime = billingDateTime.plus({ months: 1 });
-                }
-
-                const dueDate = billingDateTime.plus({ days: dueDateInterval });
-
-                if (dueDate.hasSame(tanggalSekarang, "day")) {
-                  // Jika isolirInterval 0, maka ini juga merupakan hari isolir.
-                  // Kita lewatkan notif jatuh tempo agar tidak double dengan notif isolir.
-                  if (isolirInterval > 0) {
-                    await createJobsSuspendMember({
-                      companyId: company.vendorCode,
-                      itemMember: memberData,
-                      billingData: billing,
-                      type: "due_date",
-                    });
-                  }
-                }
-              }
-            } catch (err) {
-              console.error(
-                `Error processing Due Date for member ${member.id}:`,
-                err,
-              );
-            }
-          }),
-        );
       }
 
-      res.json({ success: true });
-    } else {
-      res.status(403).json({ success: false, message: "Forbidden" });
+      return res.json({
+        success: true,
+        message: `Queued ${billings.length} vendors for due date processing`,
+      });
     }
+    return res.status(403).json({ success: false, message: "Forbidden" });
   } catch (error) {
     console.error("❌ Error di checkDueDateJob:", error);
     Sentry.captureException(error);

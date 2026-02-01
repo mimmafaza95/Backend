@@ -1,4 +1,4 @@
-import { Worker } from "bullmq";
+import { Worker, Queue } from "bullmq";
 import WhatsappClient from "../helper/WhatsapClient.js";
 import dotenv from "dotenv";
 import { DateTime } from "luxon";
@@ -12,17 +12,26 @@ import HistoryPayment from "../models/HistoryPayment.js";
 import VendorMikrotik from "../models/VendorMikrotik.js";
 import CompanyInformation from "../models/CompanyInformation.js";
 import Vendor from "../models/Vendor.js";
+import { Op } from "sequelize";
+import VendorBilling from "../models/VendorBilling.js";
+import Users from "../models/Users.js";
+import VendorSubscription from "../models/VendorSubscription.js";
+import TaxMasters from "../models/TaxModule.js";
+import VendorRegion from "../models/VendorRegion.js";
+import VendorOdp from "../models/vendorOdp.js";
+import VendorPackage from "../models/VendorPackage.js";
 import * as Sentry from "@sentry/node";
 import LogActivity from "../models/LogActivity.js";
 
 dotenv.config();
 
 const connection = {
-  host: "127.0.0.1",
-  port: 6379,
+  host: process.env.REDIS_HOST || "127.0.0.1",
+  port: process.env.REDIS_PORT || 6379,
 };
 
 const starterWorkerList = new Map();
+const starterQueueList = new Map();
 
 export const startSuspendMember = (companyId) => {
   if (starterWorkerList.has(companyId)) {
@@ -32,9 +41,279 @@ export const startSuspendMember = (companyId) => {
   const worker = new Worker(
     `SuspendMember-${companyId}`,
     async (job) => {
-      const { itemMember, billingData, type } = job.data;
       console.log(
-        `[SuspendQueue] Processing member ${itemMember.id} for type: ${type}`,
+        `[SuspendWorker-${companyId}] Picking up job: ${job.name} (ID: ${job.id})`,
+      );
+      const { type } = job.data;
+
+      // ==========================================
+      // CASE 1: TRIGGER_SUSPEND (Master Job)
+      // ==========================================
+      if (type === "TRIGGER_SUSPEND") {
+        const { billingId, userId, companyId } = job.data;
+        console.log(
+          `[SuspendWorker] Processing TRIGGER_SUSPEND for billingId: ${billingId}`,
+        );
+
+        try {
+          const billing = await VendorBilling.findByPk(billingId, {
+            include: {
+              model: Users,
+              include: { model: CompanyInformation, where: { status: 1 } },
+            },
+          });
+
+          if (!billing) return;
+
+          const company = billing.user?.company_information;
+          if (!company) return;
+
+          const subs = await VendorSubscription.findOne({
+            where: { userId: billing.userId },
+          });
+          const getAllVendor = await Vendor.findAll({
+            where: { companyInformationId: company.id },
+          });
+          const timeZone = company.timeZone || "Asia/Jakarta";
+
+          const members = await Member.findAll({
+            where: {
+              vendorId: { [Op.in]: getAllVendor.map((item) => item.id) },
+              status: 1,
+              isolir: false,
+            },
+            include: [
+              {
+                model: HistoryPayment,
+                attributes: [
+                  "id",
+                  "memberId",
+                  "status",
+                  "monthYear",
+                  "referencePayment",
+                  "invoiceId",
+                ],
+                required: false,
+              },
+              { model: Users, required: true, attributes: ["name", "email"] },
+              { model: VendorRegion, as: "vendorRegion", required: false },
+              { model: VendorOdp, required: false },
+              { model: VendorPackage, required: false },
+              { model: TaxMasters, required: false },
+            ],
+            limit: subs?.maxCustomer || 500,
+          });
+
+          if (members.length === 0) return;
+
+          const queue = job.worker.queue;
+
+          for (let i = 0; i < members.length; i++) {
+            const member = members[i];
+            try {
+              const memberData = member.get({ plain: true });
+              const billingType = memberData.billingType || "fixed";
+              const dueDateInterval = memberData.dueDateInterval ?? 5;
+              const isolirInterval = memberData.isolirInterval ?? 0;
+
+              const tanggalSekarang = DateTime.now().setZone(timeZone);
+              const billingDay = Number(
+                memberData.billingDate || billing.billingDate || 5,
+              );
+
+              let checkMonth = DateTime.now().setZone(timeZone);
+              if (billingType === "postpaid" || billingType === "fixed") {
+                checkMonth = checkMonth.minus({ months: 1 });
+              }
+              const checkMonthYear = checkMonth.toFormat("yyyy-MM");
+
+              const pendingInvoice = memberData.history_payments.find(
+                (hp) =>
+                  hp.monthYear === checkMonthYear && hp.status === "PENDING",
+              );
+
+              if (!pendingInvoice) continue;
+
+              let billingDateTime = DateTime.fromFormat(
+                pendingInvoice.monthYear,
+                "yyyy-MM",
+                { zone: timeZone },
+              ).set({
+                day: billingDay,
+              });
+
+              if (billingType === "postpaid" || billingType === "fixed") {
+                billingDateTime = billingDateTime.plus({ months: 1 });
+              }
+
+              const isolirDate = billingDateTime.plus({
+                days: dueDateInterval + isolirInterval,
+              });
+
+              if (isolirDate.hasSame(tanggalSekarang, "day")) {
+                const targetCompanyCode = company.vendorCode;
+                if (!starterQueueList.has(targetCompanyCode)) {
+                  starterQueueList.set(
+                    targetCompanyCode,
+                    new Queue(`SuspendMember-${targetCompanyCode}`, {
+                      connection,
+                    }),
+                  );
+                }
+                const queue = starterQueueList.get(targetCompanyCode);
+
+                const staggeredDelay =
+                  i * 60000 + Math.floor(Math.random() * 120000);
+
+                await queue.add(
+                  "suspend-member",
+                  {
+                    itemMember: memberData,
+                    billingData: billing.get({ plain: true }),
+                    type: "isolir",
+                  },
+                  { delay: staggeredDelay },
+                );
+              }
+            } catch (err) {
+              console.error(
+                `[SuspendWorker] Error processing member ${member.id}:`,
+                err,
+              );
+            }
+          }
+        } catch (error) {
+          Sentry.captureException(error);
+          throw error;
+        }
+        return;
+      }
+
+      // ==========================================
+      // CASE 2: TRIGGER_DUE_DATE (Master Job)
+      // ==========================================
+      if (type === "TRIGGER_DUE_DATE") {
+        const { billingId, companyId } = job.data;
+        console.log(
+          `[SuspendWorker] Processing TRIGGER_DUE_DATE for billingId: ${billingId}`,
+        );
+
+        try {
+          const billing = await VendorBilling.findByPk(billingId, {
+            include: {
+              model: Users,
+              include: { model: CompanyInformation, where: { status: 1 } },
+            },
+          });
+
+          if (!billing) return;
+
+          const company = billing.user?.company_information;
+          if (!company) return;
+
+          const getAllVendor = await Vendor.findAll({
+            where: { companyInformationId: company.id },
+          });
+          const timeZone = company.timeZone || "Asia/Jakarta";
+
+          const members = await Member.findAll({
+            where: {
+              vendorId: { [Op.in]: getAllVendor.map((v) => v.id) },
+              status: 1,
+              isolir: false,
+            },
+            include: [
+              {
+                model: HistoryPayment,
+                where: { status: "PENDING" },
+                required: true,
+              },
+              { model: Users, required: true, attributes: ["name", "email"] },
+              { model: VendorRegion, as: "vendorRegion", required: false },
+              { model: VendorOdp, required: false },
+              { model: VendorPackage, required: false },
+              { model: TaxMasters, required: false },
+            ],
+            limit: 500, // Safe default limit
+          });
+
+          if (members.length === 0) return;
+
+          const queue = job.worker.queue;
+
+          for (let i = 0; i < members.length; i++) {
+            const member = members[i];
+            try {
+              const memberData = member.get({ plain: true });
+              const dueDateInterval = memberData.dueDateInterval ?? 5;
+              const isolirInterval = memberData.isolirInterval ?? 0;
+              const tanggalSekarang = DateTime.now().setZone(timeZone);
+              const billingType = memberData.billingType || "fixed";
+              const billingDay = Number(
+                memberData.billingDate || billing.billingDate || 5,
+              );
+
+              for (const pendingInvoice of memberData.history_payments) {
+                let billingDateTime = DateTime.fromFormat(
+                  pendingInvoice.monthYear,
+                  "yyyy-MM",
+                  { zone: timeZone },
+                ).set({
+                  day: billingDay,
+                });
+
+                if (billingType === "postpaid" || billingType === "fixed") {
+                  billingDateTime = billingDateTime.plus({ months: 1 });
+                }
+
+                const dueDate = billingDateTime.plus({ days: dueDateInterval });
+
+                if (
+                  dueDate.hasSame(tanggalSekarang, "day") &&
+                  isolirInterval > 0
+                ) {
+                  const targetCompanyCode = company.vendorCode;
+                  if (!starterQueueList.has(targetCompanyCode)) {
+                    starterQueueList.set(
+                      targetCompanyCode,
+                      new Queue(`SuspendMember-${targetCompanyCode}`, {
+                        connection,
+                      }),
+                    );
+                  }
+                  const queue = starterQueueList.get(targetCompanyCode);
+
+                  const staggeredDelay =
+                    i * 5000 + Math.floor(Math.random() * 10000);
+
+                  await queue.add(
+                    "suspend-member",
+                    {
+                      itemMember: memberData,
+                      billingData: billing.get({ plain: true }),
+                      type: "due_date",
+                    },
+                    { delay: staggeredDelay },
+                  );
+                }
+              }
+            } catch (err) {
+              console.error(
+                `[SuspendWorker] Error processing member ${member.id}:`,
+                err,
+              );
+            }
+          }
+        } catch (error) {
+          Sentry.captureException(error);
+          throw error;
+        }
+        return;
+      }
+
+      const { itemMember, billingData, type: actionType } = job.data;
+      console.log(
+        `[SuspendQueue] Processing member ${itemMember.id} for type: ${actionType}`,
       );
 
       try {
@@ -445,10 +724,7 @@ Salam hangat,
     },
     {
       connection,
-      limiter: {
-        max: 1,
-        duration: 120000, // 2 menit PER COMPANY
-      },
+      // Delay ditangani saat memasukkan job ke antrian (Staggered Delay 1-3 menit)
     },
   );
 

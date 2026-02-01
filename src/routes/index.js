@@ -141,6 +141,15 @@ router.get("/update_billing", async (req, res) => {
         attributes: ["id"],
       });
 
+      for (let k = 0; k < getVendor.length; k++) {
+        const elements = getVendor[k];
+        const getMemberNull = await Member.findAll({
+          where: {
+            billingDate: null,
+          },
+        });
+      }
+
       await Member.update(
         {
           dueDateInterval: element.numberOfDaySuspend || 0,
