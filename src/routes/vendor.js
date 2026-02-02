@@ -370,6 +370,7 @@ router.delete(
 // Report
 router.post("/report/profit_loss", Reports.getProfitLoss);
 router.post("/report/cash_flow", Reports.getCashFlow);
+router.post("/report/cash_bank_mutation", Reports.getCashBankMutation);
 router.post("/report/balance_sheet", Reports.getBalanceSheet);
 router.get("/buffer_logo", Settings.getBufferLogo);
 

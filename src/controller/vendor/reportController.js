@@ -650,3 +650,160 @@ export const getBalanceSheet = async (req, res) => {
     });
   }
 };
+
+export const getCashBankMutation = async (req, res) => {
+  const { startDate, endDate, vendorId } = req.body;
+
+  try {
+    // Mengikuti pola fungsi lain: force ke awal & akhir bulan dari tanggal yang dikirim
+    const start = DateTime.fromISO(startDate).startOf("month").toISODate();
+    const end = DateTime.fromISO(endDate).endOf("month").toISODate();
+
+    const whereVendor = vendorId ? { vendorId: { [Op.in]: vendorId } } : {};
+
+    // 1️⃣ Cari Akun Kas & Bank (Tipe Aset, exclude Piutang/PPN)
+    const cashAccounts = await ChartOfAccount.findAll({
+      where: {
+        accountType: "Aset",
+        [Op.and]: [
+          { accountName: { [Op.notLike]: "%Piutang%" } },
+          { accountName: { [Op.notLike]: "%PPN%" } },
+          { accountName: { [Op.notLike]: "%Perlengkapan%" } },
+          { accountName: { [Op.notLike]: "%Peralatan%" } },
+          { accountName: { [Op.notLike]: "%Sewa%" } },
+        ],
+      },
+      attributes: ["id", "accountName", "accountNo"],
+      raw: true,
+      order: [["accountNo", "ASC"]],
+    });
+
+    const cashIds = cashAccounts.map((a) => a.id);
+
+    if (cashIds.length === 0) {
+      return res.json({
+        success: false,
+        message: "Tidak ada akun Kas/Bank yang ditemukan",
+        data: [],
+      });
+    }
+
+    // 2️⃣ Hitung Saldo Awal (Sebelum tanggal start)
+    const beginningBalances = await JournalVoucherDetail.findAll({
+      attributes: [
+        "chartOfAccountId",
+        [
+          Sequelize.literal("SUM(IFNULL(debit, 0) - IFNULL(credit, 0))"),
+          "balance",
+        ],
+      ],
+      include: {
+        model: JournalVoucher,
+        attributes: [],
+        where: {
+          transDate: { [Op.lt]: start },
+          ...whereVendor,
+        },
+      },
+      where: {
+        chartOfAccountId: { [Op.in]: cashIds },
+      },
+      group: ["chartOfAccountId"],
+      raw: true,
+    });
+
+    const beginningMap = {};
+    beginningBalances.forEach((b) => {
+      beginningMap[b.chartOfAccountId] = parseFloat(b.balance || 0);
+    });
+
+    // 3️⃣ Hitung Mutasi (Masuk & Keluar) selama periode
+    const mutations = await JournalVoucherDetail.findAll({
+      attributes: [
+        "chartOfAccountId",
+        [Sequelize.literal("SUM(IFNULL(debit, 0))"), "totalDebit"],
+        [Sequelize.literal("SUM(IFNULL(credit, 0))"), "totalCredit"],
+      ],
+      include: {
+        model: JournalVoucher,
+        attributes: [],
+        where: {
+          transDate: { [Op.between]: [start, end] },
+          ...whereVendor,
+        },
+      },
+      where: {
+        chartOfAccountId: { [Op.in]: cashIds },
+      },
+      group: ["chartOfAccountId"],
+      raw: true,
+    });
+
+    const mutationMap = {};
+    mutations.forEach((m) => {
+      mutationMap[m.chartOfAccountId] = {
+        debit: parseFloat(m.totalDebit || 0),
+        credit: parseFloat(m.totalCredit || 0),
+      };
+    });
+
+    // 4️⃣ Susun Data Akhir
+    let totalSaldoAwal = 0;
+    let totalMasuk = 0;
+    let totalKeluar = 0;
+    let totalSaldoAkhir = 0;
+
+    const data = cashAccounts
+      .map((acc) => {
+        const saldoAwal = beginningMap[acc.id] || 0;
+        const mutasi = mutationMap[acc.id] || { debit: 0, credit: 0 };
+        const saldoAkhir = saldoAwal + mutasi.debit - mutasi.credit;
+
+        // Hanya tampilkan jika ada saldo atau pergerakan
+        if (saldoAwal === 0 && mutasi.debit === 0 && mutasi.credit === 0) {
+          return null;
+        }
+
+        totalSaldoAwal += saldoAwal;
+        totalMasuk += mutasi.debit;
+        totalKeluar += mutasi.credit;
+        totalSaldoAkhir += saldoAkhir;
+
+        return {
+          accountNo: acc.accountNo,
+          accountName: acc.accountName,
+          saldoAwal: saldoAwal,
+          masuk: mutasi.debit, // "Ke BCA ada berapa" (Masuk)
+          keluar: mutasi.credit,
+          saldoAkhir: saldoAkhir,
+        };
+      })
+      .filter((item) => item !== null);
+
+    // Tambahkan baris Total
+    if (data.length > 0) {
+      data.push({
+        accountNo: "",
+        accountName: "TOTAL",
+        saldoAwal: totalSaldoAwal,
+        masuk: totalMasuk,
+        keluar: totalKeluar,
+        saldoAkhir: totalSaldoAkhir,
+        isTotal: true,
+        isBold: true,
+      });
+    }
+
+    return res.json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
