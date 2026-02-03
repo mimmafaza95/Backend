@@ -44,13 +44,11 @@ import { listPermission } from "../config/listPermission.js";
 import UserPermissions from "../models/UserPermissions.js";
 import { Op } from "sequelize";
 import SocketIo from "../helper/Socket-io.js";
-import { sendNotifUser } from "../helper/WebPush.js";
 import Member from "../models/Member.js";
 import HistoryPayment from "../models/HistoryPayment.js";
 import * as AiInstructions from "../controller/admin/aiInstructionController.js";
-import VendorBilling from "../models/VendorBilling.js";
 import Vendor from "../models/Vendor.js";
-import { DateTime } from "luxon";
+import { sanitizeUsername } from "../helper/ExcelHelper.js";
 
 const router = express.Router();
 
@@ -122,83 +120,50 @@ router.post("/subs", async (req, res) => {
 
 router.post("/monitoring_receive", receiveDataQueues);
 
-router.get("/update_billing", async (req, res) => {
+function generateRandomEmail(usernames, domain = "wiku.id") {
+  const chars = "123456789";
+  let username = `${usernames}_`;
+  for (let i = 0; i < 5; i++) {
+    username += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return `${username}@${domain}`;
+}
+
+router.get("/update_email_member", async (req, res) => {
   try {
-    const getBilling = await VendorBilling.findAll({
-      attributes: ["id", "billingDate", "numberOfDaySuspend", "userId"],
+    const getUser = await Member.findAll({
+      include: {
+        model: Users,
+        attributes: ["id", "email"],
+      },
+      attributes: ["username", "userId"],
     });
 
-    res.json({
-      success: true,
-    });
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    let updatedCount = 0;
 
-    for (let i = 0; i < getBilling.length; i++) {
-      const element = getBilling[i];
-      const getVendor = await Vendor.findAll({
-        where: {
-          userId: element.userId,
-        },
-        attributes: ["id"],
-      });
-
-      for (let k = 0; k < getVendor.length; k++) {
-        const elements = getVendor[k];
-        const getMemberNull = await Member.findAll({
-          where: {
-            billingDate: null,
+    for (let i = 0; i < getUser.length; i++) {
+      const element = getUser[i];
+      const user = element.user;
+      // Update only if email is invalid or missing
+      if (user && (!user.email || !emailRegex.test(user.email))) {
+        await Users.update(
+          {
+            email: generateRandomEmail(sanitizeUsername(element.username)),
           },
-        });
-      }
-
-      await Member.update(
-        {
-          dueDateInterval: element.numberOfDaySuspend || 0,
-          isolirInterval: 0,
-        },
-        {
-          where: {
-            vendorId: {
-              [Op.in]: getVendor.map((item) => item.id),
+          {
+            where: {
+              id: element.userId,
             },
           },
-        },
-      );
-    }
-  } catch (error) {
-    return res.json({
-      success: false,
-      error: error.toString(),
-    });
-  }
-});
-
-router.get("/update_approve", async (req, res) => {
-  try {
-    const getHistoryPayment = await HistoryPayment.findAll({
-      where: {
-        status: "SUCCESS",
-        approveDate: null,
-      },
-    });
-
-    for (let i = 0; i < getHistoryPayment.length; i++) {
-      const element = getHistoryPayment[i];
-      await HistoryPayment.update(
-        {
-          approveDate: DateTime.fromJSDate(element.updatedAt)
-            .setZone("Asia/Jakarta")
-            .toFormat("yyyy-MM-dd HH:mm:ss"),
-        },
-        {
-          where: {
-            id: element.id,
-          },
-        },
-      );
+        );
+        updatedCount++;
+      }
     }
 
     return res.json({
       success: true,
+      updatedCount: updatedCount,
     });
   } catch (error) {
     return res.json({

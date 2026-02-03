@@ -1596,6 +1596,11 @@ export const updateInvoice = async (req, res) => {
       }
     }
 
+    if(status == "PENDING"){
+      dataUpdate['paymentUrl'] = null;
+      dataUpdate['approveDate'] = null;
+    }
+
     await HistoryPayment.update(dataUpdate, {
       where: {
         id: paymentId,
