@@ -17,6 +17,7 @@ import VendorOdp from "../models/vendorOdp.js";
 import VendorPackage from "../models/VendorPackage.js";
 import VendorBilling from "../models/VendorBilling.js";
 import Users from "../models/Users.js";
+import DiscountMasters from "../models/DiscountMasters.js"; // Import DiscountMasters
 import { Op } from "sequelize";
 import { generateInvoiceIDCustomer } from "../helper/HelperAll.js";
 import * as Sentry from "@sentry/node";
@@ -133,6 +134,7 @@ export const startBillingMember = (companyId) => {
               { model: VendorOdp, required: false },
               { model: VendorPackage, required: false },
               { model: TaxMasters, required: false },
+              { model: DiscountMasters, required: false }, // Include DiscountMasters
             ],
             limit: subs.maxCustomer || 500,
           });
@@ -206,15 +208,90 @@ export const startBillingMember = (companyId) => {
                   const refreshedInv = await createInvoice.reload();
                   let baseAmount = parseFloat(refreshedInv.amount);
                   let totalAmount = baseAmount;
+                  let discountAmount = 0;
                   let historyDetail = [];
 
+                  // --- DISCOUNT LOGIC (Worker Billing) ---
+                  if (member.discountMasterId && member.discount_master) {
+                    const discount = member.discount_master;
+                    const discountStartDate = DateTime.fromISO(
+                      member.discountStartDate || "1970-01-01",
+                    );
+                    const invoiceDate = DateTime.fromISO(
+                      targetMonthYear + "-01",
+                    );
+
+                    let isValid = true;
+
+                    // Check Start Date
+                    if (invoiceDate < discountStartDate.startOf("month")) {
+                      isValid = false;
+                    }
+
+                    // Check End Date / Duration
+                    if (isValid) {
+                      // Check fixed end date dari master diskon
+                      if (discount.endDate) {
+                        const discountEndDate = DateTime.fromISO(
+                          discount.endDate,
+                        );
+                        if (invoiceDate > discountEndDate.endOf("month")) {
+                          isValid = false;
+                        }
+                      }
+
+                      // Check duration months
+                      if (discount.durationMonths) {
+                        const diff = invoiceDate.diff(
+                          discountStartDate,
+                          "months",
+                        ).months;
+                        // Durasi 3 bulan = bulan ke-0, ke-1, ke-2 masih berlaku
+                        if (diff >= discount.durationMonths) {
+                          isValid = false;
+                        }
+                      }
+                    }
+
+                    if (isValid && discount.isActive) {
+                      let val = 0;
+                      if (discount.discountType === "percentage") {
+                        val =
+                          baseAmount *
+                          (parseFloat(discount.discountValue) / 100);
+                      } else {
+                        val = parseFloat(discount.discountValue);
+                      }
+
+                      // Cap at base price
+                      if (val > baseAmount) val = baseAmount;
+
+                      discountAmount = val;
+
+                      // Add to detail as negative value
+                      historyDetail.push({
+                        title: `Diskon: ${discount.name}`,
+                        amount: -discountAmount,
+                        description: discount.description,
+                        inclusiveTax: false,
+                        showInvoice: true,
+                      });
+                    }
+                  }
+
+                  // Price after discount
+                  let priceAfterDiscount = baseAmount - discountAmount;
+                  if (priceAfterDiscount < 0) priceAfterDiscount = 0;
+                  totalAmount = priceAfterDiscount;
+
+                  // --- TAX LOGIC ---
                   if (member.taxable && member.tax_master) {
-                    const price = parseFloat(itemMember.price);
+                    const harga = priceAfterDiscount; // Use discounted price as base
                     const taxRate = member.tax_master.percentage / 100;
 
                     if (itemMember.inclusiveTax) {
-                      const dpp = +(price / (1 + taxRate)).toFixed(2);
-                      const taxAmount = +(price - dpp).toFixed(2);
+                      const dpp = +(harga / (1 + taxRate)).toFixed(2);
+                      const taxAmount = +(harga - dpp).toFixed(2);
                       historyDetail.push({
                         title: `Termasuk PPN (${parseFloat(member.tax_master.percentage)}%)`,
                         amount: taxAmount,
@@ -222,9 +299,12 @@ export const startBillingMember = (companyId) => {
                         inclusiveTax: true,
                         showInvoice: true,
                       });
+                      // totalAmount already set to priceAfterDiscount (includes tax)
                     } else {
-                      const taxAmount = +(price * taxRate).toFixed(2);
-                      totalAmount = +(baseAmount + taxAmount).toFixed(2);
+                      const taxAmount = +(harga * taxRate).toFixed(2);
+                      totalAmount = +(priceAfterDiscount + taxAmount).toFixed(
+                        2,
+                      );
                       historyDetail.push({
                         title: `PPN (${parseFloat(member.tax_master.percentage)}%)`,
                         amount: taxAmount,

@@ -32,6 +32,7 @@ import * as Task from "../controller/vendor/taskController.js";
 import * as TaskStatus from "../controller/vendor/statusTaskController.js";
 import * as MemberDashboard from "../controller/vendor/memberDashboardController.js";
 import * as TaxController from "../controller/vendor/taxController.js";
+import * as DiscountController from "../controller/vendor/discountController.js";
 import * as coaController from "../controller/vendor/coaController.js";
 import * as LogMikrotik from "../controller/vendor/logMikrotik.js";
 import * as AcsController from "../controller/vendor/genieAcsController.js";
@@ -378,6 +379,14 @@ router.get("/tax/list", TaxController.getTaxList);
 router.post("/tax/create", TaxController.createTax);
 router.put("/tax/update/:id", TaxController.updateTax);
 router.delete("/tax/delete/:id", TaxController.deleteTax);
+
+// Discount
+router.get("/discount/list", DiscountController.getDiscountList);
+router.get("/discount/active", DiscountController.getActiveDiscounts);
+router.get("/discount/detail/:id", DiscountController.getDiscountDetail);
+router.post("/discount/create", DiscountController.createDiscount);
+router.put("/discount/update/:id", DiscountController.updateDiscount);
+router.delete("/discount/delete/:id", DiscountController.deleteDiscount);
 
 router.get("/monitoring/get", Monitoring.getMemberMonitoringConfig);
 router.post("/monitoring/save", Monitoring.upsertMemberMonitoringConfig);

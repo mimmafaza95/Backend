@@ -105,6 +105,11 @@ export const listPermission = [
   "vendor_tax_update",
   "vendor_tax_delete",
 
+  "vendor_discount_index",
+  "vendor_discount_create",
+  "vendor_discount_update",
+  "vendor_discount_delete",
+
   "vendor_journal_index",
   "vendor_journal_create",
   "vendor_journal_update",

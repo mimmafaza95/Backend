@@ -6,6 +6,7 @@ import VendorPackage from "./VendorPackage.js";
 import VendorOdp from "./vendorOdp.js";
 import VendorRegion from "./VendorRegion.js";
 import TaxMasters from "./TaxModule.js";
+import DiscountMasters from "./DiscountMasters.js";
 
 const Member = db.define(
   "member",
@@ -137,6 +138,11 @@ const Member = db.define(
       type: DataTypes.INTEGER,
       defaultValue: 0,
     },
+    discountStartDate: {
+      type: DataTypes.DATEONLY,
+      allowNull: true,
+      comment: "Tanggal mulai diskon untuk member ini",
+    },
   },
   {
     freezeTableName: true,
@@ -163,4 +169,8 @@ Member.belongsTo(VendorRegion, {
 
 Member.belongsTo(TaxMasters, { onDelete: "SET NULL" });
 TaxMasters.hasMany(Member);
+
+Member.belongsTo(DiscountMasters, { onDelete: "SET NULL" });
+DiscountMasters.hasMany(Member);
+
 export default Member;

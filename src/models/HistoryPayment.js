@@ -4,6 +4,7 @@ import Member from "./Member.js";
 import Vendor from "./Vendor.js";
 import Users from "./Users.js";
 import AccountList from "./AccountList.js";
+import DiscountMasters from "./DiscountMasters.js";
 
 const HistoryPayment = db.define(
   "history_payment",
@@ -78,6 +79,18 @@ const HistoryPayment = db.define(
       type: DataTypes.DATE,
       defaultValue: null,
     },
+    skipDiscount: {
+      type: DataTypes.BOOLEAN,
+      defaultValue: false,
+    },
+    discountMasterId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      references: {
+        model: "discount_masters",
+        key: "id",
+      },
+    },
   },
   {
     freezeTableName: true,
@@ -114,6 +127,15 @@ HistoryPayment.belongsTo(Users, {
 Users.hasMany(HistoryPayment, {
   foreignKey: "approveByUserId",
   as: "approveByUser",
+});
+
+// Relasi ke DiscountMasters (diskon yang dipakai di invoice ini)
+HistoryPayment.belongsTo(DiscountMasters, {
+  foreignKey: "discountMasterId",
+  as: "discount_master",
+});
+DiscountMasters.hasMany(HistoryPayment, {
+  foreignKey: "discountMasterId",
 });
 
 export default HistoryPayment;

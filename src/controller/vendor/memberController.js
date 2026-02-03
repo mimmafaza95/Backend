@@ -35,6 +35,7 @@ import VendorBilling from "../../models/VendorBilling.js";
 import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
 import TaxMasters from "../../models/TaxModule.js";
 import MemberSession from "../../models/MemberSession.js";
+import DiscountMasters from "../../models/DiscountMasters.js";
 import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
 import {
   parseExcelFile,
@@ -163,6 +164,7 @@ export const listMember = async (req, res) => {
       { model: MemberAttachment, required: false },
       { model: VendorRegion, as: "vendorRegion", required: false },
       { model: TaxMasters, required: false },
+      { model: DiscountMasters, required: false },
       {
         model: MemberSession,
         required: false,
@@ -349,6 +351,9 @@ export const detailMember = async (req, res) => {
           model: TaxMasters,
         },
         {
+          model: DiscountMasters,
+        },
+        {
           model: VendorOdp,
           required: false,
         },
@@ -401,6 +406,8 @@ export const createMember = async (req, res) => {
     billingType,
     dueDateInterval,
     isolirInterval,
+    discountMasterId,
+    discountStartDate,
   } = req.body;
 
   // Start transaction for atomic operations
@@ -690,7 +697,10 @@ export const createMember = async (req, res) => {
       taxMasterId: taxMasterId ? Number(taxMasterId) : null,
       billingType: billingType || "fixed",
       dueDateInterval: dueDateInterval || 5,
+      dueDateInterval: dueDateInterval || 5,
       isolirInterval: isolirInterval || 3,
+      discountMasterId: discountMasterId ? Number(discountMasterId) : null,
+      discountStartDate: discountStartDate || null,
     };
 
     if (imageHomeFile) {
@@ -1024,6 +1034,8 @@ export const updateMember = async (req, res) => {
     billingType,
     dueDateInterval,
     isolirInterval,
+    discountMasterId,
+    discountStartDate,
   } = req.body;
 
   // return res.json(req.body)
@@ -1211,7 +1223,11 @@ export const updateMember = async (req, res) => {
         taxMasterId: taxMasterId ? Number(taxMasterId) : null,
         billingType: billingType,
         dueDateInterval: dueDateInterval,
+        billingType: billingType,
+        dueDateInterval: dueDateInterval,
         isolirInterval: isolirInterval,
+        discountMasterId: discountMasterId ? Number(discountMasterId) : null,
+        discountStartDate: discountStartDate || null,
       };
 
       if (customerCode) {

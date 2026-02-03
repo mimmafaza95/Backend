@@ -1,7 +1,6 @@
 import * as Sentry from "@sentry/node";
 import HistoryPayment from "../../models/HistoryPayment.js";
 import Member from "../../models/Member.js";
-import { Op, fn, col, Sequelize } from "sequelize";
 import Users from "../../models/Users.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import { DateTime } from "luxon";
@@ -36,6 +35,8 @@ import MemberAttachment from "../../models/MemberAttachment.js";
 import VendorRegion from "../../models/VendorRegion.js";
 import VendorOdp from "../../models/vendorOdp.js";
 import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
+import DiscountMasters from "../../models/DiscountMasters.js";
+import { Op, fn, col, Sequelize } from "sequelize"; // Ensure Op is imported if not already
 
 export const getHistoryPayment = async (req, res) => {
   const {
@@ -215,6 +216,11 @@ export const getHistoryPayment = async (req, res) => {
         {
           model: Users,
           as: "approveByUser",
+        },
+        {
+          model: DiscountMasters,
+          as: "discount_master",
+          required: false,
         },
       ],
       order: [[sortKey, sortOrder]],
@@ -826,6 +832,8 @@ export const createInvoice = async (req, res) => {
     monthYear = null,
     createAll = false,
     cancelAll = false,
+    skipDiscount = false,
+    discountMasterId = null, // Custom discount untuk invoice ini
   } = req.body;
   try {
     let dataValidate = { name, monthYear, amount };
@@ -834,7 +842,7 @@ export const createInvoice = async (req, res) => {
       dataValidate["amount"] = null;
     }
 
-    if(amount < 10000){
+    if (amount < 10000) {
       validateData.push({
         message: "Jumlah minimal 10000",
         path: "amount",
@@ -889,7 +897,9 @@ export const createInvoice = async (req, res) => {
       adminFee = getRekening.customerAdminFee;
     }
 
-    const getMember = await Member.findByPk(memberId);
+    const getMember = await Member.findByPk(memberId, {
+      include: [DiscountMasters],
+    });
 
     if (createAll) {
       const getHistory = await HistoryPayment.findAll({
@@ -916,11 +926,17 @@ export const createInvoice = async (req, res) => {
             [Op.notIn]: getHistory.map((item) => item.memberId),
           },
         },
-        include: {
-          model: Users,
-          required: true,
-          attributes: ["name"],
-        },
+        include: [
+          {
+            model: Users,
+            required: true,
+            attributes: ["name"],
+          },
+          {
+            model: DiscountMasters, // Include Discount Masters
+            required: false,
+          },
+        ],
       });
 
       for (let i = 0; i < getAllMember.length; i++) {
@@ -965,11 +981,83 @@ export const createInvoice = async (req, res) => {
 
         const create = await HistoryPayment.create(body);
 
-        let totalAmount = parseFloat(body.amount);
+        let totalPrice = parseFloat(body.amount);
+        let totalAmount = totalPrice; // Initial total before tax/discount logic adjustments (will be updated)
         let taxAmount = 0;
+        let discountAmount = 0;
         let historyDetail = [];
+
+        // --- DISCOUNT LOGIC ---
+        // Calculate Discount FIRST regarding the base price (getAllMember[i].price)
+        // Only if discountMasterId is present and active
+        const member = getAllMember[i];
+        if (member.discountMasterId && member.discount_master) {
+          const discount = member.discount_master;
+          const discountStartDate = DateTime.fromISO(
+            member.discountStartDate || "1970-01-01",
+          );
+          const invoiceDate = DateTime.fromISO(monthsYears + "-01"); // e.g. 2024-02-01
+
+          let isValid = true;
+
+          // Check Start Date
+          if (invoiceDate < discountStartDate.startOf("month")) {
+            isValid = false;
+          }
+
+          // Check End Date/Duration
+          if (isValid) {
+            // Check fixed end date
+            if (discount.endDate) {
+              const discountEndDate = DateTime.fromISO(discount.endDate);
+              if (invoiceDate > discountEndDate.endOf("month")) isValid = false;
+            }
+
+            // Check duration months
+            if (discount.durationMonths) {
+              const diff = invoiceDate.diff(discountStartDate, "months").months;
+              // e.g. start Jan, duration 1 month. Jan is 0 diff (active). Feb is 1 diff (expired if > duration not >=).
+              // Usually duration 3 months means 1st, 2nd, 3rd month.
+              // Diff logic: Jan (start) to Jan (invoice) = 0.
+              // Jan to Feb = 1.
+              if (diff >= discount.durationMonths) isValid = false;
+            }
+          }
+
+          if (isValid && discount.isActive) {
+            let basePrice = parseFloat(member.price);
+            let val = 0;
+            if (discount.discountType === "percentage") {
+              val = basePrice * (parseFloat(discount.discountValue) / 100);
+            } else {
+              val = parseFloat(discount.discountValue);
+            }
+
+            // Cap at base price
+            if (val > basePrice) val = basePrice;
+
+            discountAmount = val;
+
+            // Add to detail as negative value
+            historyDetail.push({
+              title: `Diskon: ${discount.name}`,
+              amount: -discountAmount,
+              description: discount.description,
+              inclusiveTax: false,
+              showInvoice: true,
+            });
+          }
+        }
+
+        let priceAfterDiscount = parseFloat(member.price) - discountAmount;
+        if (priceAfterDiscount < 0) priceAfterDiscount = 0;
+
+        // Base for tax calculation is priceAfterDiscount
+        totalAmount = priceAfterDiscount;
+
+        // --- TAX LOGIC ---
         if (getAllMember[i].taxable) {
-          let harga = parseFloat(getAllMember[i].price);
+          let harga = priceAfterDiscount; // Use discounted price as base
           const getTax = await TaxMasters.findByPk(
             Number(getAllMember[i].taxMasterId),
           );
@@ -978,10 +1066,10 @@ export const createInvoice = async (req, res) => {
             if (getAllMember[i].inclusiveTax) {
               const dpp = +(harga / (1 + taxRate)).toFixed(2);
               taxAmount = +(harga - dpp).toFixed(2);
-              totalAmount = parseFloat(body.amount);
+              totalAmount = priceAfterDiscount; // If inclusive, total is what it is (already discounted)
             } else {
               taxAmount = +(harga * taxRate).toFixed(2);
-              totalAmount = +(parseFloat(body.amount) + taxAmount).toFixed(2);
+              totalAmount = +(priceAfterDiscount + taxAmount).toFixed(2);
             }
 
             historyDetail.push({
@@ -1014,6 +1102,19 @@ export const createInvoice = async (req, res) => {
               });
             }
           }
+        }
+
+        // If there were cancelled invoices, add their amount back (assuming no tax recal on this specific component or it's just raw amount)
+        // The original logic just added getHistorys.amount to body.amount
+        // We should respect the body.amount logic for PENDING total, but totalAmount column usually reflects the final bill.
+        // Let's ensure previous invoice cancellation logic fits here
+        if (getHistorys && cancelAll) {
+          // If we added previous amount to the base 'amount', we should technically recalculate tax on the whole thing OR
+          // just treat the previous amount as arrears.
+          // For safety in this specific existing logic, we assume 'body.amount' was the base.
+          // Logic above used member.price for discount calc, which is correct for monthly recurring.
+          // Arrears usually just added to total.
+          totalAmount += getHistorys.amount; // Add arrears to final total
         }
 
         await HistoryPayment.update(
@@ -1059,7 +1160,7 @@ export const createInvoice = async (req, res) => {
         description: `Tagihan Internet ${name}`,
         name,
         amount,
-        totalAmount: amount,
+        totalAmount: amount, // Will be updated
         memberId,
         adminFee,
         approveBy: null,
@@ -1068,22 +1169,88 @@ export const createInvoice = async (req, res) => {
         status: "PENDING",
       });
 
-      let totalAmount = parseFloat(amount);
+      let basePrice = parseFloat(amount);
+      let totalAmount = basePrice;
       let taxAmount = 0;
+      let discountAmount = 0;
       let historyDetail = [];
 
+      // --- DISCOUNT LOGIC (Single Invoice) ---
+      // Prioritas: 1) Member punya discount, 2) Custom discountMasterId dari frontend
+      // Skip jika skipDiscount = true
+      let discount = null;
+      let discountStartDate = null;
+
+      if (!skipDiscount) {
+        if (getMember.discountMasterId && getMember.discount_master) {
+          // Pelanggan sudah punya diskon dari master
+          discount = getMember.discount_master;
+          discountStartDate = DateTime.fromISO(
+            getMember.discountStartDate || "1970-01-01",
+          );
+        } else if (discountMasterId) {
+          // Gunakan custom discount dari frontend
+          discount = await DiscountMasters.findByPk(discountMasterId);
+          // Untuk custom discount, gunakan tanggal invoice sebagai start date
+          discountStartDate = DateTime.fromISO(monthsYears + "-01");
+        }
+      }
+
+      if (discount) {
+        const invoiceDate = DateTime.fromISO(monthsYears + "-01");
+
+        let isValid = true;
+
+        if (invoiceDate < discountStartDate.startOf("month")) isValid = false;
+
+        if (isValid) {
+          if (discount.endDate) {
+            const discountEndDate = DateTime.fromISO(discount.endDate);
+            if (invoiceDate > discountEndDate.endOf("month")) isValid = false;
+          }
+          if (discount.durationMonths) {
+            const diff = invoiceDate.diff(discountStartDate, "months").months;
+            if (diff >= discount.durationMonths) isValid = false;
+          }
+        }
+
+        if (isValid && discount.isActive) {
+          let val = 0;
+          if (discount.discountType === "percentage") {
+            val = basePrice * (parseFloat(discount.discountValue) / 100);
+          } else {
+            val = parseFloat(discount.discountValue);
+          }
+          if (val > basePrice) val = basePrice;
+
+          discountAmount = val;
+
+          historyDetail.push({
+            title: `Diskon: ${discount.name}`,
+            amount: -discountAmount,
+            description: discount.description,
+            inclusiveTax: false,
+            showInvoice: true,
+          });
+        }
+      }
+
+      let priceAfterDiscount = basePrice - discountAmount;
+      if (priceAfterDiscount < 0) priceAfterDiscount = 0;
+      totalAmount = priceAfterDiscount;
+
       if (getMember.taxable) {
-        let harga = parseFloat(amount);
+        let harga = priceAfterDiscount;
         const getTax = await TaxMasters.findByPk(Number(getMember.taxMasterId));
         if (getTax) {
           const taxRate = getTax.percentage / 100;
           if (getMember.inclusiveTax) {
             const dpp = +(harga / (1 + taxRate)).toFixed(2);
             taxAmount = +(harga - dpp).toFixed(2);
-            totalAmount = harga;
+            totalAmount = priceAfterDiscount;
           } else {
             taxAmount = +(harga * taxRate).toFixed(2);
-            totalAmount = +(harga + taxAmount).toFixed(2);
+            totalAmount = +(priceAfterDiscount + taxAmount).toFixed(2);
           }
 
           historyDetail.push({
@@ -1121,6 +1288,8 @@ export const createInvoice = async (req, res) => {
       await HistoryPayment.update(
         {
           totalAmount,
+          skipDiscount,
+          discountMasterId: discount?.id ?? null, // Simpan diskon yang digunakan
         },
         {
           where: {
@@ -1179,9 +1348,11 @@ export const updateInvoice = async (req, res) => {
     memberId = null,
     status = "PENDING",
     monthYear = null,
+    skipDiscount = false,
+    discountMasterId = null, // Custom discount untuk invoice ini
   } = req.body;
   try {
-    if(amount < 10000){
+    if (amount < 10000) {
       validateData.push({
         message: "Jumlah minimal 10000",
         path: "amount",
@@ -1239,26 +1410,97 @@ export const updateInvoice = async (req, res) => {
     }
 
     const getMember = await Member.findByPk(getLastPayment.memberId, {
-      include: { model: TaxMasters },
+      include: [{ model: TaxMasters }, { model: DiscountMasters }],
     });
 
-    let totalAmount = parseFloat(finalAmount);
+    let basePrice = parseFloat(finalAmount);
+    let totalAmount = basePrice;
     let historyDetail = [];
+    let discountAmount = 0;
+
+    // --- DISCOUNT LOGIC (Update Invoice) ---
+    // Prioritas: 1) Member punya discount, 2) Custom discountMasterId dari frontend
+    // Skip discount if skipDiscount is true
+    let discount = null;
+    let discountStartDate = null;
+
+    if (!skipDiscount) {
+      if (
+        getMember &&
+        getMember.discountMasterId &&
+        getMember.discount_master
+      ) {
+        // Pelanggan sudah punya diskon dari master
+        discount = getMember.discount_master;
+        discountStartDate = DateTime.fromISO(
+          getMember.discountStartDate || "1970-01-01",
+        );
+      } else if (discountMasterId) {
+        // Gunakan custom discount dari frontend
+        discount = await DiscountMasters.findByPk(discountMasterId);
+        // Untuk custom discount, gunakan tanggal invoice sebagai start date
+        discountStartDate = DateTime.fromISO(monthsYears + "-01");
+      }
+    }
+
+    if (discount) {
+      const invoiceDate = DateTime.fromISO(monthsYears + "-01");
+
+      let isValid = true;
+
+      if (invoiceDate < discountStartDate.startOf("month")) isValid = false;
+
+      if (isValid) {
+        if (discount.endDate) {
+          const discountEndDate = DateTime.fromISO(discount.endDate);
+          if (invoiceDate > discountEndDate.endOf("month")) isValid = false;
+        }
+        if (discount.durationMonths) {
+          const diff = invoiceDate.diff(discountStartDate, "months").months;
+          if (diff >= discount.durationMonths) isValid = false;
+        }
+      }
+
+      if (isValid && discount.isActive) {
+        let val = 0;
+        if (discount.discountType === "percentage") {
+          val = basePrice * (parseFloat(discount.discountValue) / 100);
+        } else {
+          val = parseFloat(discount.discountValue);
+        }
+        if (val > basePrice) val = basePrice;
+
+        discountAmount = val;
+
+        historyDetail.push({
+          title: `Diskon: ${discount.name}`,
+          amount: -discountAmount,
+          description: discount.description,
+          inclusiveTax: false,
+          showInvoice: true,
+          historyPaymentId: paymentId,
+        });
+      }
+    }
+
+    let priceAfterDiscount = basePrice - discountAmount;
+    if (priceAfterDiscount < 0) priceAfterDiscount = 0;
+    totalAmount = priceAfterDiscount;
 
     if (getMember && getMember.taxable) {
       const getTax = getMember.tax_master;
       if (getTax) {
-        const harga = parseFloat(finalAmount);
+        const harga = priceAfterDiscount; // Use discounted price
         const taxRate = getTax.percentage / 100;
         let taxAmount = 0;
 
         if (getMember.inclusiveTax) {
           const dpp = +(harga / (1 + taxRate)).toFixed(2);
           taxAmount = +(harga - dpp).toFixed(2);
-          totalAmount = harga;
+          totalAmount = priceAfterDiscount;
         } else {
           taxAmount = +(harga * taxRate).toFixed(2);
-          totalAmount = +(harga + taxAmount).toFixed(2);
+          totalAmount = +(priceAfterDiscount + taxAmount).toFixed(2);
         }
 
         historyDetail.push({
@@ -1271,6 +1513,28 @@ export const updateInvoice = async (req, res) => {
           showInvoice: true,
           historyPaymentId: paymentId,
         });
+
+        if (getTax.isBhpUso) {
+          const taxBhp = harga * (getTax.bhpPercentage / 100);
+          historyDetail.push({
+            title: "Utang BHP",
+            amount: taxBhp,
+            description: getTax.description,
+            inclusiveTax: false,
+            showInvoice: getTax.showBhpUso,
+            historyPaymentId: paymentId,
+          });
+
+          const taxUso = harga * (getTax.usoPercentage / 100);
+          historyDetail.push({
+            title: "Utang USO",
+            amount: taxUso,
+            description: getTax.description,
+            inclusiveTax: false,
+            showInvoice: getTax.showBhpUso,
+            historyPaymentId: paymentId,
+          });
+        }
       }
     }
 
@@ -1280,6 +1544,8 @@ export const updateInvoice = async (req, res) => {
       monthYear: monthsYears,
       status: status,
       approveBy: getUser ? getUser.name : "admin",
+      skipDiscount: skipDiscount, // Save skipDiscount flag to database
+      discountMasterId: discount?.id ?? null, // Save discount used for this invoice
     };
 
     if (status == "SUCCESS") {
