@@ -429,14 +429,29 @@ export const createMember = async (req, res) => {
     const salt = await bcrypt.genSalt();
     let ODP = null;
 
-    if ((memberType == "ppoe" || memberType == "static") && vendorOdpId) {
+    if ((vendorOdpId) {
       ODP = await VendorOdp.findOne({
         where: {
           id: vendorOdpId,
         },
-        raw: true,
-        nest: true,
+        transaction,
       });
+
+      if (!ODP) {
+        await transaction.rollback();
+        return res.json({
+          success: false,
+          message: "ODP tidak ditemukan",
+        });
+      }
+
+      if (ODP.type !== "odp") {
+        await transaction.rollback();
+        return res.json({
+          success: false,
+          message: "Pelanggan hanya dapat dihubungkan ke ODP, bukan ODC",
+        });
+      }
 
       if (ODP.portUsed >= ODP.totalPort) {
         validateData.push({
@@ -1038,486 +1053,526 @@ export const updateMember = async (req, res) => {
     discountStartDate,
   } = req.body;
 
-  // return res.json(req.body)
-  const getMikrotikConfig = await VendorMikrotik.findOne({
-    where: {
-      id: mikrotikSelect,
-    },
-  });
-  const getVendor = await Vendor.findOne({
-    where: {
-      vendorMikrotikId: mikrotikSelect,
-    },
-  });
-  let validateData = [];
-  const salt = await bcrypt.genSalt();
+  const transaction = await db.transaction();
+  let clientMikrotik = null;
   let isUpdate = false;
-  const files = req.files || {};
-  const { imageHomeFile, ...docs } = files;
-  const documentListData = parseDocumentList(req.body);
-  // return res.json(documentListData)
-  const documentList = Object.keys(docs)
-    .filter((key) => key.startsWith("documentList"))
-    .map((key) => docs[key]);
+  let validateData = [];
 
-  if (getMikrotikConfig) {
-    const clientMikrotik = new RouterOSAPI({
+  try {
+    const getMikrotikConfig = await VendorMikrotik.findOne({
+      where: {
+        id: mikrotikSelect,
+      },
+      transaction,
+    });
+
+    if (!getMikrotikConfig) {
+      await transaction.rollback();
+      return res.json({
+        success: false,
+        message: "Konfigurasi router belum di tambahkan",
+      });
+    }
+
+    const getVendor = await Vendor.findOne({
+      where: {
+        vendorMikrotikId: mikrotikSelect,
+      },
+      transaction,
+    });
+
+    const salt = await bcrypt.genSalt();
+    const id = req.params.id;
+
+    await Member.build({ username, password }).validate();
+    const dataDetail = await Member.findOne({
+      where: {
+        id: id,
+      },
+      raw: true,
+      nest: true,
+      transaction,
+    });
+
+    if (!dataDetail) {
+      await transaction.rollback();
+      return res.status(404).json({
+        success: false,
+        message: "Pelanggan tidak ditemukan",
+      });
+    }
+
+    const getUser = await Users.findOne({
+      where: {
+        email: email,
+        id: {
+          [Op.not]: dataDetail.userId,
+        },
+      },
+      transaction,
+    });
+
+    if (taxable == "true" && !taxMasterId) {
+      await transaction.rollback();
+      return res.json({
+        success: false,
+        message: "Tipe Pajak wajib di isi",
+      });
+    }
+
+    if (getUser) {
+      await transaction.rollback();
+      return res.status(400).json({
+        success: false,
+        message: "SequelizeValidationError",
+        error: [
+          {
+            path: "email",
+            message: "Email ini sudah terdaftar di akun lain",
+          },
+        ],
+      });
+    }
+
+    if (!whatsappNo) {
+      await transaction.rollback();
+      return res.status(400).json({
+        success: false,
+        message: "SequelizeValidationError",
+        error: [
+          {
+            path: "whatsappNo",
+            message: "Nomor Telepon wajib di isi",
+          },
+        ],
+      });
+    }
+
+    let hotspotIds = req.body.hotspotId;
+    clientMikrotik = new RouterOSAPI({
       host: decryptData(getMikrotikConfig.host),
       port: decryptData(getMikrotikConfig.port),
       user: decryptData(getMikrotikConfig.username),
       password: decryptData(getMikrotikConfig.password),
       logging: true,
     });
-    try {
-      const id = req.params.id;
 
-      await Member.build({ username, password }).validate();
-      const dataDetail = await Member.findOne({
-        where: {
-          id: id,
-        },
-        raw: true,
-        nest: true,
-      });
-
-      const getUser = await Users.findOne({
-        where: {
-          email: email,
-          id: {
-            [Op.not]: dataDetail.userId,
-          },
-        },
-      });
-
-      if (taxable == "true" && !taxMasterId) {
-        return res.json({
-          success: false,
-          message: "Tipe Pajak wajib di isi",
-        });
-      }
-
-      if (getUser) {
-        return res.status(400).json({
-          success: false,
-          message: "SequelizeValidationError",
-          error: [
-            {
-              path: "email",
-              message: "Email ini sudah terdaftar di akun lain",
-            },
-          ],
-        });
-      }
-
-      if (!whatsappNo) {
-        return res.status(400).json({
-          success: false,
-          message: "SequelizeValidationError",
-          error: [
-            {
-              path: "whatsappNo",
-              message: "Nomor Telepon wajib di isi",
-            },
-          ],
-        });
-      }
-
-      let hotspotIds = req.body.hotspotId;
-
-      if (memberType === "hotspot") {
-        if (isNewUser == "false" && !moveAccount && useRadius == "false") {
-          isUpdate = true;
-          await clientMikrotik.connect();
-          const getUserLast = await clientMikrotik.write(
-            "/ip/hotspot/user/print",
-            [`?name=${dataDetail.username}`],
-          );
-          console.log(getUserLast, "ini dapat user nya");
-          if (getUserLast.length > 0) {
-            await clientMikrotik.write("/ip/hotspot/user/set", [
-              `=numbers=${getUserLast[0][".id"]}`,
-              `=name=${username}`,
-              `=password=${password}`,
-              `=profile=${profile}`,
-            ]);
-            hotspotIds = getUserLast[0][".id"];
-          }
-        }
-
-        if (isNewUser == "true" && useRadius == "false") {
-          isUpdate = true;
-          await clientMikrotik.connect();
-          let createUsers = await clientMikrotik.write("/ip/hotspot/user/add", [
-            `=name=${username}`,
-            `=password=${password}`,
-            `=profile=${profile}`,
-          ]);
-          hotspotIds = createUsers[0]?.["ret"];
-        }
-      }
-
-      if (memberType === "ppoe") {
-        if (
-          isNewUser == "false" &&
-          !moveAccount &&
-          useRadius == "false" &&
-          (dataDetail.username != username ||
-            dataDetail.password != password ||
-            dataDetail.profile != profile)
-        ) {
-          isUpdate = true;
-          await clientMikrotik.connect();
-
-          const getUserLast = await clientMikrotik.write("/ppp/secret/print", [
-            `?name=${dataDetail.username}`,
-          ]);
-          if (getUserLast.length > 0) {
-            await clientMikrotik.write("/ppp/secret/set", [
-              `=numbers=${getUserLast[0][".id"]}`,
-              `=name=${username}`,
-              `=password=${password}`,
-              `=profile=${profile}`,
-            ]);
-          }
-        }
-
-        if (isNewUser == "true" && useRadius == "false") {
-          isUpdate = true;
-          await clientMikrotik.connect();
-          let createUsers = await clientMikrotik.write("/ppp/secret/add", [
-            `=name=${username}`,
-            `=password=${password}`,
-            `=profile=${profile}`,
-          ]);
-          hotspotIds = createUsers[0]?.["ret"];
-        }
-      }
-
-      if (memberType == "static") {
-        hotspotIds = null;
-        profile = null;
-      }
-
-      let dataUpdated = {
-        username: username,
-        password: password,
-        profile: profile,
-        price: price,
-        vendorOdpId: vendorOdpId,
-        vendorPackageId: vendorPackageId,
-        whatsappNo: whatsappNo ?? null,
-        hotspotId: hotspotIds,
-        memberType: memberType,
-        useRadius: useRadius == "true",
-        address: address,
-        billingDate: billingDate,
-        autoSuspend: autoSuspend,
-        billingTime: billingTime,
-        vendorId: getVendor.id,
-        vendorRegionId: vendorRegionId,
-        nik: nik,
-        latitude: latitude,
-        longitude: longitude,
-        taxable: taxable == "true",
-        inclusiveTax: inclusiveTax == "true",
-        taxMasterId: taxMasterId ? Number(taxMasterId) : null,
-        billingType: billingType,
-        dueDateInterval: dueDateInterval,
-        billingType: billingType,
-        dueDateInterval: dueDateInterval,
-        isolirInterval: isolirInterval,
-        discountMasterId: discountMasterId ? Number(discountMasterId) : null,
-        discountStartDate: discountStartDate || null,
-      };
-
-      if (customerCode) {
-        dataUpdated["customerCode"] = customerCode
-          ?.toString()
-          .replace(/[^a-zA-Z0-9-]/g, "");
-      }
-
-      if (imageHomeFile) {
-        if (
-          dataDetail.imageHome &&
-          dataDetail.imageHome.includes("firebasestorage")
-        ) {
-          let files = dataDetail.imageHome.split("/")[5];
-          await deleteFileFromFirebase(`image-home/${files.split("?")[0]}`);
-        }
-
-        const times = new Date().getTime();
-        let mimes = imageHomeFile.mimetype.split("/")[1];
-        const uploads = await uploadFileFireBase(
-          imageHomeFile.tempFilePath,
-          `image-home/${times}.${mimes}`,
+    if (memberType === "hotspot") {
+      if (isNewUser == "false" && !moveAccount && useRadius == "false") {
+        isUpdate = true;
+        await clientMikrotik.connect();
+        const getUserLast = await clientMikrotik.write(
+          "/ip/hotspot/user/print",
+          [`?name=${dataDetail.username}`],
         );
-        if (uploads.success) {
-          dataUpdated["imageHome"] = uploads.url;
+        if (getUserLast.length > 0) {
+          await clientMikrotik.write("/ip/hotspot/user/set", [
+            `=numbers=${getUserLast[0][".id"]}`,
+            `=name=${username}`,
+            `=password=${password}`,
+            `=profile=${profile}`,
+          ]);
+          hotspotIds = getUserLast[0][".id"];
         }
       }
 
-      await Member.update(dataUpdated, {
-        where: {
-          id: Number(id),
-        },
+      if (isNewUser == "true" && useRadius == "false") {
+        isUpdate = true;
+        await clientMikrotik.connect();
+        let createUsers = await clientMikrotik.write("/ip/hotspot/user/add", [
+          `=name=${username}`,
+          `=password=${password}`,
+          `=profile=${profile}`,
+        ]);
+        hotspotIds = createUsers[0]?.["ret"];
+      }
+    }
+
+    if (memberType === "ppoe") {
+      if (
+        isNewUser == "false" &&
+        !moveAccount &&
+        useRadius == "false" &&
+        (dataDetail.username != username ||
+          dataDetail.password != password ||
+          dataDetail.profile != profile)
+      ) {
+        isUpdate = true;
+        await clientMikrotik.connect();
+
+        const getUserLast = await clientMikrotik.write("/ppp/secret/print", [
+          `?name=${dataDetail.username}`,
+        ]);
+        if (getUserLast.length > 0) {
+          await clientMikrotik.write("/ppp/secret/set", [
+            `=numbers=${getUserLast[0][".id"]}`,
+            `=name=${username}`,
+            `=password=${password}`,
+            `=profile=${profile}`,
+          ]);
+        }
+      }
+
+      if (isNewUser == "true" && useRadius == "false") {
+        isUpdate = true;
+        await clientMikrotik.connect();
+        let createUsers = await clientMikrotik.write("/ppp/secret/add", [
+          `=name=${username}`,
+          `=password=${password}`,
+          `=profile=${profile}`,
+        ]);
+        hotspotIds = createUsers[0]?.["ret"];
+      }
+    }
+
+    if (memberType == "static") {
+      hotspotIds = null;
+      profile = null;
+    }
+
+    const files = req.files || {};
+    const { imageHomeFile, ...docs } = files;
+    const documentListData = parseDocumentList(req.body);
+    const documentList = Object.keys(docs)
+      .filter((key) => key.startsWith("documentList"))
+      .map((key) => docs[key]);
+
+    let dataUpdated = {
+      username: username,
+      password: password,
+      profile: profile,
+      price: price,
+      vendorOdpId: vendorOdpId === "" ? null : vendorOdpId,
+      vendorPackageId: vendorPackageId,
+      whatsappNo: whatsappNo ?? null,
+      hotspotId: hotspotIds,
+      memberType: memberType,
+      useRadius: useRadius == "true",
+      address: address,
+      billingDate: billingDate,
+      autoSuspend: autoSuspend,
+      billingTime: billingTime,
+      vendorId: getVendor.id,
+      vendorRegionId: vendorRegionId,
+      nik: nik,
+      latitude: latitude,
+      longitude: longitude,
+      taxable: taxable == "true",
+      inclusiveTax: inclusiveTax == "true",
+      taxMasterId: taxMasterId ? Number(taxMasterId) : null,
+      billingType: billingType,
+      dueDateInterval: dueDateInterval,
+      isolirInterval: isolirInterval,
+      discountMasterId: discountMasterId ? Number(discountMasterId) : null,
+      discountStartDate: discountStartDate || null,
+    };
+
+    if (customerCode) {
+      dataUpdated["customerCode"] = customerCode
+        ?.toString()
+        .replace(/[^a-zA-Z0-9-]/g, "");
+    }
+
+    if (imageHomeFile) {
+      if (
+        dataDetail.imageHome &&
+        dataDetail.imageHome.includes("firebasestorage")
+      ) {
+        let files = dataDetail.imageHome.split("/")[5];
+        await deleteFileFromFirebase(`image-home/${files.split("?")[0]}`);
+      }
+
+      const times = new Date().getTime();
+      let mimes = imageHomeFile.mimetype.split("/")[1];
+      const uploads = await uploadFileFireBase(
+        imageHomeFile.tempFilePath,
+        `image-home/${times}.${mimes}`,
+      );
+      if (uploads.success) {
+        dataUpdated["imageHome"] = uploads.url;
+      }
+    }
+
+    await Member.update(dataUpdated, {
+      where: {
+        id: Number(id),
+      },
+      transaction,
+    });
+
+    // Handle ODP recount logic
+    const oldOdpId = dataDetail.vendorOdpId;
+    const newOdpId = vendorOdpId === "" ? null : vendorOdpId;
+
+    if (newOdpId) {
+      const getOdp = await VendorOdp.findByPk(Number(newOdpId), {
+        transaction,
       });
 
-      let totalAmount = parseFloat(price);
-      let taxAmount = 0;
-      let historyDetail = [];
-      if (taxable == "true") {
-        let harga = parseFloat(price);
-        const getTax = await TaxMasters.findByPk(Number(taxMasterId));
-        if (getTax) {
-          const taxRate = getTax.percentage / 100;
-          if (inclusiveTax === true || inclusiveTax === "true") {
-            const dpp = +(harga / (1 + taxRate)).toFixed(2);
-            taxAmount = +(harga - dpp).toFixed(2);
-            totalAmount = harga;
-            console.log(taxAmount, "ini tax amount");
-          } else {
-            taxAmount = +(harga * taxRate).toFixed(2);
-            totalAmount = +(harga + taxAmount).toFixed(2);
-          }
+      if (!getOdp) {
+        throw new Error("ODP tidak ditemukan");
+      }
 
+      if (getOdp.type !== "odp") {
+        throw new Error("Pelanggan hanya dapat dihubungkan ke ODP, bukan ODC");
+      }
+
+      if (oldOdpId != newOdpId && getOdp.portUsed >= getOdp.totalPort) {
+        throw new Error("Port ODP baru sudah penuh");
+      }
+
+      const getCountMember = await Member.count({
+        where: { vendorOdpId: Number(newOdpId) },
+        transaction,
+      });
+      await VendorOdp.update(
+        {
+          portUsed: getCountMember,
+          portAvailable: getOdp.totalPort - getCountMember,
+        },
+        {
+          where: { id: getOdp.id },
+          transaction,
+        },
+      );
+    }
+
+    if (oldOdpId && oldOdpId != newOdpId) {
+      const getOldOdp = await VendorOdp.findByPk(Number(oldOdpId), {
+        transaction,
+      });
+      if (getOldOdp) {
+        const getCountOld = await Member.count({
+          where: { vendorOdpId: Number(oldOdpId) },
+          transaction,
+        });
+        await VendorOdp.update(
+          {
+            portUsed: getCountOld,
+            portAvailable: getOldOdp.totalPort - getCountOld,
+          },
+          {
+            where: { id: getOldOdp.id },
+            transaction,
+          },
+        );
+      }
+    }
+
+    // Taxes and History Payment updates
+    let totalAmount = parseFloat(price);
+    let taxAmount = 0;
+    let historyDetail = [];
+    if (taxable == "true") {
+      let harga = parseFloat(price);
+      const getTax = await TaxMasters.findByPk(Number(taxMasterId), {
+        transaction,
+      });
+      if (getTax) {
+        const taxRate = getTax.percentage / 100;
+        if (inclusiveTax === true || inclusiveTax === "true") {
+          const dpp = +(harga / (1 + taxRate)).toFixed(2);
+          taxAmount = +(harga - dpp).toFixed(2);
+          totalAmount = harga;
+        } else {
+          taxAmount = +(harga * taxRate).toFixed(2);
+          totalAmount = +(harga + taxAmount).toFixed(2);
+        }
+
+        historyDetail.push({
+          title:
+            inclusiveTax == "true"
+              ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
+              : `PPN (${parseFloat(getTax.percentage)}%)`,
+          amount: taxAmount,
+          description: getTax.description,
+          inclusiveTax: inclusiveTax == "true",
+          showInvoice: true,
+        });
+
+        if (getTax.isBhpUso) {
+          const taxBhp = harga * (getTax.bhpPercentage / 100);
           historyDetail.push({
-            title:
-              inclusiveTax == "true"
-                ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
-                : `PPN (${parseFloat(getTax.percentage)}%)`,
-            amount: taxAmount,
+            title: "Utang BHP",
+            amount: taxBhp,
             description: getTax.description,
-            inclusiveTax: inclusiveTax == "true",
-            showInvoice: true,
+            inclusiveTax: false,
+            showInvoice: getTax.showBhpUso,
           });
 
-          if (getTax.isBhpUso) {
-            const taxBhp = harga * (getTax.bhpPercentage / 100);
-            historyDetail.push({
-              title: "Utang BHP",
-              amount: taxBhp,
-              description: getTax.description,
-              inclusiveTax: false,
-              showInvoice: getTax.showBhpUso,
-            });
-
-            const taxUso = harga * (getTax.usoPercentage / 100);
-            historyDetail.push({
-              title: "Utang USO",
-              amount: taxUso,
-              description: getTax.description,
-              inclusiveTax: false,
-              showInvoice: getTax.showBhpUso,
-            });
-          }
+          const taxUso = harga * (getTax.usoPercentage / 100);
+          historyDetail.push({
+            title: "Utang USO",
+            amount: taxUso,
+            description: getTax.description,
+            inclusiveTax: false,
+            showInvoice: getTax.showBhpUso,
+          });
         }
       }
+    }
 
-      if (vendorOdpId) {
-        const getOdp = await VendorOdp.findByPk(Number(vendorOdpId));
-        if (getOdp) {
-          const getCountMember = await Member.count({
-            where: {
-              vendorOdpId: Number(vendorOdpId),
-            },
-          });
-          let avail = getOdp.totalPort - getCountMember;
-          await VendorOdp.update(
+    // Update member attachments
+    const getAttach = await MemberAttachment.findAll({
+      where: { memberId: Number(id) },
+      transaction,
+    });
+
+    for (const item of getAttach) {
+      let findItem = documentListData.find((val) => val.id == item.id);
+      if (!findItem) {
+        await MemberAttachment.destroy({
+          where: { id: item.id },
+          transaction,
+        });
+      }
+    }
+
+    for (let i = 0; i < documentList.length; i++) {
+      const element = documentList[i];
+      if (element) {
+        const times = new Date().getTime();
+        let mimes = element.mimetype.split("/")[1];
+        const uploadFiles = await uploadFileFireBase(
+          element.tempFilePath,
+          `member-attachment/${times}.${mimes}`,
+        );
+        if (uploadFiles.success) {
+          await MemberAttachment.create(
             {
-              portUsed: getCountMember,
-              portAvailable: avail,
-            },
-            {
-              where: {
-                id: getOdp.id,
-              },
-            },
-          );
-        }
-      }
-
-      const getAttach = await MemberAttachment.findAll({
-        where: {
-          memberId: Number(id),
-        },
-      });
-
-      for (let k = 0; k < getAttach.length; k++) {
-        const item = getAttach[k];
-        let findItem = documentListData.find((val) => val.id == item.id);
-        if (!findItem) {
-          await MemberAttachment.destroy({
-            where: {
-              id: item.id,
-            },
-          });
-        }
-      }
-
-      for (let i = 0; i < documentList.length; i++) {
-        const element = documentList[i];
-        if (element) {
-          const times = new Date().getTime();
-          let mimes = element.mimetype.split("/")[1];
-          const uploadFiles = await uploadFileFireBase(
-            element.tempFilePath,
-            `member-attachment/${times}.${mimes}`,
-          );
-          if (uploadFiles.success) {
-            await MemberAttachment.create({
               memberId: Number(id),
               imagePath: uploadFiles.url,
               fileName: element.name,
               fileSize: documentListData[i].fileSize,
               previewDocumentType: mimes,
-            });
-          }
+            },
+            { transaction },
+          );
         }
       }
+    }
 
-      if (useRadius == "true") {
-        const getsR = await AccountList.findOne({
-          where: {
-            memberId: Number(id),
+    if (useRadius == "true") {
+      const getsR = await AccountList.findOne({
+        where: { memberId: Number(id) },
+        transaction,
+      });
+      if (getsR) {
+        await AccountList.update(
+          {
+            username: username,
+            password: password,
+            profile: profile,
+            accountType: "customer",
+            vendorId: getVendor.id,
           },
-        });
-        if (getsR) {
-          await AccountList.update(
-            {
-              username: username,
-              password: password,
-              profile: profile,
-              accountType: "customer",
-              vendorId: getVendor.id,
-            },
-            {
-              where: {
-                id: getsR.id,
-              },
-            },
-          );
-        } else {
-          await AccountList.create({
+          { where: { id: getsR.id }, transaction },
+        );
+      } else {
+        await AccountList.create(
+          {
             username: username,
             password: password,
             profile: profile,
             memberId: Number(id),
             accountType: "customer",
             vendorId: getVendor.id,
-          });
-        }
-      }
-
-      await HistoryPayment.update(
-        {
-          name: name,
-        },
-        {
-          where: {
-            memberId: Number(id),
           },
-        },
-      );
+          { transaction },
+        );
+      }
+    }
 
-      const getHistorys = await HistoryPayment.findAll({
+    await HistoryPayment.update(
+      { name: name },
+      { where: { memberId: Number(id) }, transaction },
+    );
+
+    const getHistorys = await HistoryPayment.findAll({
+      where: {
+        status: "PENDING",
+        memberId: Number(id),
+      },
+      transaction,
+    });
+
+    await HistoryPaymentDetail.destroy({
+      where: {
+        historyPaymentId: { [Op.in]: getHistorys.map((item) => item.id) },
+      },
+      transaction,
+    });
+
+    if (historyDetail.length > 0) {
+      for (let i = 0; i < getHistorys.length; i++) {
+        let bodyDetail = historyDetail.map((item) => {
+          return { ...item, ...{ historyPaymentId: getHistorys[i].id } };
+        });
+        await HistoryPaymentDetail.bulkCreate(bodyDetail, { transaction });
+      }
+    }
+
+    await HistoryPayment.update(
+      {
+        amount: price,
+        totalAmount: totalAmount,
+      },
+      {
         where: {
           status: "PENDING",
           memberId: Number(id),
         },
-      });
-
-      await HistoryPaymentDetail.destroy({
-        where: {
-          historyPaymentId: {
-            [Op.in]: getHistorys.map((item) => item.id),
-          },
-        },
-      });
-
-      if (historyDetail.length > 0) {
-        for (let i = 0; i < getHistorys.length; i++) {
-          let bodyDetail = historyDetail.map((item) => {
-            return { ...item, ...{ historyPaymentId: getHistorys[i].id } };
-          });
-          await HistoryPaymentDetail.bulkCreate(bodyDetail);
-        }
-      }
-
-      await HistoryPayment.update(
-        {
-          amount: price,
-          totalAmount: totalAmount,
-        },
-        {
-          where: {
-            status: "PENDING",
-            memberId: Number(id),
-          },
-        },
-      );
-
-      await Users.update(
-        {
-          name: name,
-          email: email,
-          password: await bcrypt.hash(password, salt),
-        },
-        {
-          where: {
-            id: Number(dataDetail.userId),
-          },
-        },
-      );
-
-      return res.json({
-        success: true,
-        message: "Pelanggan berhasil di perbarui",
-      });
-    } catch (error) {
-      console.log(error);
-      Sentry.captureException(
-        error?.["response"] ? JSON.stringify(error.response.data) : error,
-      );
-      if (error["name"] === "SequelizeValidationError") {
-        validateData = validateData.concat(
-          error.errors.map((item) => {
-            return {
-              message: item.message,
-              path: item.path,
-            };
-          }),
-        );
-      }
-      if (validateData.length > 0) {
-        return res.status(400).json({
-          success: false,
-          message: error["name"] ?? "",
-          error: validateData,
-        });
-      } else {
-        return res.status(400).json({
-          success: false,
-          data: {
-            rows: [],
-            count: 0,
-          },
-          message: error.toString(),
-        });
-      }
-    } finally {
-      if (isUpdate) {
-        await clientMikrotik.close();
-      }
-    }
-  } else {
-    return res.json({
-      success: false,
-      data: {
-        rows: [],
-        count: 0,
+        transaction,
       },
-      message: "Konfigurasi router belum di tambahkan",
+    );
+
+    await Users.update(
+      {
+        name: name,
+        email: email,
+        password: password
+          ? await bcrypt.hash(password, salt)
+          : dataDetail.password,
+      },
+      {
+        where: { id: Number(dataDetail.userId) },
+        transaction,
+      },
+    );
+
+    await transaction.commit();
+    if (clientMikrotik && isUpdate) await clientMikrotik.close();
+
+    return res.json({
+      success: true,
+      message: "Pelanggan berhasil di perbarui",
     });
+  } catch (error) {
+    if (transaction) await transaction.rollback();
+    if (clientMikrotik && isUpdate) await clientMikrotik.close();
+    console.error(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    if (error["name"] === "SequelizeValidationError") {
+      validateData = validateData.concat(
+        error.errors.map((item) => {
+          return { message: item.message, path: item.path };
+        }),
+      );
+    }
+    if (validateData.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: error["name"] ?? "Validation error",
+        error: validateData,
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: error.toString(),
+      });
+    }
   }
 };
 
@@ -1637,17 +1692,23 @@ export const deleteMember = async (req, res) => {
     }
 
     if (getMember && getMember?.["vendorOdpId"]) {
-      const getVendorOdp = await VendorOdp.findOne({
-        where: {
-          id: getMember.vendorOdpId,
-        },
-      });
+      const odpId = getMember.vendorOdpId;
+      const getVendorOdp = await VendorOdp.findByPk(odpId);
 
       if (getVendorOdp) {
+        // Perform actual recount after deletion would happen (or just recount now and subtract 1)
+        // Better to recount AFTER the member is actually destroyed or specifically exclude this member
+        const getCountMember = await Member.count({
+          where: {
+            vendorOdpId: odpId,
+            id: { [Op.not]: getMember.id }, // Exclude the member we are currently deleting
+          },
+        });
+
         await VendorOdp.update(
           {
-            portUsed: getVendorOdp.portUsed - 1,
-            portAvailable: getVendorOdp.portAvailable + 1,
+            portUsed: getCountMember,
+            portAvailable: getVendorOdp.totalPort - getCountMember,
           },
           {
             where: {

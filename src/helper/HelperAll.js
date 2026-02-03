@@ -224,7 +224,7 @@ export const cekPackagesVendors = async (req) => {
         },
       });
       // etPackages.maxCustomer
-      if (getMember > 1 && getMember >= getPackages.maxCustomer) {
+      if (getMember > 0 && getMember >= getPackages.maxCustomer) {
         return {
           success: false,
           message: `Maksimal pelanggan anda adalah ${getPackages.maxCustomer}. tingkatkan paket anda untuk menambahkan data pelanggan`,
@@ -246,7 +246,7 @@ export const cekPackagesVendors = async (req) => {
         },
       });
       // etPackages.maxCustomer
-      if (getSmtp > 1 && getSmtp >= getPackages.maxSmtp) {
+      if (getSmtp > 0 && getSmtp >= getPackages.maxSmtp) {
         return {
           success: false,
           message: `Maksimal SMTP anda adalah ${getPackages.maxSmtp}. tingkatkan paket anda untuk menambahkan data SMTP`,
@@ -261,7 +261,7 @@ export const cekPackagesVendors = async (req) => {
         },
       });
       // etPackages.maxCustomer
-      if (getDevice > 1 && getDevice >= getPackages.maxDevice) {
+      if (getDevice > 0 && getDevice >= getPackages.maxDevice) {
         return {
           success: false,
           message: `Maksimal Device anda adalah ${getPackages.maxDevice}. tingkatkan paket anda untuk menambahkan data Device`,

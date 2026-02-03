@@ -1,260 +1,444 @@
-import { Op } from "sequelize"
-import VendorOdp from "../../models/vendorOdp.js"
+import { Op } from "sequelize";
+import VendorOdp from "../../models/vendorOdp.js";
 import * as Sentry from "@sentry/node";
 import Member from "../../models/Member.js";
 import Users from "../../models/Users.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
-import { deleteFileFromFirebase, uploadFileFireBase } from "../../config/FireBaseStorage.js";
-import Vendor from "../../models/Vendor.js";
+import {
+  deleteFileFromFirebase,
+  uploadFileFireBase,
+} from "../../config/FireBaseStorage.js";
 import UserPermissions from "../../models/UserPermissions.js";
+import db from "../../config/database.js";
 
 export const getListODp = async (req, res) => {
-    try {
-        const {
-            page = null,
-            pageSize = null,
-            search = null,
-            field = null,
-            mikrotikId = null
-        } = req.query
+  try {
+    const {
+      page = null,
+      pageSize = null,
+      search = null,
+      field = null,
+      mikrotikId = null,
+    } = req.query;
 
-        const getPermission = await UserPermissions.findOne({
-            where: {
-                userId: req?.['userChildId'] ? req.userChildId : req.userId
-            }
-        })
+    const getPermission = await UserPermissions.findOne({
+      where: {
+        userId: req?.["userChildId"] ? req.userChildId : req.userId,
+      },
+    });
 
-        let whereMikrotik = {
-        }
+    let whereMikrotik = {};
 
-        if (mikrotikId) {
-            whereMikrotik['vendorMikrotikId'] = mikrotikId
-        }else{
-            whereMikrotik['vendorMikrotikId'] = {
-                [Op.in]: getPermission.mikrotikAccessList ? getPermission.mikrotikAccessList.split(',').map(item => Number(item)) : [0]
-            }
-        }
-
-        let whereCondition = {
-            where: whereMikrotik,
-            order: [['createdAt', 'DESC']],
-            include: [
-                {
-                    model: Member,
-                    attributes: ['customerCode','latitude','longitude','imageHome','username','memberType','vendorId','isolir','isConnected'],
-                    required: false,
-                    include: {
-                        model: Users,
-                        attributes: ['name', 'email', 'imageProfile'],
-                        required: false
-                    }
-                },
-                {
-                    model: VendorMikrotik,
-                }
-            ]
-        }
-
-        if (field) {
-            whereCondition['attributes'] = field.split(',')
-        }
-
-        if (search) {
-            whereCondition['where'] = {
-                [Op.or]: {
-                    name: {
-                        [Op.like]: `%${search}%`
-                    },
-                    totalPort: {
-                        [Op.like]: `%${search}%`
-                    },
-                    portUsed: {
-                        [Op.like]: `%${search}%`
-                    }
-                }
-            }
-        }
-        let data = {
-            rows: []
-        }
-
-        if (pageSize) {
-            data['count'] = await VendorOdp.count({
-                where : whereMikrotik
-            })
-            whereCondition.limit = Number(pageSize)
-            whereCondition.offset = (Number(page) - 1) * Number(pageSize)
-            data['rows'] = await VendorOdp.findAll(whereCondition)
-        } else {
-            data['rows'] = await VendorOdp.findAll(whereCondition)
-        }
-
-        return res.json({
-            success: true,
-            data: data
-        })
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            message: error.toString()
-        })
+    if (mikrotikId) {
+      whereMikrotik["vendorMikrotikId"] = mikrotikId;
+    } else {
+      whereMikrotik["vendorMikrotikId"] = {
+        [Op.in]: getPermission.mikrotikAccessList
+          ? getPermission.mikrotikAccessList
+              .split(",")
+              .map((item) => Number(item))
+          : [0],
+      };
     }
-}
 
+    let whereCondition = {
+      where: whereMikrotik,
+      order: [["createdAt", "DESC"]],
+      include: [
+        {
+          model: Member,
+          attributes: [
+            "customerCode",
+            "latitude",
+            "longitude",
+            "imageHome",
+            "username",
+            "memberType",
+            "vendorId",
+            "isolir",
+            "isConnected",
+          ],
+          required: false,
+          include: {
+            model: Users,
+            attributes: ["name", "email", "imageProfile"],
+            required: false,
+          },
+        },
+        {
+          model: VendorMikrotik,
+        },
+      ],
+    };
+
+    if (field) {
+      whereCondition["attributes"] = field.split(",");
+    }
+
+    if (search) {
+      whereCondition["where"] = {
+        [Op.or]: {
+          name: {
+            [Op.like]: `%${search}%`,
+          },
+          totalPort: {
+            [Op.like]: `%${search}%`,
+          },
+          portUsed: {
+            [Op.like]: `%${search}%`,
+          },
+        },
+      };
+    }
+    let data = {
+      rows: [],
+    };
+
+    if (pageSize) {
+      data["count"] = await VendorOdp.count({
+        where: whereMikrotik,
+      });
+      whereCondition.limit = Number(pageSize);
+      whereCondition.offset = (Number(page) - 1) * Number(pageSize);
+      data["rows"] = await VendorOdp.findAll(whereCondition);
+    } else {
+      data["rows"] = await VendorOdp.findAll(whereCondition);
+    }
+
+    return res.json({
+      success: true,
+      data: data,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const createOdp = async (req, res) => {
-    try {
-        const { name, totalPort, portUsed, latitude, longitude, mikrotikId, type , vendorOdpId} = req.body
-        const files = req.files || {};
-        const { imageOdpFile } = files;
-        // return res.json(req.files)
-        await VendorOdp.build({ name, totalPort, vendorMikrotikId: mikrotikId }).validate()
+  const transaction = await db.transaction();
+  try {
+    const {
+      name,
+      totalPort,
+      portUsed = 0,
+      latitude,
+      longitude,
+      mikrotikId,
+      type,
+      vendorOdpId,
+    } = req.body;
+    const files = req.files || {};
+    const { imageOdpFile } = files;
 
-        let dataCreate = {
-            name,
-            totalPort,
-            portUsed,
-            portAvailable: totalPort - portUsed,
-            latitude,
-            longitude,
-            type,
-            vendorOdpId : vendorOdpId ? Number(vendorOdpId) : null,
-            vendorMikrotikId: mikrotikId
-        }
+    await VendorOdp.build({
+      name,
+      totalPort,
+      vendorMikrotikId: mikrotikId,
+    }).validate();
 
-        if (imageOdpFile) {
-            const times = new Date().getTime();
-            let mimes = imageOdpFile.mimetype.split('/')[1]
-            const uploads = await uploadFileFireBase(imageOdpFile.tempFilePath, `image-odp/${times}.${mimes}`)
-            console.log(uploads, 'hasil uploads')
-            if (uploads.success) {
-                dataCreate['imageOdp'] = uploads.url
-            }
-        }
+    let dataCreate = {
+      name,
+      totalPort: Number(totalPort),
+      portUsed: Number(portUsed),
+      portAvailable: Number(totalPort) - Number(portUsed),
+      latitude,
+      longitude,
+      type,
+      vendorOdpId: vendorOdpId ? Number(vendorOdpId) : null,
+      vendorMikrotikId: mikrotikId,
+    };
 
-        await VendorOdp.create(dataCreate)
-
-        return res.json({
-            success: true,
-            message: "ODP berhasil di tambahkan"
-        })
-    } catch (error) {
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        if (error['name'] === 'SequelizeValidationError') {
-            return res.status(400).json({
-                success: false,
-                message: error['name'],
-                error: error.errors.map(item => {
-                    return {
-                        message: item.message,
-                        path: item.path
-                    }
-                })
-            })
-        } else {
-            return res.status(400).json({
-                success: false,
-                message: error.toString(),
-            })
-        }
+    if (imageOdpFile) {
+      const times = new Date().getTime();
+      let mimes = imageOdpFile.mimetype.split("/")[1];
+      const uploads = await uploadFileFireBase(
+        imageOdpFile.tempFilePath,
+        `image-odp/${times}.${mimes}`,
+      );
+      if (uploads.success) {
+        dataCreate["imageOdp"] = uploads.url;
+      }
     }
-}
 
+    const createdOdp = await VendorOdp.create(dataCreate, { transaction });
+
+    // If it has a parent ODC, update the parent's usage
+    if (vendorOdpId) {
+      const parentOdc = await VendorOdp.findByPk(Number(vendorOdpId), {
+        transaction,
+      });
+      if (parentOdc) {
+        const countChildren = await VendorOdp.count({
+          where: { vendorOdpId: parentOdc.id },
+          transaction,
+        });
+        await parentOdc.update(
+          {
+            portUsed: countChildren,
+            portAvailable: parentOdc.totalPort - countChildren,
+          },
+          { transaction },
+        );
+      }
+    }
+
+    await transaction.commit();
+    return res.json({
+      success: true,
+      message: "ODP/ODC berhasil di tambahkan",
+    });
+  } catch (error) {
+    if (transaction) await transaction.rollback();
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    if (error["name"] === "SequelizeValidationError") {
+      return res.status(400).json({
+        success: false,
+        message: error["name"],
+        error: error.errors.map((item) => {
+          return {
+            message: item.message,
+            path: item.path,
+          };
+        }),
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: error.toString(),
+      });
+    }
+  }
+};
 
 export const updateOdp = async (req, res) => {
-    try {
-        const odpId = req.params.id
-        const { name, totalPort = 0, portUsed = 0, vendorId, imageOdp, latitude, longitude, mikrotikId , type , vendorOdpId = null} = req.body
-        const files = req.files || {};
-        const { imageOdpFile } = files;
+  const transaction = await db.transaction();
+  try {
+    const odpId = req.params.id;
+    const {
+      name,
+      totalPort = 0,
+      vendorId,
+      imageOdp,
+      latitude,
+      longitude,
+      mikrotikId,
+      type, // 'odp' or 'odc'
+      vendorOdpId = null,
+    } = req.body;
+    const files = req.files || {};
+    const { imageOdpFile } = files;
 
-        let portAvailable = totalPort - portUsed
-        const getOdp = await VendorOdp.findByPk(Number(odpId))
-        await VendorOdp.build({ name, totalPort, vendorMikrotikId: mikrotikId }).validate()
-
-        let dataUdate = {
-            name,
-            totalPort,
-            portUsed,
-            portAvailable,
-            vendorId,
-            imageOdp,
-            latitude,
-            longitude,
-            type,
-            vendorOdpId : vendorOdpId ? Number(vendorOdpId) : null,
-            vendorMikrotikId: mikrotikId
-        }
-
-        if (imageOdpFile) {
-            if (getOdp.imageOdp && getOdp.imageOdp.includes('firebasestorage')) {
-                let files = getOdp.imageOdp.split('/')[5]
-                await deleteFileFromFirebase(`image-odp/${files.split('?')[0]}`)
-            }
-
-            const times = new Date().getTime();
-            let mimes = imageOdpFile.mimetype.split('/')[1]
-            const uploads = await uploadFileFireBase(imageOdpFile.tempFilePath, `image-odp/${times}.${mimes}`)
-            if (uploads.success) {
-                dataUdate['imageOdp'] = uploads.url
-            }
-        }
-
-        await VendorOdp.update(dataUdate, {
-            where: {
-                id: odpId
-            }
-        })
-
-        return res.json({
-            success: true,
-            message: "ODP berhasil di ubah"
-        })
-
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        if (error['name'] === 'SequelizeValidationError') {
-            return res.status(400).json({
-                success: false,
-                message: error['name'],
-                error: error.errors.map(item => {
-                    return {
-                        message: item.message,
-                        path: item.path
-                    }
-                })
-            })
-        } else {
-            return res.status(400).json({
-                success: false,
-                message: error.toString(),
-            })
-        }
+    const getOdp = await VendorOdp.findByPk(Number(odpId), { transaction });
+    if (!getOdp) {
+      await transaction.rollback();
+      return res.status(404).json({
+        success: false,
+        message: "Data tidak ditemukan",
+      });
     }
-}
 
+    await VendorOdp.build({
+      name,
+      totalPort,
+      vendorMikrotikId: mikrotikId,
+    }).validate();
+
+    // 1. Calculate actual port used based on type
+    let actualPortUsed = 0;
+    if (type === "odc") {
+      // If ODC, count child ODPs/ODCs
+      actualPortUsed = await VendorOdp.count({
+        where: { vendorOdpId: odpId },
+        transaction,
+      });
+    } else {
+      // If ODP, count member customers
+      actualPortUsed = await Member.count({
+        where: { vendorOdpId: odpId },
+        transaction,
+      });
+    }
+
+    if (Number(totalPort) < actualPortUsed) {
+      await transaction.rollback();
+      return res.status(400).json({
+        success: false,
+        message: `Total port tidak boleh kurang dari jumlah yang sudah terpasang (${actualPortUsed})`,
+      });
+    }
+
+    let dataUdate = {
+      name,
+      totalPort: Number(totalPort),
+      portUsed: actualPortUsed,
+      portAvailable: Number(totalPort) - actualPortUsed,
+      vendorId,
+      imageOdp,
+      latitude,
+      longitude,
+      type,
+      vendorOdpId: vendorOdpId ? Number(vendorOdpId) : null,
+      vendorMikrotikId: mikrotikId,
+    };
+
+    if (imageOdpFile) {
+      if (getOdp.imageOdp && getOdp.imageOdp.includes("firebasestorage")) {
+        let files = getOdp.imageOdp.split("/")[5];
+        await deleteFileFromFirebase(`image-odp/${files.split("?")[0]}`);
+      }
+
+      const times = new Date().getTime();
+      let mimes = imageOdpFile.mimetype.split("/")[1];
+      const uploads = await uploadFileFireBase(
+        imageOdpFile.tempFilePath,
+        `image-odp/${times}.${mimes}`,
+      );
+      if (uploads.success) {
+        dataUdate["imageOdp"] = uploads.url;
+      }
+    }
+
+    const oldParentId = getOdp.vendorOdpId;
+    const newParentId = vendorOdpId ? Number(vendorOdpId) : null;
+
+    await VendorOdp.update(dataUdate, {
+      where: { id: odpId },
+      transaction,
+    });
+
+    // 2. Handle Parent ODC recount if parent changed
+    if (oldParentId !== newParentId) {
+      // Update OLD parent
+      if (oldParentId) {
+        const oldParent = await VendorOdp.findByPk(oldParentId, {
+          transaction,
+        });
+        if (oldParent) {
+          const countOld = await VendorOdp.count({
+            where: { vendorOdpId: oldParentId },
+            transaction,
+          });
+          await oldParent.update(
+            {
+              portUsed: countOld,
+              portAvailable: oldParent.totalPort - countOld,
+            },
+            { transaction },
+          );
+        }
+      }
+      // Update NEW parent
+      if (newParentId) {
+        const newParent = await VendorOdp.findByPk(newParentId, {
+          transaction,
+        });
+        if (newParent) {
+          const countNew = await VendorOdp.count({
+            where: { vendorOdpId: newParentId },
+            transaction,
+          });
+          await newParent.update(
+            {
+              portUsed: countNew,
+              portAvailable: newParent.totalPort - countNew,
+            },
+            { transaction },
+          );
+        }
+      }
+    }
+
+    await transaction.commit();
+    return res.json({
+      success: true,
+      message: "Data berhasil di ubah",
+    });
+  } catch (error) {
+    if (transaction) await transaction.rollback();
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    if (error["name"] === "SequelizeValidationError") {
+      return res.status(400).json({
+        success: false,
+        message: error["name"],
+        error: error.errors.map((item) => {
+          return {
+            message: item.message,
+            path: item.path,
+          };
+        }),
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: error.toString(),
+      });
+    }
+  }
+};
 
 export const deleteOdp = async (req, res) => {
-    try {
-        const odpId = req.params.id
+  const transaction = await db.transaction();
+  try {
+    const odpId = req.params.id;
 
-        await VendorOdp.destroy({
-            where: {
-                id: odpId
-            }
-        })
-        return res.json({
-            success: true,
-            message: "ODP berhasil di hapus"
-        })
-    } catch (error) {
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return res.json({
-            success: false,
-            error: error.toString()
-        })
+    const getOdp = await VendorOdp.findByPk(odpId, { transaction });
+    if (!getOdp) {
+      await transaction.rollback();
+      return res.status(404).json({
+        success: false,
+        message: "Data tidak ditemukan",
+      });
     }
-}
+
+    const parentId = getOdp.vendorOdpId;
+
+    await VendorOdp.destroy({
+      where: { id: odpId },
+      transaction,
+    });
+
+    if (parentId) {
+      const parentOdc = await VendorOdp.findByPk(parentId, { transaction });
+      if (parentOdc) {
+        const countChildren = await VendorOdp.count({
+          where: { vendorOdpId: parentId },
+          transaction,
+        });
+        await parentOdc.update(
+          {
+            portUsed: countChildren,
+            portAvailable: parentOdc.totalPort - countChildren,
+          },
+          { transaction },
+        );
+      }
+    }
+
+    await transaction.commit();
+    return res.json({
+      success: true,
+      message: "Data berhasil di hapus",
+    });
+  } catch (error) {
+    if (transaction) await transaction.rollback();
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      error: error.toString(),
+    });
+  }
+};
