@@ -147,6 +147,7 @@ router.get("/update_email_member", async (req, res) => {
       const user = element.user;
       // Update only if email is invalid or missing
       if (user && (!user.email || !emailRegex.test(user.email))) {
+        console.log(generateRandomEmail(sanitizeUsername(element.username)),'ini email nya')
         await Users.update(
           {
             email: generateRandomEmail(sanitizeUsername(element.username)),
