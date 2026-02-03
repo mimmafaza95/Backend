@@ -68,6 +68,7 @@ export const getProfitLoss = async (req, res) => {
           accountNo: dj.chart_of_account.accountNo,
           accountName: dj.chart_of_account.accountName,
           accountType: dj.chart_of_account.accountType,
+          amountType: dj.amountType,
           amount:
             dj.amountType == "CREDIT"
               ? parseFloat(dj.credit)
@@ -113,13 +114,20 @@ export const getProfitLoss = async (req, res) => {
           isTotal: false,
         };
         groupedName[n].data.forEach((am) => {
-          total += parseFloat(am.amount);
-          if (am.accountType == "Beban") {
-            TotalLaba -= parseFloat(am.amount);
-          } else {
-            TotalLaba += parseFloat(am.amount);
+          let value = parseFloat(am.amount);
+
+          if (am.accountType == "Pendapatan") {
+            // Pendapatan: Kredit (+) , Debit (-)
+            if (am.amountType == "DEBIT") value = -value;
+            TotalLaba += value;
+          } else if (am.accountType == "Beban") {
+            // Beban: Debit (+) , Kredit (-) -> Tapi di Laba Rugi, Beban mengurangi Laba
+            if (am.amountType == "CREDIT") value = -value;
+            TotalLaba -= value;
           }
-          listName.amount += parseFloat(am.amount);
+
+          total += value;
+          listName.amount += value;
         });
         outputAll.push(listName);
       });
@@ -300,6 +308,15 @@ export const getCashFlow = async (req, res) => {
         const accNo = acc.accountNo;
         const accType = acc.accountType;
 
+        // Gunakan Nilai Asli Baris (Debit - Kredit atau sebaliknya)
+        // Arus Kas Masuk (isKasMasuk = true) biasanya lawannya di sisi CREDIT
+        // Arus Kas Keluar (isKasMasuk = false) biasanya lawannya di sisi DEBIT
+        const lineAmount = isKasMasuk
+          ? parseFloat(line.credit || 0) - parseFloat(line.debit || 0)
+          : parseFloat(line.debit || 0) - parseFloat(line.credit || 0);
+
+        if (lineAmount === 0) continue;
+
         const isInvestasiKeyword = investasiKeywords.some((kw) =>
           accName.toLowerCase().includes(kw.toLowerCase()),
         );
@@ -307,48 +324,44 @@ export const getCashFlow = async (req, res) => {
         if (accType === "Pendapatan") {
           if (!operasiMasukMap[accName])
             operasiMasukMap[accName] = { amount: 0, accountNo: accNo };
-          operasiMasukMap[accName].amount += cashAmount;
-          operasiNet += cashAmount;
+          operasiMasukMap[accName].amount += lineAmount;
+          operasiNet += lineAmount;
         } else if (accType === "Beban") {
           if (isInvestasiKeyword) {
             if (!investasiMap[accName])
               investasiMap[accName] = { amount: 0, accountNo: accNo };
-            const amount = isKasMasuk ? cashAmount : -cashAmount;
-            investasiMap[accName].amount += amount;
-            investasiNet += amount;
+            investasiMap[accName].amount += lineAmount;
+            investasiNet += lineAmount;
           } else {
             if (!operasiKeluarMap[accName])
               operasiKeluarMap[accName] = { amount: 0, accountNo: accNo };
-            operasiKeluarMap[accName].amount += cashAmount;
-            operasiNet -= cashAmount;
+            operasiKeluarMap[accName].amount += lineAmount;
+            operasiNet -= lineAmount;
           }
         } else if (accType === "Aset") {
-          const amount = isKasMasuk ? cashAmount : -cashAmount;
-
           if (isInvestasiKeyword) {
             if (!investasiMap[accName])
               investasiMap[accName] = { amount: 0, accountNo: accNo };
-            investasiMap[accName].amount += amount;
-            investasiNet += amount;
+            investasiMap[accName].amount += lineAmount;
+            investasiNet += lineAmount;
           } else {
-            if (isKasMasuk) {
+            if (lineAmount > 0) {
               if (!operasiMasukMap[accName])
                 operasiMasukMap[accName] = { amount: 0, accountNo: accNo };
-              operasiMasukMap[accName].amount += cashAmount;
-              operasiNet += cashAmount;
+              operasiMasukMap[accName].amount += lineAmount;
+              operasiNet += lineAmount;
             } else {
               if (!operasiKeluarMap[accName])
                 operasiKeluarMap[accName] = { amount: 0, accountNo: accNo };
-              operasiKeluarMap[accName].amount += cashAmount;
-              operasiNet -= cashAmount;
+              operasiKeluarMap[accName].amount += Math.abs(lineAmount);
+              operasiNet += lineAmount;
             }
           }
         } else if (["Ekuitas", "Kewajiban"].includes(accType)) {
           if (!pendanaanMap[accName])
             pendanaanMap[accName] = { amount: 0, accountNo: accNo };
-          const amount = isKasMasuk ? cashAmount : -cashAmount;
-          pendanaanMap[accName].amount += amount;
-          pendanaanNet += amount;
+          pendanaanMap[accName].amount += lineAmount;
+          pendanaanNet += lineAmount;
         }
       }
     }
