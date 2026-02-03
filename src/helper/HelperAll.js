@@ -4,7 +4,7 @@ import Package from "../models/Package.js";
 import VendorMikrotik from "../models/VendorMikrotik.js";
 import VendorSubscription from "../models/VendorSubscription.js";
 import { DateTime } from "luxon";
-import dotenv from "dotenv"
+import dotenv from "dotenv";
 import crypto from "crypto";
 import Vendor from "../models/Vendor.js";
 import VendorSmtp from "../models/VendorSmtp.js";
@@ -19,14 +19,14 @@ import { Op } from "sequelize";
 dotenv.config();
 
 export const generateRandomString = (length) => {
-  const characters = 'abcdefghijklmnopqrstuvwxyz';
-  let result = '';
+  const characters = "abcdefghijklmnopqrstuvwxyz";
+  let result = "";
   const charactersLength = characters.length;
   for (let i = 0; i < length; i++) {
     result += characters.charAt(Math.floor(Math.random() * charactersLength));
   }
   return result;
-}
+};
 
 // function generateRandomString(length) {
 //   const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -42,101 +42,101 @@ export const generateRandomString = (length) => {
 // }
 
 export const generateCodeCustomer = (length) => {
-  const characters = '1234567890';
-  let result = '2238';
+  const characters = "1234567890";
+  let result = "2238";
   const charactersLength = characters.length;
   for (let i = 0; i < length; i++) {
     result += characters.charAt(Math.floor(Math.random() * charactersLength));
   }
   return result;
-}
+};
 
 export const generateCodeOTP = (length) => {
-  const characters = '1234567890';
-  let result = '';
+  const characters = "1234567890";
+  let result = "";
   const charactersLength = characters.length;
   for (let i = 0; i < length; i++) {
     result += characters.charAt(Math.floor(Math.random() * charactersLength));
   }
   return result;
-}
-
+};
 
 export const setExpiresDatePlif = (req) => {
-  let currentDate = DateTime.now().setZone('Asia/Jakarta').plus({ days: req }).toFormat('yyyy-MM-dd HH:mm');
-  return currentDate
-}
-
+  let currentDate = DateTime.now()
+    .setZone("Asia/Jakarta")
+    .plus({ days: req })
+    .toFormat("yyyy-MM-dd HH:mm");
+  return currentDate;
+};
 
 export const parseTypePaymentStatus = (type, request) => {
-
-  if (type === 'flip') {
-    let dataRequest = JSON.parse(request.data)
-    if (dataRequest.status == 'SUCCESSFUL' || dataRequest.status == 'DONE' || dataRequest.status == 'INACTIVE') {
-      return 'SUCCESS'
+  if (type === "flip") {
+    let dataRequest = JSON.parse(request.data);
+    if (
+      dataRequest.status == "SUCCESSFUL" ||
+      dataRequest.status == "DONE" ||
+      dataRequest.status == "INACTIVE"
+    ) {
+      return "SUCCESS";
     }
 
-    if (dataRequest.status == 'CANCELLED') {
-      return "CANCEL"
+    if (dataRequest.status == "CANCELLED") {
+      return "CANCEL";
     }
-    if (dataRequest.status == 'FAILED') {
-      return "FAILED"
-    }
-
-    if (dataRequest.status == 'ACTIVE') {
-      return "PENDING"
-    }
-  }
-
-  if (type === 'midtrans') {
-    if (request.status_code === '201') {
-      return 'PENDING'
+    if (dataRequest.status == "FAILED") {
+      return "FAILED";
     }
 
-    if (request.status_code === '200') {
-      return 'SUCCESS'
-    }
-
-    if (request.status_code === '202') {
-      return "FAILED"
+    if (dataRequest.status == "ACTIVE") {
+      return "PENDING";
     }
   }
 
-  if (type === 'xendit') {
-    if (request.status === 'PAID' || request.status === 'SETTLED') {
-      return 'SUCCESS'
-    }
-    if (request.status === 'UNPAID' || request.status === 'PENDING') {
-      return 'PENDING'
-    }
-    if (request.status_code === 'EXPIRED') {
-      return "FAILED"
-    }
-  }
-
-  if (type === 'tripay') {
-    if (request.status === 'PAID') {
-      return 'SUCCESS'
+  if (type === "midtrans") {
+    if (request.status_code === "201") {
+      return "PENDING";
     }
 
-    if (request.status === 'UNPAID') {
-      return 'PENDING'
+    if (request.status_code === "200") {
+      return "SUCCESS";
     }
 
-    if (request.status_code === 'EXPIRED' || request.status_code === 'FAILED') {
-      return "FAILED"
+    if (request.status_code === "202") {
+      return "FAILED";
     }
   }
 
-  return null
-}
+  if (type === "xendit") {
+    if (request.status === "PAID" || request.status === "SETTLED") {
+      return "SUCCESS";
+    }
+    if (request.status === "UNPAID" || request.status === "PENDING") {
+      return "PENDING";
+    }
+    if (request.status_code === "EXPIRED") {
+      return "FAILED";
+    }
+  }
 
+  if (type === "tripay") {
+    if (request.status === "PAID") {
+      return "SUCCESS";
+    }
 
+    if (request.status === "UNPAID") {
+      return "PENDING";
+    }
 
+    if (request.status_code === "EXPIRED" || request.status_code === "FAILED") {
+      return "FAILED";
+    }
+  }
 
+  return null;
+};
 
 export const sendNotification = async (req) => {
-  const { title, description, slug, payload, userId, route } = req
+  const { title, description, slug, payload, userId, route } = req;
   try {
     await Notification.create({
       title: title,
@@ -144,208 +144,203 @@ export const sendNotification = async (req) => {
       slug: slug,
       payload: payload,
       route: route,
-      userId: userId
-    })
+      userId: userId,
+    });
 
     return {
       success: true,
-      message: "Notifikasi berhasil di kirim"
-    }
+      message: "Notifikasi berhasil di kirim",
+    };
   } catch (error) {
-    console.log(error)
-    return error.toString()
+    console.log(error);
+    return error.toString();
   }
-}
-
+};
 
 export const generateJournalNumber = () => {
   const timestamp = Date.now();
-  const rands = Math.floor(Math.random() * 90) // Dapatkan timestamp saat ini
+  const rands = Math.floor(Math.random() * 90); // Dapatkan timestamp saat ini
   return `${timestamp}`;
-}
+};
 
 export const generateInvoiceID = () => {
   const timestamp = Date.now(); // Dapatkan timestamp saat ini
   return `INV-PCG-${timestamp}`;
-}
+};
 
 export const generateInvoiceIDCustomer = async () => {
   const timestamp = Date.now();
-  const rands = Math.floor(Math.random() * 90) // Dapatkan timestamp saat ini
+  const rands = Math.floor(Math.random() * 90); // Dapatkan timestamp saat ini
   return `INV-${timestamp}${rands}`;
-}
+};
 
 export const generateInvoiceVendor = () => {
   const timestamp = Date.now();
-  const rands = Math.floor(Math.random() * 90) // Dapatkan timestamp saat ini
+  const rands = Math.floor(Math.random() * 90); // Dapatkan timestamp saat ini
   return `${timestamp}${rands}`;
-}
+};
 
 export const generateRandomNumber = () => {
   const randomNumber = Math.floor(100000 + Math.random() * 90000000);
   return randomNumber.toString();
-}
-
+};
 
 export const cekPackagesVendors = async (req) => {
   try {
-    const { userId, name } = req
+    const { userId, name } = req;
     const getPackages = await VendorSubscription.findOne({
       where: {
-        userId: userId
+        userId: userId,
       },
       include: {
-        model: Package
+        model: Package,
       },
       raw: true,
-      nest: true
-    })
+      nest: true,
+    });
 
-    if (name === 'router') {
+    if (name === "router") {
       const getRouter = await VendorMikrotik.count({
         where: {
-          userId: userId
-        }
-      })
+          userId: userId,
+        },
+      });
 
       if (getRouter > 0 && getRouter >= Number(getPackages.maxRouter)) {
         return {
           success: false,
-          message: `Maksimal konfigurasi anda adalah ${getPackages.maxRouter}. tingkatkan paket anda untuk menambahkan data konfigurasi`
-        }
+          message: `Maksimal konfigurasi anda adalah ${getPackages.maxRouter}. tingkatkan paket anda untuk menambahkan data konfigurasi`,
+        };
       }
     }
 
-    if (name === 'member_cerate') {
+    if (name === "member_cerate") {
       const getMember = await Member.count({
         include: {
           model: Vendor,
           where: {
-            userId: userId
-          }
-        }
-      })
+            userId: userId,
+          },
+        },
+      });
       // etPackages.maxCustomer
       if (getMember > 1 && getMember >= getPackages.maxCustomer) {
         return {
           success: false,
-          message: `Maksimal pelanggan anda adalah ${getPackages.maxCustomer}. tingkatkan paket anda untuk menambahkan data pelanggan`
-        }
+          message: `Maksimal pelanggan anda adalah ${getPackages.maxCustomer}. tingkatkan paket anda untuk menambahkan data pelanggan`,
+        };
       }
 
       if (req.useRadius && getPackages.accessRadius == 0) {
         return {
           success: false,
-          message: `Anda tidak memiliki hak akses server radius.`
-        }
+          message: `Anda tidak memiliki hak akses server radius.`,
+        };
       }
     }
 
-    if (name === 'smtp_cerate') {
+    if (name === "smtp_cerate") {
       const getSmtp = await VendorSmtp.count({
         where: {
-          userId: userId
-        }
-      })
+          userId: userId,
+        },
+      });
       // etPackages.maxCustomer
       if (getSmtp > 1 && getSmtp >= getPackages.maxSmtp) {
         return {
           success: false,
-          message: `Maksimal SMTP anda adalah ${getPackages.maxSmtp}. tingkatkan paket anda untuk menambahkan data SMTP`
-        }
+          message: `Maksimal SMTP anda adalah ${getPackages.maxSmtp}. tingkatkan paket anda untuk menambahkan data SMTP`,
+        };
       }
     }
 
-    if (name === 'device_cerate') {
+    if (name === "device_cerate") {
       const getDevice = await WhatsappModule.count({
         where: {
-          userId: userId
-        }
-      })
+          userId: userId,
+        },
+      });
       // etPackages.maxCustomer
       if (getDevice > 1 && getDevice >= getPackages.maxDevice) {
         return {
           success: false,
-          message: `Maksimal Device anda adalah ${getPackages.maxDevice}. tingkatkan paket anda untuk menambahkan data Device`
-        }
+          message: `Maksimal Device anda adalah ${getPackages.maxDevice}. tingkatkan paket anda untuk menambahkan data Device`,
+        };
       }
     }
 
     return {
       success: true,
-      message: "success"
-    }
-
+      message: "success",
+    };
   } catch (error) {
-    console.log(error)
+    console.log(error);
     return {
       success: false,
-      message: error.toString()
-    }
+      message: error.toString(),
+    };
   }
-}
-
+};
 
 export const getLastDateOfCurrentMonth = () => {
-  const lastDateOfMonth = DateTime.now().setZone('Asia/Jakarta').endOf('month');
+  const lastDateOfMonth = DateTime.now().setZone("Asia/Jakarta").endOf("month");
   return Number(lastDateOfMonth.day);
-}
-
+};
 
 export const parsePaymentId = (from, body) => {
-  let outputType = null
-  let paymentId = null
-  let invoiceId = null
-  let paymentMethod = null
-  let bodyRequest = {}
+  let outputType = null;
+  let paymentId = null;
+  let invoiceId = null;
+  let paymentMethod = null;
+  let bodyRequest = {};
   if (from === "flip") {
     if (body.token !== process.env.API_TOKEN_FLIP) {
       return {
         success: false,
-        message: 'Forbidden'
-      }
+        message: "Forbidden",
+      };
     }
 
-    bodyRequest = JSON.parse(body.data)
-    paymentId = bodyRequest?.['bill_link_id'] ?? null
-    invoiceId = bodyRequest?.['bill_title'] ?? null
-    paymentMethod = bodyRequest.sender_bank_type
-    if (bodyRequest?.['bill_title']) {
-      if (bodyRequest?.bill_title.includes('INV-PCG')) {
-        outputType = "payment_package"
+    bodyRequest = JSON.parse(body.data);
+    paymentId = bodyRequest?.["bill_link_id"] ?? null;
+    invoiceId = bodyRequest?.["bill_title"] ?? null;
+    paymentMethod = bodyRequest.sender_bank_type;
+    if (bodyRequest?.["bill_title"]) {
+      if (bodyRequest?.bill_title.includes("INV-PCG")) {
+        outputType = "payment_package";
       }
     } else {
-      paymentId = bodyRequest.id
-      outputType = 'withdraw'
+      paymentId = bodyRequest.id;
+      outputType = "withdraw";
     }
   }
 
-  if (from === 'midtrans') {
-    paymentId = body?.['transaction_id']
-    invoiceId = body?.['order_id']
-    bodyRequest = body
-    paymentMethod = body?.['payment_type']
+  if (from === "midtrans") {
+    paymentId = body?.["transaction_id"];
+    invoiceId = body?.["order_id"];
+    bodyRequest = body;
+    paymentMethod = body?.["payment_type"];
   }
 
-  if (from === 'xendit') {
-    paymentId = body?.['id']
-    invoiceId = body?.['external_id']
-    bodyRequest = body
-    paymentMethod = body?.['payment_method']
+  if (from === "xendit") {
+    paymentId = body?.["id"];
+    invoiceId = body?.["external_id"];
+    bodyRequest = body;
+    paymentMethod = body?.["payment_method"];
   }
 
-  if (from === 'tripay') {
-    paymentId = body?.['referene']
-    invoiceId = body?.['merchant_ref']
-    bodyRequest = body
-    paymentMethod = body?.['payment_method']
+  if (from === "tripay") {
+    paymentId = body?.["referene"];
+    invoiceId = body?.["merchant_ref"];
+    bodyRequest = body;
+    paymentMethod = body?.["payment_method"];
   }
 
   if (!from) {
     return {
       success: false,
-      message: "Forbidden"
-    }
+      message: "Forbidden",
+    };
   }
 
   return {
@@ -354,10 +349,9 @@ export const parsePaymentId = (from, body) => {
     invoiceId: invoiceId,
     type: outputType,
     paymentMethod: paymentMethod,
-    body: bodyRequest
-  }
-}
-
+    body: bodyRequest,
+  };
+};
 
 export const getDaysFromUptime = (uptime) => {
   const regex = /(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/;
@@ -384,118 +378,119 @@ export const convertTimeString = (timeString) => {
 
   // Cek unit dan konversi sesuai kebutuhan
   switch (unit) {
-    case 'h':
+    case "h":
       return `${value} jam`;
-    case 'm':
+    case "m":
       return `${value} menit`;
-    case 'd':
+    case "d":
       return `${value} hari`;
     default:
       return null;
   }
-}
-
+};
 
 export const encryptData = (text) => {
-  if (text != null && text !== '') {
+  if (text != null && text !== "") {
     let iv = crypto.randomBytes(16);
-    let cipher = crypto.createCipheriv('aes-256-cbc', Buffer.from(generateEncryptionKey()), iv);
+    let cipher = crypto.createCipheriv(
+      "aes-256-cbc",
+      Buffer.from(generateEncryptionKey()),
+      iv,
+    );
     let encrypted = cipher.update(text);
     encrypted = Buffer.concat([encrypted, cipher.final()]);
-    return iv.toString('hex') + ':' + encrypted.toString('hex');
+    return iv.toString("hex") + ":" + encrypted.toString("hex");
   }
-  return null
-}
+  return null;
+};
 
 export const decryptData = (text) => {
   if (!text) return null;
 
   // Cek apakah format valid (mengandung IV dan ciphertext)
-  if (!text.includes(':')) {
+  if (!text.includes(":")) {
     // kemungkinan ini bukan hasil enkripsi, jadi langsung return apa adanya
     return text;
   }
 
   try {
-    let textParts = text.split(':');
-    let iv = Buffer.from(textParts.shift(), 'hex');
-    let encryptedText = Buffer.from(textParts.join(':'), 'hex');
+    let textParts = text.split(":");
+    let iv = Buffer.from(textParts.shift(), "hex");
+    let encryptedText = Buffer.from(textParts.join(":"), "hex");
     let decipher = crypto.createDecipheriv(
-      'aes-256-cbc',
+      "aes-256-cbc",
       Buffer.from(generateEncryptionKey()),
-      iv
+      iv,
     );
     let decrypted = decipher.update(encryptedText);
     decrypted = Buffer.concat([decrypted, decipher.final()]);
     return decrypted.toString();
   } catch (err) {
-    console.error('Decrypt error:', err.message, 'Data:', text);
+    console.error("Decrypt error:", err.message, "Data:", text);
     return null;
   }
 };
-
 
 export const encryptSession = (text) => {
   if (!text) return null;
 
   const iv = crypto.randomBytes(16);
   const key = Buffer.from(generateEncryptionKey());
-  const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
+  const cipher = crypto.createCipheriv("aes-256-cbc", key, iv);
 
-  let encrypted = cipher.update(text, 'utf8');
+  let encrypted = cipher.update(text, "utf8");
   encrypted = Buffer.concat([encrypted, cipher.final()]);
 
   const combined = Buffer.concat([iv, encrypted]);
 
-  return combined.toString('base64url');
+  return combined.toString("base64url");
 };
-
-
 
 export const decryptSession = (text) => {
   if (!text) return null;
 
   try {
-    const encryptedData = Buffer.from(text, 'base64url');
+    const encryptedData = Buffer.from(text, "base64url");
 
     const iv = encryptedData.slice(0, 16);
     const encrypted = encryptedData.slice(16);
 
     const key = Buffer.from(generateEncryptionKey());
-    const decipher = crypto.createDecipheriv('aes-256-cbc', key, iv);
+    const decipher = crypto.createDecipheriv("aes-256-cbc", key, iv);
 
     let decrypted = decipher.update(encrypted);
     decrypted = Buffer.concat([decrypted, decipher.final()]);
 
-    return decrypted.toString('utf8');
+    return decrypted.toString("utf8");
   } catch (err) {
-    console.error('DecryptSession error:', err.message);
+    console.error("DecryptSession error:", err.message);
     return null;
   }
 };
 
-
 function generateEncryptionKey() {
-  const keySource = '7h3W0rLd1nY0urH4n';
-  const key = crypto.createHash('sha256').update(keySource).digest('base64').substr(0, 32); // 32 karakter panjang kunci
+  const keySource = "7h3W0rLd1nY0urH4n";
+  const key = crypto
+    .createHash("sha256")
+    .update(keySource)
+    .digest("base64")
+    .substr(0, 32); // 32 karakter panjang kunci
   return key;
 }
-
 
 export const paramsLogins = (getMikrotikConfig) => {
   let paramsLogin = {
     host: decryptData(getMikrotikConfig.host),
     user: decryptData(getMikrotikConfig.username),
     password: decryptData(getMikrotikConfig.password),
-    logging: true
-  }
+    logging: true,
+  };
   if (getMikrotikConfig.port) {
-    paramsLogin['port'] = decryptData(getMikrotikConfig.port)
+    paramsLogin["port"] = decryptData(getMikrotikConfig.port);
   }
 
-  return paramsLogin
-}
-
+  return paramsLogin;
+};
 
 export const generateMacAddress = () => {
   const hexDigits = "0123456789ABCDEF";
@@ -511,8 +506,7 @@ export const generateMacAddress = () => {
   }
 
   return macAddress;
-}
-
+};
 
 export const dataPermissionLogin = () => {
   return [
@@ -528,112 +522,119 @@ export const dataPermissionLogin = () => {
     "vendor_odp_index",
     "vendor_router_index",
     "vendor_voucher_index",
-  ]
-}
-
+  ];
+};
 
 export const createJournalData = async (
   historyPayment,
   vendorId,
   transType,
-  coaCash,     // contoh: '101'
-  coaRevenue,  // contoh: '301'
-  usedFor = 'in'
+  coaCash, // contoh: '101'
+  coaRevenue, // contoh: '301'
+  usedFor = "in",
 ) => {
   try {
-    const vendor = await Vendor.findByPk(vendorId)
-    if (!vendor) throw new Error('Vendor not found')
+    const vendor = await Vendor.findByPk(vendorId);
+    if (!vendor) throw new Error("Vendor not found");
 
     // =========================
     // 1️⃣ HITUNG ANGKA DASAR
     // =========================
 
-    let cashAmount = parseFloat(historyPayment.totalAmount)   // uang masuk ke kas
-    let revenueAmount = parseFloat(historyPayment.amount)     // DPP (net revenue)
+    let cashAmount = parseFloat(historyPayment.totalAmount); // uang masuk ke kas
+    let revenueAmount = parseFloat(historyPayment.amount); // DPP (net revenue)
 
     if (!cashAmount || !revenueAmount) {
-      throw new Error('Invalid payment amount')
+      throw new Error("Invalid payment amount");
     }
 
     // =========================
     // 2️⃣ SUSUN DETAIL JURNAL
     // =========================
 
-    if (transType == 'VO') {
-      cashAmount -= parseFloat(historyPayment.adminFee || 0)
+    if (transType == "VO") {
+      cashAmount -= parseFloat(historyPayment.adminFee || 0);
     }
 
-    const journalDetails = []
+    const journalDetails = [];
 
     // 🔹 Kas / Bank (Asset)
     journalDetails.push({
       accountNo: coaCash,
-      amountType: 'DEBIT',
-      amount: cashAmount
-    })
+      amountType: "DEBIT",
+      amount: cashAmount,
+    });
 
-    if (transType == 'VO') {
+    if (transType == "VO") {
       journalDetails.push({
-        accountNo: '413',
-        amountType: 'DEBIT',
-        amount: parseFloat(historyPayment.adminFee || 0)
-      })
+        accountNo: "413",
+        amountType: "DEBIT",
+        amount: parseFloat(historyPayment.adminFee || 0),
+      });
     }
 
     // 🔹 Pendapatan (Income)
     journalDetails.push({
       accountNo: coaRevenue,
-      amountType: 'CREDIT',
-      amount: revenueAmount
-    })
+      amountType: "CREDIT",
+      amount: revenueAmount,
+    });
 
     for (const item of historyPayment?.history_payment_details || []) {
-
-      const amount = Number(item.amount)
-      if (!amount) continue
+      const amount = Number(item.amount);
+      if (!amount) continue;
 
       // 🔸 PPN
-      if (item.title?.includes('PPN')) {
+      if (item.title?.includes("PPN")) {
         journalDetails.push({
-          accountNo: '202', // Hutang PPN
-          amountType: 'CREDIT',
-          amount: parseFloat(amount)
-        })
+          accountNo: "202", // Hutang PPN
+          amountType: "CREDIT",
+          amount: parseFloat(amount),
+        });
         if (item.inclusiveTax) {
-          journalDetails[1].amount -= parseFloat(amount)
+          journalDetails[1].amount -= parseFloat(amount);
         }
       }
 
+      // 🔸 DISKON
+      if (item.title?.includes("Diskon")) {
+        journalDetails.push({
+          accountNo: "423", // Potongan Diskon (Debit)
+          amountType: "DEBIT",
+          amount: Math.abs(parseFloat(amount)), // Nilai diskon positif untuk Debit
+        });
+      }
+
       // 🔸 BHP
-      if (item.title?.includes('BHP')) {
+      if (item.title?.includes("BHP")) {
         journalDetails.push(
           {
-            accountNo: '5101', // Beban BHP
-            amountType: 'DEBIT',
-            amount
+            accountNo: "5101", // Beban BHP
+            amountType: "DEBIT",
+            amount,
           },
           {
-            accountNo: '2102', // Hutang BHP
-            amountType: 'CREDIT',
-            amount
-          }
-        )
+            accountNo: "2102", // Hutang BHP
+            amountType: "CREDIT",
+            amount,
+          },
+        );
       }
 
       // 🔸 USO
-      if (item.title?.includes('USO')) {
+      if (item.title?.includes("USO")) {
         journalDetails.push(
           {
-            accountNo: '5102', // Beban USO
-            amountType: 'DEBIT',
-            amount: parseFloat(amount)
+            accountNo: "5102", // Beban USO
+            amountType: "DEBIT",
+            amount: parseFloat(amount),
           },
           {
-            accountNo: '2103', // Hutang USO
-            amountType: 'CREDIT',
-            amount: parseFloat(amount)
-          }
-        )
+            accountNo: "2103", // Hutang USO
+            amountType: "CREDIT",
+            amount: parseFloat(amount),
+          },
+        );
       }
     }
 
@@ -641,104 +642,107 @@ export const createJournalData = async (
     // 4️⃣ VALIDASI SEIMBANG
     // =========================
 
-    let totalDebit = 0
-    let totalCredit = 0
+    let totalDebit = 0;
+    let totalCredit = 0;
 
     for (const row of journalDetails) {
-      if (row.amountType === 'DEBIT') totalDebit += row.amount
-      else totalCredit += row.amount
+      if (row.amountType === "DEBIT") totalDebit += row.amount;
+      else totalCredit += row.amount;
     }
 
-    totalDebit = Number(totalDebit.toFixed(2))
-    totalCredit = Number(totalCredit.toFixed(2))
+    totalDebit = Number(totalDebit.toFixed(2));
+    totalCredit = Number(totalCredit.toFixed(2));
 
     if (totalDebit !== totalCredit) {
-      console.log(`Journal not balanced. Debit=${totalDebit}, Credit=${totalCredit}`)
+      console.log(
+        `Journal not balanced. Debit=${totalDebit}, Credit=${totalCredit}`,
+      );
       throw new Error(
-        `Journal not balanced. Debit=${totalDebit}, Credit=${totalCredit}`
-      )
+        `Journal not balanced. Debit=${totalDebit}, Credit=${totalCredit}`,
+      );
     }
 
     // =========================
     // 5️⃣ AMBIL COA SEKALI (ANTI N+1)
     // =========================
 
-    const coaNumbers = [...new Set(journalDetails.map(i => i.accountNo))]
+    const coaNumbers = [...new Set(journalDetails.map((i) => i.accountNo))];
 
     const coaList = await ChartOfAccount.findAll({
-      where: { accountNo: { [Op.in]: coaNumbers } }
-    })
+      where: { accountNo: { [Op.in]: coaNumbers } },
+    });
 
-    const coaMap = {}
-    coaList.forEach(c => coaMap[c.accountNo] = c)
+    const coaMap = {};
+    coaList.forEach((c) => (coaMap[c.accountNo] = c));
 
     // =========================
     // 6️⃣ CREATE / UPDATE JOURNAL
     // =========================
 
-    const parseType = parseTypeTrans(transType)
-    if (historyPayment?.['description']) {
-      parseType['description'] = historyPayment?.['description'] ?? null
+    const parseType = parseTypeTrans(transType);
+    if (historyPayment?.["description"]) {
+      parseType["description"] = historyPayment?.["description"] ?? null;
     }
     const journalPayload = {
       transactionType: transType,
       transactionTypeName: parseType?.transactionTypeName ?? null,
-      referenceTable: 'history_payment',
+      referenceTable: "history_payment",
       referenceId: historyPayment.id,
       invoiceId: historyPayment.invoiceId,
       usedFor,
-      transDate: DateTime.now()
-        .setZone(vendor.timeZone)
-        .toFormat('yyyy-MM-dd'),
+      transDate: DateTime.now().setZone(vendor.timeZone).toFormat("yyyy-MM-dd"),
       totalDebit,
       totalCredit,
       description: parseType?.description ?? null,
-      vendorId
-    }
+      vendorId,
+    };
 
     let journal = await JournalVoucher.findOne({
       where: {
-        referenceTable: 'history_payment',
-        referenceId: historyPayment.id
-      }
-    })
+        referenceTable: "history_payment",
+        referenceId: historyPayment.id,
+      },
+    });
 
     if (!journal) {
       journal = await JournalVoucher.create({
         number: `${transType}-${generateJournalNumber()}`,
-        ...journalPayload
-      })
+        ...journalPayload,
+      });
     } else {
-      await journal.update(journalPayload)
+      await journal.update(journalPayload);
 
       await JournalVoucherDetail.destroy({
-        where: { journalVoucherId: journal.id }
-      })
+        where: { journalVoucherId: journal.id },
+      });
     }
 
     // =========================
     // 7️⃣ SIMPAN DETAIL JURNAL
     // =========================
 
-    const detailPayload = journalDetails.map(row => ({
+    const detailPayload = journalDetails.map((row) => ({
       journalVoucherId: journal.id,
       chartOfAccountId: coaMap[row.accountNo]?.id,
       amountType: row.amountType,
-      debit: row.amountType === 'DEBIT' ? row.amount : 0,
-      credit: row.amountType === 'CREDIT' ? row.amount : 0
-    }))
+      debit: row.amountType === "DEBIT" ? row.amount : 0,
+      credit: row.amountType === "CREDIT" ? row.amount : 0,
+    }));
 
     if (detailPayload.length > 2) {
-      await JournalVoucher.update({
-        journalVersion: true
-      }, {
-        where: {
-          id: journal.id
-        }
-      })
+      await JournalVoucher.update(
+        {
+          journalVersion: true,
+        },
+        {
+          where: {
+            id: journal.id,
+          },
+        },
+      );
     }
 
-    await JournalVoucherDetail.bulkCreate(detailPayload)
+    await JournalVoucherDetail.bulkCreate(detailPayload);
 
     // =========================
     // 8️⃣ DONE
@@ -749,304 +753,304 @@ export const createJournalData = async (
       journalId: journal.id,
       cashAmount,
       totalDebit,
-      totalCredit
-    }
+      totalCredit,
+    };
   } catch (error) {
-    console.log(error)
+    console.log(error);
     return {
       success: false,
-      message: error.toString()
-    }
+      message: error.toString(),
+    };
   }
-}
-
+};
 
 function parseTypeTrans(transType) {
   let output = {
     transactionTypeName: null,
-    description: null
-  }
+    description: null,
+  };
   switch (transType) {
-    case 'CSB':
+    case "CSB":
       output = {
-        transactionTypeName: 'Customer Subscription',
-        description: 'Pembayaran Pelanggan'
-      }
+        transactionTypeName: "Customer Subscription",
+        description: "Pembayaran Pelanggan",
+      };
       break;
-    case 'VO':
+    case "VO":
       output = {
-        transactionTypeName: 'Voucher Online',
-        description: 'Pembelian Voucher Online'
-      }
+        transactionTypeName: "Voucher Online",
+        description: "Pembelian Voucher Online",
+      };
       break;
-    case 'VR':
+    case "VR":
       output = {
-        transactionTypeName: 'Voucher Reseller',
-        description: 'Pembayaran Voucher Reseller'
-      }
+        transactionTypeName: "Voucher Reseller",
+        description: "Pembayaran Voucher Reseller",
+      };
       break;
-    case 'VG':
+    case "VG":
       output = {
-        transactionTypeName: 'Voucher Generator',
-        description: 'Pembelian Voucher'
-      }
+        transactionTypeName: "Voucher Generator",
+        description: "Pembelian Voucher",
+      };
       break;
-    case 'VS':
+    case "VS":
       output = {
-        transactionTypeName: 'Vendor Subscription',
-        description: 'Pembayaran Paket Langganan'
-      }
+        transactionTypeName: "Vendor Subscription",
+        description: "Pembayaran Paket Langganan",
+      };
       break;
-    case 'WD':
+    case "WD":
       output = {
-        transactionTypeName: 'Requeset Withdraw',
-        description: 'Penarikan Dana'
-      }
+        transactionTypeName: "Requeset Withdraw",
+        description: "Penarikan Dana",
+      };
       break;
 
     default:
-      output = null
+      output = null;
       break;
   }
 
-  return output
+  return output;
 }
 
-
 export const isolateCustomer = async (req) => {
-  const { clientMikrotik, getMember, connectionType, redirectUrl, isolir, isDisabled = false } = req
+  const {
+    clientMikrotik,
+    getMember,
+    connectionType,
+    redirectUrl,
+    isolir,
+    isDisabled = false,
+  } = req;
   try {
     switch (connectionType) {
-      case 'static': // IP Static
-        const getIp = await clientMikrotik.write('/ip/arp/print', [
-          `?address=${getMember.username}`
+      case "static": // IP Static
+        const getIp = await clientMikrotik.write("/ip/arp/print", [
+          `?address=${getMember.username}`,
         ]);
 
         if (getIp.length > 0) {
           const ipAddress = getIp[0].address;
-          const getList = await clientMikrotik.write('/ip/firewall/address-list/print', [
-            `?address=${ipAddress}`,
-            `?list=SUSPEND-LIST`
-          ]);
+          const getList = await clientMikrotik.write(
+            "/ip/firewall/address-list/print",
+            [`?address=${ipAddress}`, `?list=SUSPEND-LIST`],
+          );
 
           if (isolir) {
             // Jika belum ada → tambahkan
             if (getList.length === 0) {
-              await clientMikrotik.write('/ip/firewall/address-list/add', [
+              await clientMikrotik.write("/ip/firewall/address-list/add", [
                 `=list=SUSPEND-LIST`,
                 `=address=${ipAddress}`,
-                `=comment=Auto-Isolir`
+                `=comment=Auto-Isolir`,
               ]);
             }
           } else {
             // Jika ada → hapus
             if (getList.length > 0) {
               for (let i = 0; i < getList.length; i++) {
-                await clientMikrotik.write('/ip/firewall/address-list/remove', [
-                  `=.id=${getList[i]['.id']}`
+                await clientMikrotik.write("/ip/firewall/address-list/remove", [
+                  `=.id=${getList[i][".id"]}`,
                 ]);
               }
             }
           }
         }
 
-
-        console.log(getIp, 'hasil getIp')
+        console.log(getIp, "hasil getIp");
         if (getIp.length > 0) {
-          let urlDisable = '/ip/arp/enable'
+          let urlDisable = "/ip/arp/enable";
           if (isDisabled) {
-            urlDisable = '/ip/arp/disable'
+            urlDisable = "/ip/arp/disable";
           }
           const updateDisabled = await clientMikrotik.write(urlDisable, [
-            `=numbers=${getIp[0]['.id']}`,
+            `=numbers=${getIp[0][".id"]}`,
           ]);
-          console.log(updateDisabled, 'hasil updateDisabled')
+          console.log(updateDisabled, "hasil updateDisabled");
         }
 
         break;
 
-      case 'hotspot': // Hotspot
+      case "hotspot": // Hotspot
         if (!getMember.useRadius) {
-          const getUserHotspot = await clientMikrotik.write('/ip/hotspot/user/print', [
-            `?name=${getMember.username}`
-          ])
+          const getUserHotspot = await clientMikrotik.write(
+            "/ip/hotspot/user/print",
+            [`?name=${getMember.username}`],
+          );
 
           let dataUpdate = [
-            `=numbers=${getUserHotspot.length > 0 ? getUserHotspot[0]['.id'] : getMember.hotspotId}`,
+            `=numbers=${getUserHotspot.length > 0 ? getUserHotspot[0][".id"] : getMember.hotspotId}`,
             `=mac-address=${generateMacAddress()}`,
-          ]
+          ];
 
           if (!isolir) {
-            dataUpdate[1] = '=mac-address=00:00:00:00:00:00'
+            dataUpdate[1] = "=mac-address=00:00:00:00:00:00";
           }
 
-          await clientMikrotik.write('/ip/hotspot/user/set', dataUpdate);
+          await clientMikrotik.write("/ip/hotspot/user/set", dataUpdate);
 
-          let uriMikrotik = '/ip/hotspot/user/enable'
+          let uriMikrotik = "/ip/hotspot/user/enable";
           if (isDisabled) {
-            uriMikrotik = '/ip/hotspot/user/disable'
+            uriMikrotik = "/ip/hotspot/user/disable";
           }
 
           await clientMikrotik.write(uriMikrotik, [
-            `=numbers=${getUserHotspot.length > 0 ? getUserHotspot[0]['.id'] : getMember.hotspotId}`
+            `=numbers=${getUserHotspot.length > 0 ? getUserHotspot[0][".id"] : getMember.hotspotId}`,
           ]);
-
         }
 
-        await new Promise(resolve => setTimeout(resolve, 1000))
+        await new Promise((resolve) => setTimeout(resolve, 1000));
 
-        const listActive = await clientMikrotik.write('/ip/hotspot/active/print', [
-          `?user=${getMember.username}`
-        ])
+        const listActive = await clientMikrotik.write(
+          "/ip/hotspot/active/print",
+          [`?user=${getMember.username}`],
+        );
 
         for (let i = 0; i < listActive.length; i++) {
-          if (listActive[i]?.['.id']) {
-            await clientMikrotik.write('/ip/hotspot/active/remove', [
-              `=.id=${listActive[i]?.['.id']}`
-            ])
+          if (listActive[i]?.[".id"]) {
+            await clientMikrotik.write("/ip/hotspot/active/remove", [
+              `=.id=${listActive[i]?.[".id"]}`,
+            ]);
           }
         }
 
         break;
 
-      case 'ppoe':
-        const getPPPUser = await clientMikrotik.write('/ppp/active/print', [
-          `?name=${getMember.username}`
+      case "ppoe":
+        const getPPPUser = await clientMikrotik.write("/ppp/active/print", [
+          `?name=${getMember.username}`,
         ]);
 
         for (let i = 0; i < getPPPUser.length; i++) {
-          const activeId = getPPPUser[i]['.id'];
-          await clientMikrotik.write('/ppp/active/remove', [
-            `=.id=${activeId}`
+          const activeId = getPPPUser[i][".id"];
+          await clientMikrotik.write("/ppp/active/remove", [
+            `=.id=${activeId}`,
           ]);
         }
 
-
-        const getUser = await clientMikrotik.write('/ppp/secret/print', [
-          `?name=${getMember.username}`
-        ])
+        const getUser = await clientMikrotik.write("/ppp/secret/print", [
+          `?name=${getMember.username}`,
+        ]);
 
         if (!getMember.useRadius && getUser.length > 0) {
-          let dataUpdates = [
-            `=numbers=${getUser[0]['.id']}`
-          ]
+          let dataUpdates = [`=numbers=${getUser[0][".id"]}`];
 
           if (isolir) {
-            dataUpdates.push(`=profile=SUSPEND`)
+            dataUpdates.push(`=profile=SUSPEND`);
           } else {
-            dataUpdates.push(`=profile=${getMember.profile}`)
+            dataUpdates.push(`=profile=${getMember.profile}`);
           }
-          await clientMikrotik.write('/ppp/secret/set', dataUpdates);
+          await clientMikrotik.write("/ppp/secret/set", dataUpdates);
 
-          let usriMikrotik = '/ppp/secret/enable'
+          let usriMikrotik = "/ppp/secret/enable";
           if (isDisabled) {
-            usriMikrotik = '/ppp/secret/disable'
+            usriMikrotik = "/ppp/secret/disable";
           }
 
           if (getUser.length > 0) {
             for (let i = 0; i < getUser.length; i++) {
               await clientMikrotik.write(usriMikrotik, [
-                `=numbers=${getUser[i]['.id']}`
+                `=numbers=${getUser[i][".id"]}`,
               ]);
             }
           } else {
             await clientMikrotik.write(usriMikrotik, [
-              `=numbers=${getMember.hotspotId}`
+              `=numbers=${getMember.hotspotId}`,
             ]);
           }
         }
         break;
 
       default:
-        console.log('Invalid connection type specified.');
+        console.log("Invalid connection type specified.");
     }
 
     return {
-      success: true
-    }
+      success: true,
+    };
   } catch (error) {
-    console.error('Failed to isolate customer:', error);
-    Sentry.captureException(error)
+    console.error("Failed to isolate customer:", error);
+    Sentry.captureException(error);
   }
-}
-
+};
 
 export const deleteUserMikrotik = async (req) => {
-  const { clientMikrotik, getMember } = req
+  const { clientMikrotik, getMember } = req;
   try {
-    if (getMember.memberType == 'hotspot') {
-      const listActive = await clientMikrotik.write('/ip/hotspot/active/print', [
-        `?user=${getMember.username}`
-      ])
+    if (getMember.memberType == "hotspot") {
+      const listActive = await clientMikrotik.write(
+        "/ip/hotspot/active/print",
+        [`?user=${getMember.username}`],
+      );
       for (let i = 0; i < listActive.length; i++) {
-        if (listActive[i]?.['.id']) {
-          await clientMikrotik.write('/ip/hotspot/active/remove', [
-            `=.id=${listActive[i]?.['.id']}`
-          ])
+        if (listActive[i]?.[".id"]) {
+          await clientMikrotik.write("/ip/hotspot/active/remove", [
+            `=.id=${listActive[i]?.[".id"]}`,
+          ]);
         }
       }
 
-      const getUserHotspot = await clientMikrotik.write('/ip/hotspot/user/print', [
-        `?name=${getMember.username}`
-      ])
+      const getUserHotspot = await clientMikrotik.write(
+        "/ip/hotspot/user/print",
+        [`?name=${getMember.username}`],
+      );
       if (getUserHotspot.length > 0) {
-        await clientMikrotik.write('/ip/hotspot/user/remove', [
-          `=.id=${getUserHotspot[0]['.id']}`
-        ])
+        await clientMikrotik.write("/ip/hotspot/user/remove", [
+          `=.id=${getUserHotspot[0][".id"]}`,
+        ]);
       }
     }
 
+    if (getMember.memberType == "ppoe") {
+      const getPPPUser = await clientMikrotik.write("/ppp/active/print", [
+        `?name=${getMember.username}`,
+      ]);
 
-    if (getMember.memberType == 'ppoe') {
-      const getPPPUser = await clientMikrotik.write('/ppp/active/print', [
-        `?name=${getMember.username}`
-      ])
-
-      const getUser = await clientMikrotik.write('/ppp/secret/print', [
-        `?name=${getMember.username}`
-      ])
+      const getUser = await clientMikrotik.write("/ppp/secret/print", [
+        `?name=${getMember.username}`,
+      ]);
 
       if (getPPPUser.length > 0) {
         for (let i = 0; i < getPPPUser.length; i++) {
-          await clientMikrotik.write('/ppp/active/remove', [
-            `=.id=${getPPPUser[i]['.id']}`
-          ])
+          await clientMikrotik.write("/ppp/active/remove", [
+            `=.id=${getPPPUser[i][".id"]}`,
+          ]);
         }
       }
 
       if (getUser.length > 0) {
-        await clientMikrotik.write('/ppp/secret/remove', [
-          `=.id=${getUser[0]['.id']}`
-        ])
+        await clientMikrotik.write("/ppp/secret/remove", [
+          `=.id=${getUser[0][".id"]}`,
+        ]);
       }
     }
 
     return {
       success: true,
-      message: 'Berhasil di hapus'
-    }
+      message: "Berhasil di hapus",
+    };
   } catch (error) {
     return {
       success: false,
-      message: error
-    }
+      message: error,
+    };
   }
-}
-
+};
 
 export const stripHtml = (html) => {
   const dom = new jsdom.JSDOM(html);
   let content = dom.window.document.querySelector("p").textContent;
   return content;
-}
-
+};
 
 export const generateVoucherReseller = (length, combination, prefix) => {
-  const upperCaseLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  const lowerCaseLetters = 'abcdefghijklmnopqrstuvwxyz';
-  const numbers = '0123456789';
+  const upperCaseLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const lowerCaseLetters = "abcdefghijklmnopqrstuvwxyz";
+  const numbers = "0123456789";
 
-  let characters = '';
+  let characters = "";
 
   // Set character set based on combination
   switch (combination) {
@@ -1066,12 +1070,12 @@ export const generateVoucherReseller = (length, combination, prefix) => {
       characters = numbers;
       break;
     default:
-      throw new Error('Invalid combination. Please choose between 1 and 5.');
+      throw new Error("Invalid combination. Please choose between 1 and 5.");
   }
 
-  let voucher = '';
+  let voucher = "";
   if (prefix) {
-    voucher += prefix
+    voucher += prefix;
   }
   // Generate the voucher with the given length
   for (let i = 0; i < length; i++) {
@@ -1080,11 +1084,10 @@ export const generateVoucherReseller = (length, combination, prefix) => {
   }
 
   return voucher;
-}
-
+};
 
 export const formatUptime = (limit) => {
-  if (!limit) return '';
+  if (!limit) return "";
 
   limit = limit.trim().toLowerCase();
 
@@ -1109,22 +1112,21 @@ export const formatUptime = (limit) => {
     const type = match[2];
 
     switch (type) {
-      case 'd':
+      case "d":
         return `${value}d 00:00:00`;
-      case 'h':
+      case "h":
         return `${value}h 00:00`;
-      case 'm':
-        return `00:${value.toString().padStart(2, '0')}:00`;
-      case 's':
-        return `00:00:${value.toString().padStart(2, '0')}`;
-      case 'w':
+      case "m":
+        return `00:${value.toString().padStart(2, "0")}:00`;
+      case "s":
+        return `00:00:${value.toString().padStart(2, "0")}`;
+      case "w":
         return `${value}w 00:00:00`;
     }
   }
 
-  return ""
-}
-
+  return "";
+};
 
 export const handleError = (res, error) => {
   console.log(error);
@@ -1132,24 +1134,27 @@ export const handleError = (res, error) => {
   // Kirim ke Sentry
   try {
     Sentry.captureException(
-      error?.response ? JSON.stringify(error.response.data) : error
+      error?.response ? JSON.stringify(error.response.data) : error,
     );
   } catch (e) {
     console.log("Sentry error:", e);
   }
 
-  console.log(error?.name)
+  console.log(error?.name);
   // Handle Sequelize Validation Error
-  if (error?.name === 'SequelizeValidationError' || error?.name == 'SequelizeUniqueConstraintError') {
-    const validateData = error.errors.map(item => ({
+  if (
+    error?.name === "SequelizeValidationError" ||
+    error?.name == "SequelizeUniqueConstraintError"
+  ) {
+    const validateData = error.errors.map((item) => ({
       message: item.message,
-      path: item.path
+      path: item.path,
     }));
 
     return res.status(400).json({
       success: false,
-      message: 'validation_error',
-      error: validateData
+      message: "validation_error",
+      error: validateData,
     });
   }
 
