@@ -429,7 +429,7 @@ export const createMember = async (req, res) => {
     const salt = await bcrypt.genSalt();
     let ODP = null;
 
-    if ((vendorOdpId) {
+    if (vendorOdpId) {
       ODP = await VendorOdp.findOne({
         where: {
           id: vendorOdpId,
