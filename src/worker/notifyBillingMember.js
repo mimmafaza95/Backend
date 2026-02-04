@@ -86,12 +86,8 @@ export const startBillingMember = (companyId) => {
           const currentDayStr = tanggalSekarang.toFormat("dd");
           const currentDayInt = Number(currentDayStr);
 
-          const billingDateFilters = [
-            currentDayStr,
-            String(currentDayInt),
-            currentDayInt,
-          ];
-
+          const billingDateFilters = [String(currentDayInt)];
+          console.log(billingDateFilters, "ini billingDateFilters");
           const currentMonthYear = tanggalSekarang.toFormat("yyyy-MM");
           const lastMonthYear = tanggalSekarang
             .minus({ months: 1 })
@@ -190,7 +186,9 @@ export const startBillingMember = (companyId) => {
                       monthYear: billMonth
                         .minus({ months: 1 })
                         .toFormat("yyyy-MM"),
-                      status: "PENDING",
+                      status: {
+                        [Op.not]: "SUCCESS",
+                      },
                     },
                   });
 
@@ -331,7 +329,7 @@ export const startBillingMember = (companyId) => {
                 }
               }
 
-              if (existingInvoice && existingInvoice.status === "PENDING") {
+              if (existingInvoice && existingInvoice.status != "SUCCESS") {
                 // Trigger Individual Notification Job
                 // Assuming 'starterQueueList' and 'connection' are defined in the scope
                 const targetCompanyCode = company.vendorCode;

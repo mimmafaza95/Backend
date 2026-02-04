@@ -1,4 +1,4 @@
-import { paramsLogins } from "../../helper/HelperAll.js";
+import { decryptData, paramsLogins } from "../../helper/HelperAll.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import MemberMonitoringConfig from "../../models/MemberMonitoringConfig.js";
 import Vendor from "../../models/Vendor.js";
@@ -217,20 +217,6 @@ export const installSchedulerToMikrotik = async (userId) => {
         raw: true,
       });
 
-      // Ambil daftar nama member (hotspotId) untuk filter queue
-      const memberNames = await Member.findAll({
-        attributes: ["hotspotId"],
-        where: {
-          vendorId: item.vendor.id,
-          status: 1, // hanya member aktif
-        },
-        raw: true,
-      });
-
-      const memberNameList = memberNames
-        .map((m) => m.hotspotId)
-        .filter((name) => name && name.trim() !== "");
-
       const client = new RouterOSAPI(paramsLogins(item));
 
       try {
@@ -242,73 +228,33 @@ export const installSchedulerToMikrotik = async (userId) => {
         // Ambil SEMUA queue tree (termasuk yang parent=global)
         const allTreeQueues = await client.write("/queue/tree/print");
 
-        // Filter queue tree yang bukan parent queue system
-        // Parent queue biasanya punya nama seperti: global, global-in, global-out,
-        // atau nama custom yang digunakan sebagai parent oleh queue lain
-        const parentNames = new Set(
-          allTreeQueues
-            .map((q) => q.parent)
-            .filter(
-              (p) =>
-                p &&
-                !["global", "global-in", "global-out", "global-total"].includes(
-                  p,
-                ),
-            ),
+        // Hitung queue tree yang memiliki packet-mark (biasanya queue pelanggan atau PCQ)
+        const customerTreeQueues = allTreeQueues.filter(
+          (q) => q["packet-mark"],
         );
-
-        // Queue pelanggan = queue yang BUKAN digunakan sebagai parent oleh queue lain
-        // dan bukan queue dengan parent null (root parent)
-        const customerTreeQueues = allTreeQueues.filter((q) => {
-          const isParentQueue = parentNames.has(q.name);
-          const isRootParent =
-            !q.parent ||
-            ["global", "global-in", "global-out", "global-total"].includes(
-              q.parent,
-            );
-
-          // Jika ini adalah parent queue (digunakan oleh queue lain sebagai parent), skip
-          if (isParentQueue && !q["packet-mark"]) return false;
-
-          // Queue pelanggan biasanya punya packet-mark atau target spesifik
-          // atau namanya match dengan data member
-          if (q["packet-mark"]) return true;
-          if (memberNameList.includes(q.name)) return true;
-
-          // Queue dengan parent global tapi punya limit biasanya queue pelanggan
-          if (isRootParent && q["max-limit"]) return true;
-
-          return false;
-        });
-
         const simpleCount = simpleQueues.length;
         const treeCount = customerTreeQueues.length;
 
-        // Tentukan queue type berdasarkan mana yang lebih banyak
+        // Tentukan queue type awal
         let queueType = treeCount > simpleCount ? "tree" : "simple";
 
-        // JIKA TIDAK ADA QUEUE & ADA MEMBER PPPOE -> Gunakan mode PPP/Interface
+        // JIKA TIDAK ADA SIMPLE QUEUE & ADA MEMBER PPPOE
         const hasPppoeMember = memberTypes.some(
-          (m) => m.memberType && m.memberType.toUpperCase().includes("ppoe"),
+          (m) => m.memberType && m.memberType.toLowerCase().includes("ppoe"),
         );
 
-        if (simpleCount === 0 && treeCount === 0 && hasPppoeMember) {
+        // Jika simple queue nol, dan tree queue sedikit (asumsi PCQ Profile/Parent saja),
+        // maka paksa gunakan mode ppp agar monitoring tetap per-user.
+        if (simpleCount === 0 && hasPppoeMember && treeCount < 15) {
           queueType = "ppp";
         }
 
         console.log(
-          `Detected monitoring type for ${item.host}: ${queueType} (simple=${simpleCount}, tree=${treeCount}, pppoe_member=${hasPppoeMember})`,
+          `Detected monitoring type for ${decryptData(item.host)}: ${queueType} (simple=${simpleCount}, tree=${treeCount}, pppoe_member=${hasPppoeMember})`,
         );
 
         // Generate script berdasarkan queue type yang terdeteksi
-        // Pass memberNameList agar script bisa filter berdasarkan nama member yang dikenal
-        const scriptSource = generateMonitoringScript(
-          apiToken,
-          memberTypes.map((item) => item.memberType),
-          queueType,
-          memberNameList,
-        );
-
+        const scriptSource = generateMonitoringScript(apiToken, queueType);
         const scripts = await client.write("/system/script/print", [
           `?name=script-wiku-${item.vendor.vendorCode}`,
         ]);
@@ -368,11 +314,7 @@ export const installSchedulerToMikrotik = async (userId) => {
   }
 };
 
-export const generateMonitoringScript = (
-  apiToken,
-  memberTypes = [],
-  queueType = "simple",
-) => {
+export const generateMonitoringScript = (apiToken, queueType = "simple") => {
   const baseUrl =
     process.env.NODE_ENV === "development"
       ? "http://171.0.89.42:5000"
@@ -442,38 +384,43 @@ export const generateMonitoringScript = (
 `;
   } else if (queueType === "ppp") {
     // PPP / Interface script
-    // Kita iterasi daftar memberNames yang dikirim dari Backend
-    const memberArrayStr = memberNames.map((n) => `"${n}"`).join(";");
-    script += `
+     script += `
 # PPP / Interface Monitoring
-:local memberNames {${memberArrayStr}}
-/interface
-:foreach mName in=\$memberNames do={
-    :local iId [find name=\$mName]
-    :if ([:len \$iId] > 0) do={
-        :local name [get \$iId name]
-        :local disabled [get \$iId disabled]
-        :local rx [get \$iId rx-byte]
-        :local tx [get \$iId tx-byte]
+/ppp active
+:foreach i in=[find] do={
+    :do {
+        :local pUser [get \$i name]
         
-        # Monitor traffic untuk dapat rate (bits-per-second)
-        :local rate "0/0"
-        /interface monitor-traffic \$mName once do={
-            :set rate ((\$"rx-bits-per-second" / 1) . "/" . (\$"tx-bits-per-second" / 1))
+        # Cari interface dengan format <pppoe-username>
+        :local ifName ("<pppoe-" . \$pUser . ">")
+        :local iId [/interface find where name=\$ifName]
+        
+        :if ([:len \$iId] = 0) do={
+            # Coba cari dengan nama user langsung
+            :set iId [/interface find where name=\$pUser]
         }
+        
+        :if ([:len \$iId] > 0) do={
+            :local id [:pick \$iId 0]
+            :local rx [/interface get \$id rx-byte]
+            :local tx [/interface get \$id tx-byte]
+            :local isDisabled [/interface get \$id disabled]
+            
+            :local disabled "false"
+            :if (\$isDisabled) do={ :set disabled "true" }
 
-        :local bytes (\$rx . "/" . \$tx)
-        
-        # Samakan format name agar kedetect sebagai pppoe oleh server
-        # Gunakan format <pppoe-username>
-        :local formattedName ("<pppoe-" . \$name . ">")
-        
-        # Escape & Build
-        :set name [\$escapeJson \$name]
-        :set formattedName [\$escapeJson \$formattedName]
-        :set qJson (\$qJson . \$qSep . "{\\"name\\":\\"" . \$formattedName . "\\",\\"target\\":\\"" . \$name . "\\",\\"maxLimit\\":\\"\\",\\"disabled\\":" . \$disabled . ",\\"bytes\\":\\"" . \$bytes . "\\",\\"rate\\":\\"" . \$rate . "\\"}")
-        :set qSep ","
-    }
+            :local bytes ([:tostr \$rx] . "/" . [:tostr \$tx])
+            
+            # Escape values
+            :local escUser [\$escapeJson \$pUser]
+            :local escBytes [\$escapeJson \$bytes]
+            :local escName [\$escapeJson \$ifName]
+            
+            # Build JSON
+            :set qJson (\$qJson . \$qSep . "{\\"name\\":\\"" . \$escName . "\\",\\"target\\":\\"" . \$escUser . "\\",\\"maxLimit\\":\\"\\",\\"disabled\\":" . \$disabled . ",\\"bytes\\":\\"" . \$escBytes . "\\",\\"rate\\":\\"0/0\\"}")
+            :set qSep ","
+        }
+    } on-error={}
 }
 `;
   } else {
@@ -518,7 +465,7 @@ export const generateMonitoringScript = (
 
 # Send dengan error handling
 :do {
-    /tool fetch url=\$endpoint http-method=post http-header-field=("Content-Type: application/json","Authorization: " . \$token) http-data=\$data keep-result=no
+    /tool fetch url=\$endpoint http-method=post http-header-field=("Content-Type: application/json","Authorization: " . \$token) http-data=\$data keep-result=no check-certificate=no
 } on-error={
     :log error "Failed to send monitoring data"
 }
