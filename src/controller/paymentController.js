@@ -1336,20 +1336,12 @@ export const checkPaymentStatus = async (req, res) => {
       );
     }
 
-    let bill_payment = null
-    if(history.paymentId){
-      const { data } = await getPaymentBillById(history.paymentId)
-      bill_payment = data
-    }
-
-
     return res.json({
       success: true,
       isTripay: rekening.vendorPaymentType === "tripay",
       isFlip: rekening.vendorPaymentType === "default",
       paymentUrl: history.paymentUrl,
       vendor: getCompany,
-      bill_payment,
       payment: history,
     });
   } catch (error) {
