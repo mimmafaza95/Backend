@@ -15,6 +15,7 @@ import {
   setPaymentMidtrans,
   setPaymentTripay,
   setPaymentXendit,
+  getFlipBankList,
 } from "../../helper/paymentGetway.js";
 import Vendor from "../../models/Vendor.js";
 import axios from "axios";
@@ -307,6 +308,69 @@ export const getListPaymentChannel = async (req, res) => {
       return res.json({
         success: false,
         message: getList.data.message,
+      });
+    }
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error?.["response"] ? error.response.data : error.toString(),
+    });
+  }
+};
+
+/**
+ * Get available payment channels (banks) for Flip payment gateway
+ * Called from frontend to display bank selection options
+ */
+export const getFlipPaymentChannel = async (req, res) => {
+  try {
+    const userId = req.query.userId;
+
+    if (!userId) {
+      return res.status(400).json({
+        success: false,
+        message: "userId is required",
+      });
+    }
+
+    const getRekening = await RekeningVendor.findOne({
+      where: {
+        userId: userId,
+      },
+    });
+
+    if (!getRekening) {
+      return res.status(404).json({
+        success: false,
+        message: "Payment configuration not found",
+      });
+    }
+
+    // Only return data if vendor uses Flip payment gateway
+    if (getRekening.vendorPaymentType !== "default") {
+      return res.json({
+        success: false,
+        message: "This vendor does not use Flip payment gateway",
+      });
+    }
+
+    const result = await getFlipBankList({
+      key1: process.env.SECRET_FLIP_KEY,
+    });
+
+    if (result.success) {
+      return res.json({
+        success: true,
+        data: result.data,
+      });
+    } else {
+      return res.json({
+        success: false,
+        message: result.message || "Failed to fetch bank list",
       });
     }
   } catch (error) {

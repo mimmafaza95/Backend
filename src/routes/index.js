@@ -34,6 +34,7 @@ import {
 import {
   paymentBilling,
   getListPaymentChannel,
+  getFlipPaymentChannel,
 } from "../controller/member/billingController.js";
 import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
@@ -66,6 +67,7 @@ router.get("/cek_payment_status", Payments.checkPaymentStatus);
 router.get("/seo/payment", Payments.seoPaymentPage);
 router.get("/checkout_status", getCheckoutStatus);
 router.get("/member/payment_method_list", getListPaymentChannel);
+router.get("/member/flip_payment_channel", getFlipPaymentChannel);
 router.get("/activate_user", webHooks.activateUsers);
 router.post("/receive_data_device", webHooks.receiveUpdateDevice);
 router.use("/admin", RoleAdmin, routerAdmin);
@@ -129,42 +131,49 @@ function generateRandomEmail(usernames, domain = "wiku.id") {
   return `${username}@${domain}`;
 }
 
-router.get("/update_email_member", async (req, res) => {
+router.get("/update_billing_date", async (req, res) => {
   try {
-    const getUser = await Member.findAll({
-      include: {
-        model: Users,
-        attributes: ["id", "email"],
+    let listDate = [
+      { billingDate: "01", value: "1" },
+      { billingDate: "02", value: "2" },
+      { billingDate: "03", value: "3" },
+      { billingDate: "04", value: "4" },
+      { billingDate: "05", value: "5" },
+      { billingDate: "06", value: "6" },
+      { billingDate: "07", value: "7" },
+      { billingDate: "08", value: "8" },
+      { billingDate: "09", value: "9" },
+    ];
+    const getListMember = await Member.findAll({
+      where: {
+        billingDate: {
+          [Op.in]: listDate.map((item) => item.billingDate),
+        },
       },
-      attributes: ["username", "userId"],
+      attributes: ["userId", "billingDate"],
     });
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    let updatedCount = 0;
-
-    for (let i = 0; i < getUser.length; i++) {
-      const element = getUser[i];
-      const user = element.user;
-      // Update only if email is invalid or missing
-      if (user && (!user.email || !emailRegex.test(user.email))) {
-        console.log(generateRandomEmail(sanitizeUsername(element.username)),'ini email nya')
-        await Users.update(
+    for (let i = 0; i < getListMember.length; i++) {
+      const element = getListMember[i];
+      let findDate = listDate.find(
+        (item) => item.billingDate === element.billingDate,
+      );
+      if (findDate) {
+        await Member.update(
           {
-            email: generateRandomEmail(sanitizeUsername(element.username)),
+            billingDate: findDate.value,
           },
           {
             where: {
-              id: element.userId,
+              userId: element.userId,
             },
           },
         );
-        updatedCount++;
       }
     }
-
     return res.json({
       success: true,
-      updatedCount: updatedCount,
+      updatedCount: getListMember.length,
     });
   } catch (error) {
     return res.json({

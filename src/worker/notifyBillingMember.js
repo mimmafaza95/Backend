@@ -212,7 +212,7 @@ export const startBillingMember = (companyId) => {
                   let historyDetail = [];
 
                   // --- DISCOUNT LOGIC (Worker Billing) ---
-                  if (member.discountMasterId && member.discount_master) {
+                  if (member?.discountMasterId && member?.discount_master) {
                     const discount = member.discount_master;
                     const discountStartDate = DateTime.fromISO(
                       member.discountStartDate || "1970-01-01",

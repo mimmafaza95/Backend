@@ -1,444 +1,666 @@
 import axios from "axios";
-import * as Sentry from "@sentry/node"
-import { decryptData, generateInvoiceIDCustomer, setExpiresDatePlif } from "./HelperAll.js";
+import * as Sentry from "@sentry/node";
+import {
+  decryptData,
+  generateInvoiceIDCustomer,
+  setExpiresDatePlif,
+} from "./HelperAll.js";
 import HistoryPayment from "../models/HistoryPayment.js";
 import LogActivity from "../models/LogActivity.js";
 import { DateTime, Duration } from "luxon";
-import crypto from "crypto"
+import crypto from "crypto";
 import qs from "qs";
 
 export const getBalanceFlip = async (vendor) => {
-    let baseURrl = process.env.NODE_ENV == 'development' ?
-        'https://bigflip.id/big_sandbox_api/v2/general/balance' :
-        'https://bigflip.id/api/v2/general/balance'
+  let baseURrl =
+    process.env.NODE_ENV == "development"
+      ? "https://bigflip.id/big_sandbox_api/v2/general/balance"
+      : "https://bigflip.id/api/v2/general/balance";
 
-    const btoaEncode = btoa(`${decryptData(vendor.key1)}:`)
-    const config = {
-        headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Basic ' + btoaEncode
-        }
+  const btoaEncode = btoa(`${decryptData(vendor.key1)}:`);
+  const config = {
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Basic " + btoaEncode,
+    },
+  };
+  try {
+    const getBalances = await axios.get(baseURrl, config);
+    return {
+      success: true,
+      data: getBalances.data["balance"],
     };
-    try {
-        const getBalances = await axios.get(baseURrl, config)
-        return {
-            success: true,
-            data: getBalances.data['balance']
-        }
-    } catch (error) {
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return {
-            success: false,
-            message: error.toString()
-        }
-    }
-}
-
+  } catch (error) {
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return {
+      success: false,
+      message: error.toString(),
+    };
+  }
+};
 
 export const getBalanceMidtrans = async (vendor) => {
-    let baseURrl = 'https://app.midtrans.com/v1/balance'
+  let baseURrl = "https://app.midtrans.com/v1/balance";
 
-    const btoaEncode = btoa(`Mid-server-REDACTED:`)
-    try {
-        const getBalances = await axios.get(baseURrl, {
-            headers: {
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-                "Authorization": `Basic ${btoaEncode}`
-            }
-        })
-        return {
-            success: true,
-            data: getBalances.data
-        }
-    } catch (error) {
-        console.log(error)
-        // Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return {
-            success: false,
-            message: error.toString()
-        }
-    }
-}
+  const btoaEncode = btoa(`Mid-server-REDACTED:`);
+  try {
+    const getBalances = await axios.get(baseURrl, {
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: `Basic ${btoaEncode}`,
+      },
+    });
+    return {
+      success: true,
+      data: getBalances.data,
+    };
+  } catch (error) {
+    console.log(error);
+    // Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+    return {
+      success: false,
+      message: error.toString(),
+    };
+  }
+};
 
 export const getBalanceXendit = async (vendor) => {
-    let baseURrl = 'https://api.xendit.co/balance'
-    const btoaEncode = btoa(`${decryptData(vendor.key1)}:`)
-    try {
-        const getBalances = await axios.get(baseURrl, {
-            headers: {
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-                "Authorization": `Basic ${btoaEncode}`
-            }
-        })
-        return {
-            success: true,
-            data: getBalances.data['balance']
-        }
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return {
-            success: false,
-            message: error.toString()
-        }
+  let baseURrl = "https://api.xendit.co/balance";
+  const btoaEncode = btoa(`${decryptData(vendor.key1)}:`);
+  try {
+    const getBalances = await axios.get(baseURrl, {
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: `Basic ${btoaEncode}`,
+      },
+    });
+    return {
+      success: true,
+      data: getBalances.data["balance"],
+    };
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return {
+      success: false,
+      message: error.toString(),
+    };
+  }
+};
+
+/**
+ * Get list of available banks from Flip API
+ * @param {Object} vendor - Vendor object containing API keys
+ * @returns {Object} - { success: boolean, data: Array of banks }
+ */
+export const getFlipBankList = async (vendor) => {
+  let baseUrl =
+    process.env.NODE_ENV == "development"
+      ? "https://bigflip.id/big_sandbox_api/v2/general/banks"
+      : "https://bigflip.id/api/v2/general/banks";
+
+  const btoaEncode = btoa(`${decryptData(vendor.key1)}:`);
+  const config = {
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Basic " + btoaEncode,
+    },
+  };
+
+  // Bank icon mapping using reliable sources (no CORS issues)
+  const bankIconMap = {
+    bca: "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5c/Bank_Central_Asia.svg/200px-Bank_Central_Asia.svg.png",
+    bni: "https://upload.wikimedia.org/wikipedia/id/thumb/5/55/BNI_logo.svg/200px-BNI_logo.svg.png",
+    bri: "https://upload.wikimedia.org/wikipedia/commons/thumb/6/68/BANK_BRI_logo.svg/200px-BANK_BRI_logo.svg.png",
+    mandiri:
+      "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ad/Bank_Mandiri_logo_2016.svg/200px-Bank_Mandiri_logo_2016.svg.png",
+    permata:
+      "https://upload.wikimedia.org/wikipedia/id/thumb/e/e5/PermataBank_logo.svg/200px-PermataBank_logo.svg.png",
+    cimb: "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/CIMB_Niaga_logo.svg/200px-CIMB_Niaga_logo.svg.png",
+    bsm: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Bank_Syariah_Indonesia.svg/200px-Bank_Syariah_Indonesia.svg.png",
+    muamalat:
+      "https://upload.wikimedia.org/wikipedia/id/thumb/d/d5/Logo_Bank_Muamalat.svg/200px-Logo_Bank_Muamalat.svg.png",
+    ovo: "https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/Logo_ovo_purple.svg/200px-Logo_ovo_purple.svg.png",
+    dana: "https://upload.wikimedia.org/wikipedia/commons/thumb/7/72/Logo_dana_blue.svg/200px-Logo_dana_blue.svg.png",
+    gopay:
+      "https://upload.wikimedia.org/wikipedia/commons/thumb/8/86/Gopay_logo.svg/200px-Gopay_logo.svg.png",
+    shopeepay:
+      "https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/ShopeePay_logo.svg/200px-ShopeePay_logo.svg.png",
+    linkaja:
+      "https://upload.wikimedia.org/wikipedia/commons/thumb/8/85/Logo_LinkAja.svg/200px-Logo_LinkAja.svg.png",
+    qris: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a2/Logo_QRIS.svg/200px-Logo_QRIS.svg.png",
+  };
+
+  // Fallback to UI Avatars API for banks not in the map
+  const getIconUrl = (code, name) => {
+    const lowerCode = code?.toLowerCase();
+    if (bankIconMap[lowerCode]) {
+      return bankIconMap[lowerCode];
     }
-}
+    // Fallback to UI Avatars (generates text-based avatar)
+    return `https://ui-avatars.com/api/?name=${encodeURIComponent(name || code)}&background=6366f1&color=fff&size=100&font-size=0.4&bold=true`;
+  };
+
+  try {
+    const getBanks = await axios.get(baseUrl, config);
+
+    // Filter only banks that can receive payment (for Virtual Account)
+    const availableBanks = getBanks.data.filter(
+      (bank) => bank.status === "OPERATIONAL" || bank.status === "DISTURBED",
+    );
+
+    // Group banks by type for better UX
+    const groupedBanks = {
+      "Virtual Account": availableBanks
+        .filter((bank) =>
+          [
+            "bca",
+            "bni",
+            "bri",
+            "mandiri",
+            "permata",
+            "cimb",
+            "bsm",
+            "muamalat",
+          ].includes(bank.bank_code?.toLowerCase()),
+        )
+        .map((bank) => ({
+          code: bank.bank_code,
+          name: bank.name,
+          status: bank.status,
+          icon_url: getIconUrl(bank.bank_code, bank.name),
+        })),
+      "E-Wallet": [
+        {
+          code: "ovo",
+          name: "OVO",
+          status: "OPERATIONAL",
+          icon_url: getIconUrl("ovo", "OVO"),
+        },
+        {
+          code: "dana",
+          name: "DANA",
+          status: "OPERATIONAL",
+          icon_url: getIconUrl("dana", "DANA"),
+        },
+        {
+          code: "linkaja",
+          name: "LinkAja",
+          status: "OPERATIONAL",
+          icon_url: getIconUrl("linkaja", "LinkAja"),
+        },
+        {
+          code: "shopeepay",
+          name: "ShopeePay",
+          status: "OPERATIONAL",
+          icon_url: getIconUrl("shopeepay", "ShopeePay"),
+        },
+      ],
+      QRIS: [
+        {
+          code: "qris",
+          name: "QRIS",
+          status: "OPERATIONAL",
+          icon_url: getIconUrl("qris", "QRIS"),
+        },
+      ],
+    };
+
+    return {
+      success: true,
+      data: groupedBanks,
+      rawData: availableBanks,
+    };
+  } catch (error) {
+    console.log("Error fetching Flip banks:", error?.response?.data || error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return {
+      success: false,
+      message: error?.response?.data?.message || error.toString(),
+    };
+  }
+};
 
 export const setPaymentDefault = async (req) => {
-    try {
-        const { members, akhirBulan, amount, history } = req
+  try {
+    const { members, akhirBulan, amount, history } = req;
 
-        const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`)
-        let baseURrl = process.env.NODE_ENV == 'development' ?
-            'https://bigflip.id/big_sandbox_api/v2/pwf/bill' :
-            'https://bigflip.id/api/v2/pwf/bill'
+    const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`);
+    let baseURrl =
+      process.env.NODE_ENV == "development"
+        ? "https://bigflip.id/big_sandbox_api/v2/pwf/bill"
+        : "https://bigflip.id/api/v2/pwf/bill";
 
-       
-        let isSame = false
-        if (akhirBulan == 0) {
-            isSame = true
-        }
-
-        let newDate = DateTime.now().setZone('Asia/Jakarta').plus({ month : 1 }).toFormat('yyyy-MM-dd HH:mm')
-       
-        
-        let config = {
-            method: 'POST',
-            maxBodyLength: Infinity,
-            url: baseURrl,
-            headers: {
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'Accept': 'application/json',
-                'Authorization': 'Basic ' + btoaEncode
-            },
-            data: qs.stringify({
-                title: history.invoiceId,
-                type: "MULTIPLE",
-                step: "2",
-                redirect_url: "https://wiku.my.id/member_payment?code=" + history.invoiceId,
-                sender_name: members.user.name,
-                sender_email: members.user.email,
-                amount: amount,
-                expired_date: isSame ? newDate : setExpiresDatePlif(akhirBulan),
-                is_address_required: 0,
-                is_phone_number_required: 0,
-            })
-        }
-
-        let output = {
-            success: false,
-            paymentUrl: null
-        }
-
-        await axios.request(config)
-            .then(async (response) => {
-                await HistoryPayment.update({
-                    paymentId: response.data.link_id,
-                    paymentUrl: "https://" + response.data.link_url,
-                    payload: JSON.stringify(response.data),
-                }, {
-                    where: {
-                        id: history.id
-                    }
-                });
-                output['success'] = true
-                output['paymentUrl'] = "https://" + response.data.link_url
-            }).catch(error => {
-                output['message'] = error.response ? error.response.data : error.toString()
-            })
-
-        return output
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return {
-            success: false,
-            message: error.toString()
-        }
+    let isSame = false;
+    if (akhirBulan == 0) {
+      isSame = true;
     }
-}
 
+    let newDate = DateTime.now()
+      .setZone("Asia/Jakarta")
+      .plus({ month: 1 })
+      .toFormat("yyyy-MM-dd HH:mm");
 
+    let config = {
+      method: "POST",
+      maxBodyLength: Infinity,
+      url: baseURrl,
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+        Authorization: "Basic " + btoaEncode,
+      },
+      data: qs.stringify({
+        title: history.invoiceId,
+        type: "MULTIPLE",
+        step: "2",
+        redirect_url:
+          "https://wiku.my.id/member_payment?code=" + history.invoiceId,
+        sender_name: members.user.name,
+        sender_email: members.user.email,
+        amount: amount,
+        expired_date: isSame ? newDate : setExpiresDatePlif(akhirBulan),
+        is_address_required: 0,
+        is_phone_number_required: 0,
+      }),
+    };
+
+    let output = {
+      success: false,
+      paymentUrl: null,
+    };
+
+    await axios
+      .request(config)
+      .then(async (response) => {
+        await HistoryPayment.update(
+          {
+            paymentId: response.data.link_id,
+            paymentUrl: "https://" + response.data.link_url,
+            payload: JSON.stringify(response.data),
+          },
+          {
+            where: {
+              id: history.id,
+            },
+          },
+        );
+        output["success"] = true;
+        output["paymentUrl"] = "https://" + response.data.link_url;
+      })
+      .catch((error) => {
+        output["message"] = error.response
+          ? error.response.data
+          : error.toString();
+      });
+
+    return output;
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return {
+      success: false,
+      message: error.toString(),
+    };
+  }
+};
+
+/**
+ * Create payment bill using Flip Payment Widget Flow
+ * @param {Object} req - Request object containing vendor, members, amount, etc
+ * @param {string} req.paymentMethod - Selected bank code (e.g., 'bca', 'bni', 'mandiri')
+ * When paymentMethod is provided, step=3 is used (direct to payment page)
+ * When paymentMethod is not provided, step=2 is used (user selects bank on Flip page)
+ */
 export const setPaymentFlip = async (req) => {
-    try {
-        const { vendor, members, amount, akhirBulan, history } = req
-        const apiKey = decryptData(vendor.key1)
-        const btoaEncode = btoa(`${apiKey}:`)
+  try {
+    const { vendor, members, amount, akhirBulan, history, paymentMethod } = req;
+    const apiKey = decryptData(vendor.key1);
+    const btoaEncode = btoa(`${apiKey}:`);
 
-        let baseURrl = process.env.NODE_ENV == 'development' ?
-            'https://bigflip.id/big_sandbox_api/v2/pwf/bill' :
-            'https://bigflip.id/api/v2/pwf/bill'
+    let baseURrl =
+      process.env.NODE_ENV == "development"
+        ? "https://bigflip.id/big_sandbox_api/v2/pwf/bill"
+        : "https://bigflip.id/api/v2/pwf/bill";
 
-        let config = {
-            method: 'POST',
-            maxBodyLength: Infinity,
-            url: baseURrl,
-            headers: {
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'Accept': 'application/json',
-                'Authorization': 'Basic ' + btoaEncode
-            },
-            data: qs.stringify({
-                title: history.invoiceId,
-                type: 'SINGLE',
-                step: "2",
-                sender_name: members.user.name,
-                sender_email: members.user.email,
-                amount: amount,
-                expired_date: setExpiresDatePlif(akhirBulan),
-                is_address_required: 0,
-                is_phone_number_required: 0,
-            })
-        }
+    // Build request data
+    // If paymentMethod (bank code) is provided, use step 3 (direct to payment)
+    // Otherwise use step 2 (user selects payment method on Flip page)
+    let requestData = {
+      title: history.invoiceId,
+      type: "SINGLE",
+      step: paymentMethod ? "3" : "2",
+      sender_name: members.user.name,
+      sender_email: members.user.email,
+      amount: amount,
+      expired_date: setExpiresDatePlif(akhirBulan),
+      is_address_required: 0,
+      is_phone_number_required: 0,
+      redirect_url: `https://wiku.my.id/member_payment?code=${history.invoiceId}`,
+    };
 
-        let output = {
-            success: false
-        }
-
-        await axios.post(baseURrl, parameter, config)
-            .then(async (response) => {
-                await HistoryPayment.update({
-                    paymentId: response.data.link_id,
-                    paymentUrl: "https://" + response.data.link_url,
-                    payload: JSON.stringify(response.data),
-                }, {
-                    where: {
-                        id: history.id
-                    }
-                });
-                output['success'] = true
-                output['paymentUrl'] = "https://" + response.data.link_url
-            }).catch(async (error) => {
-                Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-                console.log(error.response.data, 'error flip')
-                await LogActivity.create({
-                    title: `Membuat Transaksi gagal`,
-                    method: 'POST',
-                    payload: JSON.stringify({
-                        historyPaymentId: history.id,
-                        vendorId: vendor.id
-                    }),
-                    action: 'member_payment_flip',
-                    userId: vendor.userId
-                })
-                output['message'] = error.response ? error.response.data : error.toString()
-            })
-
-        return output
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return {
-            success: false,
-            message: error.toString()
-        }
+    // Add sender_bank if payment method is selected
+    if (paymentMethod) {
+      requestData.sender_bank = paymentMethod;
     }
-}
+
+    let config = {
+      method: "POST",
+      maxBodyLength: Infinity,
+      url: baseURrl,
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+        Authorization: "Basic " + btoaEncode,
+      },
+      data: qs.stringify(requestData),
+    };
+
+    let output = {
+      success: false,
+    };
+
+    await axios
+      .request(config)
+      .then(async (response) => {
+        await HistoryPayment.update(
+          {
+            paymentId: response.data.link_id,
+            paymentUrl: "https://" + response.data.link_url,
+            payload: JSON.stringify(response.data),
+          },
+          {
+            where: {
+              id: history.id,
+            },
+          },
+        );
+        output["success"] = true;
+        output["paymentUrl"] = "https://" + response.data.link_url;
+      })
+      .catch(async (error) => {
+        Sentry.captureException(
+          error?.["response"] ? JSON.stringify(error.response.data) : error,
+        );
+        console.log(error?.response?.data || error, "error flip");
+        await LogActivity.create({
+          title: `Membuat Transaksi gagal`,
+          method: "POST",
+          payload: JSON.stringify({
+            historyPaymentId: history.id,
+            vendorId: vendor.id,
+            paymentMethod: paymentMethod,
+            error: error?.response?.data || error.toString(),
+          }),
+          action: "member_payment_flip",
+          userId: vendor.userId,
+        });
+        output["message"] = error.response
+          ? error.response.data
+          : error.toString();
+      });
+
+    return output;
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return {
+      success: false,
+      message: error.toString(),
+    };
+  }
+};
 
 export const setPaymentMidtrans = async (req) => {
-    try {
-        const { vendor, members, amount, akhirBulan, history } = req
-        let baseURrl = process.env.NODE_ENV == 'development' ?
-            'https://app.sandbox.midtrans.com/snap/v1/transactions' :
-            'https://app.midtrans.com/snap/v1/transactions'
+  try {
+    const { vendor, members, amount, akhirBulan, history } = req;
+    let baseURrl =
+      process.env.NODE_ENV == "development"
+        ? "https://app.sandbox.midtrans.com/snap/v1/transactions"
+        : "https://app.midtrans.com/snap/v1/transactions";
 
-        const dateTime = DateTime.now().setZone('Asia/Jakarta');
+    const dateTime = DateTime.now().setZone("Asia/Jakarta");
 
-        const parameter = {
-            "transaction_details": {
-                "order_id": history.invoiceId,
-                "gross_amount": amount
+    const parameter = {
+      transaction_details: {
+        order_id: history.invoiceId,
+        gross_amount: amount,
+      },
+      expiry: {
+        start_time: dateTime.toFormat("yyyy-MM-dd HH:mm:ss ZZZ"),
+        unit: "day",
+        duration: Number(akhirBulan),
+      },
+    };
+
+    let output = {
+      success: false,
+    };
+
+    const serverKey = decryptData(vendor.key2);
+    const btoaEncode = btoa(`${serverKey}:`);
+    await axios
+      .post(baseURrl, parameter, {
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          Authorization: `Basic ${btoaEncode}`,
+        },
+      })
+      .then(async (response) => {
+        await HistoryPayment.update(
+          {
+            paymentId: response.data.token,
+            paymentUrl: response.data.redirect_url,
+            payload: JSON.stringify(response.data),
+          },
+          {
+            where: {
+              id: history.id,
             },
-            "expiry": {
-                "start_time": dateTime.toFormat("yyyy-MM-dd HH:mm:ss ZZZ"),
-                "unit": "day",
-                "duration": Number(akhirBulan)
-            },
+          },
+        );
+        if (response.data?.["redirect_url"]) {
+          output["success"] = true;
+          output["paymentUrl"] = response.data.redirect_url;
         }
-
-        let output = {
-            success: false
-        }
-
-        const serverKey = decryptData(vendor.key2)
-        const btoaEncode = btoa(`${serverKey}:`)
-        await axios.post(baseURrl, parameter, {
-            headers: {
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-                "Authorization": `Basic ${btoaEncode}`
-            }
-        }).then(async (response) => {
-            await HistoryPayment.update({
-                paymentId: response.data.token,
-                paymentUrl: response.data.redirect_url,
-                payload: JSON.stringify(response.data),
-            }, {
-                where: {
-                    id: history.id
-                }
-            });
-            if (response.data?.['redirect_url']) {
-                output['success'] = true
-                output['paymentUrl'] = response.data.redirect_url
-            }
-        }).catch(error => {
-            Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-            console.log(error.response.data, 'error midtrans')
-            output['message'] = error.response ? error.response.data : error.toString()
-        })
-        return output
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return {
-            success: false,
-            message: error.toString()
-        }
-    }
-}
-
+      })
+      .catch((error) => {
+        Sentry.captureException(
+          error?.["response"] ? JSON.stringify(error.response.data) : error,
+        );
+        console.log(error.response.data, "error midtrans");
+        output["message"] = error.response
+          ? error.response.data
+          : error.toString();
+      });
+    return output;
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return {
+      success: false,
+      message: error.toString(),
+    };
+  }
+};
 
 export const setPaymentXendit = async (req) => {
-    try {
-        const { vendor, members, amount, akhirBulan, history } = req
+  try {
+    const { vendor, members, amount, akhirBulan, history } = req;
 
-        let baseURrl = 'https://api.xendit.co/v2/invoices'
-        const tanggalSekarang = Duration.fromObject({ days: akhirBulan });
-        const btoaEncode = btoa(`${decryptData(vendor.key1)}:`)
-        const parameter = {
-            "external_id": history.invoiceId,
-            "amount": amount,
-            "description": `Pembayaran bulan ${DateTime.now().setZone('Asia/Jakarta').toLocaleString({ month: 'long', year: 'numeric' })}`,
-            "invoice_duration": tanggalSekarang.as('seconds'),
-            "customer": {
-                "given_names": members.user.name,
-                "surname": members.username,
-                "email": members.user.email,
-                "mobile_number": members.whatsappNo,
-                "currency": "IDR",
+    let baseURrl = "https://api.xendit.co/v2/invoices";
+    const tanggalSekarang = Duration.fromObject({ days: akhirBulan });
+    const btoaEncode = btoa(`${decryptData(vendor.key1)}:`);
+    const parameter = {
+      external_id: history.invoiceId,
+      amount: amount,
+      description: `Pembayaran bulan ${DateTime.now().setZone("Asia/Jakarta").toLocaleString({ month: "long", year: "numeric" })}`,
+      invoice_duration: tanggalSekarang.as("seconds"),
+      customer: {
+        given_names: members.user.name,
+        surname: members.username,
+        email: members.user.email,
+        mobile_number: members.whatsappNo,
+        currency: "IDR",
+      },
+      success_redirect_url:
+        "https://wiku.my.id/member_payment?=code" + history.invoiceId,
+    };
+
+    let output = {
+      success: false,
+    };
+
+    await axios
+      .post(baseURrl, parameter, {
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          Authorization: `Basic ${btoaEncode}`,
+        },
+      })
+      .then(async (response) => {
+        await HistoryPayment.update(
+          {
+            paymentId: response.data.id,
+            paymentUrl: response.data.invoice_url,
+            payload: JSON.stringify({
+              id: response.data.id,
+              external_id: response.data.external_id,
+              amount: response.data.amount,
+              invoice_url: response.data.invoice_url,
+            }),
+          },
+          {
+            where: {
+              id: history.id,
             },
-            "success_redirect_url": "https://wiku.my.id/member_payment?=code" + history.invoiceId,
+          },
+        );
+        if (response.data?.["invoice_url"]) {
+          output["paymentUrl"] = response.data.invoice_url;
+          output["success"] = true;
         }
-
-        let output = {
-            success: false
-        }
-
-        await axios.post(baseURrl, parameter, {
-            headers: {
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-                "Authorization": `Basic ${btoaEncode}`
-            }
-        }).then(async (response) => {
-            await HistoryPayment.update({
-                paymentId: response.data.id,
-                paymentUrl: response.data.invoice_url,
-                payload: JSON.stringify({
-                    id: response.data.id,
-                    external_id: response.data.external_id,
-                    amount: response.data.amount,
-                    invoice_url: response.data.invoice_url
-                }),
-            }, {
-                where: {
-                    id: history.id
-                }
-            });
-            if (response.data?.['invoice_url']) {
-                output['paymentUrl'] = response.data.invoice_url
-                output['success'] = true
-            }
-        }).catch(error => {
-            console.log(error)
-            Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-            output['message'] = error.response ? error.response.data : error.toString()
-        })
-        return output
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return {
-            success: false,
-            message: error.toString()
-        }
-    }
-}
-
+      })
+      .catch((error) => {
+        console.log(error);
+        Sentry.captureException(
+          error?.["response"] ? JSON.stringify(error.response.data) : error,
+        );
+        output["message"] = error.response
+          ? error.response.data
+          : error.toString();
+      });
+    return output;
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return {
+      success: false,
+      message: error.toString(),
+    };
+  }
+};
 
 export const setPaymentTripay = async (req) => {
-    try {
-        const { vendor, members, amount, akhirBulan, history, paymentMethod } = req
+  try {
+    const { vendor, members, amount, akhirBulan, history, paymentMethod } = req;
 
-        let baseURrl = process.env.NODE_ENV != 'development' ?
-            'https://tripay.co.id/api-sandbox/transaction/create' :
-            'https://tripay.co.id/api/transaction/create';
+    let baseURrl =
+      process.env.NODE_ENV != "development"
+        ? "https://tripay.co.id/api-sandbox/transaction/create"
+        : "https://tripay.co.id/api/transaction/create";
 
-        let privateKey = `${decryptData(vendor.key2)}`;
-        let merchantCode = 'T34661';
-        let merchantRef = history.invoiceId;
+    let privateKey = `${decryptData(vendor.key2)}`;
+    let merchantCode = "T34661";
+    let merchantRef = history.invoiceId;
 
-        var signature = crypto.createHmac('sha256', privateKey)
-            .update(merchantCode + merchantRef + amount)
-            .digest('hex');
+    var signature = crypto
+      .createHmac("sha256", privateKey)
+      .update(merchantCode + merchantRef + amount)
+      .digest("hex");
 
-        let exipres = 1582855837
-        const parameter = {
-            "method": paymentMethod,
-            "merchant_ref": merchantRef,
-            "amount": amount,
-            "customer_name": members.user.name,
-            "customer_email": members.user.email,
-            "customer_phone": members.whatsappNo,
-            "order_items": [
-                {
-                    "name": "Langganan Internet",
-                    "price": amount,
-                    "quantity": 1
-                }
-            ],
-            "expired_time": exipres,
-            "signature": signature,
+    let exipres = 1582855837;
+    const parameter = {
+      method: paymentMethod,
+      merchant_ref: merchantRef,
+      amount: amount,
+      customer_name: members.user.name,
+      customer_email: members.user.email,
+      customer_phone: members.whatsappNo,
+      order_items: [
+        {
+          name: "Langganan Internet",
+          price: amount,
+          quantity: 1,
+        },
+      ],
+      expired_time: exipres,
+      signature: signature,
+    };
+
+    let output = {
+      success: false,
+    };
+
+    await axios
+      .post(baseURrl, parameter, {
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${decryptData(vendor.key1)}`,
+        },
+      })
+      .then(async (response) => {
+        if (response.data.success) {
+          await HistoryPayment.update(
+            {
+              paymentId: response.data.data.reference,
+              paymentUrl: response.data.data.checkout_url,
+              payload: JSON.stringify(response.data.data),
+            },
+            {
+              where: {
+                id: history.id,
+              },
+            },
+          );
+          output["success"] = true;
+          output["paymentUrl"] = response.data.data.checkout_url;
         }
-
-        let output = {
-            success: false
-        }
-
-        await axios.post(baseURrl, parameter, {
-            headers: {
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-                "Authorization": `Bearer ${decryptData(vendor.key1)}`
-            }
-        }).then(async (response) => {
-            if (response.data.success) {
-                await HistoryPayment.update({
-                    paymentId: response.data.data.reference,
-                    paymentUrl: response.data.data.checkout_url,
-                    payload: JSON.stringify(response.data.data),
-                }, {
-                    where: {
-                        id: history.id
-                    }
-                });
-                output['success'] = true
-                output['paymentUrl'] = response.data.data.checkout_url
-            }
-        }).catch(error => {
-            // Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-            output['message'] = error.response ? error.response.data.message : error.toString()
-        })
-        return output
-    } catch (error) {
-        console.log(error)
-        Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
-        return {
-            success: false,
-            message: error.toString()
-        }
-    }
-}
+      })
+      .catch((error) => {
+        // Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        output["message"] = error.response
+          ? error.response.data.message
+          : error.toString();
+      });
+    return output;
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return {
+      success: false,
+      message: error.toString(),
+    };
+  }
+};

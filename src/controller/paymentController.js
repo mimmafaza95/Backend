@@ -1192,7 +1192,8 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
 
   transports.sendMail({
     from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
-    bcc: process.env.NODE_ENV == "development" ? "" : "adeabdurahman7@gmail.com",
+    bcc:
+      process.env.NODE_ENV == "development" ? "" : "adeabdurahman7@gmail.com",
     to: getPaymentList.user.email,
     subject: `${getPaymentList.title} ${getPackages.name} Berhasil`,
     context: {
@@ -1336,6 +1337,7 @@ export const checkPaymentStatus = async (req, res) => {
     return res.json({
       success: true,
       isTripay: rekening.vendorPaymentType === "tripay",
+      isFlip: rekening.vendorPaymentType === "default",
       paymentUrl: history.paymentUrl,
       vendor: getCompany,
       payment: history,
