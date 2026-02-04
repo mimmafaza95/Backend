@@ -160,14 +160,9 @@ export const getFlipBankList = async (vendor) => {
       "Virtual Account": availableBanks
         .filter((bank) =>
           [
-            "bca",
             "bni",
             "bri",
-            "mandiri",
             "permata",
-            "cimb",
-            "bsm",
-            "muamalat",
           ].includes(bank.bank_code?.toLowerCase()),
         )
         .map((bank) => ({
@@ -176,32 +171,32 @@ export const getFlipBankList = async (vendor) => {
           status: bank.status,
           icon_url: getIconUrl(bank.bank_code, bank.name),
         })),
-      "E-Wallet": [
-        {
-          code: "ovo",
-          name: "OVO",
-          status: "OPERATIONAL",
-          icon_url: getIconUrl("ovo", "OVO"),
-        },
-        {
-          code: "dana",
-          name: "DANA",
-          status: "OPERATIONAL",
-          icon_url: getIconUrl("dana", "DANA"),
-        },
-        {
-          code: "linkaja",
-          name: "LinkAja",
-          status: "OPERATIONAL",
-          icon_url: getIconUrl("linkaja", "LinkAja"),
-        },
-        {
-          code: "shopeepay",
-          name: "ShopeePay",
-          status: "OPERATIONAL",
-          icon_url: getIconUrl("shopeepay", "ShopeePay"),
-        },
-      ],
+      // "E-Wallet": [
+      //   {
+      //     code: "ovo",
+      //     name: "OVO",
+      //     status: "OPERATIONAL",
+      //     icon_url: getIconUrl("ovo", "OVO"),
+      //   },
+      //   {
+      //     code: "dana",
+      //     name: "DANA",
+      //     status: "OPERATIONAL",
+      //     icon_url: getIconUrl("dana", "DANA"),
+      //   },
+      //   {
+      //     code: "linkaja",
+      //     name: "LinkAja",
+      //     status: "OPERATIONAL",
+      //     icon_url: getIconUrl("linkaja", "LinkAja"),
+      //   },
+      //   {
+      //     code: "shopeepay",
+      //     name: "ShopeePay",
+      //     status: "OPERATIONAL",
+      //     icon_url: getIconUrl("shopeepay", "ShopeePay"),
+      //   },
+      // ],
       QRIS: [
         {
           code: "qris",
@@ -216,7 +211,6 @@ export const getFlipBankList = async (vendor) => {
       success: true,
       data: groupedBanks,
       rawData: availableBanks,
-      getBanks: getBanks.data,
     };
   } catch (error) {
     console.log("Error fetching Flip banks:", error?.response?.data || error);
