@@ -372,38 +372,32 @@ export const generateMonitoringScript = (apiToken, memberTypes = []) => {
         }
     }
 } else={
-    # Queue Tree
+    # Queue Tree - menggunakan field yang konsisten dengan Simple Queue
     /queue tree
     :foreach qId in=[find] do={
         :local name [get \$qId name]
-        :local parent [get \$qId parent]
-        :local limitAt [get \$qId limit-at]
+        :local target [get \$qId packet-mark]
         :local maxLimit [get \$qId max-limit]
         :local disabled [get \$qId disabled]
         :local bytes [get \$qId bytes]
         :local rate [get \$qId rate]
-        :local packetMark [get \$qId packet-mark]
 
         # Handle nilai nil/null
         :if ([:typeof \$bytes] = "nil") do={ :set bytes "0/0" }
         :if ([:typeof \$rate] = "nil") do={ :set rate "0/0" }
         :if ([:typeof \$name] = "nil") do={ :set name "" }
-        :if ([:typeof \$parent] = "nil") do={ :set parent "" }
-        :if ([:typeof \$limitAt] = "nil") do={ :set limitAt "" }
+        :if ([:typeof \$target] = "nil") do={ :set target "" }
         :if ([:typeof \$maxLimit] = "nil") do={ :set maxLimit "" }
-        :if ([:typeof \$packetMark] = "nil") do={ :set packetMark "" }
 
         # Escape semua nilai
         :set name [\$escapeJson \$name]
-        :set parent [\$escapeJson \$parent]
-        :set limitAt [\$escapeJson \$limitAt]
+        :set target [\$escapeJson \$target]
         :set maxLimit [\$escapeJson \$maxLimit]
         :set bytes [\$escapeJson \$bytes]
         :set rate [\$escapeJson \$rate]
-        :set packetMark [\$escapeJson \$packetMark]
 
         :if ([:len \$name] > 0) do={
-            :set qJson (\$qJson . \$qSep . "{\\"name\\":\\"" . \$name . "\\",\\"parent\\":\\"" . \$parent . "\\",\\"limitAt\\":\\"" . \$limitAt . "\\",\\"maxLimit\\":\\"" . \$maxLimit . "\\",\\"disabled\\":" . \$disabled . ",\\"bytes\\":\\"" . \$bytes . "\\",\\"rate\\":\\"" . \$rate . "\\",\\"packetMark\\":\\"" . \$packetMark . "\\",\\"queueType\\":\\"tree\\"}")
+            :set qJson (\$qJson . \$qSep . "{\\"name\\":\\"" . \$name . "\\",\\"target\\":\\"" . \$target . "\\",\\"maxLimit\\":\\"" . \$maxLimit . "\\",\\"disabled\\":" . \$disabled . ",\\"bytes\\":\\"" . \$bytes . "\\",\\"rate\\":\\"" . \$rate . "\\",\\"queueType\\":\\"tree\\"}")
             :set qSep ","
         }
     }
