@@ -11,6 +11,7 @@ import Member from "../../models/Member.js";
 import Users from "../../models/Users.js";
 import {
   setPaymentDefault,
+  setPaymentStepDirectApi,
   setPaymentFlip,
   setPaymentMidtrans,
   setPaymentTripay,
@@ -159,7 +160,7 @@ export const historyPaymentDetail = async (req, res) => {
 
 export const paymentBilling = async (req, res) => {
   try {
-    const { historyPaymentId, paymentMethod } = req.body;
+    const { historyPaymentId, paymentMethod , senderBankType} = req.body;
     // return res.json(req.body)
     const history = await HistoryPayment.findOne({
       where: {
@@ -208,6 +209,7 @@ export const paymentBilling = async (req, res) => {
       akhirBulan: akhirBulan - Number(tglSekarang),
       history: history,
       paymentMethod,
+      senderBankType
     };
     // return res.json(parmas)
     let response = {
@@ -218,7 +220,7 @@ export const paymentBilling = async (req, res) => {
     if (history) {
       if (!history.paymentUrl) {
         if (getRekeneing.vendorPaymentType === "default") {
-          response = await setPaymentDefault(parmas);
+          response = await setPaymentStepDirectApi(parmas);
         }
 
         if (getRekeneing.vendorPaymentType === "flip") {
@@ -361,11 +363,12 @@ export const getFlipPaymentChannel = async (req, res) => {
     const result = await getFlipBankList({
       key1: process.env.SECRET_FLIP_KEY,
     });
-
+    console.log(result,'ini result')
     if (result.success) {
       return res.json({
         success: true,
         data: result.data,
+        getBanks: result.getBanks,
       });
     } else {
       return res.json({

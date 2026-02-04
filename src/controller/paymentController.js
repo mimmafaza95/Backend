@@ -43,6 +43,7 @@ import WhatsappModule from "../models/WhatsappModule.js";
 import CompanyInformation from "../models/CompanyInformation.js";
 import HistoryPaymentDetail from "../models/HistoryPaymentDetail.js";
 import SocketIo from "../helper/Socket-io.js";
+import { getPaymentBillById } from "../helper/paymentGetway.js";
 
 dotenv.config();
 
@@ -1260,6 +1261,7 @@ export const checkPaymentStatus = async (req, res) => {
       ],
     });
 
+    
     if (!history) {
       return res.json({
         success: false,
@@ -1334,12 +1336,20 @@ export const checkPaymentStatus = async (req, res) => {
       );
     }
 
+    let bill_payment = null
+    if(history.paymentId){
+      const { data } = await getPaymentBillById(history.paymentId)
+      bill_payment = data
+    }
+
+
     return res.json({
       success: true,
       isTripay: rekening.vendorPaymentType === "tripay",
       isFlip: rekening.vendorPaymentType === "default",
       paymentUrl: history.paymentUrl,
       vendor: getCompany,
+      bill_payment,
       payment: history,
     });
   } catch (error) {
@@ -1350,6 +1360,8 @@ export const checkPaymentStatus = async (req, res) => {
     });
   }
 };
+
+
 
 /**
  * SEO endpoint for payment page - returns HTML with meta tags for social media crawlers

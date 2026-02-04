@@ -216,6 +216,7 @@ export const getFlipBankList = async (vendor) => {
       success: true,
       data: groupedBanks,
       rawData: availableBanks,
+      getBanks: getBanks.data,
     };
   } catch (error) {
     console.log("Error fetching Flip banks:", error?.response?.data || error);
@@ -295,6 +296,151 @@ export const setPaymentDefault = async (req) => {
         );
         output["success"] = true;
         output["paymentUrl"] = "https://" + response.data.link_url;
+      })
+      .catch((error) => {
+        output["message"] = error.response
+          ? error.response.data
+          : error.toString();
+      });
+
+    return output;
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return {
+      success: false,
+      message: error.toString(),
+    };
+  }
+};
+
+export const setPaymentStepDirectApi = async (req) => {
+  try {
+    const { members, akhirBulan, amount, history , paymentMethod } = req;
+    let senderBankType = req.senderBankType
+
+    if(senderBankType == 'QRIS' || senderBankType == 'E-Wallet'){
+      senderBankType = 'wallet_account'
+    }
+
+    const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`);
+    let baseURrl =
+      process.env.NODE_ENV == "development"
+        ? "https://bigflip.id/big_sandbox_api/v2/pwf/bill"
+        : "https://bigflip.id/api/v2/pwf/bill";
+
+    let isSame = false;
+    if (akhirBulan == 0) {
+      isSame = true;
+    }
+
+    let newDate = DateTime.now()
+      .setZone("Asia/Jakarta")
+      .plus({ month: 1 })
+      .toFormat("yyyy-MM-dd HH:mm");
+
+    let config = {
+      method: "POST",
+      maxBodyLength: Infinity,
+      url: baseURrl,
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+        Authorization: "Basic " + btoaEncode,
+      },
+      data: qs.stringify({
+        title: history.invoiceId,
+        type: "SINGLE",
+        step: "3",
+        redirect_url: "https://wiku.my.id/member_payment?code=" + history.invoiceId,
+        sender_name: members.user.name,
+        sender_email: members.user.email,
+        sender_bank : paymentMethod,
+        sender_bank_type : senderBankType.toLowerCase().replace(" ", "_"),
+        amount: amount,
+        expired_date: isSame ? newDate : setExpiresDatePlif(akhirBulan),
+        is_address_required: 0,
+        is_phone_number_required: 0,
+      }),
+    };
+
+    let output = {
+      success: false,
+      paymentUrl: null,
+      data : null
+    };
+
+    await axios
+      .request(config)
+      .then(async (response) => {
+        await HistoryPayment.update(
+          {
+            paymentId: response.data.link_id,
+            paymentUrl: response.data.payment_url,
+            payload: JSON.stringify(response.data),
+            paymentMethod : paymentMethod,
+          },
+          {
+            where: {
+              id: history.id,
+            },
+          },
+        );
+        output["success"] = true;
+        output["paymentUrl"] = response.data.payment_url;
+        output["data"] = response.data;
+      })
+      .catch((error) => {
+        output["message"] = error.response
+          ? error.response.data
+          : error.toString();
+      });
+
+    return output;
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return {
+      success: false,
+      message: error.toString(),
+    };
+  }
+};
+
+export const getPaymentBillById = async (paymentId) => {
+  try {
+    const output = {
+      success: false,
+      data: null,
+    };
+
+    const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`);
+
+    let baseURrl =
+      process.env.NODE_ENV == "development"
+        ? `https://bigflip.id/big_sandbox_api/v2/pwf/${paymentId}/bill`
+        : `https://bigflip.id/api/v2/pwf/${paymentId}/bill`;
+
+    let config = {
+      method: "GET",
+      maxBodyLength: Infinity,
+      url: baseURrl,
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+        Authorization: "Basic " + btoaEncode,
+      },
+    };
+
+    await axios
+      .request(config)
+      .then(async (response) => {
+        output["success"] = true;
+        output["data"] = response.data;
       })
       .catch((error) => {
         output["message"] = error.response
