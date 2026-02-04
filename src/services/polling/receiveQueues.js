@@ -54,17 +54,13 @@ export const receiveDataQueues = async (req, res) => {
       attributes: ["id", "username", "memberType"],
       include: {
         model: MemberBandwidthLog,
-        attributes: [
-          "rxBytes",
-          "txBytes",
-          "lastRxBytes",
-          "lastTxBytes",
-        ],
+        attributes: ["rxBytes", "txBytes", "lastRxBytes", "lastTxBytes"],
         limit: 1,
         order: [["createdAt", "DESC"]],
       },
     });
-
+    
+    console.log(req.body , 'ini data nya')
     /** ===============================
      * BUILD QUEUE MAP
      ================================= */
@@ -79,10 +75,11 @@ export const receiveDataQueues = async (req, res) => {
       const uniqueName = parseUniqueName(q.name);
       const service = getServiceType(q.name);
 
-      const [rx, tx] = q.bytes.split("/").map(v => Number(v || 0));
+      const [rx, tx] = q.bytes.split("/").map((v) => Number(v || 0));
       if (isNaN(rx) || isNaN(tx)) continue;
 
-      let rateRx = 0, rateTx = 0;
+      let rateRx = 0,
+        rateTx = 0;
       if (q.rate) {
         const [rRx, rTx] = q.rate.split("/");
         rateRx = parseRateToBps(rRx);
@@ -117,8 +114,14 @@ export const receiveDataQueues = async (req, res) => {
 
       queueMap[uniqueName].rxBytes += rx;
       queueMap[uniqueName].txBytes += tx;
-      queueMap[uniqueName].rateRx = Math.max(queueMap[uniqueName].rateRx, rateRx);
-      queueMap[uniqueName].rateTx = Math.max(queueMap[uniqueName].rateTx, rateTx);
+      queueMap[uniqueName].rateRx = Math.max(
+        queueMap[uniqueName].rateRx,
+        rateRx,
+      );
+      queueMap[uniqueName].rateTx = Math.max(
+        queueMap[uniqueName].rateTx,
+        rateTx,
+      );
       queueMap[uniqueName].ips.add(ip);
       queueMap[uniqueName].raws.push(q);
 
@@ -148,8 +151,8 @@ export const receiveDataQueues = async (req, res) => {
         member.memberType === "ppoe"
           ? "pppoe"
           : member.memberType === "hotspot"
-          ? "hotspot"
-          : "static";
+            ? "hotspot"
+            : "static";
 
       const findMember =
         service === "static"
@@ -229,7 +232,6 @@ export const receiveDataQueues = async (req, res) => {
     });
   }
 };
-
 
 function parseUniqueName(name) {
   if (!name) return "";

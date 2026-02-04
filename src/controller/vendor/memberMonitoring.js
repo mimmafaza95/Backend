@@ -1,4 +1,4 @@
-import { paramsLogins } from "../../helper/HelperAll.js";
+import { decryptData, paramsLogins } from "../../helper/HelperAll.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import MemberMonitoringConfig from "../../models/MemberMonitoringConfig.js";
 import Vendor from "../../models/Vendor.js";
@@ -217,16 +217,44 @@ export const installSchedulerToMikrotik = async (userId) => {
         raw: true,
       });
 
-      const scriptSource = generateMonitoringScript(
-        apiToken,
-        memberTypes.map((item) => item.memberType)
-      );
-
       const client = new RouterOSAPI(paramsLogins(item));
 
       try {
         await client.connect();
 
+        // === AUTO DETECT QUEUE TYPE VIA API ===
+        const simpleQueues = await client.write("/queue/simple/print");
+
+        // Ambil SEMUA queue tree (termasuk yang parent=global)
+        const allTreeQueues = await client.write("/queue/tree/print");
+
+        // Hitung queue tree yang memiliki packet-mark (biasanya queue pelanggan atau PCQ)
+        const customerTreeQueues = allTreeQueues.filter(
+          (q) => q["packet-mark"],
+        );
+        const simpleCount = simpleQueues.length;
+        const treeCount = customerTreeQueues.length;
+
+        // Tentukan queue type awal
+        let queueType = treeCount > simpleCount ? "tree" : "simple";
+
+        // JIKA TIDAK ADA SIMPLE QUEUE & ADA MEMBER PPPOE
+        const hasPppoeMember = memberTypes.some(
+          (m) => m.memberType && m.memberType.toLowerCase().includes("ppoe"),
+        );
+
+        // Jika simple queue nol, dan tree queue sedikit (asumsi PCQ Profile/Parent saja),
+        // maka paksa gunakan mode ppp agar monitoring tetap per-user.
+        if (simpleCount === 0 && hasPppoeMember && treeCount < 15) {
+          queueType = "ppp";
+        }
+
+        console.log(
+          `Detected monitoring type for ${decryptData(item.host)}: ${queueType} (simple=${simpleCount}, tree=${treeCount}, pppoe_member=${hasPppoeMember})`,
+        );
+
+        // Generate script berdasarkan queue type yang terdeteksi
+        const scriptSource = generateMonitoringScript(apiToken, queueType);
         const scripts = await client.write("/system/script/print", [
           `?name=script-wiku-${item.vendor.vendorCode}`,
         ]);
@@ -269,7 +297,9 @@ export const installSchedulerToMikrotik = async (userId) => {
           ]);
         }
 
-        console.log(`Scheduler installed on Mikrotik: ${item.host}`);
+        console.log(
+          `Scheduler installed on Mikrotik: ${item.host} (${queueType} queue)`,
+        );
       } catch (error) {
         console.error(`Failed install scheduler on ${item.host}`, error);
       } finally {
@@ -284,7 +314,7 @@ export const installSchedulerToMikrotik = async (userId) => {
   }
 };
 
-export const generateMonitoringScript = (apiToken, memberTypes = []) => {
+export const generateMonitoringScript = (apiToken, queueType = "simple") => {
   const baseUrl =
     process.env.NODE_ENV === "development"
       ? "http://171.0.89.42:5000"
@@ -292,6 +322,7 @@ export const generateMonitoringScript = (apiToken, memberTypes = []) => {
 
   const endpoint = `${baseUrl}/monitoring_receive`;
 
+  // Script header (common untuk simple dan tree)
   let script = `
 :local endpoint "${endpoint}"
 :local token "${apiToken}"
@@ -315,7 +346,86 @@ export const generateMonitoringScript = (apiToken, memberTypes = []) => {
 
 :local qJson ""
 :local qSep ""
+`;
 
+  // Script body berdasarkan queue type
+  if (queueType === "tree") {
+    // Queue Tree script
+    script += `
+# Queue Tree
+/queue tree
+:foreach qId in=[find] do={
+    :local name [get \$qId name]
+    :local target [get \$qId packet-mark]
+    :local maxLimit [get \$qId max-limit]
+    :local disabled [get \$qId disabled]
+    :local bytes [get \$qId bytes]
+    :local rate [get \$qId rate]
+
+    # Handle nilai nil/null
+    :if ([:typeof \$bytes] = "nil") do={ :set bytes "0/0" }
+    :if ([:typeof \$rate] = "nil") do={ :set rate "0/0" }
+    :if ([:typeof \$name] = "nil") do={ :set name "" }
+    :if ([:typeof \$target] = "nil") do={ :set target "" }
+    :if ([:typeof \$maxLimit] = "nil") do={ :set maxLimit "" }
+
+    # Escape semua nilai
+    :set name [\$escapeJson \$name]
+    :set target [\$escapeJson \$target]
+    :set maxLimit [\$escapeJson \$maxLimit]
+    :set bytes [\$escapeJson \$bytes]
+    :set rate [\$escapeJson \$rate]
+
+    :if ([:len \$name] > 0) do={
+        :set qJson (\$qJson . \$qSep . "{\\"name\\":\\"" . \$name . "\\",\\"target\\":\\"" . \$target . "\\",\\"maxLimit\\":\\"" . \$maxLimit . "\\",\\"disabled\\":" . \$disabled . ",\\"bytes\\":\\"" . \$bytes . "\\",\\"rate\\":\\"" . \$rate . "\\"}")
+        :set qSep ","
+    }
+}
+`;
+  } else if (queueType === "ppp") {
+    // PPP / Interface script
+     script += `
+# PPP / Interface Monitoring
+/ppp active
+:foreach i in=[find] do={
+    :do {
+        :local pUser [get \$i name]
+        
+        # Cari interface dengan format <pppoe-username>
+        :local ifName ("<pppoe-" . \$pUser . ">")
+        :local iId [/interface find where name=\$ifName]
+        
+        :if ([:len \$iId] = 0) do={
+            # Coba cari dengan nama user langsung
+            :set iId [/interface find where name=\$pUser]
+        }
+        
+        :if ([:len \$iId] > 0) do={
+            :local id [:pick \$iId 0]
+            :local rx [/interface get \$id rx-byte]
+            :local tx [/interface get \$id tx-byte]
+            :local isDisabled [/interface get \$id disabled]
+            
+            :local disabled "false"
+            :if (\$isDisabled) do={ :set disabled "true" }
+
+            :local bytes ([:tostr \$rx] . "/" . [:tostr \$tx])
+            
+            # Escape values
+            :local escUser [\$escapeJson \$pUser]
+            :local escBytes [\$escapeJson \$bytes]
+            :local escName [\$escapeJson \$ifName]
+            
+            # Build JSON
+            :set qJson (\$qJson . \$qSep . "{\\"name\\":\\"" . \$escName . "\\",\\"target\\":\\"" . \$escUser . "\\",\\"maxLimit\\":\\"\\",\\"disabled\\":" . \$disabled . ",\\"bytes\\":\\"" . \$escBytes . "\\",\\"rate\\":\\"0/0\\"}")
+            :set qSep ","
+        }
+    } on-error={}
+}
+`;
+  } else {
+    // Queue Simple script (default)
+    script += `
 # Queue Simple
 /queue simple
 :foreach qId in=[find] do={
@@ -345,13 +455,17 @@ export const generateMonitoringScript = (apiToken, memberTypes = []) => {
         :set qSep ","
     }
 }
+`;
+  }
 
+  // Script footer (common untuk simple dan tree)
+  script += `
 # Build JSON
 :local data ("{\\"routerIdentity\\":\\"" . [\$escapeJson \$routerId] . "\\",\\"queues\\":[" . \$qJson . "]}")
 
 # Send dengan error handling
 :do {
-    /tool fetch url=\$endpoint http-method=post http-header-field=("Content-Type: application/json","Authorization: " . \$token) http-data=\$data keep-result=no
+    /tool fetch url=\$endpoint http-method=post http-header-field=("Content-Type: application/json","Authorization: " . \$token) http-data=\$data keep-result=no check-certificate=no
 } on-error={
     :log error "Failed to send monitoring data"
 }

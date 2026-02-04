@@ -842,7 +842,7 @@ export const createInvoice = async (req, res) => {
       dataValidate["amount"] = null;
     }
 
-    if (amount < 10000) {
+    if (amount < 10000 && !createAll) {
       validateData.push({
         message: "Jumlah minimal 10000",
         path: "amount",

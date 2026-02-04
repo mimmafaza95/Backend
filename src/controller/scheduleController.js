@@ -433,6 +433,7 @@ export const scheduleBillingMember = async (req, res) => {
         where: {
           isActive: true,
           ...(req.query.force === "true" ? {} : { [Op.or]: timeConditions }),
+          id : 4
         },
         attributes: ["id", "userId", "billingTime"],
         include: {
