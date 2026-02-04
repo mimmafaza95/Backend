@@ -372,8 +372,9 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
             memberId: member.id,
             memberType: "hotspot",
             uptimeSec: parseUptime(userData.uptime),
-            rxBytes: parseBytes(userData["bytes-in"]),
-            txBytes: parseBytes(userData["bytes-out"]),
+            // Perspektif User: RX = Download (Data Out dari MikroTik), TX = Upload (Data In ke MikroTik)
+            rxBytes: parseBytes(userData["bytes-out"]),
+            txBytes: parseBytes(userData["bytes-in"]),
             totalBytes:
               parseBytes(userData["bytes-in"]) +
               parseBytes(userData["bytes-out"]),
@@ -401,16 +402,17 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
         );
 
         if (interfaceData) {
-          const rx = parseBytes(interfaceData["rx-byte"]);
-          const tx = parseBytes(interfaceData["tx-byte"]);
+          // Perspektif User: RX = Download (TX interface), TX = Upload (RX interface)
+          const upload = parseBytes(interfaceData["rx-byte"]);
+          const download = parseBytes(interfaceData["tx-byte"]);
 
           usageData = {
             memberId: member.id,
             memberType: "ppoe",
             uptimeSec: activeData ? parseUptime(activeData.uptime) : 0,
-            rxBytes: rx,
-            txBytes: tx,
-            totalBytes: rx + tx,
+            rxBytes: download,
+            txBytes: upload,
+            totalBytes: upload + download,
             rateRx: null,
             rateTx: null,
           };
@@ -452,20 +454,24 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
             rateTx = rateParsed.rateTx;
           }
 
-          usageData = {
-            memberId: member.id,
-            memberType: "static",
-            uptimeSec: null, // Static users don't have uptime
-            rxBytes: rx,
-            txBytes: tx,
-            totalBytes: rx + tx,
-            rateRx,
-            rateTx,
-          };
+          if (usageData) {
+            // Perspektif User: RX = Download, TX = Upload
+            // MikroTik Simple Queue format: Upload/Download
+            usageData.rxBytes = tx; // Part 2 is Download
+            usageData.txBytes = rx; // Part 1 is Upload
+            usageData.totalBytes = rx + tx;
+          }
         }
       }
 
       if (usageData) {
+        // Double check mapping for static rates if available
+        if (memberType === "static" && usageData.rateRx !== undefined) {
+          const rRx = usageData.rateRx; // ini sebenarnya upload speed dari mikrotik
+          const rTx = usageData.rateTx; // ini sebenarnya download speed dari mikrotik
+          usageData.rateRx = rTx; // Download Speed
+          usageData.rateTx = rRx; // Upload Speed
+        }
         usageRecords.push(usageData);
       }
     }

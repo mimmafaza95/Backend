@@ -217,6 +217,20 @@ export const installSchedulerToMikrotik = async (userId) => {
         raw: true,
       });
 
+      // Ambil daftar nama member (hotspotId) untuk filter queue
+      const memberNames = await Member.findAll({
+        attributes: ["hotspotId"],
+        where: {
+          vendorId: item.vendor.id,
+          status: 1, // hanya member aktif
+        },
+        raw: true,
+      });
+
+      const memberNameList = memberNames
+        .map((m) => m.hotspotId)
+        .filter((name) => name && name.trim() !== "");
+
       const client = new RouterOSAPI(paramsLogins(item));
 
       try {
@@ -224,28 +238,75 @@ export const installSchedulerToMikrotik = async (userId) => {
 
         // === AUTO DETECT QUEUE TYPE VIA API ===
         const simpleQueues = await client.write("/queue/simple/print");
-        const treeQueues = await client.write("/queue/tree/print", [
-          "?parent!=global",
-          "?parent!=global-in",
-          "?parent!=global-out",
-          "?parent!=global-total",
-        ]);
+
+        // Ambil SEMUA queue tree (termasuk yang parent=global)
+        const allTreeQueues = await client.write("/queue/tree/print");
+
+        // Filter queue tree yang bukan parent queue system
+        // Parent queue biasanya punya nama seperti: global, global-in, global-out,
+        // atau nama custom yang digunakan sebagai parent oleh queue lain
+        const parentNames = new Set(
+          allTreeQueues
+            .map((q) => q.parent)
+            .filter(
+              (p) =>
+                p &&
+                !["global", "global-in", "global-out", "global-total"].includes(
+                  p,
+                ),
+            ),
+        );
+
+        // Queue pelanggan = queue yang BUKAN digunakan sebagai parent oleh queue lain
+        // dan bukan queue dengan parent null (root parent)
+        const customerTreeQueues = allTreeQueues.filter((q) => {
+          const isParentQueue = parentNames.has(q.name);
+          const isRootParent =
+            !q.parent ||
+            ["global", "global-in", "global-out", "global-total"].includes(
+              q.parent,
+            );
+
+          // Jika ini adalah parent queue (digunakan oleh queue lain sebagai parent), skip
+          if (isParentQueue && !q["packet-mark"]) return false;
+
+          // Queue pelanggan biasanya punya packet-mark atau target spesifik
+          // atau namanya match dengan data member
+          if (q["packet-mark"]) return true;
+          if (memberNameList.includes(q.name)) return true;
+
+          // Queue dengan parent global tapi punya limit biasanya queue pelanggan
+          if (isRootParent && q["max-limit"]) return true;
+
+          return false;
+        });
 
         const simpleCount = simpleQueues.length;
-        const treeCount = treeQueues.length;
+        const treeCount = customerTreeQueues.length;
 
         // Tentukan queue type berdasarkan mana yang lebih banyak
-        const queueType = treeCount > simpleCount ? "tree" : "simple";
+        let queueType = treeCount > simpleCount ? "tree" : "simple";
+
+        // JIKA TIDAK ADA QUEUE & ADA MEMBER PPPOE -> Gunakan mode PPP/Interface
+        const hasPppoeMember = memberTypes.some(
+          (m) => m.memberType && m.memberType.toUpperCase().includes("ppoe"),
+        );
+
+        if (simpleCount === 0 && treeCount === 0 && hasPppoeMember) {
+          queueType = "ppp";
+        }
 
         console.log(
-          `Detected queue type for ${item.host}: ${queueType} (simple=${simpleCount}, tree=${treeCount})`,
+          `Detected monitoring type for ${item.host}: ${queueType} (simple=${simpleCount}, tree=${treeCount}, pppoe_member=${hasPppoeMember})`,
         );
 
         // Generate script berdasarkan queue type yang terdeteksi
+        // Pass memberNameList agar script bisa filter berdasarkan nama member yang dikenal
         const scriptSource = generateMonitoringScript(
           apiToken,
           memberTypes.map((item) => item.memberType),
           queueType,
+          memberNameList,
         );
 
         const scripts = await client.write("/system/script/print", [
@@ -375,6 +436,42 @@ export const generateMonitoringScript = (
 
     :if ([:len \$name] > 0) do={
         :set qJson (\$qJson . \$qSep . "{\\"name\\":\\"" . \$name . "\\",\\"target\\":\\"" . \$target . "\\",\\"maxLimit\\":\\"" . \$maxLimit . "\\",\\"disabled\\":" . \$disabled . ",\\"bytes\\":\\"" . \$bytes . "\\",\\"rate\\":\\"" . \$rate . "\\"}")
+        :set qSep ","
+    }
+}
+`;
+  } else if (queueType === "ppp") {
+    // PPP / Interface script
+    // Kita iterasi daftar memberNames yang dikirim dari Backend
+    const memberArrayStr = memberNames.map((n) => `"${n}"`).join(";");
+    script += `
+# PPP / Interface Monitoring
+:local memberNames {${memberArrayStr}}
+/interface
+:foreach mName in=\$memberNames do={
+    :local iId [find name=\$mName]
+    :if ([:len \$iId] > 0) do={
+        :local name [get \$iId name]
+        :local disabled [get \$iId disabled]
+        :local rx [get \$iId rx-byte]
+        :local tx [get \$iId tx-byte]
+        
+        # Monitor traffic untuk dapat rate (bits-per-second)
+        :local rate "0/0"
+        /interface monitor-traffic \$mName once do={
+            :set rate ((\$"rx-bits-per-second" / 1) . "/" . (\$"tx-bits-per-second" / 1))
+        }
+
+        :local bytes (\$rx . "/" . \$tx)
+        
+        # Samakan format name agar kedetect sebagai pppoe oleh server
+        # Gunakan format <pppoe-username>
+        :local formattedName ("<pppoe-" . \$name . ">")
+        
+        # Escape & Build
+        :set name [\$escapeJson \$name]
+        :set formattedName [\$escapeJson \$formattedName]
+        :set qJson (\$qJson . \$qSep . "{\\"name\\":\\"" . \$formattedName . "\\",\\"target\\":\\"" . \$name . "\\",\\"maxLimit\\":\\"\\",\\"disabled\\":" . \$disabled . ",\\"bytes\\":\\"" . \$bytes . "\\",\\"rate\\":\\"" . \$rate . "\\"}")
         :set qSep ","
     }
 }

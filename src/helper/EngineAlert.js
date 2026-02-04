@@ -201,6 +201,26 @@ const checkCooldown = async (memberId, alertId, cooldownSec) => {
   return true;
 };
 
+// Check recovery cooldown - mencegah spam notifikasi recovery
+const checkRecoveryCooldown = async (memberId, alertId, cooldownSec) => {
+  if (!cooldownSec || cooldownSec <= 0) return false;
+
+  const since = new Date(Date.now() - cooldownSec * 1000);
+  const recentResolvedLogs = await MemberAlertLog.findAll({
+    where: {
+      memberId,
+      memberAlertConfigId: alertId,
+      status: "resolved",
+      resolvedAt: {
+        [Op.gte]: since,
+      },
+    },
+  });
+
+  // Jika ada resolved log dalam periode cooldown, skip kirim notifikasi
+  return recentResolvedLogs.length > 0;
+};
+
 const triggerAlert = async (log, config, value) => {
   // cek apakah sudah ada alert aktif
   const existing = await MemberAlertLog.findOne({
@@ -695,6 +715,20 @@ const resolveAlert = async (log, config, existingAlert) => {
     resolvedAt: new Date(),
   });
   console.log(`✅ RESOLVED: ${config.name} | ${log.username}`);
+
+  // 2. Check recovery cooldown - mencegah spam notifikasi recovery
+  const inRecoveryCooldown = await checkRecoveryCooldown(
+    log.memberId,
+    config.id,
+    config.cooldownSec,
+  );
+
+  if (inRecoveryCooldown) {
+    console.log(
+      `⏳ RECOVERY COOLDOWN: Skipping notification for ${log.username}`,
+    );
+    return;
+  }
 
   try {
     // 2. Fetch dependencies
