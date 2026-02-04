@@ -219,7 +219,7 @@ export const installSchedulerToMikrotik = async (userId) => {
 
       const scriptSource = generateMonitoringScript(
         apiToken,
-        memberTypes.map((item) => item.memberType)
+        memberTypes.map((item) => item.memberType),
       );
 
       const client = new RouterOSAPI(paramsLogins(item));
@@ -315,39 +315,102 @@ export const generateMonitoringScript = (apiToken, memberTypes = []) => {
 
 :local qJson ""
 :local qSep ""
+:local queueType "simple"
 
-# Queue Simple
+# === AUTO DETECT QUEUE TYPE ===
+# Hitung jumlah Simple Queue
+:local simpleCount 0
 /queue simple
 :foreach qId in=[find] do={
-    :local name [get \$qId name]
-    :local target [get \$qId target]
-    :local maxLimit [get \$qId max-limit]
-    :local disabled [get \$qId disabled]
-    :local bytes [get \$qId bytes]
-    :local rate [get \$qId rate]
+    :set simpleCount (\$simpleCount + 1)
+}
 
-    # Handle nilai nil/null
-    :if ([:typeof \$bytes] = "nil") do={ :set bytes "0/0" }
-    :if ([:typeof \$rate] = "nil") do={ :set rate "0/0" }
-    :if ([:typeof \$name] = "nil") do={ :set name "" }
-    :if ([:typeof \$target] = "nil") do={ :set target "" }
-    :if ([:typeof \$maxLimit] = "nil") do={ :set maxLimit "" }
+# Hitung jumlah Queue Tree (exclude parent queues, hanya leaf queues dengan target)
+:local treeCount 0
+/queue tree
+:foreach qId in=[find where parent!="global" and parent!="global-in" and parent!="global-out" and parent!="global-total"] do={
+    :set treeCount (\$treeCount + 1)
+}
 
-    # Escape semua nilai
-    :set name [\$escapeJson \$name]
-    :set target [\$escapeJson \$target]
-    :set maxLimit [\$escapeJson \$maxLimit]
-    :set bytes [\$escapeJson \$bytes]
-    :set rate [\$escapeJson \$rate]
+# Tentukan queue type berdasarkan mana yang memiliki lebih banyak entry
+# Jika keduanya 0, default ke simple
+:if (\$treeCount > \$simpleCount) do={
+    :set queueType "tree"
+}
 
-    :if ([:len \$name] > 0) do={
-        :set qJson (\$qJson . \$qSep . "{\\"name\\":\\"" . \$name . "\\",\\"target\\":\\"" . \$target . "\\",\\"maxLimit\\":\\"" . \$maxLimit . "\\",\\"disabled\\":" . \$disabled . ",\\"bytes\\":\\"" . \$bytes . "\\",\\"rate\\":\\"" . \$rate . "\\"}")
-        :set qSep ","
+:log info ("Monitoring: Using " . \$queueType . " queue (simple=" . \$simpleCount . ", tree=" . \$treeCount . ")")
+
+# === PROCESS QUEUE BERDASARKAN TYPE ===
+:if (\$queueType = "simple") do={
+    # Queue Simple
+    /queue simple
+    :foreach qId in=[find] do={
+        :local name [get \$qId name]
+        :local target [get \$qId target]
+        :local maxLimit [get \$qId max-limit]
+        :local disabled [get \$qId disabled]
+        :local bytes [get \$qId bytes]
+        :local rate [get \$qId rate]
+
+        # Handle nilai nil/null
+        :if ([:typeof \$bytes] = "nil") do={ :set bytes "0/0" }
+        :if ([:typeof \$rate] = "nil") do={ :set rate "0/0" }
+        :if ([:typeof \$name] = "nil") do={ :set name "" }
+        :if ([:typeof \$target] = "nil") do={ :set target "" }
+        :if ([:typeof \$maxLimit] = "nil") do={ :set maxLimit "" }
+
+        # Escape semua nilai
+        :set name [\$escapeJson \$name]
+        :set target [\$escapeJson \$target]
+        :set maxLimit [\$escapeJson \$maxLimit]
+        :set bytes [\$escapeJson \$bytes]
+        :set rate [\$escapeJson \$rate]
+
+        :if ([:len \$name] > 0) do={
+            :set qJson (\$qJson . \$qSep . "{\\"name\\":\\"" . \$name . "\\",\\"target\\":\\"" . \$target . "\\",\\"maxLimit\\":\\"" . \$maxLimit . "\\",\\"disabled\\":" . \$disabled . ",\\"bytes\\":\\"" . \$bytes . "\\",\\"rate\\":\\"" . \$rate . "\\",\\"queueType\\":\\"simple\\"}")
+            :set qSep ","
+        }
+    }
+} else={
+    # Queue Tree
+    /queue tree
+    :foreach qId in=[find] do={
+        :local name [get \$qId name]
+        :local parent [get \$qId parent]
+        :local limitAt [get \$qId limit-at]
+        :local maxLimit [get \$qId max-limit]
+        :local disabled [get \$qId disabled]
+        :local bytes [get \$qId bytes]
+        :local rate [get \$qId rate]
+        :local packetMark [get \$qId packet-mark]
+
+        # Handle nilai nil/null
+        :if ([:typeof \$bytes] = "nil") do={ :set bytes "0/0" }
+        :if ([:typeof \$rate] = "nil") do={ :set rate "0/0" }
+        :if ([:typeof \$name] = "nil") do={ :set name "" }
+        :if ([:typeof \$parent] = "nil") do={ :set parent "" }
+        :if ([:typeof \$limitAt] = "nil") do={ :set limitAt "" }
+        :if ([:typeof \$maxLimit] = "nil") do={ :set maxLimit "" }
+        :if ([:typeof \$packetMark] = "nil") do={ :set packetMark "" }
+
+        # Escape semua nilai
+        :set name [\$escapeJson \$name]
+        :set parent [\$escapeJson \$parent]
+        :set limitAt [\$escapeJson \$limitAt]
+        :set maxLimit [\$escapeJson \$maxLimit]
+        :set bytes [\$escapeJson \$bytes]
+        :set rate [\$escapeJson \$rate]
+        :set packetMark [\$escapeJson \$packetMark]
+
+        :if ([:len \$name] > 0) do={
+            :set qJson (\$qJson . \$qSep . "{\\"name\\":\\"" . \$name . "\\",\\"parent\\":\\"" . \$parent . "\\",\\"limitAt\\":\\"" . \$limitAt . "\\",\\"maxLimit\\":\\"" . \$maxLimit . "\\",\\"disabled\\":" . \$disabled . ",\\"bytes\\":\\"" . \$bytes . "\\",\\"rate\\":\\"" . \$rate . "\\",\\"packetMark\\":\\"" . \$packetMark . "\\",\\"queueType\\":\\"tree\\"}")
+            :set qSep ","
+        }
     }
 }
 
-# Build JSON
-:local data ("{\\"routerIdentity\\":\\"" . [\$escapeJson \$routerId] . "\\",\\"queues\\":[" . \$qJson . "]}")
+# Build JSON dengan info queueType
+:local data ("{\\"routerIdentity\\":\\"" . [\$escapeJson \$routerId] . "\\",\\"detectedQueueType\\":\\"" . \$queueType . "\\",\\"queues\\":[" . \$qJson . "]}")
 
 # Send dengan error handling
 :do {
