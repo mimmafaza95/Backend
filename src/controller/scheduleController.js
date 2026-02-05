@@ -28,11 +28,6 @@ import nodemailer from "nodemailer";
 import { createJobsBilling } from "../helper/job/JobsBilling.js";
 import { createJobsSuspendMember } from "../helper/job/JobsSuspendMember.js";
 import CompanyInformation from "../models/CompanyInformation.js";
-import TaxMasters from "../models/TaxModule.js";
-import HistoryPaymentDetail from "../models/HistoryPaymentDetail.js";
-import VendorOdp from "../models/vendorOdp.js";
-import VendorPackage from "../models/VendorPackage.js";
-import VendorRegion from "../models/VendorRegion.js";
 
 // di jalankan 1 kali sehari setiap jam 1 malam
 export const scheduleVendorSubscription = async (req, res) => {

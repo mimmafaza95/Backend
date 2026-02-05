@@ -92,6 +92,9 @@ export const startSuspendMember = (companyId) => {
                   "monthYear",
                   "referencePayment",
                   "invoiceId",
+                  "amount",
+                  "totalAmount",
+                  "adminFee"
                 ],
                 required: false,
               },
