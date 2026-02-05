@@ -132,7 +132,7 @@ export const getDeviceList = async (req, res) => {
         [Op.or]: [
           {
             userId: null,
-            token : 'wiku_admin_devices'
+            token: "wiku_admin_devices",
           },
         ],
       };
@@ -152,7 +152,7 @@ export const getDeviceList = async (req, res) => {
             method: "POST",
             url: "https://api.fonnte.com/device",
             headers: {
-              Authorization: "dWvueWAx9aZGCMTTm9Ke",
+              Authorization: dataDevice[i].token,
               "Content-Type": "application/json",
             },
           };
@@ -163,6 +163,18 @@ export const getDeviceList = async (req, res) => {
               sendRequest.data.device_status == "connect"
                 ? "connect"
                 : "disconnect";
+
+            if (sendRequest.data.device_status != "connect") {
+              await WhatsappModule.update(
+                { status: 0 },
+                { where: { id: dataDevice[i].id } },
+              );
+            } else {
+              await WhatsappModule.update(
+                { status: 1 },
+                { where: { id: dataDevice[i].id } },
+              );
+            }
           } else {
             dataDevice[i]["device_status"] = "disconnect";
           }
@@ -441,6 +453,72 @@ export const deleteDevice = async (req, res) => {
     return res.json({
       success: false,
       message: error.toString(),
+    });
+  }
+};
+
+export const logoutWhatsapp = async (req, res) => {
+  try {
+    const deviceId = req.params.id;
+    const getDevice = await WhatsappModule.findByPk(deviceId);
+    if (!getDevice) {
+      return res.status(404).json({
+        success: false,
+        message: "Device not found",
+      });
+    }
+
+    if (getDevice.deviceType === "wiku") {
+      const options = {
+        method: "GET",
+        url: `${process.env.HOST_BACKEND_WHATSAPP}/logout_whatsapp`,
+        headers: {
+          Authorization: getDevice.token,
+        },
+      };
+
+      const response = await axios.request(options);
+
+      if (response.data.success) {
+        await WhatsappModule.update({ status: 0 }, { where: { id: deviceId } });
+      }
+
+      return res.json(response.data);
+    } else if (getDevice.deviceType === "fonnte") {
+      const options = {
+        method: "POST",
+        url: "https://api.fonnte.com/disconnect",
+        headers: {
+          Authorization: getDevice.token,
+        },
+      };
+
+      const response = await axios.request(options);
+
+      // Fonnte usually returns status: true/false
+      if (response.data.status) {
+        await WhatsappModule.update({ status: 0 }, { where: { id: deviceId } });
+      }
+
+      return res.json({
+        success: response.data.status,
+        message:
+          response.data.message ||
+          (response.data.status
+            ? "Disconnected success"
+            : "Failed to disconnect"),
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: "Unsupported device type",
+      });
+    }
+  } catch (error) {
+    console.error("Error logging out WhatsApp device:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
     });
   }
 };

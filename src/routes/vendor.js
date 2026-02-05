@@ -245,6 +245,7 @@ router.get("/whatsapp/start/:id", Whatsapps.startWhatsapp);
 router.post("/whatsapp/create", Whatsapps.addDeviceWa);
 router.put("/whatsapp/update/:id", Whatsapps.updateDevice);
 router.delete("/whatsapp/delete/:id", Whatsapps.deleteDevice);
+router.get("/whatsapp/logout/:id", Whatsapps.logoutWhatsapp);
 router.post("/whatsapp/send_message", Whatsapps.sendMessage);
 
 // Whatsapp Bot
