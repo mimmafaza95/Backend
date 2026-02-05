@@ -94,7 +94,7 @@ class WhatsappClient {
             data: {
               target: target.map((item) => {
                 return {
-                  number: this.convertToInternationalFormat(item.number),
+                  number: item.number,
                   message: item.message,
                 };
               }),
@@ -142,7 +142,7 @@ class WhatsappClient {
   // Mengonversi nomor lokal ke format internasional dengan awalan 62
   static convertToInternationalFormat(number) {
     if (number.startsWith("0")) {
-      return "62" + number.slice(1) + "@c.us"; // Format untuk whatsapp-web.js
+      return "62" + number.slice(1); // Format untuk whatsapp-web.js
     }
     return number;
   }
