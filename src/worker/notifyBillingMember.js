@@ -132,10 +132,10 @@ export const startBillingMember = (companyId) => {
               { model: TaxMasters, required: false },
               { model: DiscountMasters, required: false }, // Include DiscountMasters
             ],
-            limit: subs.maxCustomer || 500,
           });
 
           console.log(getMember, "ini data member");
+
           for (let mbr = 0; mbr < getMember.length; mbr++) {
             const member = getMember[mbr];
             try {
@@ -508,6 +508,11 @@ export const startBillingMember = (companyId) => {
           currency: "IDR",
           maximumFractionDigits: 0,
         }).format(price),
+        jumlah_tagihan: new Intl.NumberFormat("id-ID", {
+          style: "currency",
+          currency: "IDR",
+          maximumFractionDigits: 0,
+        }).format(totalAmount),
         company_email: company.email || "-",
         company_whatsapp: company.whatsappNo || "-",
         company_name: company.name || "-",
@@ -526,11 +531,6 @@ export const startBillingMember = (companyId) => {
         jatuh_tempo: dueDate.setLocale("id").toFormat("dd MMMM yyyy"),
         tanggal_tagihan: listTanggal.join(", "),
         billing_date: billingDate, // backward compatibility
-        jumlah_tagihan: new Intl.NumberFormat("id-ID", {
-          style: "currency",
-          currency: "IDR",
-          maximumFractionDigits: 0,
-        }).format(itemMember.history_payments[0].amount), // backward compatibility
         expired_date: dueDate.setLocale("id").toFormat("dd MMMM yyyy"), // backward compatibility
         payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${itemMember.history_payments[0].invoiceId}`,
         contact: company.email,

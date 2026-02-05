@@ -12,6 +12,7 @@ import SocketIo from "../../helper/Socket-io.js";
 import TaskAsignUser from "../../models/TaskAsignUser.js";
 import TaskUserLike from "../../models/TaskUserLike.js";
 import { Op } from "sequelize";
+import { notifyTaskActivity } from "../../helper/TaskNotification.js";
 
 export const chatList = async (req, res) => {
   const { page = 1, pageSize = 10 } = req.query;
@@ -198,22 +199,16 @@ export const sendMessage = async (req, res) => {
         },
       });
 
-      const messagesVendor = {
-        icon: "secondary",
-        title: `${task.title}`,
+      await notifyTaskActivity({
+        title: task.title,
         message: message,
-        type: "notif_message",
-        isStore: false,
-        isState: false,
-        role: "vendor",
-        url: `${process.env.HOST_FRONTEND}/vendor/task/${task.id}`,
-        stateSetType: "push",
-        state: {
-          key: "taskReplay",
-          value: createMessage,
-        },
-        store: [],
-      };
+        taskId: task.id,
+        senderId: getUser.id,
+        receiverIds: listUserId,
+        type: "info",
+        vendorId: req.vendorId,
+        payload: { taskReplay: getTaskMessage },
+      });
 
       let listUserId = getTaskUser.map((item) => item.userId);
       if (!listUserId.find((val) => val == getVendor.userId)) {
@@ -241,7 +236,7 @@ export const sendMessage = async (req, res) => {
       );
       SocketIo.emit(eventName, getTaskMessage);
 
-      await sendNotifUser(listUserId, messagesVendor);
+      // await sendNotifUser(listUserId, messagesVendor);
     } else {
       return res.json({
         success: false,

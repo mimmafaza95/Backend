@@ -238,6 +238,12 @@ export const Login = async (req, res) => {
         template: "verify_email",
       });
 
+      const getCompany = await CompanyInformation.findOne({
+        where: {
+          userId: cekUser.userId || cekUser.id,
+        },
+      });
+
       if (getCompany && getCompany.whatsappNo) {
         await WhatsappClient.sendMessage(
           [

@@ -395,12 +395,6 @@ const saveBandwidthUsage = async ({ members, mikrotikData, memberType }) => {
             i.name === member.username,
         );
 
-        console.log(
-          { activeData, interfaceData },
-          "PPPoE data for",
-          member.username,
-        );
-
         if (interfaceData) {
           // Perspektif User: RX = Download (TX interface), TX = Upload (RX interface)
           const upload = parseBytes(interfaceData["rx-byte"]);

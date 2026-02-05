@@ -52,6 +52,14 @@ const TaskAttachments = db.define(
         key: "id",
       },
     },
+    uploadedBy: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      references: {
+        model: "users",
+        key: "id",
+      },
+    },
   },
   {
     freezeTableName: true,

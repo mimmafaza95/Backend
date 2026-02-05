@@ -232,7 +232,6 @@ export const startSuspendMember = (companyId) => {
               { model: VendorPackage, required: false },
               { model: TaxMasters, required: false },
             ],
-            limit: 500, // Safe default limit
           });
 
           if (members.length === 0) return;
@@ -368,9 +367,6 @@ export const startSuspendMember = (companyId) => {
           );
         }
 
-        // ===============================
-        // 5. GET WHATSAPP DEVICE (OPTIONAL)
-        // ===============================
         let getDevice = null;
         if (billingData.whatsappModuleId) {
           getDevice = await WhatsappModule.findByPk(
@@ -431,11 +427,6 @@ export const startSuspendMember = (companyId) => {
           }
         }
 
-        // Add Admin Fee if exists in the invoice
-        if (itemMember.history_payments[0].adminFee) {
-          totalAmount += parseFloat(itemMember.history_payments[0].adminFee);
-        }
-
         const billingDay = Number(
           itemMember.billingDate || billingData.billingDate,
         );
@@ -482,7 +473,7 @@ export const startSuspendMember = (companyId) => {
             style: "currency",
             currency: "IDR",
             maximumFractionDigits: 0,
-          }).format(itemMember.history_payments[0].amount),
+          }).format(totalAmount),
           payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${itemMember.history_payments[0].invoiceId}`,
           contact: company?.email || "-",
         };

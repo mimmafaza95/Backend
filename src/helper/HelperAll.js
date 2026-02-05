@@ -1040,9 +1040,13 @@ export const deleteUserMikrotik = async (req) => {
 };
 
 export const stripHtml = (html) => {
-  const dom = new jsdom.JSDOM(html);
-  let content = dom.window.document.querySelector("p").textContent;
-  return content;
+  if (!html) return "";
+  try {
+    const dom = new jsdom.JSDOM(html);
+    return dom.window.document.body.textContent || "";
+  } catch (error) {
+    return html;
+  }
 };
 
 export const generateVoucherReseller = (length, combination, prefix) => {

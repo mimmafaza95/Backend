@@ -120,6 +120,8 @@ router.put("/task/replay/update/:id", Task.taskReplayUpdate);
 router.delete("/task/replay/delete/:id", Task.taskReplayDelete);
 router.get("/task/replay/like/:id", Task.taskReplayLike);
 router.delete("/task/replay/like/:id", Task.taskReplayLikeDelete);
+router.get("/task/unread_count", Task.taskUnreadCount);
+router.post("/task/mark_as_read/:id", Task.taskMarkAsRead);
 
 // Task Attachments
 router.post("/task/attachment/upload", Task.taskAttachmentUpload);

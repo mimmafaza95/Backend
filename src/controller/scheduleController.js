@@ -433,7 +433,7 @@ export const scheduleBillingMember = async (req, res) => {
         where: {
           isActive: true,
           ...(req.query.force === "true" ? {} : { [Op.or]: timeConditions }),
-          id : 4
+          ...(req.query.force === "true" ? { id: 4 } : {}),
         },
         attributes: ["id", "userId", "billingTime"],
         include: {
@@ -456,6 +456,7 @@ export const scheduleBillingMember = async (req, res) => {
       );
 
       for (const billing of billings) {
+        console.log(billing, "ini billing");
         // Trigger ONE job per vendor. The worker will handle the member loop.
         await createJobsBilling({
           type: "TRIGGER_BILLING",
