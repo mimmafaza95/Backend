@@ -95,7 +95,7 @@ export const notifyTaskActivity = async ({
     });
 
     // 4. WhatsApp Notification
-    if (vendorId) {
+    if (vendorId && title == 'Tugas Di Tambahkan') {
       const waConfig = await WhatsappModule.findOne({
         where: { userId: vendorId },
       });
