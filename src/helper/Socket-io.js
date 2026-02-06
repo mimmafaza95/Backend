@@ -71,7 +71,12 @@ class SocketManager {
       });
     });
 
-    this.io.on("connection", (socket) => this.handleConnection(socket));
+    this.io.on("connection", (socket) => {
+      console.log(
+        `🔌 New socket connection: ${socket.id} for user ${socket.user.id}`,
+      );
+      this.handleConnection(socket);
+    });
   }
 
   async handleConnection(socket) {
@@ -79,6 +84,8 @@ class SocketManager {
       id: socket.user.id,
       socketId: socket.id,
     });
+
+    console.log(`📡 Socket ${socket.id} connected`);
 
     const onlineList = await OnlineUsers.getListUser();
     OnlineUsers.updateOnline(socket.user.id);

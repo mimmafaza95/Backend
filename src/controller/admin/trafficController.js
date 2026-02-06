@@ -70,9 +70,10 @@ export const startTrafficBroadcasting = () => {
       const room = io.sockets.adapter.rooms.get("traffic-monitoring");
       const numClients = room ? room.size : 0;
 
-      // Only perform heavy si.networkStats() if someone is watching
       if (numClients > 0) {
+        console.log(`📊 Collecting traffic for ${numClients} clients...`);
         const stats = await si.networkStats();
+        console.log(`✅ Traffic stats ready`);
         const trafficData = stats
           .map((iface) => ({
             iface: iface.iface,
