@@ -142,9 +142,9 @@ class WhatsappClient {
   // Mengonversi nomor lokal ke format internasional dengan awalan 62
   static convertToInternationalFormat(number) {
     if (number.startsWith("0")) {
-      return "62" + number.slice(1); // Format untuk whatsapp-web.js
+      return "62" + number.slice(1) + "@c.us"; // Format untuk whatsapp-web.js
     }
-    return number + '@c.us';
+    return number + "@c.us";
   }
 }
 
