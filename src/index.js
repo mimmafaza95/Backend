@@ -47,7 +47,7 @@ startPollingMikrotik();
 startDailyBandwidthScheduler();
 startMonthlyBandwidthScheduler();
 startFollowUpScheduler();
-startTrafficBroadcasting();
+// startTrafficBroadcasting();
 app.use("/admin/queues", basicAuthMiddleware, serverAdapter.getRouter());
 initActiveQueuesFromRedis();
 

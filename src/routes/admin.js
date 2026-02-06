@@ -166,7 +166,7 @@ router.post("/firewall/unblock", FirewallController.unblockIp);
 router.post("/firewall/save", FirewallController.saveFirewall);
 
 // Traffic Monitoring Routes
-router.get("/traffic/stats", TrafficController.getTrafficStats);
-router.get("/traffic/interfaces", TrafficController.getNetworkInterfaces);
+// router.get("/traffic/stats", TrafficController.getTrafficStats);
+// router.get("/traffic/interfaces", TrafficController.getNetworkInterfaces);
 
 export default router;

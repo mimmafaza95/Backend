@@ -3,19 +3,26 @@ import SocketIo from "../../helper/Socket-io.js";
 
 let trafficInterval = null;
 
+// Helper to filter out ppp and other non-essential interfaces for performance
+const isInterfaceAllowed = (iface) => {
+  const name = iface.toLowerCase();
+  // Exclude ppp interfaces (usually hundreds on this server)
+  if (name.startsWith("ppp")) return false;
+  // Exclude loopback
+  if (name === "lo") return false;
+  return true;
+};
+
 /**
  * Get current network traffic stats
  * Returns bytes per second for each interface
  */
 export const getTrafficStats = async (req, res) => {
   try {
-    // networkStats() returns an array of stats for each interface
-    // It calculates the difference between two measurements automatically if called sequentially
-    // But since this is a stateless API, we might need to handle the calculation or rely on si's default
     const stats = await si.networkStats();
 
-    // We want to return a cleaner format for the frontend
     const trafficData = stats
+      .filter((iface) => isInterfaceAllowed(iface.iface))
       .map((iface) => ({
         iface: iface.iface,
         operstate: iface.operstate,
@@ -24,7 +31,7 @@ export const getTrafficStats = async (req, res) => {
         rx_bytes: iface.rx_bytes,
         tx_bytes: iface.tx_bytes,
       }))
-      .filter((iface) => iface.rx_bytes > 0 || iface.tx_bytes > 0); // Filter out unused interfaces
+      .filter((iface) => iface.rx_bytes > 0 || iface.tx_bytes > 0);
 
     res.json({
       status: "success",
@@ -45,9 +52,13 @@ export const getTrafficStats = async (req, res) => {
 export const getNetworkInterfaces = async (req, res) => {
   try {
     const interfaces = await si.networkInterfaces();
+    const filteredInterfaces = interfaces.filter((iface) =>
+      isInterfaceAllowed(iface.iface),
+    );
+
     res.json({
       status: "success",
-      data: interfaces,
+      data: filteredInterfaces,
     });
   } catch (error) {
     console.error("Error fetching network interfaces:", error);
@@ -71,10 +82,13 @@ export const startTrafficBroadcasting = () => {
       const numClients = room ? room.size : 0;
 
       if (numClients > 0) {
-        console.log(`📊 Collecting traffic for ${numClients} clients...`);
+        // Collect stats only for allowed interfaces to save CPU/Time
+        // si.networkStats can take an interface name or "*"
+        // To be even more efficient, we could pass the list of allowed interfaces
         const stats = await si.networkStats();
-        console.log(`✅ Traffic stats ready`);
+
         const trafficData = stats
+          .filter((iface) => isInterfaceAllowed(iface.iface))
           .map((iface) => ({
             iface: iface.iface,
             operstate: iface.operstate,
@@ -85,7 +99,6 @@ export const startTrafficBroadcasting = () => {
           }))
           .filter((iface) => iface.rx_bytes > 0 || iface.tx_bytes > 0);
 
-        // Emit only to those in the room
         io.to("traffic-monitoring").emit("server:traffic", trafficData);
       }
     } catch (error) {
