@@ -66,19 +66,27 @@ export const startTrafficBroadcasting = () => {
 
   trafficInterval = setInterval(async () => {
     try {
-      const stats = await si.networkStats();
-      const trafficData = stats
-        .map((iface) => ({
-          iface: iface.iface,
-          operstate: iface.operstate,
-          rx_sec: iface.rx_sec || 0,
-          tx_sec: iface.tx_sec || 0,
-          rx_bytes: iface.rx_bytes,
-          tx_bytes: iface.tx_bytes,
-        }))
-        .filter((iface) => iface.rx_bytes > 0 || iface.tx_bytes > 0);
+      const io = SocketIo.getIO();
+      const room = io.sockets.adapter.rooms.get("traffic-monitoring");
+      const numClients = room ? room.size : 0;
 
-      SocketIo.emit("server:traffic", trafficData);
+      // Only perform heavy si.networkStats() if someone is watching
+      if (numClients > 0) {
+        const stats = await si.networkStats();
+        const trafficData = stats
+          .map((iface) => ({
+            iface: iface.iface,
+            operstate: iface.operstate,
+            rx_sec: iface.rx_sec || 0,
+            tx_sec: iface.tx_sec || 0,
+            rx_bytes: iface.rx_bytes,
+            tx_bytes: iface.tx_bytes,
+          }))
+          .filter((iface) => iface.rx_bytes > 0 || iface.tx_bytes > 0);
+
+        // Emit only to those in the room
+        io.to("traffic-monitoring").emit("server:traffic", trafficData);
+      }
     } catch (error) {
       console.error("Traffic broadcast error:", error);
     }

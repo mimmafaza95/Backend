@@ -86,6 +86,14 @@ class SocketManager {
     this.io.emit("user:online", onlineList);
 
     socket.on("chat:send", (data) => this.handleChat(data));
+    socket.on("traffic:join", () => {
+      socket.join("traffic-monitoring");
+      console.log(`📡 Socket ${socket.id} joined traffic-monitoring`);
+    });
+    socket.on("traffic:leave", () => {
+      socket.leave("traffic-monitoring");
+      console.log(`📡 Socket ${socket.id} left traffic-monitoring`);
+    });
     socket.on("disconnect", () => this.handleDisconnect(socket));
   }
 
