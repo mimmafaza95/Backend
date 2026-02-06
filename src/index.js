@@ -20,6 +20,7 @@ import {
   startMonthlyBandwidthScheduler,
 } from "./services/polling/resetBandwidthLog.js";
 import { startFollowUpScheduler } from "./services/polling/followUpScheduler.js";
+import { startTrafficBroadcasting } from "./controller/admin/trafficController.js";
 
 import basicAuthMiddleware from "./middleware/Queue.js";
 
@@ -46,6 +47,7 @@ startPollingMikrotik();
 startDailyBandwidthScheduler();
 startMonthlyBandwidthScheduler();
 startFollowUpScheduler();
+startTrafficBroadcasting();
 app.use("/admin/queues", basicAuthMiddleware, serverAdapter.getRouter());
 initActiveQueuesFromRedis();
 

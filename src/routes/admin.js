@@ -19,6 +19,9 @@ import * as Announcement from "../controller/admin/announcementController.js";
 import * as AiInstructions from "../controller/admin/aiInstructionController.js";
 import * as System from "../controller/admin/systemController.js";
 import * as Support from "../controller/admin/supportController.js";
+import * as VpnController from "../controller/admin/vpnController.js";
+import * as FirewallController from "../controller/admin/firewallController.js";
+import * as TrafficController from "../controller/admin/trafficController.js";
 
 const router = express.Router();
 
@@ -143,5 +146,27 @@ router.get("/support/ticket/:id", Support.ticketDetail);
 router.post("/support/ticket/:id/reply", Support.adminReply);
 router.post("/support/ticket/:id/resolve", Support.resolveTicket);
 router.delete("/support/ticket/:id", Support.deleteTicket);
+
+// VPN Server Management Routes
+router.get("/vpn/users", VpnController.getVpnUsers);
+router.post("/vpn/users/create", VpnController.createVpnUser);
+router.put("/vpn/users/update/:username", VpnController.updateVpnUser);
+router.delete("/vpn/users/delete/:username", VpnController.deleteVpnUser);
+router.get("/vpn/status", VpnController.getVpnStatus);
+router.post("/vpn/service/control", VpnController.controlVpnService);
+router.get("/vpn/connections", VpnController.getActiveConnections);
+router.get("/vpn/logs", VpnController.getVpnLogs);
+router.post("/vpn/disconnect/:username", VpnController.disconnectVpnUser);
+router.get("/vpn/config", VpnController.getVpnConfig);
+
+// Firewall Management Routes
+router.get("/firewall/rules", FirewallController.getFirewallRules);
+router.post("/firewall/block", FirewallController.blockIp);
+router.post("/firewall/unblock", FirewallController.unblockIp);
+router.post("/firewall/save", FirewallController.saveFirewall);
+
+// Traffic Monitoring Routes
+router.get("/traffic/stats", TrafficController.getTrafficStats);
+router.get("/traffic/interfaces", TrafficController.getNetworkInterfaces);
 
 export default router;
