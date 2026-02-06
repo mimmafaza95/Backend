@@ -21,7 +21,7 @@ import * as System from "../controller/admin/systemController.js";
 import * as Support from "../controller/admin/supportController.js";
 import * as VpnController from "../controller/admin/vpnController.js";
 import * as FirewallController from "../controller/admin/firewallController.js";
-import * as TrafficController from "../controller/admin/trafficController.js";
+import * as SnmpOid from "../controller/admin/snmpOidController.js";
 
 const router = express.Router();
 
@@ -170,5 +170,11 @@ router.post("/firewall/save", FirewallController.saveFirewall);
 // Traffic Monitoring Routes
 // router.get("/traffic/stats", TrafficController.getTrafficStats);
 // router.get("/traffic/interfaces", TrafficController.getNetworkInterfaces);
+
+// SNMP OID Management
+router.get("/snmp/oid/list", SnmpOid.listOids);
+router.post("/snmp/oid/create", SnmpOid.createOid);
+router.put("/snmp/oid/update/:id", SnmpOid.updateOid);
+router.delete("/snmp/oid/delete/:id", SnmpOid.deleteOid);
 
 export default router;

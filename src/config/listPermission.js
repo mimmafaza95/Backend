@@ -95,6 +95,11 @@ export const listPermission = [
   "vendor_radius_index",
   "vendor_radius_update",
 
+  "vendor_olt_index",
+  "vendor_olt_create",
+  "vendor_olt_update",
+  "vendor_olt_delete",
+
   "vendor_task_manajement_index",
   "vendor_task_manajement_create",
   "vendor_task_manajement_update",

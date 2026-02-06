@@ -100,8 +100,6 @@ const SnmpDevice = db.define('snmp_device', {
         allowNull: true
     },
 
-}, {
-    freezeTableName: true
 })
 
 SnmpDevice.belongsTo(CompanyInformation, { onDelete: 'CASCADE', onUpdate: 'CASCADE' })

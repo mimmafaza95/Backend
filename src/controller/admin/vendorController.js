@@ -983,6 +983,12 @@ export const cleanupVpnAccess = async (req, res) => {
       where: {
         [Op.or]: [{ endDate: { [Op.lt]: thirtyDaysAgo } }],
       },
+      include: {
+        model: Package,
+        where: {
+          slug: { [Op.ne]: "free" },
+        },
+      },
       attributes: ["userId", "endDate"],
     });
 
@@ -1075,12 +1081,12 @@ export const cleanupUsers = async (req, res) => {
         {
           model: CompanyInformation,
           required: false,
-          attributes : ['id']
+          attributes: ["id"],
         },
         {
           model: Member,
           required: false,
-          attributes : ['id']
+          attributes: ["id"],
         },
       ],
       where: {
@@ -1089,7 +1095,7 @@ export const cleanupUsers = async (req, res) => {
         },
         userId: null,
       },
-      attributes : ['id','role','name','email']
+      attributes: ["id", "role", "name", "email"],
     });
 
     const filteredUsers = usersToDelete.filter((user) => {

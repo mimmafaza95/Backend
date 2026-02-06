@@ -144,7 +144,7 @@ class WhatsappClient {
     if (number.startsWith("0")) {
       return "62" + number.slice(1); // Format untuk whatsapp-web.js
     }
-    return number;
+    return number + "@c.us";
   }
 }
 

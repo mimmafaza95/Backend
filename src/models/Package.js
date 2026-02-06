@@ -6,13 +6,13 @@ const Package = db.define('package', {
         type: DataTypes.STRING
     },
     slug: {
-        type: DataTypes.STRING
+        type: DataTypes.STRING // free, standart , pro , business, enterprise
     },
     price: {
         type: DataTypes.FLOAT
     },
     termine: {
-        type: DataTypes.STRING
+        type: DataTypes.STRING // bulan , tahun
     },
     maxCustomer: {
         type: DataTypes.INTEGER

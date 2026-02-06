@@ -46,6 +46,7 @@ import * as Announcement from "../controller/vendor/announcementController.js";
 import * as CustomWidget from "../controller/vendor/customWidgetController.js";
 import * as MessageTemplateController from "../controller/vendor/messageTemplateController.js";
 import * as Support from "../controller/vendor/supportController.js";
+import * as Olt from "../controller/vendor/oltController.js";
 
 const router = express.Router();
 
@@ -442,5 +443,11 @@ router.delete(
 router.get("/support/chat", Support.getSupportChat);
 router.post("/support/send", Support.sendSupportMessage);
 router.post("/support/close", Support.closeSupportSession);
+
+// OLT MONITORING
+router.get("/snmp/devices", Olt.listDevices);
+router.post("/snmp/create", Olt.createDevice);
+router.get("/olt/sync/:deviceId", Olt.syncOltInterfaces);
+router.get("/olt/data/:deviceId", Olt.getOltData);
 
 export default router;
