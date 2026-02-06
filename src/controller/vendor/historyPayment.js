@@ -38,6 +38,58 @@ import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
 import DiscountMasters from "../../models/DiscountMasters.js";
 import { Op, fn, col, Sequelize } from "sequelize"; // Ensure Op is imported if not already
 
+const buildOrderClause = (sortKey, sortOrder) => {
+  // Jika sortKey mengandung titik (.), berarti sorting dari tabel relasi
+  if (sortKey.includes(".")) {
+    const parts = sortKey.split(".");
+
+    // Handle nested association (e.g., 'member.billingDate', 'approveByUser.name')
+    if (parts.length === 2) {
+      const [association, column] = parts;
+
+      // Map association name ke Model sesuai dengan include di controller
+      const modelMap = {
+        member: Member,
+        approveByUser: Users,
+        discount_master: DiscountMasters,
+      };
+
+      const model = modelMap[association];
+      if (model) {
+        // Jika association menggunakan alias (as), gunakan object dengan as
+        if (association === "approveByUser") {
+          return [[{ model: Users, as: "approveByUser" }, column, sortOrder]];
+        }
+        if (association === "discount_master") {
+          return [
+            [
+              { model: DiscountMasters, as: "discount_master" },
+              column,
+              sortOrder,
+            ],
+          ];
+        }
+        return [[model, column, sortOrder]];
+      }
+    }
+
+    // Handle deeper nested (e.g., 'member.user.name', 'member.tax_master.description')
+    if (parts.length === 3) {
+      const [association1, association2, column] = parts;
+
+      if (association1 === "member") {
+        // ✅ SOLUSI: Gunakan Sequelize.col() untuk nested associations
+        // Format: `member.tax_master.description` atau `member->tax_master.description`
+        const colPath = `${association1}.${association2}.${column}`;
+        return [[Sequelize.col(colPath), sortOrder]];
+      }
+    }
+  }
+
+  // Default: sorting dari tabel utama (HistoryPayment)
+  return [[sortKey, sortOrder]];
+};
+
 export const getHistoryPayment = async (req, res) => {
   const {
     search = "",
@@ -181,32 +233,38 @@ export const getHistoryPayment = async (req, res) => {
 
     let allWhere = {
       where: whereCondition,
+      subQuery: false, // ✅ Tambahkan ini untuk menghindari subquery
       include: [
         {
           model: Member,
-          required: false,
+          required: sortKey.includes("member.") ? true : false,
           include: [
             {
               model: Users,
-              required: false,
+              required: sortKey.includes("member.user.") ? true : false,
               attributes: ["imageProfile", "id", "name", "email"],
             },
             {
               model: TaxMasters,
-              required: false,
+              as: "tax_master",
+              required: sortKey.includes("member.tax_master.") ? true : false,
             },
             {
               model: VendorPackage,
-              required: false,
+              as: "vendor_package",
+              required: sortKey.includes("member.vendor_package.")
+                ? true
+                : false,
             },
             {
               model: VendorRegion,
               as: "vendorRegion",
-              required: false,
+              required: sortKey.includes("member.vendorRegion.") ? true : false,
             },
             {
               model: VendorOdp,
-              required: false,
+              as: "vendor_odp",
+              required: sortKey.includes("member.vendor_odp.") ? true : false,
             },
           ],
         },
@@ -223,8 +281,10 @@ export const getHistoryPayment = async (req, res) => {
           required: false,
         },
       ],
-      order: [[sortKey, sortOrder]],
+      order: buildOrderClause(sortKey, sortOrder),
     };
+
+    console.log(buildOrderClause(sortKey, sortOrder), "ini hasil order");
 
     // If chartOfAccountId filter is provided, we need to filter through JournalVoucher
     if (chartOfAccountFilter) {
@@ -265,22 +325,35 @@ export const getHistoryPayment = async (req, res) => {
       allWhere["limit"] = Number(pageSize);
       allWhere["offset"] = (Number(page) - 1) * Number(pageSize);
     }
+
     allWhere.distinct = true;
     let getHistory = await HistoryPayment.findAndCountAll(allWhere);
 
     // Calculate Recap Data based on filtered IDs or whereCondition
     let recapWhere = { ...whereCondition };
 
-    const recapData = await HistoryPayment.findAll({
-      where: recapWhere,
-      attributes: [
-        "status",
-        [Sequelize.fn("SUM", Sequelize.col("amount")), "totalAmount"],
-        [Sequelize.fn("COUNT", Sequelize.col("id")), "totalCount"],
-      ],
-      group: ["status"],
-      raw: true,
-    });
+    let recapData = [];
+    if (
+      search ||
+      paymentMethod ||
+      mikrotikId ||
+      status ||
+      amountMin ||
+      amountMax ||
+      date ||
+      approveBy
+    ) {
+      recapData = await HistoryPayment.findAll({
+        where: recapWhere,
+        attributes: [
+          "status",
+          [Sequelize.fn("SUM", Sequelize.col("amount")), "totalAmount"],
+          [Sequelize.fn("COUNT", Sequelize.col("id")), "totalCount"],
+        ],
+        group: ["status"],
+        raw: true,
+      });
+    }
 
     for (let i = 0; i < getHistory.rows.length; i++) {
       if (!getHistory.rows[i].dataValues.member?.billingDate) {
@@ -351,6 +424,7 @@ export const getHistoryPayment = async (req, res) => {
         }
       }
     }
+
     return res.json({
       success: true,
       data: getHistory,
@@ -1596,9 +1670,9 @@ export const updateInvoice = async (req, res) => {
       }
     }
 
-    if(status == "PENDING"){
-      dataUpdate['paymentUrl'] = null;
-      dataUpdate['approveDate'] = null;
+    if (status == "PENDING") {
+      dataUpdate["paymentUrl"] = null;
+      dataUpdate["approveDate"] = null;
     }
 
     await HistoryPayment.update(dataUpdate, {

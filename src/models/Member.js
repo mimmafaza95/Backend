@@ -168,7 +168,7 @@ Member.belongsTo(VendorRegion, {
 });
 
 Member.belongsTo(TaxMasters, { onDelete: "SET NULL" });
-TaxMasters.hasMany(Member);
+TaxMasters.hasOne(Member);
 
 Member.belongsTo(DiscountMasters, { onDelete: "SET NULL" });
 DiscountMasters.hasMany(Member);
