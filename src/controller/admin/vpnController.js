@@ -70,7 +70,7 @@ const runCommand = async (command) => {
 /**
  * Parse chap-secrets file to get VPN users
  */
-const parseChapSecrets = async () => {
+export const parseChapSecrets = async () => {
   // Development mode - return mock data
   if (!IS_LINUX) {
     return devMockUsers;
@@ -109,7 +109,7 @@ const parseChapSecrets = async () => {
 /**
  * Write users back to chap-secrets file
  */
-const writeChapSecrets = async (users) => {
+export const writeChapSecrets = async (users) => {
   // Development mode - update in-memory storage
   if (!IS_LINUX) {
     devMockUsers = users;

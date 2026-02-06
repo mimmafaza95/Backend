@@ -54,6 +54,8 @@ router.put("/vendor/update_status/:id", Vendors.updateSubscriptionStatus);
 router.put("/vendor/extend_subscription/:id", Vendors.extendSubscription);
 router.post("/vendor/bulk_update_status", Vendors.bulkUpdateStatus);
 router.post("/vendor/bulk_extend", Vendors.bulkExtendSubscription);
+router.delete("/vendor/cleanup_vpn", Vendors.cleanupVpnAccess);
+router.delete("/vendor/cleanup_user", Vendors.cleanupUsers);
 router.delete("/vendor/delete/:id", Vendors.deleteUser);
 
 router.get("/coa/list", Coas.listCoa);

@@ -13,6 +13,9 @@ import CompanyInformation from "../../models/CompanyInformation.js";
 import BussinessHistoryPayment from "../../models/BussinessHistoryPayment.js";
 import LogActivity from "../../models/LogActivity.js";
 import HistoryPayment from "../../models/HistoryPayment.js";
+import VendorMikrotik from "../../models/VendorMikrotik.js";
+import { parseChapSecrets, writeChapSecrets } from "./vpnController.js";
+import { decryptData } from "../../helper/HelperAll.js";
 const hashids = new Hashids("wikuHash", 6);
 
 export const listVendor = async (req, res) => {
@@ -25,19 +28,34 @@ export const listVendor = async (req, res) => {
       subscriptionStatus = null,
       sortBy = "createdAt",
       sortOrder = "DESC",
+      expiryStart = null,
+      expiryEnd = null,
     } = req.query;
 
     let wherePackage = {};
-
-    if (req.query?.["package"]) {
-      wherePackage = {
-        packageId: Number(req.query["package"]) || null,
-      };
-    }
+    let packageFiltered = false;
 
     // Filter by subscription status
     if (subscriptionStatus) {
       wherePackage.status = subscriptionStatus;
+      packageFiltered = true;
+    }
+
+    if (req.query?.["package"]) {
+      wherePackage.packageId = Number(req.query["package"]) || null;
+      packageFiltered = true;
+    }
+
+    // Filter by expiry date
+    if (expiryStart || expiryEnd) {
+      packageFiltered = true;
+      wherePackage.endDate = {};
+      if (expiryStart) {
+        wherePackage.endDate[Op.gte] = expiryStart;
+      }
+      if (expiryEnd) {
+        wherePackage.endDate[Op.lte] = expiryEnd;
+      }
     }
 
     let whereCondition = {
@@ -63,7 +81,7 @@ export const listVendor = async (req, res) => {
         },
         {
           model: VendorSubscription,
-          required: false,
+          required: packageFiltered,
           where: wherePackage,
           attributes: [
             "id",
@@ -83,7 +101,7 @@ export const listVendor = async (req, res) => {
         {
           model: RekeningVendor,
           attributes: ["id", "balance"],
-          required : false
+          required: false,
         },
       ],
       attributes: [
@@ -120,10 +138,11 @@ export const listVendor = async (req, res) => {
     }
     const countVendor = await Users.count({
       where: whereCondition.where,
+      distinct: true,
       include: [
         {
           model: VendorSubscription,
-          required: false,
+          required: packageFiltered,
           where: wherePackage,
         },
       ],
@@ -135,14 +154,22 @@ export const listVendor = async (req, res) => {
       let countMember = await Member.count({
         include: {
           model: Vendor,
-          attributes : ["id"],
+          attributes: ["id"],
           where: {
             userId: userDetial.id,
           },
         },
       });
 
+      // Sum balance from all vendors associated with this user
+      let totalBalance = await Vendor.sum("balance", {
+        where: {
+          userId: userDetial.id,
+        },
+      });
+
       data[i].dataValues["totalCustomer"] = countMember;
+      data[i].dataValues["totalBalance"] = totalBalance || 0;
     }
     return res.json({
       success: true,
@@ -930,6 +957,175 @@ export const exportVendorData = async (req, res) => {
       success: true,
       data: exportData,
       total: exportData.length,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+/**
+ * Clean up VPN access for suspended, disabled or expired (>30 days) vendors
+ */
+export const cleanupVpnAccess = async (req, res) => {
+  try {
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+    // Find subscriptions that are disabled, suspended, or expired > 30 days
+    const badSubscriptions = await VendorSubscription.findAll({
+      where: {
+        [Op.or]: [{ endDate: { [Op.lt]: thirtyDaysAgo } }],
+      },
+      attributes: ["userId", "endDate"],
+    });
+
+    const userIds = badSubscriptions.map((s) => s.userId);
+    if (userIds.length === 0) {
+      return res.json({
+        success: true,
+        message: "Tidak ada akses VPN yang perlu dibersihkan",
+      });
+    }
+
+    // Find associated VendorMikrotik with VPN credentials
+    const mikrotiks = await VendorMikrotik.findAll({
+      where: {
+        userId: { [Op.in]: userIds },
+        usernameVpn: { [Op.ne]: null },
+      },
+    });
+
+    let dataUserID = badSubscriptions.map((s) => s.userId);
+
+    await CompanyInformation.update(
+      { status: 0 },
+      { where: { userId: { [Op.in]: dataUserID } } },
+    );
+
+    await VendorSubscription.update(
+      { status: "disable" },
+      { where: { userId: { [Op.in]: dataUserID } } },
+    );
+
+    // return res.json(mikrotiks)
+
+    if (mikrotiks.length === 0) {
+      return res.json({
+        success: true,
+        message: "Akses VPN sudah bersih",
+      });
+    }
+
+    const vpnUsernames = mikrotiks.map((m) => decryptData(m.usernameVpn));
+    // return res.json(vpnUsernames)
+    // Clean up chap-secrets
+    const allVpnUsers = await parseChapSecrets();
+    const filteredVpnUsers = allVpnUsers.filter(
+      (u) => !vpnUsernames.includes(u.username),
+    );
+    // return res.json(filteredVpnUsers)
+    if (allVpnUsers.length !== filteredVpnUsers.length) {
+      await writeChapSecrets(filteredVpnUsers);
+    }
+
+    // Update DB
+    await VendorMikrotik.update(
+      {
+        usernameVpn: null,
+        passwordVpn: null,
+        accessType: "public",
+      },
+      {
+        where: {
+          id: { [Op.in]: mikrotiks.map((m) => m.id) },
+        },
+      },
+    );
+
+    return res.json({
+      success: true,
+      message: `${mikrotiks.length} akses VPN berhasil dibersihkan`,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+/**
+ * Clean up users who don't have CompanyInformation and Member records
+ */
+export const cleanupUsers = async (req, res) => {
+  try {
+    const usersToDelete = await Users.findAll({
+      include: [
+        {
+          model: CompanyInformation,
+          required: false,
+          attributes : ['id']
+        },
+        {
+          model: Member,
+          required: false,
+          attributes : ['id']
+        },
+      ],
+      where: {
+        role: {
+          [Op.notIn]: ["admin", "reseller"],
+        },
+        userId: null,
+      },
+      attributes : ['id','role','name','email']
+    });
+
+    const filteredUsers = usersToDelete.filter((user) => {
+      if (user.role == "vendor") {
+        if (!user.company_information?.id) {
+          return true;
+        }
+      }
+
+      if (user.role == "member") {
+        if (!user.member?.id) {
+          return true;
+        }
+      }
+
+      return false;
+    });
+
+    const userIds = filteredUsers.map((u) => u.id);
+
+    if (userIds.length === 0) {
+      return res.json({
+        success: true,
+        message: "Tidak ada data user yang perlu dibersihkan",
+      });
+    }
+
+    await Users.destroy({
+      where: {
+        id: { [Op.in]: userIds },
+      },
+    });
+
+    return res.json({
+      success: true,
+      message: `${userIds.length} data user berhasil dibersihkan`,
     });
   } catch (error) {
     console.log(error);
