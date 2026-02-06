@@ -59,8 +59,6 @@ export const receiveDataQueues = async (req, res) => {
         order: [["createdAt", "DESC"]],
       },
     });
-    
-    console.log(req.body , 'ini data nya')
     /** ===============================
      * BUILD QUEUE MAP
      ================================= */
