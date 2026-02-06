@@ -114,15 +114,6 @@ export const startBillingMember = (companyId) => {
                 where: {
                   monthYear: { [Op.in]: [currentMonthYear, lastMonthYear] },
                 },
-                attributes: [
-                  "id",
-                  "memberId",
-                  "amount",
-                  "status",
-                  "monthYear",
-                  "referencePayment",
-                  "totalAmount",
-                ],
                 required: false,
               },
               { model: Users, required: true, attributes: ["name", "email"] },
@@ -532,7 +523,7 @@ export const startBillingMember = (companyId) => {
         tanggal_tagihan: listTanggal.join(", "),
         billing_date: billingDate, // backward compatibility
         expired_date: dueDate.setLocale("id").toFormat("dd MMMM yyyy"), // backward compatibility
-        payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${itemMember.history_payments[0].invoiceId}`,
+        payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${currentInvoice.invoiceId}`,
         contact: company.email,
       };
       console.log(replacements, "replacements");
