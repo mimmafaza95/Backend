@@ -365,7 +365,7 @@ export const checkoutVoucher = async (req, res) => {
       });
     });
   } catch (error) {
-    console.log(error , error?.errors);
+    console.log(error.response.data?.errors);
     Sentry.captureException(
       error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
