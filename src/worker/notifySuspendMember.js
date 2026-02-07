@@ -76,6 +76,14 @@ export const startSuspendMember = (companyId) => {
           });
           const timeZone = company.timeZone || "Asia/Jakarta";
 
+          const currentMonth = DateTime.now()
+            .setZone(timeZone)
+            .toFormat("yyyy-MM");
+          const lastMonth = DateTime.now()
+            .setZone(timeZone)
+            .minus({ months: 1 })
+            .toFormat("yyyy-MM");
+
           const members = await Member.findAll({
             where: {
               vendorId: { [Op.in]: getAllVendor.map((item) => item.id) },
@@ -85,18 +93,20 @@ export const startSuspendMember = (companyId) => {
             include: [
               {
                 model: HistoryPayment,
+                where: {
+                  status: "PENDING",
+                  monthYear: { [Op.in]: [currentMonth, lastMonth] },
+                },
+                required: true,
                 attributes: [
                   "id",
-                  "memberId",
-                  "status",
                   "monthYear",
-                  "referencePayment",
+                  "status",
                   "invoiceId",
+                  "referencePayment",
                   "amount",
                   "totalAmount",
-                  "adminFee"
                 ],
-                required: false,
               },
               { model: Users, required: true, attributes: ["name", "email"] },
               { model: VendorRegion, as: "vendorRegion", required: false },
@@ -169,7 +179,10 @@ export const startSuspendMember = (companyId) => {
                 await queue.add(
                   "suspend-member",
                   {
-                    itemMember: memberData,
+                    itemMember: {
+                      ...memberData,
+                      history_payments: [pendingInvoice],
+                    },
                     billingData: billing.get({ plain: true }),
                     type: "isolir",
                   },
@@ -228,6 +241,15 @@ export const startSuspendMember = (companyId) => {
                 model: HistoryPayment,
                 where: { status: "PENDING" },
                 required: true,
+                attributes: [
+                  "id",
+                  "monthYear",
+                  "status",
+                  "invoiceId",
+                  "referencePayment",
+                  "amount",
+                  "totalAmount",
+                ],
               },
               { model: Users, required: true, attributes: ["name", "email"] },
               { model: VendorRegion, as: "vendorRegion", required: false },
