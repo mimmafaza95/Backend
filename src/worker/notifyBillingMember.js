@@ -114,6 +114,15 @@ export const startBillingMember = (companyId) => {
                 where: {
                   monthYear: { [Op.in]: [currentMonthYear, lastMonthYear] },
                 },
+                attributes: [
+                  "id",
+                  "monthYear",
+                  "status",
+                  "invoiceId",
+                  "referencePayment",
+                  "amount",
+                  "totalAmount",
+                ],
                 required: false,
               },
               { model: Users, required: true, attributes: ["name", "email"] },
