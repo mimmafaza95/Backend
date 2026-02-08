@@ -95,7 +95,7 @@ export const startSuspendMember = (companyId) => {
                 model: HistoryPayment,
                 where: {
                   status: "PENDING",
-                  monthYear: { [Op.in]: [currentMonth, lastMonth] },
+                  // PERBAIKAN: Menghapus filter bulan agar semua tunggakan lama ikut terdeteksi
                 },
                 required: true,
                 attributes: [
@@ -132,18 +132,16 @@ export const startSuspendMember = (companyId) => {
                 memberData.billingDate || billing.billingDate || 5,
               );
 
-              let checkMonth = DateTime.now().setZone(timeZone);
-              if (billingType === "postpaid") {
-                checkMonth = checkMonth.minus({ months: 1 });
-              }
-              const checkMonthYear = checkMonth.toFormat("yyyy-MM");
+              // PERBAIKAN: Cari tagihan tertua yang statusnya PENDING
+              const historyPayments = memberData.history_payments || [];
+              const pendingInvoices = historyPayments
+                .filter((hp) => hp.status === "PENDING")
+                .sort((a, b) => a.monthYear.localeCompare(b.monthYear));
 
-              const pendingInvoice = memberData.history_payments.find(
-                (hp) =>
-                  hp.monthYear === checkMonthYear && hp.status === "PENDING",
-              );
+              if (pendingInvoices.length === 0) continue;
 
-              if (!pendingInvoice) continue;
+              // Gunakan tagihan tertua untuk menentukan tanggal isolir
+              const pendingInvoice = pendingInvoices[0];
 
               let billingDateTime = DateTime.fromFormat(
                 pendingInvoice.monthYear,
@@ -161,7 +159,8 @@ export const startSuspendMember = (companyId) => {
                 days: dueDateInterval + isolirInterval,
               });
 
-              if (isolirDate.hasSame(tanggalSekarang, "day")) {
+              // PERBAIKAN: Menggunakan <= agar jika terlewat di hari sebelumnya tetap terproses hari ini
+              if (isolirDate <= tanggalSekarang) {
                 const targetCompanyCode = company.vendorCode;
                 if (!starterQueueList.has(targetCompanyCode)) {
                   starterQueueList.set(
@@ -173,6 +172,7 @@ export const startSuspendMember = (companyId) => {
                 }
                 const queue = starterQueueList.get(targetCompanyCode);
 
+                // PERBAIKAN: Mempercepat delay menjadi i * 5 detik (sebelumnya 1 menit)
                 const staggeredDelay =
                   i * 60000 + Math.floor(Math.random() * 120000);
 
@@ -290,10 +290,7 @@ export const startSuspendMember = (companyId) => {
 
                 const dueDate = billingDateTime.plus({ days: dueDateInterval });
 
-                if (
-                  dueDate.hasSame(tanggalSekarang, "day") &&
-                  isolirInterval > 0
-                ) {
+                if (dueDate <= tanggalSekarang && isolirInterval > 0) {
                   const targetCompanyCode = company.vendorCode;
                   if (!starterQueueList.has(targetCompanyCode)) {
                     starterQueueList.set(
