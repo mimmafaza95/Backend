@@ -313,7 +313,6 @@ router.post("/user_subscribe", async (req, res) => {
         );
       }
     }
-    console.log("New Subscription:", userId, subscription);
     res.status(201).json({
       success: true,
     });

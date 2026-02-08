@@ -3,7 +3,19 @@ import SnmpOid from "../../models/SnmpOid.js";
 // Ambil semua daftar OID
 export const listOids = async (req, res) => {
   try {
-    const oids = await SnmpOid.findAll();
+    const { vendor, deviceType } = req.query;
+
+    let whereCondition = {};
+    if (vendor) {
+      whereCondition.vendor = vendor;
+    }
+    if (deviceType) {
+      whereCondition.deviceType = deviceType;
+    }
+
+    const oids = await SnmpOid.findAll({
+      where: whereCondition,
+    });
     return res.json({
       success: true,
       data: oids,

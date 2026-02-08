@@ -1,60 +1,60 @@
-'use strict';
+"use strict";
 
 /** @type {import('sequelize-cli').Migration} */
 module.exports = {
   async up(queryInterface, Sequelize) {
-    await queryInterface.createTable('snmp_oids', {
+    await queryInterface.createTable("snmp_oids", {
       id: {
-        type: Sequelize.BIGINT,
-        autoIncrement: true,
-        primaryKey: true
+        type: Sequelize.UUID,
+        defaultValue: Sequelize.UUIDV4,
+        primaryKey: true,
       },
 
       vendor: {
         type: Sequelize.STRING(50),
-        allowNull: false
+        allowNull: false,
       },
 
       deviceType: {
         type: Sequelize.STRING(50),
-        allowNull: false
+        allowNull: false,
       },
 
       metric: {
         type: Sequelize.STRING(50),
-        allowNull: false
+        allowNull: false,
       },
 
       oid: {
         type: Sequelize.STRING(150),
-        allowNull: false
+        allowNull: false,
       },
 
       isTable: {
         type: Sequelize.BOOLEAN,
-        defaultValue: false
+        defaultValue: false,
       },
 
       description: {
         type: Sequelize.STRING(150),
-        allowNull: true
+        allowNull: true,
       },
 
       createdAt: {
         allowNull: false,
         type: Sequelize.DATE,
-        defaultValue: Sequelize.fn('NOW')
+        defaultValue: Sequelize.fn("NOW"),
       },
 
       updatedAt: {
         allowNull: false,
         type: Sequelize.DATE,
-        defaultValue: Sequelize.fn('NOW')
+        defaultValue: Sequelize.fn("NOW"),
       },
     });
   },
 
   async down(queryInterface) {
-    await queryInterface.dropTable('snmp_oids');
-  }
+    await queryInterface.dropTable("snmp_oids");
+  },
 };

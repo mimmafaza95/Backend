@@ -1,5 +1,7 @@
 "use strict";
 
+const { v4: uuidv4 } = require("uuid");
+
 module.exports = {
   async up(queryInterface, Sequelize) {
     await queryInterface.bulkInsert("snmp_oids", [
@@ -7,6 +9,7 @@ module.exports = {
       // EPON OLT (NMS-EPON-OLT-PON) - V-SOL, C-Data, HIOSO
       // =====================
       {
+        id: uuidv4(),
         vendor: "epon",
         deviceType: "olt",
         metric: "cpuUsage",
@@ -17,6 +20,7 @@ module.exports = {
         updatedAt: new Date(),
       },
       {
+        id: uuidv4(),
         vendor: "epon",
         deviceType: "olt",
         metric: "memoryUsage",
@@ -27,6 +31,7 @@ module.exports = {
         updatedAt: new Date(),
       },
       {
+        id: uuidv4(),
         vendor: "epon",
         deviceType: "olt",
         metric: "onuOnlineNum",
@@ -37,6 +42,7 @@ module.exports = {
         updatedAt: new Date(),
       },
       {
+        id: uuidv4(),
         vendor: "epon",
         deviceType: "olt",
         metric: "onuOfflineNum",
@@ -47,6 +53,7 @@ module.exports = {
         updatedAt: new Date(),
       },
       {
+        id: uuidv4(),
         vendor: "epon",
         deviceType: "olt",
         metric: "ponTemperature",
@@ -57,6 +64,7 @@ module.exports = {
         updatedAt: new Date(),
       },
       {
+        id: uuidv4(),
         vendor: "epon",
         deviceType: "olt",
         metric: "ponTxPower",
@@ -71,6 +79,7 @@ module.exports = {
       // ZTE OLT (C300 / C320)
       // =====================
       {
+        id: uuidv4(),
         vendor: "zte",
         deviceType: "olt",
         metric: "cpuUsage",
@@ -81,6 +90,7 @@ module.exports = {
         updatedAt: new Date(),
       },
       {
+        id: uuidv4(),
         vendor: "zte",
         deviceType: "olt",
         metric: "onuRegistrationStatus",
@@ -95,6 +105,7 @@ module.exports = {
       // HUAWEI OLT
       // =====================
       {
+        id: uuidv4(),
         vendor: "huawei",
         deviceType: "olt",
         metric: "cpuUsage",
@@ -105,6 +116,7 @@ module.exports = {
         updatedAt: new Date(),
       },
       {
+        id: uuidv4(),
         vendor: "huawei",
         deviceType: "olt",
         metric: "onuOnlineStatus",
@@ -119,6 +131,7 @@ module.exports = {
       // GENERIC HIGH CAPACITY (64-BIT) TRAFFIC
       // =====================
       {
+        id: uuidv4(),
         vendor: "generic",
         deviceType: "all",
         metric: "ifHCInOctets",
@@ -129,6 +142,7 @@ module.exports = {
         updatedAt: new Date(),
       },
       {
+        id: uuidv4(),
         vendor: "generic",
         deviceType: "all",
         metric: "ifHCOutOctets",
@@ -139,6 +153,7 @@ module.exports = {
         updatedAt: new Date(),
       },
       {
+        id: uuidv4(),
         vendor: "generic",
         deviceType: "all",
         metric: "ifAlias",

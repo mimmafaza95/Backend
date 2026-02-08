@@ -447,7 +447,12 @@ router.post("/support/close", Support.closeSupportSession);
 // OLT MONITORING
 router.get("/snmp/devices", Olt.listDevices);
 router.post("/snmp/create", Olt.createDevice);
+router.put("/snmp/update/:id", Olt.updateDevice);
+router.delete("/snmp/delete/:id", Olt.deleteDevice);
 router.get("/olt/sync/:deviceId", Olt.syncOltInterfaces);
 router.get("/olt/data/:deviceId", Olt.getOltData);
+router.get("/olt/onus/:deviceId", Olt.getOltOnus);
+router.put("/olt/onus/map/:onuId", Olt.mapOnuToMember);
+router.get("/olt/members/search", Olt.searchMembers);
 
 export default router;

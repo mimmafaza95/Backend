@@ -1,5 +1,7 @@
 "use strict";
 
+const { v4: uuidv4 } = require("uuid");
+
 module.exports = {
   async up(queryInterface, Sequelize) {
     await queryInterface.bulkInsert("snmp_oids", [
@@ -7,6 +9,7 @@ module.exports = {
       // EPON OLT HEALTH (CHASSIS)
       // =====================
       {
+        id: uuidv4(),
         vendor: "epon",
         deviceType: "olt",
         metric: "chassisTemp",
@@ -17,6 +20,7 @@ module.exports = {
         updatedAt: new Date(),
       },
       {
+        id: uuidv4(),
         vendor: "epon",
         deviceType: "olt",
         metric: "fanStatus",
@@ -27,6 +31,7 @@ module.exports = {
         updatedAt: new Date(),
       },
       {
+        id: uuidv4(),
         vendor: "epon",
         deviceType: "olt",
         metric: "powerStatus",
@@ -41,6 +46,7 @@ module.exports = {
       // EPON OLT DEEP PORT MONITORING
       // =====================
       {
+        id: uuidv4(),
         vendor: "epon",
         deviceType: "olt",
         metric: "ponRxPower",
@@ -51,6 +57,7 @@ module.exports = {
         updatedAt: new Date(),
       },
       {
+        id: uuidv4(),
         vendor: "epon",
         deviceType: "olt",
         metric: "onuLastOfflineReason",
@@ -65,6 +72,7 @@ module.exports = {
       // ZTE OLT DEEP DATA
       // =====================
       {
+        id: uuidv4(),
         vendor: "zte",
         deviceType: "olt",
         metric: "ponTemperature",
@@ -75,6 +83,7 @@ module.exports = {
         updatedAt: new Date(),
       },
       {
+        id: uuidv4(),
         vendor: "zte",
         deviceType: "olt",
         metric: "onuRxPower",
@@ -89,6 +98,7 @@ module.exports = {
       // HUAWEI OLT DEEP DATA
       // =====================
       {
+        id: uuidv4(),
         vendor: "huawei",
         deviceType: "olt",
         metric: "ponTemperature",
@@ -99,6 +109,7 @@ module.exports = {
         updatedAt: new Date(),
       },
       {
+        id: uuidv4(),
         vendor: "huawei",
         deviceType: "olt",
         metric: "onuRxPower",
