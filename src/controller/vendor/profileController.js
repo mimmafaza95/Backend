@@ -67,7 +67,8 @@ export const updateProfileUser = async (req, res) => {
                 name: req.body.name,
                 whatsappNo: req.body.whatsappNo,
                 address: req.body.address,
-                email: req.body.email
+                email: req.body.email,
+                timeZone: req.body.timeZone
             }, {
                 where: {
                     userId: req.userId
