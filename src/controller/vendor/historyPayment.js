@@ -1742,6 +1742,7 @@ export const updateInvoice = async (req, res) => {
 export const sendWhatsappCustomer = async (req, res) => {
   const { whatsappMouleId, formMessage, memberId, name, historyPaymentId } =
     req.body;
+  let isResponse = false;
   try {
     // return res.json(req.body)
     const getMember = await Member.findByPk(memberId);
@@ -1755,6 +1756,12 @@ export const sendWhatsappCustomer = async (req, res) => {
       },
       raw: true,
       nest: true,
+    });
+
+    isResponse = true;
+    res.json({
+      success: true,
+      message: "Pesan sedang di kirim",
     });
 
     let dataMessage = formMessage;
@@ -1772,6 +1779,7 @@ export const sendWhatsappCustomer = async (req, res) => {
         },
       ];
       await WhatsappClient.sendMessage(target, getWhatsappDevice.token);
+      await sendNotifUser([getMember.userId], dataMessage);
     } else {
       await LogActivity.create({
         title: "Kirim pesan gagal",
@@ -1790,20 +1798,17 @@ export const sendWhatsappCustomer = async (req, res) => {
         userId: getWhatsappDevice.userId,
       });
     }
-
-    return res.json({
-      success: true,
-      message: "Pesan sedang di kirim",
-    });
   } catch (error) {
-    console.log(error);
-    Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error,
-    );
-    return res.json({
-      success: false,
-      message: error.toString(),
-    });
+    if (!isResponse) {
+      console.log(error);
+      Sentry.captureException(
+        error?.["response"] ? JSON.stringify(error.response.data) : error,
+      );
+      return res.json({
+        success: false,
+        message: error.toString(),
+      });
+    }
   }
 };
 

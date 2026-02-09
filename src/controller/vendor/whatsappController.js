@@ -8,7 +8,10 @@ import * as Sentry from "@sentry/node";
 import axios from "axios";
 import dotenv from "dotenv";
 import __dirname from "../../config/dirname.js";
-import { cekPackagesVendors } from "../../helper/HelperAll.js";
+import {
+  cekPackagesVendors,
+  sendNotification,
+} from "../../helper/HelperAll.js";
 import { Op } from "sequelize";
 import Member from "../../models/Member.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
@@ -70,7 +73,25 @@ export const sendMessage = async (req, res) => {
           message: message,
         },
       ];
+
       await WhatsappClient.sendMessage(target, getDevice.token);
+
+      sendNotifUser([getMember.userId], message);
+      
+      sendNotification({
+        userId: getMember.userId,
+        title: "Pesan Masuk",
+        description: message,
+        payload: JSON.stringify({
+          type: "whatsapp",
+          data: {
+            memberId: getMember.id,
+            message: message,
+            whatsappDeviceId: getDevice.id,
+          },
+        }),
+        route : ""
+      });
 
       return res.json({
         success: true,

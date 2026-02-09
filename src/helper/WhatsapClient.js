@@ -129,6 +129,33 @@ class WhatsappClient {
             responseRess.message = sendData.data?.reason || "";
           }
         }
+
+        // if(getDevice.deviceType == 'api'){
+        //   for (let i = 0; i < target.length; i++) {
+        //     const element = target[i];
+        //     const options = {
+        //       method: "POST",
+        //       url: `https://graph.facebook.com/v22.0/${getDevice.phoneNumberId}/messages`,
+        //       headers: {
+        //         "Content-Type": "application/json",
+        //         Authorization: `Bearer ${getDevice.token}`,
+        //       },
+        //       data: {
+        //         messaging_product: "whatsapp",
+        //         to: target[0].number,
+        //         type: "text",
+        //         text: {
+        //           body: target[0].message,
+        //         },
+        //       },
+        //     };
+  
+        //     const response = await axios.request(options);
+        //     responseRess.success = response.data?.success || false;
+        //     responseRess.message = response.data?.message || "";
+
+        //   }
+        // }
       }
 
       return responseRess;

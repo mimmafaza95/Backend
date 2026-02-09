@@ -655,6 +655,7 @@ export const taskReplayList = async (req, res) => {
 };
 
 export const taskReplayCreate = async (req, res) => {
+  let isResponse = false;
   try {
     const { message, taskManagementId, replayType = "message" } = req.body;
     const userId = req["userChildId"] || req["userId"];
@@ -700,6 +701,14 @@ export const taskReplayCreate = async (req, res) => {
         id: taskManagementId,
       },
     });
+
+    res.json({
+      success: true,
+      message: "Catatan berhasil di buat",
+      data: getReplay,
+    });
+    isResponse = true;
+
     // 1. Always notify assigned task members (internal staff)
     await notifyTaskActivity({
       title: `${getUser.name} membalas di tugas ${getTask.title}`,
@@ -721,21 +730,17 @@ export const taskReplayCreate = async (req, res) => {
       );
       SocketIo.emit(eventName, getReplay);
     }
-
-    return res.json({
-      success: true,
-      message: "Catatan berhasil di buat",
-      data: getReplay,
-    });
   } catch (error) {
-    console.log(error);
-    Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error,
-    );
-    return res.json({
-      success: false,
-      message: error.toString(),
-    });
+    if (!isResponse) {
+      console.log(error);
+      Sentry.captureException(
+        error?.["response"] ? JSON.stringify(error.response.data) : error,
+      );
+      return res.json({
+        success: false,
+        message: error.toString(),
+      });
+    }
   }
 };
 
