@@ -258,8 +258,12 @@ export const getOltData = async (req, res) => {
       }
     }
 
-    // Ambil data ONU dari database
-    const onus = await SnmpOnu.findAll({ where: { deviceId: device.id } });
+    // Ambil 10 data ONU pertama untuk tampilan awal (lengkap dengan member)
+    // Ambil data ONU hanya colum tertentu untuk hitung statistik (lebih ringan)
+    const allOnusForStats = await SnmpOnu.findAll({
+      where: { deviceId: device.id },
+      attributes: ["onuRegistrationStatus", "onuRxPower"],
+    });
 
     // Ambil data interface dari database
     const interfaces = await SnmpInterface.findAll({
@@ -280,16 +284,13 @@ export const getOltData = async (req, res) => {
       fanStatus: device.fanStatus,
       uptime: device.uptime,
       onuStats: { total: 0, online: 0, offline: 0, warning: 0 },
-      onus: onus,
+      onus: [],
       interfaces: interfaces,
     };
 
-    // Hitung Statistik dari data di DB
-    const processedOnus = onus.map((onu) => {
-      const onuData = onu.get({ plain: true });
-      // Normalisasi status (ZTE: 1=logging, 2=los, 3=sync, 4=working, 5=dyingGasp)
-      const status = onuData.onuRegistrationStatus;
-
+    // Hitung Statistik
+    allOnusForStats.forEach((onu) => {
+      const status = onu.onuRegistrationStatus;
       const isOnline =
         status == "3" ||
         status == "4" ||
@@ -297,24 +298,16 @@ export const getOltData = async (req, res) => {
         status === "online" ||
         status === "up";
 
-      onuData.isOnline = isOnline;
-      onuData.statusString = isOnline ? "online" : "offline";
+      if (isOnline) data.onuStats.online++;
+      else data.onuStats.offline++;
 
-      if (isOnline) {
-        data.onuStats.online++;
-      } else {
-        data.onuStats.offline++;
-      }
-
-      // Cek Redaman (Unit biasanya 0.01 dBm, so -2700 means -27.00 dBm)
-      if (onuData.onuRxPower && parseInt(onuData.onuRxPower) < -2700) {
+      if (onu.onuRxPower && parseInt(onu.onuRxPower) < -2700) {
         data.onuStats.warning++;
       }
-      return onuData;
     });
 
-    data.onus = processedOnus;
-    data.onuStats.total = processedOnus.length;
+    data.onuStats.total = allOnusForStats.length;
+    data.onus = []; // Kosongkan, karena akan di-load lewat getOltOnus (pagination)
 
     console.log(
       `Final stats for ${device.name}: total=${data.onuStats.total}, online=${data.onuStats.online}, offline=${data.onuStats.offline}`,
@@ -677,9 +670,10 @@ export const getOltOnus = async (req, res) => {
           include: [{ model: Users, attributes: ["name"] }],
         },
       ],
-      distinct: true,
-      subQuery: false, // Tambahkan ini jika error limit/offset muncul
-      order: [[sortField, sortOrder]],
+      order: [
+        [sortField, sortOrder],
+        ["id", "ASC"], // Sortir kedua agar urutan data stabil
+      ],
       limit: parseInt(limit),
       offset: parseInt(offset),
     });
