@@ -122,7 +122,7 @@ router.post("/subs", async (req, res) => {
 
 router.post("/monitoring_receive", receiveDataQueues);
 
-function generateRandomEmail(usernames, domain = "wiku.id") {
+function generateRandomEmail(usernames, domain = "wiku.app") {
   const chars = "123456789";
   let username = `${usernames}_`;
   for (let i = 0; i < 5; i++) {

@@ -109,7 +109,7 @@ export const scheduleVendorSubscription = async (req, res) => {
                 to: getSubscript[i].user.email,
                 subject: "Akun Anda Telah Dinonaktifkan",
                 context: {
-                  vendorLogo: `https://wiku.my.id/img/wiku.png`,
+                  vendorLogo: `https://wiku.app/img/wiku.png`,
                   content: `<div style="font-family: Arial, sans-serif;">
                                   <p style="text-align: center; line-height: 1;"><span style="color: red; background-color: #ffffff; font-size: 14pt; font-weight: bold;">Pemberitahuan Penonaktifan Akun</span></p>
                                   <p style="line-height: 1.5; text-align: left;"><span style="background-color: #ffffff; color: #333333;">Kepada Yth, </span><strong>${
@@ -146,7 +146,7 @@ export const scheduleVendorSubscription = async (req, res) => {
               to: getSubscript[i].user.email,
               subject: `Peringatan: Akun Anda akan dinonaktifkan dalam ${daysRemaining} hari`,
               context: {
-                vendorLogo: `https://wiku.my.id/img/wiku.png`,
+                vendorLogo: `https://wiku.app/img/wiku.png`,
                 content: `<div style="font-family: Arial, sans-serif;">
                                 <p style="text-align: center; line-height: 1;"><span style="color: #f0ad4e; background-color: #ffffff; font-size: 14pt; font-weight: bold;">Peringatan Penting</span></p>
                                 <p style="line-height: 1.5; text-align: left;"><span style="background-color: #ffffff; color: #333333;">Halo, </span><strong>${

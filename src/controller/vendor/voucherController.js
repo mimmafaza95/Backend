@@ -577,7 +577,7 @@ Selamat menggunakan internet! 😊`;
 
           if (getSubs?.["package"]) {
             if (getSubs?.["package"]?.["slug"] == "free") {
-              const watermark = "\n\n_Sent via wiku.my.id_";
+              const watermark = "\n\n_Sent via wiku.app_";
               messageWa = messageWa + watermark;
             }
           }

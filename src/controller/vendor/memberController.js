@@ -793,7 +793,7 @@ export const createMember = async (req, res) => {
       );
     }
 
-    if(createInvoice == 'true'){
+    if (createInvoice == "true") {
       const createPayment = await HistoryPayment.create(
         {
           invoiceId: await generateInvoiceIDCustomer(),
@@ -815,7 +815,7 @@ export const createMember = async (req, res) => {
         },
         { transaction },
       );
-  
+
       let totalAmount = parseFloat(price);
       let taxAmount = 0;
       let historyDetail = [];
@@ -833,7 +833,7 @@ export const createMember = async (req, res) => {
             taxAmount = +(harga * taxRate).toFixed(2);
             totalAmount = +(harga + taxAmount).toFixed(2);
           }
-  
+
           historyDetail.push({
             title:
               inclusiveTax == "true"
@@ -845,7 +845,7 @@ export const createMember = async (req, res) => {
             historyPaymentId: createPayment.id,
             showInvoice: true,
           });
-  
+
           if (getTax.isBhpUso) {
             const taxBhp = harga * (getTax.bhpPercentage / 100);
             historyDetail.push({
@@ -856,7 +856,7 @@ export const createMember = async (req, res) => {
               historyPaymentId: createPayment.id,
               showInvoice: getTax.showBhpUso,
             });
-  
+
             const taxUso = harga * (getTax.usoPercentage / 100);
             historyDetail.push({
               title: "Utang USO",
@@ -869,7 +869,7 @@ export const createMember = async (req, res) => {
           }
         }
       }
-  
+
       await HistoryPayment.update(
         {
           totalAmount,
@@ -881,7 +881,7 @@ export const createMember = async (req, res) => {
           transaction,
         },
       );
-  
+
       if (historyDetail.length > 0) {
         await HistoryPaymentDetail.bulkCreate(historyDetail, { transaction });
       }
@@ -1977,7 +1977,7 @@ export const bulkSaveMember = async (req, res) => {
   }
 };
 
-function generateRandomEmail(usernames, domain = "wiku.id") {
+function generateRandomEmail(usernames, domain = "wiku.app") {
   const chars = "123456789";
   let username = `${usernames}_`;
   for (let i = 0; i < 5; i++) {

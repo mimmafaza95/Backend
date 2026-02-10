@@ -565,7 +565,7 @@ export const startBillingMember = (companyId) => {
           to: itemMember.user.email,
           subject: "Tagihan Pembayaran",
           context: {
-            vendorLogo: company.vendorLogo ?? `https://wiku.my.id/img/wiku.png`,
+            vendorLogo: company.vendorLogo ?? `https://wiku.app/img/wiku.png`,
             content: dataMessageEmail,
           },
           template: "reminder_member",

@@ -1768,7 +1768,7 @@ export const sendWhatsappCustomer = async (req, res) => {
     if (getWhatsappDevice.status == 1) {
       if (getSubs?.["package"]) {
         if (getSubs?.["package"]?.["slug"] == "free") {
-          const watermark = "\n\nSent via wiku.my.id";
+          const watermark = "\n\nSent via wiku.app";
           dataMessage = formMessage + watermark;
         }
       }

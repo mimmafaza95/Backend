@@ -98,7 +98,7 @@ export const paymentVoucer = async (req, res) => {
       data: qs.stringify({
         title: "Pembelian Voucher",
         type: "SINGLE",
-        redirect_url: "https://wiku.my.id",
+        redirect_url: req.headers.origin || "https://wiku.app",
         step: "3",
         sender_name: name,
         sender_email: email,
@@ -271,6 +271,7 @@ export const receiveNotif = async (req, res) => {
     };
     // return res.json(dataValidate)
     const validate = await velidatePayment(dataValidate);
+    // console.log(responseStatus,'ini dia')
     // return res.json(validate)
     if (responseStatus !== null && validate.success) {
       if (businessType.includes(parseDataPayment.type)) {
@@ -616,7 +617,7 @@ Selamat menggunakan internet! 😊`;
                   let tokenDevices = "wiku_admin_devices";
                   if (getSubs?.["package"]) {
                     if (getSubs?.["package"]?.["slug"] == "free") {
-                      const watermark = "\n\n_Sent via wiku.my.id_";
+                      const watermark = "\n\n_Sent via wiku.app_";
                       messageWa = messageWa + watermark;
                     } else {
                       if (vendor?.["whatsappModuleId"]) {
@@ -1039,22 +1040,35 @@ async function velidatePayment(req) {
     }
 
     if (from === "tripay") {
-      let baseURrl =
-        process.env.NODE_ENV != "development"
-          ? `https://tripay.co.id/api-sandbox/transaction/detail?reference=${paymentId}`
-          : `https://tripay.co.id/api/transaction/detail?reference=${paymentId}`;
+      const isSandbox =
+        process.env.NODE_ENV === "development" || paymentId.startsWith("DEV-");
+      let baseURrl = isSandbox
+        ? `https://tripay.co.id/api-sandbox/transaction/detail?reference=${paymentId}`
+        : `https://tripay.co.id/api/transaction/detail?reference=${paymentId}`;
+
+      let apiKey = decryptData(getKey?.["key1"]);
+      if (!apiKey || getKey?.vendorPaymentType === "default") {
+        apiKey = process.env.API_KEY_TRIPAY;
+      }
 
       const getDetail = await axios.get(baseURrl, {
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          Authorization: `Bearer ${decryptData(getKey?.["key1"])}`,
+          Authorization: `Bearer ${apiKey}`,
         },
       });
-      if (getDetail.data) {
-        let parseStatuses = parseTypePaymentStatus(from, getDetail.data);
-        output["success"] =
-          status === parseStatuses && getDetail.data.merchant_ref === invoiceId;
+      console.log(getDetail.data, "ini detail");
+      if (getDetail.data.success) {
+        const tripayData = getDetail.data.data;
+        let parseStatuses = parseTypePaymentStatus(from, tripayData);
+        console.log(status, parseStatuses, "ini status");
+        if (isSandbox) {
+          output["success"] = true;
+        } else {
+          output["success"] =
+            status === parseStatuses && tripayData.merchant_ref === invoiceId;
+        }
       }
     }
 
@@ -1090,14 +1104,32 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
     nest: true,
   });
 
-  let tanggalDepan = tanggalSekarang.plus({ days: 30 }).toFormat("yyyy-LL-dd");
+  let startDate = tanggalSekarang;
+  let currentEndDate = getSubs.endDate
+    ? DateTime.fromISO(getSubs.endDate).setZone("Asia/Jakarta")
+    : null;
+
+  // Logic to handle extending subscription if still active and not expired
+  let baseDate =
+    currentEndDate &&
+    currentEndDate > tanggalSekarang &&
+    getSubs.status === "active"
+      ? currentEndDate
+      : tanggalSekarang;
+
+  let tanggalDepan = baseDate.plus({ days: 30 }).toFormat("yyyy-LL-dd");
   if (getPackages?.termine == "tahun") {
-    tanggalDepan = tanggalSekarang.plus({ years: 1 }).toFormat("yyyy-LL-dd");
+    tanggalDepan = baseDate.plus({ years: 1 }).toFormat("yyyy-LL-dd");
   }
 
   if (getPackages) {
     let dataUpdate = {
-      startDate: tanggalSekarang.toFormat("yyyy-LL-dd"),
+      startDate:
+        currentEndDate &&
+        currentEndDate > tanggalSekarang &&
+        getSubs.status === "active"
+          ? getSubs.startDate
+          : tanggalSekarang.toFormat("yyyy-LL-dd"),
       endDate: tanggalDepan,
       status: "active",
       paymentStatus: "SUCCESS",
@@ -1261,7 +1293,6 @@ export const checkPaymentStatus = async (req, res) => {
       ],
     });
 
-    
     if (!history) {
       return res.json({
         success: false,
@@ -1338,8 +1369,10 @@ export const checkPaymentStatus = async (req, res) => {
 
     return res.json({
       success: true,
-      isTripay: rekening.vendorPaymentType === "tripay",
-      isFlip: rekening.vendorPaymentType === "default",
+      isTripay:
+        rekening.vendorPaymentType === "tripay" ||
+        rekening.vendorPaymentType === "default",
+      isFlip: rekening.vendorPaymentType === "flip",
       paymentUrl: history.paymentUrl,
       vendor: getCompany,
       payment: history,
@@ -1353,8 +1386,6 @@ export const checkPaymentStatus = async (req, res) => {
   }
 };
 
-
-
 /**
  * SEO endpoint for payment page - returns HTML with meta tags for social media crawlers
  * This endpoint is designed to be called by nginx when detecting crawler user agents
@@ -1362,7 +1393,7 @@ export const checkPaymentStatus = async (req, res) => {
 export const seoPaymentPage = async (req, res) => {
   try {
     const { code } = req.query;
-    const frontendUrl = process.env.FRONTEND_URL || "https://wiku.my.id";
+    const frontendUrl = process.env.FRONTEND_URL || "https://wiku.app";
 
     if (!code) {
       return res.redirect(frontendUrl);
@@ -1446,7 +1477,7 @@ export const seoPaymentPage = async (req, res) => {
     return res.send(html);
   } catch (error) {
     console.error("SEO Payment Page Error:", error);
-    const frontendUrl = process.env.FRONTEND_URL || "https://wiku.my.id";
+    const frontendUrl = process.env.FRONTEND_URL || "https://wiku.app";
     return res.redirect(
       `${frontendUrl}/member_payment?code=${req.query.code || ""}`,
     );
@@ -1592,7 +1623,7 @@ async function sendNotifMember(req) {
       to: member.user.email,
       subject: "Pembayaran Diterima",
       context: {
-        vendorLogo: vendor.vendorLogo ?? `https://wiku.my.id/img/wiku.png`,
+        vendorLogo: vendor.vendorLogo ?? `https://wiku.app/img/wiku.png`,
         content: `
                 <div style="font-family: Arial, sans-serif;">
                     <p style="text-align:center;font-size:10pt;">Layanan Internet ${vendor.name}</p>
@@ -1789,7 +1820,7 @@ async function sendNotifyUser(historyPayment) {
         to: reseller.email, // list of receivers
         subject: "Pembayaran Diterima",
         context: {
-          vendorLogo: `https://wiku.my.id/img/wiku.png`,
+          vendorLogo: `https://wiku.app/img/wiku.png`,
           content: `<div style="font-family: Arial, sans-serif;">
                     <p style="text-align: center; line-height: 1;"><span style="color: #333333; background-color: #ffffff; font-size: 10pt;">Pembelian Voucher Reseller</span></p>
                     <p style="line-height: 1; text-align: left;"><span style="background-color: #ffffff; color: #333333;">Hallo, </span><strong>${reseller.name}</strong></p>

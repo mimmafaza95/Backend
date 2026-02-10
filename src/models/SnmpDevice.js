@@ -26,7 +26,14 @@ const SnmpDevice = db.define("snmp_device", {
   },
 
   vendor: {
-    type: DataTypes.ENUM("mikrotik", "zte", "huawei", "fiberhome", "other"),
+    type: DataTypes.ENUM(
+      "mikrotik",
+      "zte",
+      "huawei",
+      "fiberhome",
+      "hsgq",
+      "other",
+    ),
     allowNull: true,
   },
 

@@ -14,9 +14,13 @@ import Vendor from "../../models/Vendor.js";
 const createSnmpSession = (device) => {
   const options = {
     port: device.snmpPort || 161,
-    timeout: 5000,
+    timeout: 10000,
     retries: 1,
   };
+
+  console.log(
+    `[SNMP] Creating session for ${device.ipAddress}:${options.port} version ${device.snmpVersion} community ${device.community}`,
+  );
 
   if (device.snmpVersion === "v3") {
     const user = {
@@ -292,8 +296,10 @@ export const getOltData = async (req, res) => {
     allOnusForStats.forEach((onu) => {
       const status = onu.onuRegistrationStatus;
       const isOnline =
+        status == "1" ||
         status == "3" ||
         status == "4" ||
+        status == "5" ||
         status === "working" ||
         status === "online" ||
         status === "up";
@@ -411,7 +417,7 @@ const performSync = async (device) => {
       deviceType: device.deviceType,
     },
   });
-
+  console.log(dbOids, "lalala");
   const oidMap = {};
   dbOids.forEach((o) => {
     oidMap[o.metric] = o.oid;
@@ -500,7 +506,8 @@ const performSync = async (device) => {
             }
           },
           (err) => {
-            if (err) console.error(`Walk Error ${metric}:`, err);
+            if (err)
+              console.error(`[SNMP] Walk Error ${metric} (OID: ${oid}):`, err);
             resolve();
           },
         );

@@ -17,6 +17,8 @@ import CompanyInformation from "../models/CompanyInformation.js";
 import VendorSubscription from "../models/VendorSubscription.js";
 import Users from "../models/Users.js";
 import UserPermissions from "../models/UserPermissions.js";
+import crypto from "crypto";
+import { DateTime } from "luxon";
 dotenv.config();
 
 export const testRouterClient = async (req, res) => {
@@ -253,7 +255,7 @@ export const getVoucherList = async (req, res) => {
 
 export const checkoutVoucher = async (req, res) => {
   try {
-    const { voucherId, email, whatsappNo } = req.body;
+    const { voucherId, email, whatsappNo, paymentMethod } = req.body;
     const voucher = await VendorVoucher.findOne({
       where: {
         id: voucherId,
@@ -265,46 +267,68 @@ export const checkoutVoucher = async (req, res) => {
       nest: true,
     });
 
-    let adminFee = voucher.price * (10 / 100);
+    if (!voucher) {
+      return res.json({
+        success: false,
+        message: "Voucher tidak ditemukan",
+      });
+    }
 
+    const adminFee = voucher.price * (10 / 100);
     const invoiceId = generateInvoiceVcr();
-    let baseURrl =
-      process.env.NODE_ENV == "development"
-        ? "https://bigflip.id/big_sandbox_api/v2/pwf/bill"
-        : "https://bigflip.id/api/v2/pwf/bill";
 
-    const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`);
+    const apiKey = process.env.API_KEY_TRIPAY;
+    const privateKey = process.env.PRIVAT_KEY_TRIPAY;
+    const merchantCode = process.env.TRIPAY_MERCHANT_CODE || "T34661";
 
-    let config = {
-      method: "POST",
-      maxBodyLength: Infinity,
-      url: baseURrl,
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        Accept: "application/json",
-        Authorization: "Basic " + btoaEncode,
-      },
-      data: qs.stringify({
-        title: invoiceId,
-        type: "SINGLE",
-        step: "3",
-        redirect_url: "https://wiku.my.id/checkout_status?code=" + invoiceId,
-        sender_name: email.split("@")[0],
-        sender_email: email,
-        amount: voucher.price,
-        expired_date: setExpiresDatePlif(1),
-        is_address_required: 0,
-        is_phone_number_required: 0,
-        sender_bank: "qris",
-        sender_bank_type: "wallet_account",
-      }),
+    const baseURrl =
+      process.env.NODE_ENV === "development"
+        ? "https://tripay.co.id/api-sandbox/transaction/create"
+        : "https://tripay.co.id/api/transaction/create";
+
+    const expiryTimestamp = Math.floor(
+      DateTime.now().setZone("Asia/Jakarta").plus({ hours: 24 }).toSeconds(),
+    );
+
+    const signature = crypto
+      .createHmac("sha256", privateKey)
+      .update(merchantCode + invoiceId + voucher.price)
+      .digest("hex");
+
+    const payload = {
+      method: paymentMethod || "QRIS",
+      merchant_ref: invoiceId,
+      amount: voucher.price,
+      customer_name: email.split("@")[0],
+      customer_email: email,
+      customer_phone: whatsappNo || "-",
+      order_items: [
+        {
+          sku: "VCR-" + voucher.id,
+          name: "Voucher " + voucher.name,
+          price: voucher.price,
+          quantity: 1,
+        },
+      ],
+      return_url: "https://wiku.app/checkout_status?code=" + invoiceId,
+      expired_time: expiryTimestamp,
+      signature: signature,
     };
 
-    await axios.request(config).then(async (response) => {
+    const response = await axios.post(baseURrl, payload, {
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + apiKey,
+      },
+    });
+
+    if (response.data.success) {
+      const tripayData = response.data.data;
       const createPayment = await HistoryPayment.create({
         invoiceId: invoiceId,
-        paymentId: response.data.link_id,
-        paymentUrl: response.data.payment_url,
+        paymentId: tripayData.reference,
+        paymentUrl: tripayData.checkout_url,
         payload: JSON.stringify({
           amount: voucher.price,
           voucherId: voucher.id,
@@ -312,11 +336,13 @@ export const checkoutVoucher = async (req, res) => {
           email: email,
           whatsappNo: whatsappNo,
           name: email.split("@")[0],
+          ...tripayData,
         }),
         title: `Pembelian voucher`,
         name: email,
         referenceId: voucher.id,
         paymentType: "purchase_voucher",
+        paymentMethod: paymentMethod || "QRIS",
         amount: voucher.price,
         totalAmount: voucher.price,
         description: "",
@@ -333,7 +359,7 @@ export const checkoutVoucher = async (req, res) => {
         process.env.SMTP_PORT,
       );
       transports.sendMail({
-        from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
+        from: `Wiku ID <${process.env.SMTP_USERNAME}>`,
         to: email,
         subject: "Pembelian voucher",
         context: {
@@ -353,9 +379,9 @@ export const checkoutVoucher = async (req, res) => {
             minute: "2-digit",
           }).format(createPayment.createdAt),
           status: "PENDING",
-          url: response.data.payment_url,
+          url: tripayData.checkout_url,
         },
-        template: "notif_pending", // html body
+        template: "notif_pending",
       });
 
       return res.json({
@@ -363,15 +389,20 @@ export const checkoutVoucher = async (req, res) => {
         paymentUrl: createPayment.paymentUrl,
         invoiceId: createPayment.invoiceId,
       });
-    });
+    } else {
+      return res.json({
+        success: false,
+        message: response.data.message,
+      });
+    }
   } catch (error) {
-    console.log(error.response.data?.errors);
+    console.log(error);
     Sentry.captureException(
       error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
       success: false,
-      message: error.toString(),
+      message: error.response ? error.response.data.message : error.toString(),
     });
   }
 };
@@ -512,18 +543,17 @@ export const getListCompanySubs = async (req, res) => {
             [Op.in]: ["business", "enterprise"],
           },
         },
-        attributes : []
+        attributes: [],
       },
-      attributes : ['userId']
+      attributes: ["userId"],
     });
 
-
     const getCompany = await CompanyInformation.findAll({
-      where : {
-        userId : getCompanySubs.map((item) => item.userId)
+      where: {
+        userId: getCompanySubs.map((item) => item.userId),
       },
-      attributes : ['id','name','vendorLogo','vendorCode']
-    })
+      attributes: ["id", "name", "vendorLogo", "vendorCode"],
+    });
 
     return res.json({
       success: true,

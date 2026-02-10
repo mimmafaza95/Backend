@@ -1,6 +1,6 @@
 [
   {
-    "origin": ["http://localhost:5173","https://wiku.my.id"],
+    "origin": ["http://localhost:5173","https://wiku.app","https://wiku.app"],
     "responseHeader": ["Content-Type"],
     "method": ["GET"],
     "maxAgeSeconds": 3600

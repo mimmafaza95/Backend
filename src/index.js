@@ -72,6 +72,9 @@ app.use(compression());
 const allowedOrigins = [
   process.env.HOST_FRONTEND,
   process.env.HOST_BACKEND_WHATSAPP,
+  "https://wiku.app",
+  "https://wiku.app",
+  "https://www.wiku.app",
   "capacitor://localhost",
   "http://localhost:5173",
   "http://100.125.9.103:5173",

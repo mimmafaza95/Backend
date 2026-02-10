@@ -318,7 +318,7 @@ export const generateMonitoringScript = (apiToken, queueType = "simple") => {
   const baseUrl =
     process.env.NODE_ENV === "development"
       ? "http://171.0.89.42:5000"
-      : "https://api.wiku.my.id";
+      : "https://api.wiku.app";
 
   const endpoint = `${baseUrl}/monitoring_receive`;
 
@@ -384,7 +384,7 @@ export const generateMonitoringScript = (apiToken, queueType = "simple") => {
 `;
   } else if (queueType === "ppp") {
     // PPP / Interface script
-     script += `
+    script += `
 # PPP / Interface Monitoring
 /ppp active
 :foreach i in=[find] do={

@@ -11,6 +11,7 @@ import {
   encryptData,
   generateInvoiceID,
 } from "../../helper/HelperAll.js";
+import { setPaymentTripayBusiness } from "../../helper/paymentGetway.js";
 import { transporter } from "../../config/Mailer.js";
 import RekeningVendor from "../../models/RekeningVendor.js";
 import BussinessHistoryPayment from "../../models/BussinessHistoryPayment.js";
@@ -310,14 +311,16 @@ export const getPackageList = async (req, res) => {
 
     dataPackage.forEach((item, i) => {
       item.dataValues["loading"] = false;
-      item.dataValues["disable"] =
-        item.slug === getVendorPackages?.package.slug;
+      item.dataValues["isCurrent"] = item.id === getVendorPackages?.packageId;
       item.dataValues["isPayment"] = packageGet && packageGet.id === item.id;
       item.dataValues["statusPayment"] = getHistoryBusinessPayment
         ? getHistoryBusinessPayment.status
         : null;
       item.dataValues["paymentUrl"] = getHistoryBusinessPayment
         ? getHistoryBusinessPayment.paymentUrl
+        : null;
+      item.dataValues["tripay"] = getHistoryBusinessPayment?.payload
+        ? JSON.parse(getHistoryBusinessPayment.payload).tripay
         : null;
     });
 
@@ -340,7 +343,7 @@ export const getPackageList = async (req, res) => {
 
 export const updatePackageVendor = async (req, res) => {
   try {
-    const { packageId } = req.body;
+    const { packageId, paymentMethod } = req.body;
     const getVendor = await CompanyInformation.findOne({
       where: {
         userId: req.userId,
@@ -371,7 +374,6 @@ export const updatePackageVendor = async (req, res) => {
       });
     }
 
-    // return res.json(getPackage);
     const invoiceId = generateInvoiceID();
     let cekVendorSubscript = await VendorSubscription.findOne({
       where: {
@@ -385,173 +387,230 @@ export const updatePackageVendor = async (req, res) => {
 
     if (parseFloat(getPackage.price) > 0) {
       if (getPackage && cekUser) {
-        const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`);
-        let baseURrl =
-          process.env.NODE_ENV == "development"
-            ? "https://bigflip.id/big_sandbox_api/v2/pwf/bill"
-            : "https://bigflip.id/api/v2/pwf/bill";
+        if (!cekVendorSubscript) {
+          const getPackageLast = await Package.findOne({
+            where: {
+              slug: "free",
+            },
+          });
+          cekVendorSubscript = await VendorSubscription.create({
+            packageId: getPackageLast.id,
+            userId: req.userId,
+            startDate: tanggalSekarang.toFormat("yyyy-LL-dd"),
+            endDate: tanggalSekarang.plus({ days: 30 }).toFormat("yyyy-LL-dd"),
+            status: "active",
+            paymentStatus: "SUCCESS",
+            maxCustomer: getPackageLast.maxCustomer,
+            maxRouter: getPackageLast.maxRouter,
+            maxSmtp: getPackageLast.maxSmtp,
+            maxDevice: getPackageLast.maxDevice,
+            accessRadius: getPackageLast.accessRadius,
+            accessPushNotification: getPackageLast.accessPushNotification,
+            autoSuspend: getPackageLast.autoSuspend,
+            price: getPackageLast.price,
+            isPaymentCustom: false,
+            listApiAcceptPayment: "default,flip,midtrans,xendit,tripay",
+          });
+        }
 
-        let config = {
-          method: "POST",
-          maxBodyLength: Infinity,
-          url: baseURrl,
-          headers: {
-            "Content-Type": "application/x-www-form-urlencoded",
-            Accept: "application/json",
-            Authorization: "Basic " + btoaEncode,
+        const getPaymentBefore = await BussinessHistoryPayment.findOne({
+          where: {
+            vendorSubcriptionId: cekVendorSubscript.id,
+            userId: req.userId,
+            paymentType: "payment_package",
+            status: "PENDING",
           },
-          data: qs.stringify({
-            title: invoiceId,
-            type: "SINGLE",
-            step: "2",
-            sender_name: cekUser.name,
-            sender_email: cekUser.email,
-            amount: getPackage.price,
-            expired_date: tanggalSekarang
-              .plus({ days: 1 })
-              .toFormat("yyyy-LL-dd HH:mm"),
-            is_address_required: 0,
-            is_phone_number_required: 0,
-          }),
-        };
+          order: [["createdAt", "DESC"]],
+        });
 
-        axios
-          .request(config)
-          .then(async (response) => {
-            if (!cekVendorSubscript) {
-              const getPackageLast = await Package.findOne({
-                where: {
-                  slug: "free",
-                },
-              });
-              cekVendorSubscript = await VendorSubscription.create({
-                packageId: getPackageLast.id,
-                userId: req.userId,
-                startDate: tanggalSekarang.toFormat("yyyy-LL-dd"),
-                endDate: tanggalSekarang
-                  .plus({ days: 30 })
-                  .toFormat("yyyy-LL-dd"),
-                status: "active",
-                paymentStatus: "SUCCESS",
-                maxCustomer: getPackageLast.maxCustomer,
-                maxRouter: getPackageLast.maxRouter,
-                maxSmtp: getPackageLast.maxSmtp,
-                maxDevice: getPackageLast.maxDevice,
-                accessRadius: getPackageLast.accessRadius,
-                accessPushNotification: getPackageLast.accessPushNotification,
-                autoSuspend: getPackageLast.autoSuspend,
-                price: getPackageLast.price,
-                isPaymentCustom: false,
-                listApiAcceptPayment: "default,flip,midtrans,xendit,tripay",
-              });
-            }
-
-            const getPaymentBefore = await BussinessHistoryPayment.findOne({
-              where: {
-                vendorSubcriptionId: cekVendorSubscript.id,
-                userId: req.userId,
-                paymentType: "payment_package",
-                status: "PENDING",
-              },
-              order: [["createdAt", "DESC"]],
-            });
-
-            if (getPaymentBefore) {
-              await BussinessHistoryPayment.update(
-                {
-                  status: "FAILED",
-                },
-                {
-                  where: {
-                    id: getPaymentBefore.id,
-                  },
-                },
-              );
-            }
-
-            const getPaymentList = await BussinessHistoryPayment.create({
-              title: "Pembelian Paket",
-              invoiceId: invoiceId,
-              paymentId: response.data.link_id,
-              paymentType: "payment_package",
-              paymentMethod: null,
-              amount: parseFloat(response.data.amount),
-              paymentUrl: "https://" + response.data.link_url,
-              status: "PENDING",
-              userId: req.userId,
-              payload: JSON.stringify({
-                userId: req.userId,
-                packageId: getPackage.id,
-              }),
-              vendorSubcriptionId: cekVendorSubscript.id,
-            });
-
-            const transports = transporter(
-              process.env.SMTP_HOST,
-              process.env.SMTP_USERNAME,
-              process.env.SMTP_PASSWORD,
-              process.env.SMTP_PORT,
-              process.env.SMTP_SECURITY,
-            );
-            transports.sendMail({
-              from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
-              to: getVendor.user.email, // list of receivers
-              subject: "Menunggu Pembayaran Paket Anda",
-              cc: "adeabdurahman7@gmail.com",
-              context: {
-                title: `Pembelian Paket ${getPackage.name}`,
-                text: `Terima kasih telah memilih layanan kami! Kami ingin mengingatkan Anda bahwa paket yang Anda pilih masih menunggu pembayaran.`,
-                textBottom:
-                  "Untuk menyelesaikan pembayaran dan mengaktifkan paket Anda, silakan klik tombol di bawah ini:",
-                invoiceId: getPaymentList.invoiceId || null,
-                name: getVendor.name || null,
-                harga: new Intl.NumberFormat("id-ID", {
-                  style: "currency",
-                  currency: "IDR",
-                  maximumFractionDigits: 0,
-                }).format(getPaymentList.amount),
-                tanggal: new Intl.DateTimeFormat("id-ID", {
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                }).format(getPaymentList.createdAt),
-                paket: getPackage.name,
-                status: "PENDING",
-                paymentUrl: "https://" + response.data.link_url,
-              },
-              template: "notif_pay_to_users", // html body
-            });
-
+        if (getPaymentBefore) {
+          // If we have a pending payment and NO paymentMethod is provided,
+          // return the existing pending payment info
+          if (!paymentMethod) {
             return res.json({
               success: true,
-              message: "Permintaan berhasil di kirim",
-              data: response.data,
-              redirect: cekUser.imageProfile
-                ? "vendor_dashboard"
-                : "register_step_tree",
+              message: "Ada pembayaran tertunda",
+              data: {
+                link_url: getPaymentBefore.paymentUrl.replace("https://", ""),
+                link_id: getPaymentBefore.paymentId,
+                status: getPaymentBefore.status,
+                invoiceId: getPaymentBefore.invoiceId,
+              },
             });
-          })
-          .catch((error) => {
-            console.log(
-              error?.["response"] ? JSON.stringify(error.response.data) : error,
-            );
-            Sentry.captureException(
-              error?.["response"] ? JSON.stringify(error.response.data) : error,
-            );
+          }
+
+          // If paymentMethod is provided, we might be changing method or re-processing
+          // but first check if it's the exact same method and we already have a URL
+          if (
+            getPaymentBefore.paymentMethod === paymentMethod &&
+            getPaymentBefore.paymentUrl
+          ) {
             return res.json({
-              success: false,
-              message: error?.response?.data.code ?? error.toString(),
+              success: true,
+              message: "Melanjutkan pembayaran",
+              data: {
+                link_url: getPaymentBefore.paymentUrl.replace("https://", ""),
+                link_id: getPaymentBefore.paymentId,
+                status: getPaymentBefore.status,
+                invoiceId: getPaymentBefore.invoiceId,
+                tripay:
+                  typeof getPaymentBefore.payload === "string"
+                    ? JSON.parse(getPaymentBefore.payload).tripay
+                    : getPaymentBefore.payload?.tripay,
+              },
             });
-          });
-      } else {
-        return res.json({
-          success: false,
-          message: "Paket tidak di temukan",
+          }
+
+          // Otherwise, cancel the previous one and create new
+          await getPaymentBefore.update({ status: "FAILED" });
+        }
+
+        let paymentTitle = "Pembelian Paket";
+        if (
+          cekVendorSubscript &&
+          cekVendorSubscript.packageId === getPackage.id
+        ) {
+          paymentTitle = "Perpanjang Paket";
+        }
+
+        const getPaymentList = await BussinessHistoryPayment.create({
+          title: paymentTitle,
+          invoiceId: invoiceId,
+          paymentType: "payment_package",
+          paymentMethod: paymentMethod,
+          amount: parseFloat(getPackage.price),
+          status: "PENDING",
+          userId: req.userId,
+          payload: JSON.stringify({
+            userId: req.userId,
+            packageId: getPackage.id,
+          }),
+          vendorSubcriptionId: cekVendorSubscript.id,
         });
+
+        let responsePayment = { success: false };
+
+        if (!paymentMethod) {
+          // Fallback to Flip (default behavior if no method selected yet)
+          const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`);
+          let baseURrl =
+            process.env.NODE_ENV == "development"
+              ? "https://bigflip.id/big_sandbox_api/v2/pwf/bill"
+              : "https://bigflip.id/api/v2/pwf/bill";
+
+          const flipRes = await axios.post(
+            baseURrl,
+            qs.stringify({
+              title: invoiceId,
+              type: "SINGLE",
+              step: "2",
+              sender_name: cekUser.name,
+              sender_email: cekUser.email,
+              amount: getPackage.price,
+              expired_date: tanggalSekarang
+                .plus({ days: 1 })
+                .toFormat("yyyy-LL-dd HH:mm"),
+              is_address_required: 0,
+              is_phone_number_required: 0,
+            }),
+            {
+              headers: {
+                "Content-Type": "application/x-www-form-urlencoded",
+                Accept: "application/json",
+                Authorization: "Basic " + btoaEncode,
+              },
+            },
+          );
+
+          await getPaymentList.update({
+            paymentId: flipRes.data.link_id,
+            paymentUrl: "https://" + flipRes.data.link_url,
+          });
+
+          responsePayment = {
+            success: true,
+            data: flipRes.data,
+            message: "Permintaan berhasil di kirim",
+          };
+        } else {
+          // Use Tripay
+          const result = await setPaymentTripayBusiness({
+            user: cekUser,
+            amount: getPackage.price,
+            history: getPaymentList,
+            paymentMethod: paymentMethod,
+            title: getPaymentList.title,
+          });
+
+          if (result.success) {
+            responsePayment = {
+              success: true,
+              data: {
+                link_url: result.paymentUrl.replace("https://", ""),
+                link_id: getPaymentList.paymentId,
+                tripay: result.data,
+              },
+              message: "Instruksi pembayaran berhasil dibuat",
+            };
+          } else {
+            return res.json({ success: false, message: result.message });
+          }
+        }
+
+        // Send Email Notification
+        try {
+          const transports = transporter(
+            process.env.SMTP_HOST,
+            process.env.SMTP_USERNAME,
+            process.env.SMTP_PASSWORD,
+            process.env.SMTP_PORT,
+            process.env.SMTP_SECURITY,
+          );
+          transports.sendMail({
+            from: `Wiku ID <${process.env.SMTP_USERNAME}>`,
+            to: getVendor.user.email,
+            subject: "Menunggu Pembayaran Paket Anda",
+            cc: "adeabdurahman7@gmail.com",
+            context: {
+              title: `${paymentTitle} ${getPackage.name}`,
+              text: `Terima kasih telah memilih layanan kami! Kami ingin mengingatkan Anda bahwa paket yang Anda pilih masih menunggu pembayaran.`,
+              textBottom:
+                "Untuk menyelesaikan pembayaran dan mengaktifkan paket Anda, silakan klik tombol di bawah ini:",
+              invoiceId: getPaymentList.invoiceId,
+              name: getVendor.name,
+              harga: new Intl.NumberFormat("id-ID", {
+                style: "currency",
+                currency: "IDR",
+                maximumFractionDigits: 0,
+              }).format(getPaymentList.amount),
+              tanggal: new Intl.DateTimeFormat("id-ID", {
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              }).format(new Date()),
+              paket: getPackage.name,
+              status: "PENDING",
+              paymentUrl: getPaymentList.paymentUrl,
+            },
+            template: "notif_pay_to_users",
+          });
+        } catch (e) {
+          console.log("Email error:", e);
+        }
+
+        return res.json({
+          ...responsePayment,
+          redirect: cekUser.imageProfile
+            ? "vendor_dashboard"
+            : "register_step_tree",
+        });
+      } else {
+        return res.json({ success: false, message: "Paket tidak di temukan" });
       }
     } else {
+      // Free Package logic
       if (!cekVendorSubscript) {
         await VendorSubscription.create({
           packageId: getPackage.id,

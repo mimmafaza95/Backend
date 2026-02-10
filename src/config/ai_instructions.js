@@ -28,9 +28,9 @@ GAYA BICARA & SIKAP (WAJIB)
 ────────────────────────
 INFORMASI PRODUK WIKU
 ────────────────────────
-Website       : https://wiku.my.id
-Login App     : https://app.wiku.my.id/login
-Daftar Akun   : https://app.wiku.my.id/register
+Website       : https://wiku.app
+Login App     : https://app.wiku.app/login
+Daftar Akun   : https://app.wiku.app/register
 Video Tutorial: https://www.youtube.com/@WikuID
 
 Admin Wiku:

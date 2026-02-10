@@ -160,7 +160,7 @@ export const historyPaymentDetail = async (req, res) => {
 
 export const paymentBilling = async (req, res) => {
   try {
-    const { historyPaymentId, paymentMethod , senderBankType} = req.body;
+    const { historyPaymentId, paymentMethod, senderBankType } = req.body;
     // return res.json(req.body)
     const history = await HistoryPayment.findOne({
       where: {
@@ -209,7 +209,8 @@ export const paymentBilling = async (req, res) => {
       akhirBulan: akhirBulan - Number(tglSekarang),
       history: history,
       paymentMethod,
-      senderBankType
+      senderBankType,
+      origin: req.headers.origin,
     };
     // return res.json(parmas)
     let response = {
@@ -218,13 +219,13 @@ export const paymentBilling = async (req, res) => {
     };
 
     if (history) {
-      if (!history.paymentUrl) {
+      const isNewMethod =
+        paymentMethod && paymentMethod !== history.paymentMethod;
+
+      // Only skip if we already have a URL AND it's the same payment method
+      if (!history.paymentUrl || isNewMethod) {
         if (getRekeneing.vendorPaymentType === "default") {
           response = await setPaymentStepDirectApi(parmas);
-        }
-
-        if (getRekeneing.vendorPaymentType === "flip") {
-          response = await setPaymentFlip(parmas);
         }
 
         if (getRekeneing.vendorPaymentType === "midtrans") {
@@ -241,6 +242,10 @@ export const paymentBilling = async (req, res) => {
       } else {
         response["success"] = true;
         response["paymentUrl"] = history.paymentUrl;
+        response["data"] =
+          typeof history.payload === "string"
+            ? JSON.parse(history.payload)
+            : history.payload;
       }
 
       return res.json(response);
@@ -266,23 +271,30 @@ export const getListPaymentChannel = async (req, res) => {
   try {
     const userId = req.query.userId;
 
-    const getRekening = await RekeningVendor.findOne({
-      where: {
-        userId: userId,
-      },
-    });
+    let apiKey = process.env.API_KEY_TRIPAY;
+
+    if (userId) {
+      const getRekening = await RekeningVendor.findOne({
+        where: {
+          userId: userId,
+        },
+      });
+
+      if (getRekening && getRekening.vendorPaymentType !== "default") {
+        apiKey = decryptData(getRekening.key1);
+      }
+    }
 
     let baseURrl =
-      process.env.NODE_ENV != "development"
+      process.env.NODE_ENV === "development"
         ? "https://tripay.co.id/api-sandbox/merchant/payment-channel"
         : "https://tripay.co.id/api/merchant/payment-channel";
 
-    // const btoaEncode = btoa(`${decryptData(getVendor.key1)}:`)
     const getList = await axios.get(baseURrl, {
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
-        Authorization: `Bearer ${decryptData(getRekening.key1)}`,
+        Authorization: `Bearer ${apiKey}`,
       },
     });
 
@@ -363,7 +375,7 @@ export const getFlipPaymentChannel = async (req, res) => {
     const result = await getFlipBankList({
       key1: process.env.SECRET_FLIP_KEY,
     });
-    console.log(result,'ini result')
+    console.log(result, "ini result");
     if (result.success) {
       return res.json({
         success: true,

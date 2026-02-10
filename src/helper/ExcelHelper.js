@@ -13,13 +13,13 @@ import { Op } from "sequelize";
  */
 export const EXCEL_HEADER_MAPPING = {
   "Nama Lengkap": "name",
-  "Username": "username",
-  "Password": "password",
-  "Email": "email",
+  Username: "username",
+  Password: "password",
+  Email: "email",
   "No. WhatsApp": "whatsappNo",
   "Harga Paket": "price",
   "Nama Profile": "profile",
-  "Service": "memberType",
+  Service: "memberType",
   "Gunakan Radius": "useRadius",
   "Auto Isolir": "autoIsolir",
   "Tanggal Tagihan": "billingDate",
@@ -48,8 +48,8 @@ export function generateAutoEmail(username) {
   // Generate random number (4 digit)
   const randomNum = Math.floor(1000 + Math.random() * 9000);
 
-  // Combine: sanitizedUsername + randomNum + @wiku.id
-  return `${sanitizedUsername}${randomNum}@wiku.id`;
+  // Combine: sanitizedUsername + randomNum + @wiku.app
+  return `${sanitizedUsername}${randomNum}@wiku.app`;
 }
 
 /**
@@ -115,7 +115,7 @@ export function parseExcelFile(input) {
       console.log("Worksheet !ref:", worksheet["!ref"]);
       console.log(
         "Worksheet cells count:",
-        Object.keys(worksheet).filter((k) => !k.startsWith("!")).length
+        Object.keys(worksheet).filter((k) => !k.startsWith("!")).length,
       );
     } else {
       console.log("Worksheet NOT FOUND");
@@ -191,7 +191,7 @@ export function validateExcelHeaders(data) {
   const firstRow = data[0];
   const existingLabels = Object.keys(firstRow);
   const missingLabels = requiredLabels.filter(
-    (label) => !existingLabels.includes(label)
+    (label) => !existingLabels.includes(label),
   );
 
   if (missingLabels.length > 0) {
@@ -303,9 +303,7 @@ export async function validateExcelRow(row, rowIndex, options = {}) {
   } else if (!validMemberTypes.includes(row.memberType.toLowerCase())) {
     errors.push({
       field: "memberType",
-      message: `Service harus salah satu dari: ${validMemberTypes.join(
-        ", "
-      )}`,
+      message: `Service harus salah satu dari: ${validMemberTypes.join(", ")}`,
     });
   }
 
@@ -374,7 +372,7 @@ export async function getVendorPackageIdByProfile(
   profileName,
   userId,
   mikrotikId,
-  memberType
+  memberType,
 ) {
   try {
     // 1. Dapatkan vendor dan company information

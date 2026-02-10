@@ -668,7 +668,7 @@ export const testConnectionMikrotik = async (req, res) => {
 
         const profile = profiles[0];
         const currentScript = profile["on-login"] || "";
-        const newScript = `/tool fetch url="https://api.wiku.my.id/activate_user/?vendorCode=${getVendor?.vendorCode}&username=$user" http-method=get output=none;`;
+        const newScript = `/tool fetch url="https://api.wiku.app/activate_user/?vendorCode=${getVendor?.vendorCode}&username=$user" http-method=get output=none;`;
 
         if (!currentScript.includes("activate_user")) {
           let updated = currentScript.trim();

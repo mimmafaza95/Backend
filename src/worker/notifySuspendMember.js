@@ -548,7 +548,7 @@ export const startSuspendMember = (companyId) => {
                 clientMikrotik: clientMikrotikRetry,
                 getMember: itemMember,
                 connectionType: itemMember.memberType,
-                redirectUrl: "wiku.my.id/isolir",
+                redirectUrl: "wiku.app/isolir",
                 isolir: true,
                 isDisabled: false,
               });
@@ -646,7 +646,7 @@ export const startSuspendMember = (companyId) => {
                 subject: "[Penting] Layanan WiFi Anda Telah Diisolir",
                 context: {
                   vendorLogo:
-                    getVendor.vendorLogo ?? `https://wiku.my.id/img/wiku.png`,
+                    getVendor.vendorLogo ?? `https://wiku.app/img/wiku.png`,
                   content: `...`, // (isi HTML kamu tetap)
                 },
                 template: "reminder_member",

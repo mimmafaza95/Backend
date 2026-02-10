@@ -330,10 +330,25 @@ export const parsePaymentId = (from, body) => {
   }
 
   if (from === "tripay") {
-    paymentId = body?.["referene"];
-    invoiceId = body?.["merchant_ref"];
+    paymentId = body?.["reference"];
+    let rawRef = body?.["merchant_ref"] || "";
+    let method = body?.["payment_method"] || "";
+
+    // Tripay requires unique merchant_ref per attempt.
+    // We append the method as a suffix (e.g., INV-PCG-123-BCAVA).
+    // Here we strip that suffix to get the original Wiku Invoice ID.
+    if (method && rawRef.endsWith("-" + method)) {
+      invoiceId = rawRef.replace("-" + method, "");
+    } else {
+      invoiceId = rawRef;
+    }
+
     bodyRequest = body;
-    paymentMethod = body?.["payment_method"];
+    paymentMethod = method;
+
+    if (invoiceId.includes("INV-PCG")) {
+      outputType = "payment_package";
+    }
   }
 
   if (!from) {

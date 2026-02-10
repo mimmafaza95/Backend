@@ -10,6 +10,7 @@ import LogActivity from "../models/LogActivity.js";
 import { DateTime, Duration } from "luxon";
 import crypto from "crypto";
 import qs from "qs";
+import BussinessHistoryPayment from "../models/BussinessHistoryPayment.js";
 
 export const getBalanceFlip = async (vendor) => {
   let baseURrl =
@@ -116,7 +117,7 @@ export const getFlipBankList = async (vendor) => {
   // Bank icon mapping using reliable sources (no CORS issues)
   const bankIconMap = {
     bca: "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5c/Bank_Central_Asia.svg/200px-Bank_Central_Asia.svg.png",
-    bni: "https://wiku.my.id/img/bank/bni.png",
+    bni: "https://wiku.app/img/bank/bni.png",
     bri: "https://upload.wikimedia.org/wikipedia/commons/thumb/6/68/BANK_BRI_logo.svg/200px-BANK_BRI_logo.svg.png",
     mandiri:
       "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ad/Bank_Mandiri_logo_2016.svg/200px-Bank_Mandiri_logo_2016.svg.png",
@@ -159,11 +160,7 @@ export const getFlipBankList = async (vendor) => {
     const groupedBanks = {
       "Virtual Account": availableBanks
         .filter((bank) =>
-          [
-            "bni",
-            "bri",
-            "permata",
-          ].includes(bank.bank_code?.toLowerCase()),
+          ["bni", "bri", "permata"].includes(bank.bank_code?.toLowerCase()),
         )
         .map((bank) => ({
           code: bank.bank_code,
@@ -226,46 +223,53 @@ export const getFlipBankList = async (vendor) => {
 
 export const setPaymentDefault = async (req) => {
   try {
-    const { members, akhirBulan, amount, history } = req;
+    const { members, akhirBulan, amount, history, paymentMethod } = req;
 
-    const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`);
+    const apiKey = process.env.API_KEY_TRIPAY;
+    const privateKey = process.env.PRIVAT_KEY_TRIPAY;
+    const merchantCode = process.env.TRIPAY_MERCHANT_CODE;
+
     let baseURrl =
-      process.env.NODE_ENV == "development"
-        ? "https://bigflip.id/big_sandbox_api/v2/pwf/bill"
-        : "https://bigflip.id/api/v2/pwf/bill";
+      process.env.NODE_ENV === "development"
+        ? "https://tripay.co.id/api-sandbox/transaction/create"
+        : "https://tripay.co.id/api/transaction/create";
 
     let isSame = false;
     if (akhirBulan == 0) {
       isSame = true;
     }
 
-    let newDate = DateTime.now()
-      .setZone("Asia/Jakarta")
-      .plus({ month: 1 })
-      .toFormat("yyyy-MM-dd HH:mm");
+    let expiryTimestamp = Math.floor(
+      DateTime.now()
+        .setZone("Asia/Jakarta")
+        .plus({ days: isSame ? 30 : akhirBulan || 1 })
+        .toSeconds(),
+    );
 
-    let config = {
-      method: "POST",
-      maxBodyLength: Infinity,
-      url: baseURrl,
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        Accept: "application/json",
-        Authorization: "Basic " + btoaEncode,
-      },
-      data: qs.stringify({
-        title: history.invoiceId,
-        type: "MULTIPLE",
-        step: "2",
-        redirect_url:
-          "https://wiku.my.id/member_payment?code=" + history.invoiceId,
-        sender_name: members.user.name,
-        sender_email: members.user.email,
-        amount: amount,
-        expired_date: isSame ? newDate : setExpiresDatePlif(akhirBulan),
-        is_address_required: 0,
-        is_phone_number_required: 0,
-      }),
+    const merchantRef = history.invoiceId;
+    const signature = crypto
+      .createHmac("sha256", privateKey)
+      .update(merchantCode + merchantRef + amount)
+      .digest("hex");
+
+    const payload = {
+      method: paymentMethod || "QRIS", // Default to QRIS if no method provided
+      merchant_ref: merchantRef,
+      amount: amount,
+      customer_name: members.user.name,
+      customer_email: members.user.email,
+      customer_phone: (members.whatsappNo || "").replace(/[^0-9]/g, ""),
+      order_items: [
+        {
+          sku: "BILL-" + history.invoiceId,
+          name: history.title || "Pembayaran Tagihan",
+          price: amount,
+          quantity: 1,
+        },
+      ],
+      return_url: `${req.origin || "https://wiku.app"}/member_payment?code=${history.invoiceId}`,
+      expired_time: expiryTimestamp,
+      signature: signature,
     };
 
     let output = {
@@ -273,29 +277,34 @@ export const setPaymentDefault = async (req) => {
       paymentUrl: null,
     };
 
-    await axios
-      .request(config)
-      .then(async (response) => {
-        await HistoryPayment.update(
-          {
-            paymentId: response.data.link_id,
-            paymentUrl: "https://" + response.data.link_url,
-            payload: JSON.stringify(response.data),
+    const response = await axios.post(baseURrl, payload, {
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + apiKey,
+      },
+    });
+
+    if (response.data.success) {
+      await HistoryPayment.update(
+        {
+          paymentId: response.data.data.reference,
+          paymentUrl: response.data.data.checkout_url,
+          payload: JSON.stringify(response.data.data),
+          paymentMethod: paymentMethod,
+        },
+        {
+          where: {
+            id: history.id,
           },
-          {
-            where: {
-              id: history.id,
-            },
-          },
-        );
-        output["success"] = true;
-        output["paymentUrl"] = "https://" + response.data.link_url;
-      })
-      .catch((error) => {
-        output["message"] = error.response
-          ? error.response.data
-          : error.toString();
-      });
+        },
+      );
+      output["success"] = true;
+      output["paymentUrl"] = response.data.data.checkout_url;
+      output["data"] = response.data.data;
+    } else {
+      output["message"] = response.data.message;
+    }
 
     return output;
   } catch (error) {
@@ -305,92 +314,96 @@ export const setPaymentDefault = async (req) => {
     );
     return {
       success: false,
-      message: error.toString(),
+      message: error.response ? error.response.data.message : error.toString(),
     };
   }
 };
 
 export const setPaymentStepDirectApi = async (req) => {
   try {
-    const { members, akhirBulan, amount, history , paymentMethod } = req;
-    let senderBankType = req.senderBankType
+    const { members, akhirBulan, amount, history, paymentMethod } = req;
 
-    if(senderBankType == 'QRIS' || senderBankType == 'E-Wallet'){
-      senderBankType = 'wallet_account'
-    }
+    const apiKey = process.env.API_KEY_TRIPAY;
+    const privateKey = process.env.PRIVAT_KEY_TRIPAY;
+    const merchantCode = process.env.TRIPAY_MERCHANT_CODE;
 
-    const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`);
     let baseURrl =
-      process.env.NODE_ENV == "development"
-        ? "https://bigflip.id/big_sandbox_api/v2/pwf/bill"
-        : "https://bigflip.id/api/v2/pwf/bill";
+      process.env.NODE_ENV === "development"
+        ? "https://tripay.co.id/api-sandbox/transaction/create"
+        : "https://tripay.co.id/api/transaction/create";
 
     let isSame = false;
     if (akhirBulan == 0) {
       isSame = true;
     }
 
-    let newDate = DateTime.now()
-      .setZone("Asia/Jakarta")
-      .plus({ month: 1 })
-      .toFormat("yyyy-MM-dd HH:mm");
+    let expiryTimestamp = Math.floor(
+      DateTime.now()
+        .setZone("Asia/Jakarta")
+        .plus({ days: isSame ? 30 : akhirBulan || 1 })
+        .toSeconds(),
+    );
 
-    let config = {
-      method: "POST",
-      maxBodyLength: Infinity,
-      url: baseURrl,
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        Accept: "application/json",
-        Authorization: "Basic " + btoaEncode,
-      },
-      data: qs.stringify({
-        title: history.invoiceId,
-        type: "SINGLE",
-        step: "3",
-        redirect_url: "https://wiku.my.id/member_payment?code=" + history.invoiceId,
-        sender_name: members.user.name,
-        sender_email: members.user.email,
-        sender_bank : paymentMethod,
-        sender_bank_type : senderBankType.toLowerCase().replace(" ", "_"),
-        amount: amount,
-        expired_date: isSame ? newDate : setExpiresDatePlif(akhirBulan),
-        is_address_required: 0,
-        is_phone_number_required: 0,
-      }),
+    const merchantRef = history.invoiceId;
+    const signature = crypto
+      .createHmac("sha256", privateKey)
+      .update(merchantCode + merchantRef + amount)
+      .digest("hex");
+
+    const payload = {
+      method: paymentMethod || "QRIS",
+      merchant_ref: merchantRef,
+      amount: amount,
+      customer_name: members.user.name,
+      customer_email: members.user.email,
+      customer_phone: (members.whatsappNo || "").replace(/[^0-9]/g, ""),
+      order_items: [
+        {
+          sku: "BILL-" + history.invoiceId,
+          name: history.title || "Pembayaran Tagihan",
+          price: amount,
+          quantity: 1,
+        },
+      ],
+      return_url: `${req.origin || "https://wiku.app"}/member_payment?code=${history.invoiceId}`,
+      expired_time: expiryTimestamp,
+      signature: signature,
     };
 
     let output = {
       success: false,
       paymentUrl: null,
-      data : null
+      data: null,
     };
 
-    await axios
-      .request(config)
-      .then(async (response) => {
-        await HistoryPayment.update(
-          {
-            paymentId: response.data.link_id,
-            paymentUrl: response.data.payment_url,
-            payload: JSON.stringify(response.data),
-            paymentMethod : paymentMethod,
+    const response = await axios.post(baseURrl, payload, {
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + apiKey,
+      },
+    });
+    console.log(response.data, "ini response");
+    if (response.data.success) {
+      await HistoryPayment.update(
+        {
+          paymentId: response.data.data.reference,
+          paymentUrl: response.data.data.checkout_url,
+          payload: JSON.stringify(response.data.data),
+          paymentMethod: paymentMethod,
+        },
+        {
+          where: {
+            id: history.id,
           },
-          {
-            where: {
-              id: history.id,
-            },
-          },
-        );
-        output["success"] = true;
-        output["paymentUrl"] = response.data.payment_url;
-        output["data"] = response.data;
-      })
-      .catch((error) => {
-        output["message"] = error.response
-          ? error.response.data
-          : error.toString();
-      });
+        },
+      );
+      output["success"] = true;
+      output["paymentUrl"] = response.data.data.checkout_url;
+      output["data"] = response.data.data;
+    } else {
+      output["message"] = response.data.message;
+    }
 
     return output;
   } catch (error) {
@@ -400,7 +413,7 @@ export const setPaymentStepDirectApi = async (req) => {
     );
     return {
       success: false,
-      message: error.toString(),
+      message: error.response ? error.response.data.message : error.toString(),
     };
   }
 };
@@ -486,7 +499,7 @@ export const setPaymentFlip = async (req) => {
       expired_date: setExpiresDatePlif(akhirBulan),
       is_address_required: 0,
       is_phone_number_required: 0,
-      redirect_url: `https://wiku.my.id/member_payment?code=${history.invoiceId}`,
+      redirect_url: `${req.origin || "https://wiku.app"}/member_payment?code=${history.invoiceId}`,
     };
 
     // Add sender_bank if payment method is selected
@@ -659,7 +672,9 @@ export const setPaymentXendit = async (req) => {
         currency: "IDR",
       },
       success_redirect_url:
-        "https://wiku.my.id/member_payment?=code" + history.invoiceId,
+        (req.origin || "https://wiku.app") +
+        "/member_payment?=code" +
+        history.invoiceId,
     };
 
     let output = {
@@ -724,27 +739,33 @@ export const setPaymentTripay = async (req) => {
     const { vendor, members, amount, akhirBulan, history, paymentMethod } = req;
 
     let baseURrl =
-      process.env.NODE_ENV != "development"
+      process.env.NODE_ENV === "development"
         ? "https://tripay.co.id/api-sandbox/transaction/create"
         : "https://tripay.co.id/api/transaction/create";
 
     let privateKey = `${decryptData(vendor.key2)}`;
     let merchantCode = "T34661";
-    let merchantRef = history.invoiceId;
+    // Append method to merchantRef to allow changing payment method for same invoice
+    let merchantRef = `${history.invoiceId}-${paymentMethod}`;
 
     var signature = crypto
       .createHmac("sha256", privateKey)
       .update(merchantCode + merchantRef + amount)
       .digest("hex");
 
-    let exipres = 1582855837;
+    let exipres = Math.floor(
+      DateTime.now()
+        .setZone("Asia/Jakarta")
+        .plus({ days: akhirBulan || 1 })
+        .toSeconds(),
+    );
     const parameter = {
       method: paymentMethod,
       merchant_ref: merchantRef,
       amount: amount,
       customer_name: members.user.name,
       customer_email: members.user.email,
-      customer_phone: members.whatsappNo,
+      customer_phone: (members.whatsappNo || "").replace(/[^0-9]/g, ""),
       order_items: [
         {
           name: "Langganan Internet",
@@ -801,6 +822,98 @@ export const setPaymentTripay = async (req) => {
     return {
       success: false,
       message: error.toString(),
+    };
+  }
+};
+export const setPaymentTripayBusiness = async (req) => {
+  try {
+    const { user, amount, history, paymentMethod, title } = req;
+
+    let baseURrl =
+      process.env.NODE_ENV === "development"
+        ? "https://tripay.co.id/api-sandbox/transaction/create"
+        : "https://tripay.co.id/api/transaction/create";
+
+    let apiKey = process.env.API_KEY_TRIPAY;
+    let privateKey = process.env.PRIVAT_KEY_TRIPAY;
+    let merchantCode = process.env.TRIPAY_MERCHANT_CODE;
+
+    // Append method to merchantRef to allow changing payment method for same invoice
+    let merchantRef = `${history.invoiceId}-${paymentMethod}`;
+
+    var signature = crypto
+      .createHmac("sha256", privateKey)
+      .update(merchantCode + merchantRef + amount)
+      .digest("hex");
+
+    let exipres = Math.floor(
+      DateTime.now().setZone("Asia/Jakarta").plus({ days: 1 }).toSeconds(),
+    );
+
+    const parameter = {
+      method: paymentMethod,
+      merchant_ref: merchantRef,
+      amount: amount,
+      customer_name: user.name,
+      customer_email: user.email,
+      customer_phone: (user.whatsappNo || "081234567890").replace(
+        /[^0-9]/g,
+        "",
+      ),
+      order_items: [
+        {
+          name: title || "Pembelian Paket Wiku",
+          price: amount,
+          quantity: 1,
+        },
+      ],
+      expired_time: exipres,
+      signature: signature,
+    };
+
+    let output = {
+      success: false,
+      data: null,
+    };
+
+    const response = await axios.post(baseURrl, parameter, {
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+    });
+
+    if (response.data.success) {
+      await BussinessHistoryPayment.update(
+        {
+          paymentId: response.data.data.reference,
+          paymentUrl: response.data.data.checkout_url,
+          payload: JSON.stringify({
+            ...JSON.parse(history.payload || "{}"),
+            tripay: response.data.data,
+          }),
+          paymentMethod: paymentMethod,
+        },
+        {
+          where: {
+            id: history.id,
+          },
+        },
+      );
+      output["success"] = true;
+      output["paymentUrl"] = response.data.data.checkout_url;
+      output["data"] = response.data.data;
+    } else {
+      output["message"] = response.data.message;
+    }
+
+    return output;
+  } catch (error) {
+    console.log(error);
+    return {
+      success: false,
+      message: error.response ? error.response.data.message : error.toString(),
     };
   }
 };
