@@ -163,7 +163,7 @@ export const getJournal = async (req, res) => {
         },
         {
           model: HistoryPayment,
-          attributes: ["id", "invoiceId", "totalAmount","paymentType","amount","adminFee"],
+          attributes: ["id", "invoiceId", "totalAmount","paymentType","amount","adminFee","gatewayFee"],
           required: false,
         },
         {

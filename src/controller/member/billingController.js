@@ -678,8 +678,8 @@ export const createInvoice = async (req, res) => {
       paymentType: "payment_subscription",
       description: `Tagihan Internet ${getMember.user.name}`,
       name: getMember.user.name,
-      amount: totalAmount, // harga pelanggan tersebut
-      totalAmount: totalAmount + adminFee, // harga pelanggan + adminFee
+      amount: parseFloat(getMember.price || 0), // harga dasar
+      totalAmount: totalAmount, // harga hasil kalkulasi (pajak/diskon)
       memberId: getMember.id,
       vendorId: Number(getMember.vendorId),
       adminFee,
