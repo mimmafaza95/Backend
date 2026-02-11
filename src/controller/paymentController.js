@@ -1169,6 +1169,7 @@ async function velidatePayment(req) {
         const tripayData = getDetail.data.data;
         let parseStatuses = parseTypePaymentStatus(from, tripayData);
         console.log(status, parseStatuses, "ini status");
+        console.log(tripayData.merchant_ref , invoiceId, "ini merchant ref");
         if (isSandbox) {
           output["success"] = true;
         } else {
