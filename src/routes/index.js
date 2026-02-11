@@ -35,6 +35,7 @@ import {
   paymentBilling,
   getListPaymentChannel,
   getFlipPaymentChannel,
+  proxyDownloadQRIS,
 } from "../controller/member/billingController.js";
 import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
@@ -64,6 +65,7 @@ router.use("/schedule", ScheduleRoute);
 // ADMIN
 router.post("/member/billing/payment", paymentBilling);
 router.get("/cek_payment_status", Payments.checkPaymentStatus);
+router.get("/proxy-qris", proxyDownloadQRIS);
 router.get("/seo/payment", Payments.seoPaymentPage);
 router.get("/checkout_status", getCheckoutStatus);
 router.get("/member/payment_method_list", getListPaymentChannel);

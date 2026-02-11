@@ -218,6 +218,7 @@ export const requestWithdraw = async (req, res) => {
         vendorMikrotikId: Number(mikrotikId),
       },
     });
+    
     if (!amount) {
       return res.json({
         success: false,

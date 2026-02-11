@@ -711,3 +711,20 @@ export const createInvoice = async (req, res) => {
     });
   }
 };
+
+export const proxyDownloadQRIS = async (req, res) => {
+  try {
+    const { url } = req.query;
+    if (!url) return res.status(400).send("URL is required");
+
+    const response = await axios.get(url, { responseType: "arraybuffer" });
+    const contentType = response.headers["content-type"];
+
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Content-Disposition", 'attachment; filename="qris.png"');
+    return res.send(Buffer.from(response.data));
+  } catch (error) {
+    console.error("Proxy Error:", error);
+    return res.status(500).send("Failed to proxy image");
+  }
+};
