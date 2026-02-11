@@ -292,7 +292,7 @@ export const updateUser = async (req, res) => {
                 dataSecret['vendorId'] = getVendor.id
             }
         }
-
+        console.log(dataSecret,'ini data secret')
         const accessToken = jwt.sign(dataSecret, process.env.ACCESS_TOKEN_SECRET);
         await Users.update({
             accessToken: accessToken,

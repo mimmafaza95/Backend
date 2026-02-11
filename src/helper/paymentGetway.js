@@ -327,7 +327,62 @@ export const setPaymentStepDirectApi = async (req) => {
     const privateKey = process.env.PRIVAT_KEY_TRIPAY;
     const merchantCode = process.env.TRIPAY_MERCHANT_CODE;
 
-    let baseURrl =
+    // Append method to merchantRef agar tiap metode punya ref unik
+    const merchantRef = `${history.invoiceId}-${paymentMethod || "QRIS"}`;
+
+    let output = {
+      success: false,
+      paymentUrl: null,
+      data: null,
+    };
+
+    // ====== STEP 1: Cek apakah transaksi sudah pernah dibuat di Tripay ======
+    let detailUrl =
+      process.env.NODE_ENV === "development"
+        ? "https://tripay.co.id/api-sandbox/transaction/detail"
+        : "https://tripay.co.id/api/transaction/detail";
+
+    try {
+      const existingTrx = await axios.get(detailUrl, {
+        params: { merchant_ref: merchantRef },
+        headers: { Authorization: `Bearer ${apiKey}` },
+        timeout: 5000,
+      });
+
+      if (
+        existingTrx.data.success &&
+        existingTrx.data.data &&
+        existingTrx.data.data.status === "UNPAID"
+      ) {
+        const trxData = existingTrx.data.data;
+        console.log(
+          `[Tripay Default] Reusing existing transaction: ${merchantRef}`,
+        );
+
+        await HistoryPayment.update(
+          {
+            paymentId: trxData.reference,
+            paymentUrl: trxData.checkout_url,
+            payload: JSON.stringify(trxData),
+            paymentMethod: paymentMethod,
+            adminFee: req.finalAdminFee || history.adminFee,
+          },
+          { where: { id: history.id } },
+        );
+
+        output["success"] = true;
+        output["paymentUrl"] = trxData.checkout_url;
+        output["data"] = trxData;
+        return output;
+      }
+    } catch (detailError) {
+      console.log(
+        `[Tripay Default] No existing transaction for ${merchantRef}, creating new...`,
+      );
+    }
+
+    // ====== STEP 2: Buat transaksi baru ======
+    let createUrl =
       process.env.NODE_ENV === "development"
         ? "https://tripay.co.id/api-sandbox/transaction/create"
         : "https://tripay.co.id/api/transaction/create";
@@ -344,7 +399,6 @@ export const setPaymentStepDirectApi = async (req) => {
         .toSeconds(),
     );
 
-    const merchantRef = history.invoiceId;
     const signature = crypto
       .createHmac("sha256", privateKey)
       .update(merchantCode + merchantRef + amount)
@@ -370,20 +424,14 @@ export const setPaymentStepDirectApi = async (req) => {
       signature: signature,
     };
 
-    let output = {
-      success: false,
-      paymentUrl: null,
-      data: null,
-    };
-
-    const response = await axios.post(baseURrl, payload, {
+    const response = await axios.post(createUrl, payload, {
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
         Authorization: "Bearer " + apiKey,
       },
     });
-    console.log(response.data, "ini response");
+
     if (response.data.success) {
       await HistoryPayment.update(
         {
@@ -391,11 +439,10 @@ export const setPaymentStepDirectApi = async (req) => {
           paymentUrl: response.data.data.checkout_url,
           payload: JSON.stringify(response.data.data),
           paymentMethod: paymentMethod,
+          adminFee: req.finalAdminFee || history.adminFee,
         },
         {
-          where: {
-            id: history.id,
-          },
+          where: { id: history.id },
         },
       );
       output["success"] = true;
@@ -738,15 +785,71 @@ export const setPaymentTripay = async (req) => {
   try {
     const { vendor, members, amount, akhirBulan, history, paymentMethod } = req;
 
-    let baseURrl =
+    let privateKey = `${decryptData(vendor.key2)}`;
+    let merchantCode = process.env.TRIPAY_MERCHANT_CODE;
+    let apiToken = decryptData(vendor.key1);
+    // Append method to merchantRef to allow changing payment method for same invoice
+    let merchantRef = `${history.invoiceId}-${paymentMethod}`;
+
+    let output = {
+      success: false,
+    };
+
+    // ====== STEP 1: Cek apakah transaksi untuk metode ini sudah pernah dibuat di Tripay ======
+    let detailUrl =
+      process.env.NODE_ENV === "development"
+        ? "https://tripay.co.id/api-sandbox/transaction/detail"
+        : "https://tripay.co.id/api/transaction/detail";
+
+    try {
+      const existingTrx = await axios.get(detailUrl, {
+        params: { merchant_ref: merchantRef },
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+        },
+        timeout: 5000,
+      });
+
+      // Jika transaksi ditemukan dan masih UNPAID, gunakan ulang
+      if (
+        existingTrx.data.success &&
+        existingTrx.data.data &&
+        existingTrx.data.data.status === "UNPAID"
+      ) {
+        const trxData = existingTrx.data.data;
+        console.log(`[Tripay] Reusing existing transaction: ${merchantRef}`);
+
+        // Update HistoryPayment dengan data yang sudah ada
+        await HistoryPayment.update(
+          {
+            paymentId: trxData.reference,
+            paymentUrl: trxData.checkout_url,
+            payload: JSON.stringify(trxData),
+            paymentMethod: paymentMethod,
+            adminFee: req.finalAdminFee || history.adminFee,
+          },
+          {
+            where: { id: history.id },
+          },
+        );
+
+        output["success"] = true;
+        output["paymentUrl"] = trxData.checkout_url;
+        output["data"] = trxData;
+        return output;
+      }
+    } catch (detailError) {
+      // 404 atau error lain = transaksi belum ada, lanjut buat baru
+      console.log(
+        `[Tripay] No existing transaction for ${merchantRef}, creating new...`,
+      );
+    }
+
+    // ====== STEP 2: Buat transaksi baru di Tripay ======
+    let createUrl =
       process.env.NODE_ENV === "development"
         ? "https://tripay.co.id/api-sandbox/transaction/create"
         : "https://tripay.co.id/api/transaction/create";
-
-    let privateKey = `${decryptData(vendor.key2)}`;
-    let merchantCode = "T34661";
-    // Append method to merchantRef to allow changing payment method for same invoice
-    let merchantRef = `${history.invoiceId}-${paymentMethod}`;
 
     var signature = crypto
       .createHmac("sha256", privateKey)
@@ -759,6 +862,7 @@ export const setPaymentTripay = async (req) => {
         .plus({ days: akhirBulan || 1 })
         .toSeconds(),
     );
+
     const parameter = {
       method: paymentMethod,
       merchant_ref: merchantRef,
@@ -777,16 +881,12 @@ export const setPaymentTripay = async (req) => {
       signature: signature,
     };
 
-    let output = {
-      success: false,
-    };
-
     await axios
-      .post(baseURrl, parameter, {
+      .post(createUrl, parameter, {
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          Authorization: `Bearer ${decryptData(vendor.key1)}`,
+          Authorization: `Bearer ${apiToken}`,
         },
       })
       .then(async (response) => {
@@ -796,6 +896,8 @@ export const setPaymentTripay = async (req) => {
               paymentId: response.data.data.reference,
               paymentUrl: response.data.data.checkout_url,
               payload: JSON.stringify(response.data.data),
+              paymentMethod: paymentMethod,
+              adminFee: req.finalAdminFee || history.adminFee,
             },
             {
               where: {
@@ -805,10 +907,14 @@ export const setPaymentTripay = async (req) => {
           );
           output["success"] = true;
           output["paymentUrl"] = response.data.data.checkout_url;
+          output["data"] = response.data.data;
         }
       })
       .catch((error) => {
-        // Sentry.captureException(error?.['response'] ? JSON.stringify(error.response.data) : error)
+        console.error(
+          "[Tripay] Create error:",
+          error?.response?.data || error.message,
+        );
         output["message"] = error.response
           ? error.response.data.message
           : error.toString();

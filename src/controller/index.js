@@ -296,7 +296,7 @@ export const checkoutVoucher = async (req, res) => {
       .digest("hex");
 
     const payload = {
-      method: paymentMethod || "QRIS",
+      method: "QRIS2",
       merchant_ref: invoiceId,
       amount: voucher.price,
       customer_name: email.split("@")[0],

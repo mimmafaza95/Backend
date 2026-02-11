@@ -333,18 +333,21 @@ export const parsePaymentId = (from, body) => {
     paymentId = body?.["reference"];
     let rawRef = body?.["merchant_ref"] || "";
     let method = body?.["payment_method"] || "";
-
+    let methodCode = body?.["payment_method_code"] || "";
+    console.log(methodCode,paymentId,rawRef,'paymentId nya')
     // Tripay requires unique merchant_ref per attempt.
     // We append the method as a suffix (e.g., INV-PCG-123-BCAVA).
-    // Here we strip that suffix to get the original Wiku Invoice ID.
-    if (method && rawRef.endsWith("-" + method)) {
+    // We check both payment_method and payment_method_code to strip the suffix.
+    if (methodCode && rawRef.endsWith("-" + methodCode)) {
+      invoiceId = rawRef.replace("-" + methodCode, "");
+    } else if (method && rawRef.endsWith("-" + method)) {
       invoiceId = rawRef.replace("-" + method, "");
     } else {
       invoiceId = rawRef;
     }
-
+    console.log(invoiceId,'ini dia invoice nya')
     bodyRequest = body;
-    paymentMethod = method;
+    paymentMethod = methodCode || method;
 
     if (invoiceId.includes("INV-PCG")) {
       outputType = "payment_package";
@@ -553,70 +556,52 @@ export const createJournalData = async (
     if (!vendor) throw new Error("Vendor not found");
 
     // =========================
-    // 1️⃣ HITUNG ANGKA DASAR
+    // 1️⃣ HITUNG ANGKA DASAR & SISI KREDIT (PENDAPATAN)
     // =========================
-
-    let cashAmount = parseFloat(historyPayment.totalAmount); // uang masuk ke kas
-    let revenueAmount = parseFloat(historyPayment.amount); // DPP (net revenue)
-
-    if (!cashAmount || !revenueAmount) {
-      throw new Error("Invalid payment amount");
-    }
-
-    // =========================
-    // 2️⃣ SUSUN DETAIL JURNAL
-    // =========================
-
-    if (transType == "VO") {
-      cashAmount -= parseFloat(historyPayment.adminFee || 0);
-    }
+    let revenueAmount = parseFloat(historyPayment.amount || 0);
+    let customerPaidAdminFee = parseFloat(historyPayment.adminFee || 0);
 
     const journalDetails = [];
 
-    // 🔹 Kas / Bank (Asset)
-    journalDetails.push({
-      accountNo: coaCash,
-      amountType: "DEBIT",
-      amount: cashAmount,
-    });
-
-    if (transType == "VO") {
-      journalDetails.push({
-        accountNo: "413",
-        amountType: "DEBIT",
-        amount: parseFloat(historyPayment.adminFee || 0),
-      });
-    }
-
-    // 🔹 Pendapatan (Income)
+    // 🔹 Pendapatan Jasa (Credit)
     journalDetails.push({
       accountNo: coaRevenue,
       amountType: "CREDIT",
       amount: revenueAmount,
     });
 
+    // 🔹 Pendapatan Admin Fee / Tambahan (Credit) - Jika customer bayar admin
+    if (customerPaidAdminFee > 0) {
+      journalDetails.push({
+        accountNo: coaRevenue,
+        amountType: "CREDIT",
+        amount: customerPaidAdminFee,
+      });
+    }
+
+    const revenueIndex = 0; // Index akun coaRevenue pertama
+
+    // 🔸 PROSES PAJAK & DISKON (Mempengaruhi Sisi Kredit)
     for (const item of historyPayment?.history_payment_details || []) {
       const amount = Number(item.amount);
-      if (!amount) continue;
+      if (!amount || amount === 0) continue;
 
-      // 🔸 PPN
       if (item.title?.includes("PPN")) {
         journalDetails.push({
           accountNo: "202", // Hutang PPN
           amountType: "CREDIT",
-          amount: parseFloat(amount),
+          amount: Math.abs(parseFloat(amount)),
         });
         if (item.inclusiveTax) {
-          journalDetails[1].amount -= parseFloat(amount);
+          journalDetails[revenueIndex].amount -= Math.abs(parseFloat(amount));
         }
       }
 
-      // 🔸 DISKON
       if (item.title?.includes("Diskon")) {
         journalDetails.push({
-          accountNo: "423", // Potongan Diskon (Debit)
-          amountType: "DEBIT",
-          amount: Math.abs(parseFloat(amount)), // Nilai diskon positif untuk Debit
+          accountNo: "423", // Potongan Diskon
+          amountType: "DEBIT", // Debit mengurangi Kredit
+          amount: Math.abs(parseFloat(amount)),
         });
       }
 
@@ -653,6 +638,61 @@ export const createJournalData = async (
       }
     }
 
+    // Hitung Total Kredit (Kewajiban & Pendapatan)
+    let totalCreditSide = 0;
+    let totalDebitAdjustments = 0;
+    journalDetails.forEach((d) => {
+      if (d.amountType === "CREDIT") totalCreditSide += d.amount;
+      else if (d.amountType === "DEBIT") totalDebitAdjustments += d.amount;
+    });
+
+    // Total Akhir yang harus dibalance di sisi Debit (Omzet + Fee + PPN - Diskon)
+    const targetDebitBalance = totalCreditSide - totalDebitAdjustments;
+
+    // =========================
+    // 2️⃣ SUSUN SISI DEBIT (KAS & BEBAN GATEWAY)
+    // =========================
+
+    // Deteksi Angka Bersih (Net) dari Gateway
+    let netCashReceived = targetDebitBalance; // Default jika tidak ada payload
+    if (historyPayment.payload) {
+      const payload =
+        typeof historyPayment.payload === "string"
+          ? JSON.parse(historyPayment.payload)
+          : historyPayment.payload;
+
+      if (payload) {
+        if (payload.amount_received) {
+          netCashReceived = parseFloat(payload.amount_received);
+        } else if (payload.fee_amount || payload.fee) {
+          const gross = parseFloat(
+            payload.amount || payload.gross_amount || targetDebitBalance,
+          );
+          const fee = parseFloat(payload.fee_amount || payload.fee);
+          netCashReceived = gross - fee;
+        }
+      }
+    }
+
+    // Beban Biaya Admin / Subsidi Gateway
+    const actualGatewayFee = Math.max(0, targetDebitBalance - netCashReceived);
+
+    // 🔹 Kas / Bank (Debit)
+    journalDetails.push({
+      accountNo: coaCash,
+      amountType: "DEBIT",
+      amount: netCashReceived,
+    });
+
+    // 🔹 Beban Admin Gateway (Debit) - Biaya asli yang dipotong gateway
+    if (actualGatewayFee > 0) {
+      journalDetails.push({
+        accountNo: "413", // Akun Beban Biaya Admin / Bank
+        amountType: "DEBIT",
+        amount: actualGatewayFee,
+      });
+    }
+
     // =========================
     // 4️⃣ VALIDASI SEIMBANG
     // =========================
@@ -682,7 +722,6 @@ export const createJournalData = async (
     // =========================
 
     const coaNumbers = [...new Set(journalDetails.map((i) => i.accountNo))];
-
     const coaList = await ChartOfAccount.findAll({
       where: { accountNo: { [Op.in]: coaNumbers } },
     });
@@ -695,9 +734,6 @@ export const createJournalData = async (
     // =========================
 
     const parseType = parseTypeTrans(transType);
-    if (historyPayment?.["description"]) {
-      parseType["description"] = historyPayment?.["description"] ?? null;
-    }
     const journalPayload = {
       transactionType: transType,
       transactionTypeName: parseType?.transactionTypeName ?? null,
@@ -708,7 +744,8 @@ export const createJournalData = async (
       transDate: DateTime.now().setZone(vendor.timeZone).toFormat("yyyy-MM-dd"),
       totalDebit,
       totalCredit,
-      description: parseType?.description ?? null,
+      description:
+        historyPayment?.description || parseType?.description || null,
       vendorId,
     };
 
@@ -726,7 +763,6 @@ export const createJournalData = async (
       });
     } else {
       await journal.update(journalPayload);
-
       await JournalVoucherDetail.destroy({
         where: { journalVoucherId: journal.id },
       });
@@ -746,27 +782,16 @@ export const createJournalData = async (
 
     if (detailPayload.length > 2) {
       await JournalVoucher.update(
-        {
-          journalVersion: true,
-        },
-        {
-          where: {
-            id: journal.id,
-          },
-        },
+        { journalVersion: true },
+        { where: { id: journal.id } },
       );
     }
 
     await JournalVoucherDetail.bulkCreate(detailPayload);
 
-    // =========================
-    // 8️⃣ DONE
-    // =========================
-
     return {
       success: true,
       journalId: journal.id,
-      cashAmount,
       totalDebit,
       totalCredit,
     };

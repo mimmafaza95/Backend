@@ -55,12 +55,11 @@ export const getBusinessPaymentList = async(req, res) => {
                     where : {
                         id : Number(itemPayload.packageId)
                     },
-                    attributes : ['name','price','maxCustomer','maxRouter','maxSmtp'],
+                    attributes : ['name','price','maxCustomer','maxRouter','maxSmtp','maxDevice'],
                     raw: true,
                     nest: true
                 })
                 if(getPackage){
-                    console.log(getPackage,'lalallala')
                     data.rows[i]['package'] = getPackage
                 }
             }

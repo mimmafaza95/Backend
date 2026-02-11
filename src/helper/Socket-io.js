@@ -135,8 +135,35 @@ class SocketManager {
       return;
     }
     console.log(`📤 Emitting event: ${event} to all clients`);
-    console.log(`👥 Connected clients:`, this.io.sockets.sockets.size);
     this.io.emit(event, data);
+  }
+
+  /**
+   * Emit event ke user tertentu
+   * @param {number|string} userId
+   * @param {string} event
+   * @param {any} data
+   */
+  sendToUser(userId, event, data) {
+    if (!this.io) {
+      console.error(
+        "❌ Socket.IO not initialized, cannot send to user:",
+        userId,
+      );
+      return;
+    }
+    const targetUserId = Number(userId);
+    console.log(`� Sending event ${event} to user ${targetUserId}`);
+
+    // Loop through all connected sockets to find matching user ID
+    let count = 0;
+    this.io.sockets.sockets.forEach((socket) => {
+      if (socket.user && Number(socket.user.id) === targetUserId) {
+        socket.emit(event, data);
+        count++;
+      }
+    });
+    console.log(`👥 Sent to ${count} socket(s) for user ${targetUserId}`);
   }
 }
 

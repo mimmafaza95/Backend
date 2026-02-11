@@ -36,6 +36,7 @@ import VendorVoucher from "../models/VendorVoucher.js";
 import qs from "qs";
 import RekeningVendor from "../models/RekeningVendor.js";
 import VoucherGenerator from "../models/VoucherGenerator.js";
+import BalanceReseller from "../models/BalanceReseller.js";
 import { saveToMikrotik } from "./vendor/voucherReseller.js";
 import WhatsappClient from "../helper/WhatsapClient.js";
 import { sendNotifUser } from "../helper/WebPush.js";
@@ -44,6 +45,7 @@ import CompanyInformation from "../models/CompanyInformation.js";
 import HistoryPaymentDetail from "../models/HistoryPaymentDetail.js";
 import SocketIo from "../helper/Socket-io.js";
 import { getPaymentBillById } from "../helper/paymentGetway.js";
+import Notification from "../models/Notification.js";
 
 dotenv.config();
 
@@ -192,6 +194,12 @@ export const listHistoryPayment = async (req, res) => {
 export const receiveNotif = async (req, res) => {
   const { params, from } = req.query;
   let request = req.body;
+
+  // Jika data dibungkus dalam objek 'data' (biasa terjadi saat test manual/respons API)
+  if (request.success && request.data) {
+    request = request.data;
+  }
+
   try {
     let businessType = ["payment_package"];
     let parseDataPayment = parsePaymentId(from, request);
@@ -271,7 +279,7 @@ export const receiveNotif = async (req, res) => {
     };
     // return res.json(dataValidate)
     const validate = await velidatePayment(dataValidate);
-    // console.log(responseStatus,'ini dia')
+    console.log(validate, "ini dia");
     // return res.json(validate)
     if (responseStatus !== null && validate.success) {
       if (businessType.includes(parseDataPayment.type)) {
@@ -398,7 +406,7 @@ export const receiveNotif = async (req, res) => {
             },
           ],
         });
-
+        console.log(responseStatus, getPaymentList?.["status"], "hasil status");
         if (getPaymentList) {
           if (
             responseStatus == "SUCCESS" &&
@@ -407,7 +415,36 @@ export const receiveNotif = async (req, res) => {
             let dataUpdate = {
               status: responseStatus,
               approveBy: "system",
+              payload: JSON.stringify(parseDataPayment.body),
+              approveDate: new Date(),
             };
+
+            // Simpan gatewayFee (biaya asli yang dipotong gateway)
+            const cbBody = parseDataPayment.body || {};
+            let actualGatewayFee = 0;
+            if (cbBody.total_fee || cbBody.fee_merchant) {
+              // Tripay
+              actualGatewayFee = parseFloat(
+                cbBody.total_fee || cbBody.fee_merchant || 0,
+              );
+            } else if (cbBody.fee_amount || cbBody.fee) {
+              // Midtrans / Xendit / Flip
+              actualGatewayFee = parseFloat(
+                cbBody.fee_amount || cbBody.fee || 0,
+              );
+            } else if (cbBody.amount_received) {
+              // Fallback jika hanya ada amount_received
+              const gross = parseFloat(
+                cbBody.amount ||
+                  cbBody.total_amount ||
+                  getPaymentList.totalAmount + getPaymentList.adminFee,
+              );
+              actualGatewayFee = Math.max(
+                0,
+                gross - parseFloat(cbBody.amount_received),
+              );
+            }
+            dataUpdate["gatewayFee"] = actualGatewayFee;
 
             if (parseDataPayment?.["paymentMethod"]) {
               dataUpdate["paymentMethod"] = parseDataPayment?.["paymentMethod"];
@@ -453,6 +490,70 @@ export const receiveNotif = async (req, res) => {
               );
 
               await sendNotifyUser(getPaymentList);
+            }
+
+            if (getPaymentList.paymentType === "topup_reseller") {
+              const [resellerBalance, created] =
+                await BalanceReseller.findOrCreate({
+                  where: {
+                    userId: getPaymentList.userId,
+                    vendorId: getPaymentList.vendorId,
+                  },
+                  defaults: { balance: 0 },
+                });
+
+              const newBalance =
+                Number(resellerBalance.balance) + Number(getPaymentList.amount);
+              await resellerBalance.update({
+                balance: newBalance,
+              });
+
+              const eventData = {
+                balance: newBalance,
+                amount: getPaymentList.amount,
+                message: `Top up sebesar ${getPaymentList.amount} berhasil!`,
+              };
+
+              SocketIo.sendToUser(
+                getPaymentList.userId,
+                `topup_success_${getPaymentList.userId}`,
+                eventData,
+              );
+
+              const newNotif = await Notification.create({
+                title: "Top Up Berhasil",
+                description: `Top up saldo sebesar ${getPaymentList.amount} telah berhasil ditambahkan ke akun Anda. Saldo Anda sekarang adalah ${newBalance}.`,
+                userId: getPaymentList.userId,
+                slug: "topup-success",
+                payload: JSON.stringify({
+                  amount: getPaymentList.amount,
+                  newBalance: newBalance,
+                  invoiceId: getPaymentList.invoiceId,
+                }),
+                route: "/reseller/buy_voucher",
+              });
+
+              // Also notify for the new notification record
+              SocketIo.sendToUser(
+                getPaymentList.userId,
+                "notification:new",
+                newNotif,
+              );
+
+              await LogActivity.create({
+                title: "Top Up Saldo Reseller Berhasil",
+                method: "SYSTEM",
+                payload: JSON.stringify(getPaymentList),
+                icon: "pi pi-wallet",
+                severity: "success",
+                message: `Top up sebesar ${getPaymentList.amount} berhasil untuk reseller ${getPaymentList.name}`,
+                action: "topup_reseller",
+                userId: getPaymentList.userId,
+              });
+
+              console.log(
+                `✅ Success processing topup for user ${getPaymentList.userId}. New balance: ${newBalance}`,
+              );
             }
 
             if (getPaymentList.vendorId) {
@@ -1367,6 +1468,15 @@ export const checkPaymentStatus = async (req, res) => {
       );
     }
 
+    // Paksa adminFee jadi 0 jika kebijakan fee adalah 'free' (ditanggung perusahaan)
+    if (rekening.feePolicy === "free") {
+      history.setDataValue("adminFee", 0);
+      history.setDataValue("amount", history.totalAmount);
+      // Juga update di level objek utama jika diperlukan
+      history.adminFee = 0;
+      history.amount = history.totalAmount;
+    }
+
     return res.json({
       success: true,
       isTripay:
@@ -1514,8 +1624,59 @@ async function sendNotifMember(req) {
     });
 
     if (getRekening && getRekening.vendorPaymentType === "default") {
+      // Hitung selisih biaya admin yang ditanggung vendor
+      let actualGatewayFee = 0;
+      if (historyPayment.payload) {
+        const payload =
+          typeof historyPayment.payload === "string"
+            ? JSON.parse(historyPayment.payload)
+            : historyPayment.payload;
+        if (payload && payload.amount) {
+          // Selisih antara Total Tripay dengan Subtotal kita adalah Biaya Admin Asli Gateway
+          actualGatewayFee =
+            parseFloat(payload.amount) - parseFloat(historyPayment.amount);
+        }
+      }
+
+      // Biaya yang ditanggung vendor
+      const vendorCoveredFee = Math.max(
+        0,
+        actualGatewayFee - parseFloat(historyPayment.adminFee || 0),
+      );
+
+      // Saldo yang masuk adalah Subtotal dikurangi biaya yang ditanggung vendor
+      let netIncrement = parseFloat(historyPayment.amount) - vendorCoveredFee;
+
+      // KOREKSI DENGAN DATA ASLI GATEWAY (Mencari angka bersih/net)
+      if (historyPayment.payload) {
+        const payload =
+          typeof historyPayment.payload === "string"
+            ? JSON.parse(historyPayment.payload)
+            : historyPayment.payload;
+
+        // 1. Tripay: amount_received
+        if (payload && payload.amount_received) {
+          netIncrement = parseFloat(payload.amount_received);
+        }
+        // 2. Xendit / Midtrans Fallback:
+        // Jika ada field 'fee' atau 'fee_amount', kita kurangi gross dengan fee tersebut
+        else if (payload && (payload.fee_amount || payload.fee)) {
+          const gross = parseFloat(
+            payload.amount ||
+              payload.gross_amount ||
+              historyPayment.totalAmount,
+          );
+          const fee = parseFloat(payload.fee_amount || payload.fee);
+          netIncrement = gross - fee;
+        }
+        // 3. Jika tidak ada info fee dari gateway, kita gunakan perhitungan estimasi sistem
+        else {
+          netIncrement = parseFloat(historyPayment.amount) - vendorCoveredFee;
+        }
+      }
+
       await Vendor.increment("balance", {
-        by: parseFloat(historyPayment.amount),
+        by: netIncrement,
         where: { id: vendor.id },
         transaction: t,
       });

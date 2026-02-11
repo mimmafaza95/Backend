@@ -24,6 +24,7 @@ import RekeningVendor from "../../models/RekeningVendor.js";
 import TaxMasters from "../../models/TaxModule.js";
 import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
+import VendorBilling from "../../models/VendorBilling.js";
 
 export const getBilling = async (req, res) => {
   try {
@@ -202,15 +203,66 @@ export const paymentBilling = async (req, res) => {
     vendor["key2"] = getRekeneing.key2;
 
     const tglSekarang = DateTime.now().setZone("Asia/Jakarta").toFormat("dd");
+
+    // -----------------------------------------------------------------
+    // LOGIKA KEBIJAKAN BIAYA ADMIN (3 KONDISI)
+    // -----------------------------------------------------------------
+    const policy = getRekeneing.feePolicy || "full";
+    const adminFeeCap = parseFloat(getRekeneing.customerAdminFee || 4000);
+    let finalAdminFee = policy === "free" ? 0 : adminFeeCap;
+
+    const isTripayBased = ["default", "tripay"].includes(
+      getRekeneing.vendorPaymentType,
+    );
+    let actualGatewayFee = 0;
+    if (isTripayBased && paymentMethod && policy !== "free") {
+      try {
+        let apiKey =
+          getRekeneing.vendorPaymentType === "default"
+            ? process.env.API_KEY_TRIPAY
+            : decryptData(getRekeneing.key1);
+
+        let channelUrl =
+          process.env.NODE_ENV === "development"
+            ? "https://tripay.co.id/api-sandbox/merchant/payment-channel"
+            : "https://tripay.co.id/api/merchant/payment-channel";
+
+        const channels = await axios.get(channelUrl, {
+          headers: { Authorization: `Bearer ${apiKey}` },
+          timeout: 5000,
+        });
+
+        if (channels.data.success) {
+          const selectedChannel = channels.data.data.find(
+            (c) => c.code === paymentMethod,
+          );
+          if (selectedChannel && selectedChannel.total_fee) {
+            const flat = parseFloat(selectedChannel.total_fee.flat || 0);
+            const percent = parseFloat(selectedChannel.total_fee.percent || 0);
+            actualGatewayFee = flat + (history.totalAmount * percent) / 100;
+
+            if (policy === "full") {
+              finalAdminFee = actualGatewayFee;
+            } else if (policy === "subsidi") {
+              finalAdminFee = Math.min(actualGatewayFee, adminFeeCap);
+            }
+          }
+        }
+      } catch (e) {
+        console.error("Error calculating dynamic fee:", e.message);
+      }
+    }
+
     const parmas = {
       vendor: vendor,
       members: history.member,
-      amount: history.totalAmount + history.adminFee,
+      amount: history.totalAmount + finalAdminFee,
       akhirBulan: akhirBulan - Number(tglSekarang),
       history: history,
       paymentMethod,
       senderBankType,
       origin: req.headers.origin,
+      finalAdminFee: finalAdminFee,
     };
     // return res.json(parmas)
     let response = {
@@ -219,11 +271,23 @@ export const paymentBilling = async (req, res) => {
     };
 
     if (history) {
-      const isNewMethod =
-        paymentMethod && paymentMethod !== history.paymentMethod;
+      const payload =
+        typeof history.payload === "string"
+          ? JSON.parse(history.payload || "{}")
+          : history.payload || {};
 
-      // Only skip if we already have a URL AND it's the same payment method
-      if (!history.paymentUrl || isNewMethod) {
+      // Cek apakah metode yang diminta sama dengan yang sedang aktif DAN nominalnya cocok
+      const isSameMethod = paymentMethod === history.paymentMethod;
+      const isAmountMatch =
+        history.totalAmount + finalAdminFee === history.amount;
+
+      // Jika metode sama dan nominal cocok, kembalikan data yang ada (Reuse)
+      if (history.paymentUrl && isSameMethod && isAmountMatch) {
+        response["success"] = true;
+        response["paymentUrl"] = history.paymentUrl;
+        response["data"] = payload;
+      } else {
+        // Jika beda metode atau nominal berubah, baru create ke Gateway
         if (getRekeneing.vendorPaymentType === "default") {
           response = await setPaymentStepDirectApi(parmas);
         }
@@ -239,13 +303,21 @@ export const paymentBilling = async (req, res) => {
         if (getRekeneing.vendorPaymentType === "tripay") {
           response = await setPaymentTripay(parmas);
         }
-      } else {
-        response["success"] = true;
-        response["paymentUrl"] = history.paymentUrl;
-        response["data"] =
-          typeof history.payload === "string"
-            ? JSON.parse(history.payload)
-            : history.payload;
+
+        // Update HistoryPayment with new details if a new payment was initiated
+        if (response.success) {
+          await HistoryPayment.update(
+            {
+              amount: history.totalAmount + finalAdminFee,
+              adminFee: finalAdminFee,
+              gatewayFee: actualGatewayFee,
+              paymentMethod: paymentMethod,
+            },
+            {
+              where: { id: history.id },
+            },
+          );
+        }
       }
 
       return res.json(response);
@@ -272,15 +344,18 @@ export const getListPaymentChannel = async (req, res) => {
     const userId = req.query.userId;
 
     let apiKey = process.env.API_KEY_TRIPAY;
+    let getRekening = null;
 
     if (userId) {
-      const getRekening = await RekeningVendor.findOne({
+      getRekening = await RekeningVendor.findOne({
         where: {
           userId: userId,
         },
       });
 
-      if (getRekening && getRekening.vendorPaymentType !== "default") {
+      const activeGateway = req.query.gateway || getRekening?.vendorPaymentType;
+
+      if (getRekening && activeGateway && activeGateway !== "default") {
         apiKey = decryptData(getRekening.key1);
       }
     }
@@ -300,6 +375,35 @@ export const getListPaymentChannel = async (req, res) => {
 
     if (getList.data.success) {
       const groupedData = getList.data.data.reduce((acc, curr) => {
+        // Filter based on vendor selection (unless it's for vendor settings)
+        // Filter based on vendor selection (unless it's for vendor settings)
+        if (
+          !req.query.forSetting &&
+          getRekening &&
+          getRekening.paymentMethodSelected &&
+          getRekening.paymentMethodSelected !== "" &&
+          getRekening.paymentMethodSelected !== "[]" &&
+          getRekening.paymentMethodSelected !== "null"
+        ) {
+          let selected = [];
+          try {
+            selected = JSON.parse(getRekening.paymentMethodSelected);
+          } catch (e) {
+            selected = getRekening.paymentMethodSelected.split(",");
+          }
+
+          // Filter out empty strings/nulls and only filter if there are valid codes
+          selected = Array.isArray(selected)
+            ? selected.filter((code) => code && code.trim() !== "")
+            : [];
+
+          if (selected.length > 0) {
+            if (!selected.includes(curr.code)) {
+              return acc;
+            }
+          }
+        }
+
         const key = curr.group;
         if (!acc[key]) {
           acc[key] = [];
@@ -310,6 +414,8 @@ export const getListPaymentChannel = async (req, res) => {
           name: curr.name,
           icon_url: curr.icon_url,
           active: curr.active,
+          fee_customer: curr.fee_customer,
+          total_fee: curr.total_fee,
         });
         return acc;
       }, {});
@@ -364,8 +470,8 @@ export const getFlipPaymentChannel = async (req, res) => {
       });
     }
 
-    // Only return data if vendor uses Flip payment gateway
-    if (getRekening.vendorPaymentType !== "default") {
+    // Only return data if vendor uses Flip payment gateway (unless for settings)
+    if (!req.query.forSetting && getRekening.vendorPaymentType !== "default") {
       return res.json({
         success: false,
         message: "This vendor does not use Flip payment gateway",
@@ -377,9 +483,50 @@ export const getFlipPaymentChannel = async (req, res) => {
     });
     console.log(result, "ini result");
     if (result.success) {
+      let filteredData = result.data;
+      if (
+        !req.query.forSetting &&
+        getRekening &&
+        getRekening.paymentMethodSelected
+      ) {
+        let selected = [];
+        try {
+          selected = JSON.parse(getRekening.paymentMethodSelected);
+        } catch (e) {
+          selected = getRekening.paymentMethodSelected
+            ? getRekening.paymentMethodSelected.split(",")
+            : [];
+        }
+
+        // Filter out empty strings/nulls
+        selected = Array.isArray(selected)
+          ? selected.filter((code) => code && code.trim() !== "")
+          : [];
+
+        if (selected.length > 0) {
+          if (Array.isArray(result.data)) {
+            filteredData = result.data.filter((item) =>
+              selected.includes(item.bank_code),
+            );
+          } else {
+            // result.data is groupedBanks (Object: Category -> Banks)
+            const newGrouped = {};
+            Object.keys(result.data).forEach((group) => {
+              const filteredGroup = result.data[group].filter((bank) =>
+                selected.includes(bank.code),
+              );
+              if (filteredGroup.length > 0) {
+                newGrouped[group] = filteredGroup;
+              }
+            });
+            filteredData = newGrouped;
+          }
+        }
+      }
+
       return res.json({
         success: true,
-        data: result.data,
+        data: filteredData,
         getBanks: result.getBanks,
       });
     } else {
@@ -437,9 +584,15 @@ export const createInvoice = async (req, res) => {
       },
     });
 
-    let adminFee = 3000;
-    if (getRekening && getRekening.vendorPaymentType != "default") {
-      adminFee = getRekening.customerAdminFee || 0;
+    const getBillingConfig = await VendorBilling.findOne({
+      where: {
+        userId: getCompany.userId,
+      },
+    });
+
+    let adminFee = 4000;
+    if (getRekening) {
+      adminFee = getRekening.customerAdminFee ?? 4000;
     }
 
     // Fix DateTime logic

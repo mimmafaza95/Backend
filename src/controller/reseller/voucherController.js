@@ -14,6 +14,12 @@ import UserPermissions from "../../models/UserPermissions.js";
 import Vendor from "../../models/Vendor.js";
 import AccountList from "../../models/AccountList.js";
 import qs from "qs";
+import crypto from "crypto";
+import { DateTime } from "luxon";
+import BalanceReseller from "../../models/BalanceReseller.js";
+import VendorPackage from "../../models/VendorPackage.js";
+import { createJournalData } from "../../helper/HelperAll.js";
+import { saveToMikrotik } from "../vendor/voucherReseller.js";
 
 dotenv.config();
 
@@ -181,6 +187,8 @@ export const generateVoucher = async (req, res) => {
     resellerPrice,
     totalPrice,
     lockMacAddress,
+    vendorPackageId,
+    paymentMethod = "gateway",
   } = req.body;
   let validateData = [];
   try {
@@ -204,7 +212,25 @@ export const generateVoucher = async (req, res) => {
       });
     }
 
-    mikrotikList = [Number(getUser.user_permission.mikrotikAccessList)];
+    const allowedMikrotiks = getUser.user_permission.mikrotikAccessList
+      .split(",")
+      .map(Number);
+    if (
+      mikrotikList &&
+      Array.isArray(mikrotikList) &&
+      mikrotikList.length > 0
+    ) {
+      // Ensure the requested Mikrotiks are allowed for this user
+      mikrotikList = mikrotikList
+        .map(Number)
+        .filter((id) => allowedMikrotiks.includes(id));
+      if (mikrotikList.length === 0) mikrotikList = [allowedMikrotiks[0]];
+    } else {
+      mikrotikList = [
+        allowedMikrotiks[0] ||
+          Number(getUser.user_permission.mikrotikAccessList),
+      ];
+    }
 
     await VoucherGenerator.build({
       voucherLength,
@@ -216,6 +242,16 @@ export const generateVoucher = async (req, res) => {
       voucherDescription,
       mikrotikList: mikrotikList.toString(),
     }).validate();
+
+    // Enforce pricing if vendorPackageId is provided
+    if (vendorPackageId) {
+      const vPackage = await VendorPackage.findByPk(vendorPackageId);
+      if (vPackage) {
+        price = vPackage.price;
+        resellerPrice = vPackage.resellerPrice || vPackage.price;
+        totalPrice = Number(resellerPrice) * Number(voucherAmount);
+      }
+    }
 
     if (!resellerPrice) {
       return res.status(400).json({
@@ -252,31 +288,6 @@ export const generateVoucher = async (req, res) => {
       mikrotikList: mikrotikList.toString(),
       useRadius: useRadius,
       vendorId: req.vendorId,
-    });
-
-    if (getUser) {
-      let adminFee = totalPrice * (6 / 100);
-      const invoiceId = `TICKET-${ticketCode}`;
-      const generatePayment = await HistoryPayment.create({
-        invoiceId: invoiceId,
-        title: "Generate Voucher",
-        name: getUser.name,
-        status: "PENDING",
-        paymentType: "generate_voucher_reseller",
-        paymentMethod: null,
-        amount: totalPrice,
-        totalAmount: totalPrice,
-        adminFee: adminFee,
-        referenceId: create.id,
-        userId: getUser ? getUser.id : req.userId,
-        vendorId: req.vendorId,
-      });
-      await generatePaymentFlip(generatePayment, getUser);
-    }
-
-    res.json({
-      success: true,
-      message: "Data berhasil di buat",
     });
 
     const getVendorData = await Vendor.findAll({
@@ -320,6 +331,94 @@ export const generateVoucher = async (req, res) => {
     if (accounts.length > 0) {
       await AccountList.bulkCreate(accounts);
     }
+
+    if (getUser) {
+      let adminFee = 750 + Number(totalPrice) * (6 / 100);
+      let paymentStatus = "PENDING";
+      let voucherStatus = "PENDING";
+      let approveBy = null;
+
+      if (paymentMethod === "balance") {
+        adminFee = Number(totalPrice) * (6 / 100); // 6% without flat fee for balance
+        const totalAmountReseller = Number(totalPrice) + adminFee;
+        const resellerBalance = await BalanceReseller.findOne({
+          where: { userId: req.userId, vendorId: req.vendorId },
+        });
+
+        if (!resellerBalance || resellerBalance.balance < totalAmountReseller) {
+          return res.status(400).json({
+            success: false,
+            message:
+              "Saldo Reseller tidak mencukupi (Tersedia: " +
+              (resellerBalance?.balance || 0) +
+              ")",
+          });
+        }
+
+        // Deduct Balance from Reseller
+        await resellerBalance.update({
+          balance: Number(resellerBalance.balance) - totalAmountReseller,
+        });
+
+        // Increase Vendor Balance
+        const vendor = await Vendor.findByPk(req.vendorId);
+        await vendor.update({
+          balance: Number(vendor.balance) + Number(totalPrice),
+        });
+
+        paymentStatus = "SUCCESS";
+        voucherStatus = "SUCCESS";
+        approveBy = "system";
+      }
+
+      const invoiceId = `TICKET-${ticketCode}`;
+      const generatePayment = await HistoryPayment.create({
+        invoiceId: invoiceId,
+        title: "Generate Voucher",
+        name: getUser.name,
+        status: paymentStatus,
+        paymentType: "generate_voucher_reseller",
+        paymentMethod: paymentMethod === "balance" ? "SALDO" : "TRIPAY",
+        approveBy: approveBy,
+        amount: totalPrice,
+        totalAmount: Number(totalPrice) + adminFee,
+        adminFee: adminFee,
+        referenceId: create.id,
+        userId: req.userId,
+        vendorId: req.vendorId,
+      });
+
+      if (paymentMethod === "balance") {
+        // Create Journal for Reseller Balance Deduction
+        await createJournalData(
+          generatePayment,
+          req.vendorId,
+          "VR",
+          "105", // Akun Saldo / Kas
+          "303", // Akun Pendapatan Voucher
+          "in",
+        );
+
+        await VoucherGenerator.update(
+          { status: "SUCCESS" },
+          { where: { id: create.id } },
+        );
+
+        if (!useRadius) {
+          saveToMikrotik({
+            params: { id: create.id },
+            query: { fromType: "backend" },
+          });
+        }
+      } else {
+        await generatePaymentTripay(generatePayment, getUser);
+      }
+    }
+
+    res.json({
+      success: true,
+      message: "Data berhasil di buat",
+    });
   } catch (error) {
     console.log(error);
     Sentry.captureException(
@@ -353,13 +452,17 @@ export const generateVoucher = async (req, res) => {
 export const createPayment = async (req, res) => {
   const { ticketCode } = req.body;
   try {
-    const getUser = await Users.findByPk(req.userId);
+    const getUser = await Users.findByPk(req.userId, {
+      include: {
+        model: UserPermissions,
+      },
+    });
     const getHistoryPayment = await HistoryPayment.findOne({
       where: {
         invoiceId: `TICKET-${ticketCode}`,
       },
     });
-    const generate = await generatePaymentFlip(getHistoryPayment, getUser);
+    const generate = await generatePaymentTripay(getHistoryPayment, getUser);
     if (generate?.["success"]) {
       await HistoryPayment.update(
         {
@@ -392,6 +495,94 @@ export const createPayment = async (req, res) => {
   }
 };
 
+export const generatePaymentTripay = async (history, getUser) => {
+  try {
+    const apiKey = process.env.API_KEY_TRIPAY;
+    const privateKey = process.env.PRIVAT_KEY_TRIPAY;
+    const merchantCode = process.env.TRIPAY_MERCHANT_CODE;
+
+    const baseURrl =
+      process.env.NODE_ENV === "development"
+        ? "https://tripay.co.id/api-sandbox/transaction/create"
+        : "https://tripay.co.id/api/transaction/create";
+
+    const paymentMethod = "QRIS2";
+    const merchantRef = history.invoiceId;
+    const amount = Number(history.amount) + Number(history.adminFee);
+
+    const signature = crypto
+      .createHmac("sha256", privateKey)
+      .update(merchantCode + merchantRef + amount)
+      .digest("hex");
+
+    const payload = {
+      method: paymentMethod,
+      merchant_ref: merchantRef,
+      amount: amount,
+      customer_name: getUser.name,
+      customer_email: getUser.email,
+      customer_phone: (
+        getUser.user_permission?.whatsappNo || "081234567890"
+      ).replace(/[^0-9]/g, ""),
+      order_items: [
+        {
+          sku: "VOUCHER-RESELLER",
+          name: "Voucher Reseller - " + history.invoiceId,
+          price: amount,
+          quantity: 1,
+        },
+      ],
+      return_url: "https://wiku.app/",
+      expired_time: Math.floor(
+        DateTime.now().setZone("Asia/Jakarta").plus({ hours: 24 }).toSeconds(),
+      ),
+      signature: signature,
+    };
+
+    const response = await axios.post(baseURrl, payload, {
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + apiKey,
+      },
+    });
+
+    if (response.data.success) {
+      await HistoryPayment.update(
+        {
+          paymentId: response.data.data.reference,
+          paymentUrl: response.data.data.checkout_url,
+          payload: JSON.stringify(response.data.data),
+          paymentMethod: paymentMethod,
+        },
+        {
+          where: {
+            id: history.id,
+          },
+        },
+      );
+      return {
+        success: true,
+        paymentUrl: response.data.data.checkout_url,
+      };
+    } else {
+      return {
+        success: false,
+        message: response.data.message,
+      };
+    }
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return {
+      success: false,
+      message: error.response ? error.response.data.message : error.toString(),
+    };
+  }
+};
+
 export const generatePaymentFlip = async (history, getUser) => {
   const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`);
   let baseURrl =
@@ -413,9 +604,8 @@ export const generatePaymentFlip = async (history, getUser) => {
       type: "SINGLE",
       step: "3",
       redirect_url: "https://wiku.app/",
-      sender_name: getUser.name,
       sender_email: getUser.email,
-      amount: history.amount + history.adminFee,
+      amount: Number(history.amount) + Number(history.adminFee),
       expired_date: setExpiresDatePlif(3),
       is_address_required: 0,
       is_phone_number_required: 0,
@@ -605,6 +795,109 @@ export const detailInvoice = async (req, res) => {
       error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
     return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const topUpBalance = async (req, res) => {
+  const { amount } = req.body;
+  try {
+    const getUser = await Users.findByPk(req.userId);
+    if (!amount || amount < 10000) {
+      return res.status(400).json({
+        success: false,
+        message: "Minimal top up Rp 10.000",
+      });
+    }
+
+    const invoiceId = `TOPUP-RS-${generateRandomNumber()}`;
+    const generatePayment = await HistoryPayment.create({
+      invoiceId: invoiceId,
+      title: "Top Up Saldo Reseller",
+      name: getUser.name,
+      status: "PENDING",
+      paymentType: "topup_reseller",
+      paymentMethod: "TRIPAY",
+      amount: Number(amount),
+      totalAmount: Number(amount) + 750, // Flat admin fee for topup
+      adminFee: 750,
+      userId: req.userId,
+      vendorId: req.vendorId,
+    });
+
+    const tripay = await generatePaymentTripay(generatePayment, getUser);
+    return res.json(tripay);
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const topUpHistory = async (req, res) => {
+  try {
+    const { page = 1, pageSize = 10, search = null } = req.query;
+    let whereCondition = {
+      userId: req.userId,
+      paymentType: "topup_reseller",
+    };
+
+    if (search) {
+      whereCondition[Op.or] = [
+        { invoiceId: { [Op.like]: `%${search}%` } },
+        { status: { [Op.like]: `%${search}%` } },
+      ];
+    }
+
+    const { count, rows } = await HistoryPayment.findAndCountAll({
+      where: whereCondition,
+      order: [["createdAt", "DESC"]],
+      limit: Number(pageSize),
+      offset: (Number(page) - 1) * Number(pageSize),
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        rows,
+        count,
+      },
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const rePayTopUp = async (req, res) => {
+  const { invoiceId } = req.body;
+  try {
+    const getUser = await Users.findByPk(req.userId);
+    const getHistoryPayment = await HistoryPayment.findOne({
+      where: {
+        invoiceId: invoiceId,
+        userId: req.userId,
+        paymentType: "topup_reseller",
+        status: "PENDING",
+      },
+    });
+
+    if (!getHistoryPayment) {
+      return res.status(404).json({
+        success: false,
+        message: "Transaksi tidak ditemukan atau sudah dibayar",
+      });
+    }
+
+    const generate = await generatePaymentTripay(getHistoryPayment, getUser);
+    return res.json(generate);
+  } catch (error) {
+    return res.status(400).json({
       success: false,
       message: error.toString(),
     });

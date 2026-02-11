@@ -41,6 +41,20 @@ export const getPaymentSetting = async (req, res) => {
       Rekenings["key2"] = decryptData(Rekenings["key2"] ?? null);
     }
 
+    if (Rekenings && Rekenings.paymentMethodSelected) {
+      try {
+        Rekenings.paymentMethodSelected = JSON.parse(
+          Rekenings.paymentMethodSelected,
+        );
+      } catch (e) {
+        Rekenings.paymentMethodSelected = Rekenings.paymentMethodSelected
+          ? Rekenings.paymentMethodSelected.split(",")
+          : [];
+      }
+    } else if (Rekenings) {
+      Rekenings.paymentMethodSelected = [];
+    }
+
     return res.json({
       success: true,
       data: Rekenings,
@@ -68,6 +82,8 @@ export const updatePaymentSetting = async (req, res) => {
       bankName,
       accountNumber,
       customerAdminFee,
+      feePolicy,
+      paymentMethodSelected,
     } = req.body;
 
     let datacreate = {
@@ -76,9 +92,15 @@ export const updatePaymentSetting = async (req, res) => {
       key1: encryptData(key1),
       key2: encryptData(key2),
       accountNumber: accountNumber,
-      vendorPaymentType: vendorPaymentType,
-      customerAdminFee:
-        vendorPaymentType.value == "default" ? 0 : customerAdminFee,
+      vendorPaymentType:
+        typeof vendorPaymentType === "object"
+          ? vendorPaymentType.value
+          : vendorPaymentType,
+      customerAdminFee: customerAdminFee,
+      feePolicy: feePolicy,
+      paymentMethodSelected: paymentMethodSelected
+        ? JSON.stringify(paymentMethodSelected)
+        : null,
     };
 
     await RekeningVendor.build({
@@ -95,7 +117,7 @@ export const updatePaymentSetting = async (req, res) => {
 
     return res.json({
       success: true,
-      message: "API key berhasil di ubah",
+      message: "Data pembayaran berhasil di perbarui",
     });
   } catch (error) {
     console.log(error);

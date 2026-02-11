@@ -21,6 +21,7 @@ import DiscountMasters from "../models/DiscountMasters.js"; // Import DiscountMa
 import { Op } from "sequelize";
 import { generateInvoiceIDCustomer } from "../helper/HelperAll.js";
 import * as Sentry from "@sentry/node";
+import RekeningVendor from "../models/RekeningVendor.js";
 
 const connection = {
   host: process.env.REDIS_HOST || "127.0.0.1",
@@ -156,6 +157,15 @@ export const startBillingMember = (companyId) => {
               );
 
               if (!existingInvoice && itemMember.status == 1) {
+                const getRekening = await RekeningVendor.findOne({
+                  where: { userId: billing.userId },
+                });
+
+                let adminFee = 4000;
+                if (getRekening) {
+                  adminFee = getRekening.customerAdminFee ?? 4000;
+                }
+
                 const [createInvoice, created] =
                   await HistoryPayment.findOrCreate({
                     where: {
@@ -167,7 +177,7 @@ export const startBillingMember = (companyId) => {
                       amount: itemMember.price,
                       title: `Tagihan bulan ${billMonth.toLocaleString({ month: "long", year: "numeric" })}`,
                       status: "PENDING",
-                      adminFee: 3000,
+                      adminFee,
                       paymentType: "payment_subscription",
                       name: itemMember.user.name,
                       description: "Tagihan Internet " + itemMember.user.name,

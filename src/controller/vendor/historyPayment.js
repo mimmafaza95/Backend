@@ -966,9 +966,9 @@ export const createInvoice = async (req, res) => {
       },
     });
 
-    let adminFee = 3000;
-    if (getRekening.vendorPaymentType != "default") {
-      adminFee = getRekening.customerAdminFee;
+    let adminFee = 4000;
+    if (getRekening) {
+      adminFee = getRekening.customerAdminFee ?? 4000;
     }
 
     const getMember = await Member.findByPk(memberId, {
@@ -1625,7 +1625,7 @@ export const updateInvoice = async (req, res) => {
     if (status == "SUCCESS") {
       dataUpdate["adminFee"] = 0;
     } else {
-      dataUpdate["adminFee"] = 3000;
+      dataUpdate["adminFee"] = 4000;
       await JournalVoucher.destroy({
         where: {
           referenceId: paymentId,
@@ -1992,6 +1992,7 @@ export const approvePayment = async (req, res) => {
         approveByUserId: getUser ? getUser.id : req.userId,
         approveBy: getUser ? getUser.name : "admin",
         adminFee: 0,
+        gatewayFee: 0,
         approveDate: DateTime.now()
           .setZone("Asia/Jakarta")
           .toFormat("yyyy-MM-dd"),
