@@ -574,7 +574,9 @@ export const receiveNotif = async (req, res) => {
                 });
 
                 let balancePlus =
-                  getPaymentList.totalAmount - getPaymentList.adminFee;
+                  getPaymentList.totalAmount -
+                  getPaymentList.adminFee -
+                  (getPaymentList.gatewayFee || 0);
 
                 const getRekeneing = await Vendor.findOne({
                   where: {
@@ -670,7 +672,7 @@ export const receiveNotif = async (req, res) => {
                         style: "currency",
                         currency: "IDR",
                         maximumFractionDigits: 0,
-                      }).format(getPaymentList.amount),
+                      }).format(voucher.price),
                       status: "SUCCESS",
                     }),
                     icon: "pi pi-wallet",
@@ -867,6 +869,9 @@ Selamat menggunakan internet! 😊`;
                   Sentry.captureException(error);
                 }
               }
+
+              // Penambahan saldo sudah ditangani secara terpusat di fungsi sendNotifMember
+              // untuk mencegah double increment dan memastikan akurasi (Total + Admin - Fee).
 
               if (getPaymentList.paymentType === "withdraw") {
                 sendNotification({
@@ -1644,8 +1649,11 @@ async function sendNotifMember(req) {
         actualGatewayFee - parseFloat(historyPayment.adminFee || 0),
       );
 
-      // Saldo yang masuk adalah Subtotal dikurangi biaya yang ditanggung vendor
-      let netIncrement = parseFloat(historyPayment.amount) - vendorCoveredFee;
+      // Saldo yang masuk adalah Grand Total (Subtotal + Admin) dikurangi biaya yang ditanggung gateway
+      let netIncrement =
+        parseFloat(historyPayment.totalAmount || 0) +
+        parseFloat(historyPayment.adminFee || 0) -
+        parseFloat(historyPayment.gatewayFee || 0);
 
       // KOREKSI DENGAN DATA ASLI GATEWAY (Mencari angka bersih/net)
       if (historyPayment.payload) {
@@ -1671,7 +1679,10 @@ async function sendNotifMember(req) {
         }
         // 3. Jika tidak ada info fee dari gateway, kita gunakan perhitungan estimasi sistem
         else {
-          netIncrement = parseFloat(historyPayment.amount) - vendorCoveredFee;
+          netIncrement =
+            parseFloat(historyPayment.totalAmount || 0) +
+            parseFloat(historyPayment.adminFee || 0) -
+            parseFloat(historyPayment.gatewayFee || 0);
         }
       }
 

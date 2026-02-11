@@ -256,7 +256,9 @@ export const paymentBilling = async (req, res) => {
     const parmas = {
       vendor: vendor,
       members: history.member,
-      amount: history.totalAmount + finalAdminFee,
+      amount: Math.round(
+        parseFloat(history.totalAmount || 0) + parseFloat(finalAdminFee || 0),
+      ),
       akhirBulan: akhirBulan - Number(tglSekarang),
       history: history,
       paymentMethod,
@@ -279,7 +281,7 @@ export const paymentBilling = async (req, res) => {
       // Cek apakah metode yang diminta sama dengan yang sedang aktif DAN nominalnya cocok
       const isSameMethod = paymentMethod === history.paymentMethod;
       const isAmountMatch =
-        history.totalAmount + finalAdminFee === history.amount;
+        history.totalAmount === history.amount + finalAdminFee;
 
       // Jika metode sama dan nominal cocok, kembalikan data yang ada (Reuse)
       if (history.paymentUrl && isSameMethod && isAmountMatch) {
@@ -308,7 +310,6 @@ export const paymentBilling = async (req, res) => {
         if (response.success) {
           await HistoryPayment.update(
             {
-              amount: history.totalAmount + finalAdminFee,
               adminFee: finalAdminFee,
               gatewayFee: actualGatewayFee,
               paymentMethod: paymentMethod,
@@ -677,8 +678,8 @@ export const createInvoice = async (req, res) => {
       paymentType: "payment_subscription",
       description: `Tagihan Internet ${getMember.user.name}`,
       name: getMember.user.name,
-      amount: getMember.price,
-      totalAmount,
+      amount: totalAmount, // harga pelanggan tersebut
+      totalAmount: totalAmount + adminFee, // harga pelanggan + adminFee
       memberId: getMember.id,
       vendorId: Number(getMember.vendorId),
       adminFee,

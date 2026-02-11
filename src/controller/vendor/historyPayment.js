@@ -109,6 +109,7 @@ export const getHistoryPayment = async (req, res) => {
     approveBy = "",
     amountMin = null,
     amountMax = null,
+    excludeType = null,
   } = req.query;
   try {
     let whereMikrotik = {
@@ -204,6 +205,12 @@ export const getHistoryPayment = async (req, res) => {
 
     if (paymentType) {
       whereCondition["paymentType"] = paymentType;
+    }
+
+    if (excludeType) {
+      whereCondition["paymentType"] = {
+        [Op.not]: excludeType,
+      };
     }
 
     // If a chartOfAccountId filter is provided for payment method
@@ -1248,7 +1255,7 @@ export const createInvoice = async (req, res) => {
       let taxAmount = 0;
       let discountAmount = 0;
       let historyDetail = [];
-
+      // return res.json(getMember)
       // --- DISCOUNT LOGIC (Single Invoice) ---
       // Prioritas: 1) Member punya discount, 2) Custom discountMasterId dari frontend
       // Skip jika skipDiscount = true

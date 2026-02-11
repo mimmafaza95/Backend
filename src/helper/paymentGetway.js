@@ -405,7 +405,7 @@ export const setPaymentStepDirectApi = async (req) => {
       .digest("hex");
 
     const payload = {
-      method: paymentMethod || "QRIS",
+      method: paymentMethod || "QRIS2",
       merchant_ref: merchantRef,
       amount: amount,
       customer_name: members.user.name,

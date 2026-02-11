@@ -274,7 +274,9 @@ export const checkoutVoucher = async (req, res) => {
       });
     }
 
-    const adminFee = voucher.price * (10 / 100);
+    const gatewayFee = 750;
+    const adminFeeWiku = voucher.price * (10 / 100);
+    const totalToPay = voucher.price + gatewayFee;
     const invoiceId = generateInvoiceVcr();
 
     const apiKey = process.env.API_KEY_TRIPAY;
@@ -292,13 +294,13 @@ export const checkoutVoucher = async (req, res) => {
 
     const signature = crypto
       .createHmac("sha256", privateKey)
-      .update(merchantCode + invoiceId + voucher.price)
+      .update(merchantCode + invoiceId + totalToPay)
       .digest("hex");
 
     const payload = {
       method: "QRIS2",
       merchant_ref: invoiceId,
-      amount: voucher.price,
+      amount: totalToPay,
       customer_name: email.split("@")[0],
       customer_email: email,
       customer_phone: whatsappNo || "-",
@@ -307,6 +309,12 @@ export const checkoutVoucher = async (req, res) => {
           sku: "VCR-" + voucher.id,
           name: "Voucher " + voucher.name,
           price: voucher.price,
+          quantity: 1,
+        },
+        {
+          sku: "FEE",
+          name: "Biaya Layanan",
+          price: gatewayFee,
           quantity: 1,
         },
       ],
@@ -331,6 +339,8 @@ export const checkoutVoucher = async (req, res) => {
         paymentUrl: tripayData.checkout_url,
         payload: JSON.stringify({
           amount: voucher.price,
+          gatewayFee: gatewayFee,
+          adminFee: adminFeeWiku,
           voucherId: voucher.id,
           voucherName: voucher.name,
           email: email,
@@ -344,9 +354,10 @@ export const checkoutVoucher = async (req, res) => {
         paymentType: "purchase_voucher",
         paymentMethod: paymentMethod || "QRIS",
         amount: voucher.price,
-        totalAmount: voucher.price,
+        totalAmount: totalToPay,
         description: "",
-        adminFee: adminFee,
+        adminFee: adminFeeWiku,
+        gatewayFee: gatewayFee,
         status: "PENDING",
         monthYear: null,
         vendorId: voucher.vendorId,

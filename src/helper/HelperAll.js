@@ -334,7 +334,7 @@ export const parsePaymentId = (from, body) => {
     let rawRef = body?.["merchant_ref"] || "";
     let method = body?.["payment_method"] || "";
     let methodCode = body?.["payment_method_code"] || "";
-    console.log(methodCode,paymentId,rawRef,'paymentId nya')
+    console.log(methodCode, paymentId, rawRef, "paymentId nya");
     // Tripay requires unique merchant_ref per attempt.
     // We append the method as a suffix (e.g., INV-PCG-123-BCAVA).
     // We check both payment_method and payment_method_code to strip the suffix.
@@ -345,7 +345,7 @@ export const parsePaymentId = (from, body) => {
     } else {
       invoiceId = rawRef;
     }
-    console.log(invoiceId,'ini dia invoice nya')
+    console.log(invoiceId, "ini dia invoice nya");
     bodyRequest = body;
     paymentMethod = methodCode || method;
 
@@ -561,6 +561,37 @@ export const createJournalData = async (
     let revenueAmount = parseFloat(historyPayment.amount || 0);
     let customerPaidAdminFee = parseFloat(historyPayment.adminFee || 0);
 
+    // Angka pendapatan untuk Voucher harus bersih (2000)
+    // Jika data lama masih kotor (amount == totalAmount), kita bersihkan manual
+    const isPurchaseVoucher =
+      historyPayment.paymentType?.trim() === "purchase_voucher";
+
+    if (isPurchaseVoucher) {
+      if (
+        parseFloat(historyPayment.amount) ===
+        parseFloat(historyPayment.totalAmount)
+      ) {
+        revenueAmount =
+          parseFloat(historyPayment.amount || 0) -
+          (historyPayment.gatewayFee || 0);
+      } else {
+        revenueAmount = parseFloat(historyPayment.amount || 0);
+      }
+      customerPaidAdminFee = 0; // Bypass admin fee sebagai pendapatan tambahan
+    } else if (historyPayment.paymentType?.trim() === "payment_subscription") {
+      // revenueAmount harus Gross (sebelum diskon) agar balance saat ada baris Debit Diskon
+      let totalDiskon = 0;
+      for (const item of historyPayment?.history_payment_details || []) {
+        if (item.title?.includes("Diskon")) {
+          totalDiskon += Math.abs(parseFloat(item.amount || 0));
+        }
+      }
+
+      // revenueAmount = 88.800 (Net 86.400 + Diskon 2.400)
+      revenueAmount = parseFloat(historyPayment.totalAmount || 0) + totalDiskon;
+      customerPaidAdminFee = parseFloat(historyPayment.adminFee || 0);
+    }
+
     const journalDetails = [];
 
     // 🔹 Pendapatan Jasa (Credit)
@@ -570,7 +601,7 @@ export const createJournalData = async (
       amount: revenueAmount,
     });
 
-    // 🔹 Pendapatan Admin Fee / Tambahan (Credit) - Jika customer bayar admin
+    // 🔹 Pendapatan Admin Fee / Tambahan (Credit) - Jika customer bayar admin extra
     if (customerPaidAdminFee > 0) {
       journalDetails.push({
         accountNo: coaRevenue,
@@ -582,7 +613,10 @@ export const createJournalData = async (
     const revenueIndex = 0; // Index akun coaRevenue pertama
 
     // 🔸 PROSES PAJAK & DISKON (Mempengaruhi Sisi Kredit)
-    for (const item of historyPayment?.history_payment_details || []) {
+    // Lewat untuk purchase_voucher karena semua angka sudah fix di depan
+    for (const item of !isPurchaseVoucher
+      ? historyPayment?.history_payment_details || []
+      : []) {
       const amount = Number(item.amount);
       if (!amount || amount === 0) continue;
 
@@ -592,9 +626,8 @@ export const createJournalData = async (
           amountType: "CREDIT",
           amount: Math.abs(parseFloat(amount)),
         });
-        if (item.inclusiveTax) {
-          journalDetails[revenueIndex].amount -= Math.abs(parseFloat(amount));
-        }
+        // Selalu potong revenueAmount karena historyPayment.amount sudah termasuk PPN
+        journalDetails[revenueIndex].amount -= Math.abs(parseFloat(amount));
       }
 
       if (item.title?.includes("Diskon")) {
@@ -653,29 +686,41 @@ export const createJournalData = async (
     // 2️⃣ SUSUN SISI DEBIT (KAS & BEBAN GATEWAY)
     // =========================
 
-    // Deteksi Angka Bersih (Net) dari Gateway
-    let netCashReceived = targetDebitBalance; // Default jika tidak ada payload
-    if (historyPayment.payload) {
-      const payload =
-        typeof historyPayment.payload === "string"
-          ? JSON.parse(historyPayment.payload)
-          : historyPayment.payload;
+    // Deteksi Angka Bersih (Net) yang masuk ke Kas/Saldo Vendor
+    let netCashReceived = targetDebitBalance;
 
-      if (payload) {
-        if (payload.amount_received) {
-          netCashReceived = parseFloat(payload.amount_received);
-        } else if (payload.fee_amount || payload.fee) {
-          const gross = parseFloat(
-            payload.amount || payload.gross_amount || targetDebitBalance,
-          );
-          const fee = parseFloat(payload.fee_amount || payload.fee);
-          netCashReceived = gross - fee;
-        }
-      }
+    if (isPurchaseVoucher) {
+      // Voucher: Kas = amount (2.000) - admin (200) = 1.800
+      netCashReceived =
+        parseFloat(historyPayment.amount || 0) -
+        parseFloat(historyPayment.adminFee || 0);
+    } else if (historyPayment.paymentType?.trim() === "payment_subscription") {
+      // Subscription: Kas = (totalAmount + adminFee) - gatewayFee
+      netCashReceived =
+        parseFloat(historyPayment.totalAmount || 0) +
+        parseFloat(historyPayment.adminFee || 0) -
+        parseFloat(historyPayment.gatewayFee || 0);
+    } else {
+      // Fallback Umum: Total Bayar - Semua Potongan
+      netCashReceived =
+        parseFloat(historyPayment.totalAmount || 0) -
+        (parseFloat(historyPayment.adminFee || 0) +
+          parseFloat(historyPayment.gatewayFee || 0));
     }
 
-    // Beban Biaya Admin / Subsidi Gateway
-    const actualGatewayFee = Math.max(0, targetDebitBalance - netCashReceived);
+    // Beban Total (Wiku Share + Gateway Fee)
+    // Dihitung dari: Total Kredit - (Net Kas + Potongan Debit lain seperti Diskon)
+    const currentDebitSum = journalDetails
+      .filter((d) => d.amountType === "DEBIT")
+      .reduce((sum, item) => sum + item.amount, 0);
+    const totalCreditSum = journalDetails
+      .filter((d) => d.amountType === "CREDIT")
+      .reduce((sum, item) => sum + item.amount, 0);
+
+    const totalExpense = Math.max(
+      0,
+      totalCreditSum - (netCashReceived + currentDebitSum),
+    );
 
     // 🔹 Kas / Bank (Debit)
     journalDetails.push({
@@ -684,13 +729,37 @@ export const createJournalData = async (
       amount: netCashReceived,
     });
 
-    // 🔹 Beban Admin Gateway (Debit) - Biaya asli yang dipotong gateway
-    if (actualGatewayFee > 0) {
-      journalDetails.push({
-        accountNo: "413", // Akun Beban Biaya Admin / Bank
-        amountType: "DEBIT",
-        amount: actualGatewayFee,
-      });
+    // 🔹 Beban Admin Gateway (Debit)
+    if (totalExpense > 0) {
+      if (historyPayment.paymentType?.trim() === "payment_subscription") {
+        const feePelanggan = parseFloat(historyPayment.adminFee || 0);
+        const feePerusahaan = totalExpense - feePelanggan;
+
+        // Beban 1: Porsi Pelanggan (3.000)
+        if (feePelanggan > 0) {
+          journalDetails.push({
+            accountNo: "413",
+            amountType: "DEBIT",
+            amount: feePelanggan,
+          });
+        }
+
+        // Beban 2: Porsi Perusahaan (Subsidi 500)
+        if (feePerusahaan > 0) {
+          journalDetails.push({
+            accountNo: "414", // COA khusus Beban Subsidi Admin
+            amountType: "DEBIT",
+            amount: feePerusahaan,
+          });
+        }
+      } else {
+        // Tipe lain tetap digabung
+        journalDetails.push({
+          accountNo: "413",
+          amountType: "DEBIT",
+          amount: totalExpense,
+        });
+      }
     }
 
     // =========================
@@ -744,7 +813,7 @@ export const createJournalData = async (
       transDate: DateTime.now().setZone(vendor.timeZone).toFormat("yyyy-MM-dd"),
       totalDebit,
       totalCredit,
-      description:
+      description: historyPayment.paymentType == 'payment_subscription' ? historyPayment.name :
         historyPayment?.description || parseType?.description || null,
       vendorId,
     };

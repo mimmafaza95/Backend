@@ -140,7 +140,7 @@ export const getJournal = async (req, res) => {
       include: [
         {
           model: HistoryPayment,
-          attributes: ["id", "invoiceId"],
+          attributes: ["id", "invoiceId","paymentType"],
           required: false,
         },
         {
@@ -163,7 +163,7 @@ export const getJournal = async (req, res) => {
         },
         {
           model: HistoryPayment,
-          attributes: ["id", "invoiceId", "totalAmount"],
+          attributes: ["id", "invoiceId", "totalAmount","paymentType","amount","adminFee"],
           required: false,
         },
         {
