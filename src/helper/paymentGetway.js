@@ -405,7 +405,7 @@ export const setPaymentStepDirectApi = async (req) => {
       .digest("hex");
 
     const payload = {
-      method: paymentMethod || "QRIS2",
+      method: paymentMethod || "QRIS",
       merchant_ref: merchantRef,
       amount: amount,
       customer_name: members.user.name,
@@ -933,7 +933,7 @@ export const setPaymentTripay = async (req) => {
 };
 export const setPaymentTripayBusiness = async (req) => {
   try {
-    const { user, amount, history, paymentMethod, title } = req;
+    const { user, amount: baseAmount, history, paymentMethod, title } = req;
 
     let baseURrl =
       process.env.NODE_ENV === "development"
@@ -944,12 +944,55 @@ export const setPaymentTripayBusiness = async (req) => {
     let privateKey = process.env.PRIVAT_KEY_TRIPAY;
     let merchantCode = process.env.TRIPAY_MERCHANT_CODE;
 
+    // ====== STEP 1: Hitung Biaya Admin Secara Dinamis (Agar Ditanggung User) ======
+    let finalAmount = baseAmount;
+    let gatewayFee = 0;
+    try {
+      let channelUrl =
+        process.env.NODE_ENV === "development"
+          ? "https://tripay.co.id/api-sandbox/merchant/payment-channel"
+          : "https://tripay.co.id/api/merchant/payment-channel";
+
+      const channels = await axios.get(channelUrl, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        timeout: 5000,
+      });
+
+      if (channels.data.success) {
+        const selectedChannel = channels.data.data.find(
+          (c) => c.code === paymentMethod,
+        );
+        if (selectedChannel && selectedChannel.total_fee) {
+          const flat = parseFloat(selectedChannel.total_fee.flat || 0);
+          const percent = parseFloat(selectedChannel.total_fee.percent || 0);
+
+          // Formula: Total = (Base + Flat) / (1 - Percent)
+          // Ini memastikan jumlah yang diterima (Net) tepat sama dengan baseAmount
+          const percentDecimal = percent / 100;
+          if (percentDecimal < 1) {
+            finalAmount = Math.ceil(
+              (parseFloat(baseAmount) + flat) / (1 - percentDecimal),
+            );
+          } else {
+            finalAmount = parseFloat(baseAmount) + flat;
+          }
+          gatewayFee = finalAmount - parseFloat(baseAmount);
+        }
+      }
+    } catch (feeError) {
+      console.error(
+        "[Tripay Business] Error calculating fee:",
+        feeError.message,
+      );
+      // Fallback ke baseAmount jika gagal ambil fee
+    }
+
     // Append method to merchantRef to allow changing payment method for same invoice
     let merchantRef = `${history.invoiceId}-${paymentMethod}`;
 
     var signature = crypto
       .createHmac("sha256", privateKey)
-      .update(merchantCode + merchantRef + amount)
+      .update(merchantCode + merchantRef + finalAmount)
       .digest("hex");
 
     let exipres = Math.floor(
@@ -959,7 +1002,7 @@ export const setPaymentTripayBusiness = async (req) => {
     const parameter = {
       method: paymentMethod,
       merchant_ref: merchantRef,
-      amount: amount,
+      amount: finalAmount,
       customer_name: user.name,
       customer_email: user.email,
       customer_phone: (user.whatsappNo || "081234567890").replace(
@@ -969,7 +1012,7 @@ export const setPaymentTripayBusiness = async (req) => {
       order_items: [
         {
           name: title || "Pembelian Paket Wiku",
-          price: amount,
+          price: finalAmount,
           quantity: 1,
         },
       ],
@@ -991,8 +1034,10 @@ export const setPaymentTripayBusiness = async (req) => {
     });
 
     if (response.data.success) {
+      // Update amount di DB agar sesuai dengan total yang harus dibayar (Base + Fee)
       await BussinessHistoryPayment.update(
         {
+          amount: finalAmount,
           paymentId: response.data.data.reference,
           paymentUrl: response.data.data.checkout_url,
           payload: JSON.stringify({

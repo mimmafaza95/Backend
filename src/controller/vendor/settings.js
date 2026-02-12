@@ -589,7 +589,7 @@ export const updatePackageVendor = async (req, res) => {
             process.env.SMTP_SECURITY,
           );
           transports.sendMail({
-            from: `Wiku ID <${process.env.SMTP_USERNAME}>`,
+            from: `Wiku ID <${process.env.FROM_MAIL}>`,
             to: getVendor.user.email,
             subject: "Menunggu Pembayaran Paket Anda",
             cc: "adeabdurahman7@gmail.com",

@@ -881,23 +881,24 @@ export const getNotification = async (req, res) => {
   try {
     const { page = 1, pageSize = 5 } = req.query;
     const getUser = await Users.findByPk(req["userChildId"] || req.userId);
-    const countUnRead = await Notification.count({
-      where: {
-        userId: req["userChildId"] ? req.userChildId : req.userId,
-        readAt: null,
-      },
-    });
-
-    let getNotif = await Notification.findAndCountAll({
-      where: {
-        userId: req["userChildId"] ? req.userChildId : req.userId,
-      },
-      order: [["createdAt", "DESC"]],
-      limit: Number(pageSize),
-      offset: (Number(page) - 1) * Number(pageSize),
-      raw: true,
-      nest: true,
-    });
+    const [countUnRead, getNotif] = await Promise.all([
+      Notification.count({
+        where: {
+          userId: req["userChildId"] ? req.userChildId : req.userId,
+          readAt: null,
+        },
+      }),
+      Notification.findAndCountAll({
+        where: {
+          userId: req["userChildId"] ? req.userChildId : req.userId,
+        },
+        order: [["createdAt", "DESC"]],
+        limit: Number(pageSize),
+        offset: (Number(page) - 1) * Number(pageSize),
+        raw: true,
+        nest: true,
+      }),
+    ]);
 
     getNotif["totalUnRead"] = countUnRead;
 

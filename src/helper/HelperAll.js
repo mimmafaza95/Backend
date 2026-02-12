@@ -113,7 +113,7 @@ export const parseTypePaymentStatus = (type, request) => {
     if (request.status === "UNPAID" || request.status === "PENDING") {
       return "PENDING";
     }
-    if (request.status_code === "EXPIRED") {
+    if (request.status === "EXPIRED") {
       return "FAILED";
     }
   }
@@ -127,7 +127,7 @@ export const parseTypePaymentStatus = (type, request) => {
       return "PENDING";
     }
 
-    if (request.status_code === "EXPIRED" || request.status_code === "FAILED") {
+    if (request.status === "EXPIRED" || request.status === "FAILED") {
       return "FAILED";
     }
   }

@@ -5,7 +5,10 @@ import HistoryPayment from "../../models/HistoryPayment.js";
 import { DateTime } from "luxon";
 import LogActivity from "../../models/LogActivity.js";
 import { col, fn, Op, Sequelize } from "sequelize";
-import { generateInvoiceVendor } from "../../helper/HelperAll.js";
+import {
+  generateInvoiceVendor,
+  createJournalData,
+} from "../../helper/HelperAll.js";
 import WhatsappModule from "../../models/WhatsappModule.js";
 import Users from "../../models/Users.js";
 import { sendNotifUser } from "../../helper/WebPush.js";
@@ -32,51 +35,57 @@ export const getBalanceSummary = async (req, res) => {
 
     let balanceShow = true;
 
-    let countMember = await Member.count({
-      include: {
-        model: Vendor,
-        where: whereVendor,
-        required: true,
-      },
-    });
+    const now = DateTime.now().setZone("Asia/Jakarta");
+    const monthYear = now.toFormat("yyyy-MM");
+    const startOfMonth = now.startOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
+    const endOfMonth = now.endOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
 
-    let whereSuccess = {
-      monthYear: DateTime.now().setZone("Asia/Jakarta").toFormat("yyyy-MM"),
-      status: "SUCCESS",
-      vendorId: {
-        [Op.in]: getBalance.map((item) => item.id),
-      },
-    };
-
-    let income = await HistoryPayment.sum("totalAmount", {
-      where: { ...whereSuccess, ...{ status: "SUCCESS" } },
-    });
-
-    let countIncome = await HistoryPayment.count({
-      where: { ...whereSuccess, ...{ status: "SUCCESS" } },
-    });
-
-    let receivable = await HistoryPayment.sum("totalAmount", {
-      where: {
-        ...whereSuccess,
-        ...{
-          status: {
-            [Op.not]: "SUCCESS",
+    let [countMember, income, countIncome, receivable, countReceivable] =
+      await Promise.all([
+        Member.count({
+          include: {
+            model: Vendor,
+            where: whereVendor,
+            required: true,
           },
-        },
-      },
-    });
-
-    let countReceivable = await HistoryPayment.count({
-      where: {
-        ...whereSuccess,
-        ...{
-          status: {
-            [Op.not]: "SUCCESS",
+        }),
+        HistoryPayment.sum("totalAmount", {
+          where: {
+            monthYear: monthYear,
+            status: "SUCCESS",
+            vendorId: {
+              [Op.in]: getBalance.map((item) => item.id),
+            },
           },
-        },
-      },
-    });
+        }),
+        HistoryPayment.count({
+          where: {
+            monthYear: monthYear,
+            status: "SUCCESS",
+            vendorId: {
+              [Op.in]: getBalance.map((item) => item.id),
+            },
+          },
+        }),
+        HistoryPayment.sum("totalAmount", {
+          where: {
+            monthYear: monthYear,
+            status: { [Op.not]: "SUCCESS" },
+            vendorId: {
+              [Op.in]: getBalance.map((item) => item.id),
+            },
+          },
+        }),
+        HistoryPayment.count({
+          where: {
+            monthYear: monthYear,
+            status: { [Op.not]: "SUCCESS" },
+            vendorId: {
+              [Op.in]: getBalance.map((item) => item.id),
+            },
+          },
+        }),
+      ]);
 
     let whereSales = {
       where: {
@@ -88,47 +97,42 @@ export const getBalanceSummary = async (req, res) => {
             "purchase_voucher",
           ],
         },
-        [Op.and]: [
-          Sequelize.where(
-            fn("MONTH", col("createdAt")),
-            new Date().getMonth() + 1,
-          ),
-        ],
+        createdAt: {
+          [Op.between]: [startOfMonth, endOfMonth],
+        },
         vendorId: {
           [Op.in]: getBalance.map((item) => item.id),
         },
       },
     };
 
-    let voucherSales = await HistoryPayment.findOne({
-      attributes: [
-        [
-          Sequelize.fn("SUM", Sequelize.literal("totalAmount - adminFee")),
-          "totalSales",
+    let [voucherSales, countVoucherSales, lastMonthIncome] = await Promise.all([
+      HistoryPayment.findOne({
+        attributes: [
+          [
+            Sequelize.fn("SUM", Sequelize.literal("totalAmount - adminFee")),
+            "totalSales",
+          ],
         ],
-      ],
-      ...whereSales,
-      raw: true,
-    });
-
-    let countVoucherSales = await HistoryPayment.count(whereSales);
-
-    let type = "nothing";
-    let percentage = 0;
-    let lastMonthIncome = await HistoryPayment.sum("totalAmount", {
-      where: {
-        monthYear: DateTime.now()
-          .minus({ months: 1 })
-          .setZone("Asia/Jakarta")
-          .toFormat("yyyy-MM"),
-        status: "SUCCESS",
-        vendorId: {
-          [Op.in]: getBalance.map((item) => item.id),
+        ...whereSales,
+        raw: true,
+      }),
+      HistoryPayment.count(whereSales),
+      HistoryPayment.sum("totalAmount", {
+        where: {
+          monthYear: now.minus({ months: 1 }).toFormat("yyyy-MM"),
+          status: "SUCCESS",
+          vendorId: {
+            [Op.in]: getBalance.map((item) => item.id),
+          },
         },
-      },
-    });
+      }),
+    ]);
 
+    let type;
+    let percentage;
     if (lastMonthIncome) {
+      income = income || 0;
       if (income > lastMonthIncome) {
         type = "up";
       } else {
@@ -218,7 +222,7 @@ export const requestWithdraw = async (req, res) => {
         vendorMikrotikId: Number(mikrotikId),
       },
     });
-    
+
     if (!amount) {
       return res.json({
         success: false,
@@ -226,10 +230,10 @@ export const requestWithdraw = async (req, res) => {
       });
     }
 
-    if (amount < 10000) {
+    if (amount < 25000) {
       return res.json({
         success: false,
-        message: "Nominal tidak boleh kurang dari Rp 10.000",
+        message: "Nominal tidak boleh kurang dari Rp 25.000",
       });
     }
 
@@ -259,6 +263,7 @@ export const requestWithdraw = async (req, res) => {
 
     if (rekening) {
       const invoiceId = generateInvoiceVendor();
+      const adminFee = 1000;
 
       await Vendor.update(
         {
@@ -278,10 +283,10 @@ export const requestWithdraw = async (req, res) => {
         status: "PENDING",
         paymentType: "withdraw",
         paymentMethod: "Transfer",
-        amount: amount,
+        amount: amount - adminFee,
         totalAmount: amount,
         vendorId: getVendor.id,
-        adminFee: 0,
+        adminFee: adminFee,
         userId: req.userId,
       });
 
@@ -448,12 +453,12 @@ export const getDiagram = async (req, res) => {
       },
     };
 
-    const history = await HistoryPayment.findAll({
+    const historyPromise = HistoryPayment.findAll({
       where: {
         status: "SUCCESS",
         paymentType: "payment_subscription",
         monthYear: {
-          [Op.like]: `%${year}-%`,
+          [Op.like]: `${year}-%`,
         },
       },
       attributes: ["amount", "monthYear", "adminFee"],
@@ -469,13 +474,22 @@ export const getDiagram = async (req, res) => {
       nest: true,
     });
 
-    const historyPurchaseVoucher = await HistoryPayment.findAll({
+    const startOfYear = DateTime.fromObject({ year: Number(year) })
+      .startOf("year")
+      .toFormat("yyyy-MM-dd HH:mm:ss");
+    const endOfYear = DateTime.fromObject({ year: Number(year) })
+      .endOf("year")
+      .toFormat("yyyy-MM-dd HH:mm:ss");
+
+    const historyPurchaseVoucherPromise = HistoryPayment.findAll({
       where: {
         status: "SUCCESS",
         paymentType: {
           [Op.in]: ["purchase_voucher_generator", "generate_voucher_reseller"],
         },
-        [Op.and]: [Sequelize.where(fn("YEAR", col("createdAt")), year)],
+        createdAt: {
+          [Op.between]: [startOfYear, endOfYear],
+        },
         vendorId: {
           [Op.in]: getVendor.map((item) => item.id),
         },
@@ -485,13 +499,15 @@ export const getDiagram = async (req, res) => {
       nest: true,
     });
 
-    const historyPurchaseVouchers = await HistoryPayment.findAll({
+    const historyPurchaseVouchersPromise = HistoryPayment.findAll({
       where: {
         status: "SUCCESS",
         paymentType: {
           [Op.in]: ["purchase_voucher"],
         },
-        [Op.and]: [Sequelize.where(fn("YEAR", col("createdAt")), year)],
+        createdAt: {
+          [Op.between]: [startOfYear, endOfYear],
+        },
         vendorId: {
           [Op.in]: getVendor.map((item) => item.id),
         },
@@ -501,13 +517,25 @@ export const getDiagram = async (req, res) => {
       nest: true,
     });
 
-    const getDeivceExpired = await WhatsappModule.count({
+    const getDeivceExpiredPromise = WhatsappModule.count({
       where: {
         userId: req.userId,
         deviceType: "wiku",
         status: 0,
       },
     });
+
+    const [
+      history,
+      historyPurchaseVoucher,
+      historyPurchaseVouchers,
+      getDeivceExpired,
+    ] = await Promise.all([
+      historyPromise,
+      historyPurchaseVoucherPromise,
+      historyPurchaseVouchersPromise,
+      getDeivceExpiredPromise,
+    ]);
 
     let dataBulan = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     let dataBulanVoucher = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];

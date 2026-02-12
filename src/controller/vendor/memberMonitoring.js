@@ -274,6 +274,15 @@ export const installSchedulerToMikrotik = async (userId) => {
           ]);
         }
 
+        // Generate random start time agar tidak barengan hit API
+        const randomMin = Math.floor(Math.random() * 60)
+          .toString()
+          .padStart(2, "0");
+        const randomSec = Math.floor(Math.random() * 60)
+          .toString()
+          .padStart(2, "0");
+        const startTime = `00:${randomMin}:${randomSec}`;
+
         const schedulers = await client.write("/system/scheduler/print", [
           `?name=monitoring-wiku-${item.vendor.vendorCode}`,
         ]);
@@ -283,6 +292,7 @@ export const installSchedulerToMikrotik = async (userId) => {
           await client.write("/system/scheduler/set", [
             "=numbers=" + schedulers[0][".id"],
             "=interval=" + interval,
+            "=start-time=" + startTime,
             `=on-event=script-wiku-${item.vendor.vendorCode}`,
             "=disabled=no",
           ]);
@@ -291,14 +301,14 @@ export const installSchedulerToMikrotik = async (userId) => {
           await client.write("/system/scheduler/add", [
             `=name=monitoring-wiku-${item.vendor.vendorCode}`,
             "=interval=" + interval,
+            "=start-time=" + startTime,
             `=on-event=script-wiku-${item.vendor.vendorCode}`,
-            "=start-time=startup",
             "=disabled=no",
           ]);
         }
 
         console.log(
-          `Scheduler installed on Mikrotik: ${item.host} (${queueType} queue)`,
+          `Scheduler installed on Mikrotik: ${item.host} (${queueType} queue, start-time: ${startTime})`,
         );
       } catch (error) {
         console.error(`Failed install scheduler on ${item.host}`, error);
@@ -317,7 +327,7 @@ export const installSchedulerToMikrotik = async (userId) => {
 export const generateMonitoringScript = (apiToken, queueType = "simple") => {
   const baseUrl =
     process.env.NODE_ENV === "development"
-      ? "http://171.0.89.42:5000"
+      ? "http://171.0.81.252:5000"
       : "https://api.wiku.app";
 
   const endpoint = `${baseUrl}/monitoring_receive`;
@@ -330,13 +340,13 @@ export const generateMonitoringScript = (apiToken, queueType = "simple") => {
 
 # Fungsi escape untuk JSON
 :local escapeJson do={
-    :local input \$1
+    :local input [:tostr \$1]
     :local output ""
     :local i 0
     :while (\$i < [:len \$input]) do={
         :local char [:pick \$input \$i]
         :if (\$char = "\\\\") do={ :set char "\\\\\\\\" }
-        :if (\$char = "\\"") do={ :set char "\\\\\\"" }
+        :if (\$char = "\\\"") do={ :set char "\\\\\\\"" }
         :if (\$char = "/") do={ :set char "\\\\/" }
         :set output (\$output . \$char)
         :set i (\$i + 1)
@@ -346,79 +356,74 @@ export const generateMonitoringScript = (apiToken, queueType = "simple") => {
 
 :local qJson ""
 :local qSep ""
+:local count 0
+:local batchLimit 30
+
+:local sendBatch do={
+    :if ([:len \$1] > 0) do={
+        :local data ("{\\"routerIdentity\\":\\"" . [\$escapeJson \$2] . "\\",\\"is_partial\\":true,\\"queues\\":[" . \$1 . "]}")
+        :do {
+            /tool fetch url=\$3 http-method=post http-header-field=("Content-Type: application/json","Authorization: " . \$4) http-data=\$data keep-result=no check-certificate=no
+        } on-error={
+            :log error ("Failed to send monitoring batch (" . [:len \$data] . " bytes)")
+        }
+    }
+}
 `;
 
   // Script body berdasarkan queue type
   if (queueType === "tree") {
     // Queue Tree script
     script += `
-# Queue Tree
 /queue tree
 :foreach qId in=[find] do={
-    :local name [get \$qId name]
-    :local target [get \$qId packet-mark]
-    :local maxLimit [get \$qId max-limit]
-    :local disabled [get \$qId disabled]
-    :local bytes [get \$qId bytes]
-    :local rate [get \$qId rate]
-
-    # Handle nilai nil/null
-    :if ([:typeof \$bytes] = "nil") do={ :set bytes "0/0" }
-    :if ([:typeof \$rate] = "nil") do={ :set rate "0/0" }
-    :if ([:typeof \$name] = "nil") do={ :set name "" }
-    :if ([:typeof \$target] = "nil") do={ :set target "" }
-    :if ([:typeof \$maxLimit] = "nil") do={ :set maxLimit "" }
-
-    # Escape semua nilai
-    :set name [\$escapeJson \$name]
-    :set target [\$escapeJson \$target]
-    :set maxLimit [\$escapeJson \$maxLimit]
-    :set bytes [\$escapeJson \$bytes]
-    :set rate [\$escapeJson \$rate]
+    :local name [\$escapeJson [get \$qId name]]
+    :local target [\$escapeJson [get \$qId packet-mark]]
+    :local bytes [:tostr [get \$qId bytes]]
+    :local rate [:tostr [get \$qId rate]]
 
     :if ([:len \$name] > 0) do={
-        :set qJson (\$qJson . \$qSep . "{\\"name\\":\\"" . \$name . "\\",\\"target\\":\\"" . \$target . "\\",\\"maxLimit\\":\\"" . \$maxLimit . "\\",\\"disabled\\":" . \$disabled . ",\\"bytes\\":\\"" . \$bytes . "\\",\\"rate\\":\\"" . \$rate . "\\"}")
+        :set qJson (\$qJson . \$qSep . "{\\"n\\":\\"" . \$name . "\\",\\"t\\":\\"" . \$target . "\\",\\"b\\":\\"" . \$bytes . "\\",\\"r\\":\\"" . \$rate . "\\"}")
         :set qSep ","
+        :set count (\$count + 1)
+        :if (\$count >= \$batchLimit) do={
+            [\$sendBatch \$qJson \$routerId \$endpoint \$token]
+            :set qJson ""
+            :set qSep ""
+            :set count 0
+        }
     }
 }
 `;
   } else if (queueType === "ppp") {
     // PPP / Interface script
     script += `
-# PPP / Interface Monitoring
 /ppp active
 :foreach i in=[find] do={
     :do {
         :local pUser [get \$i name]
-        
-        # Cari interface dengan format <pppoe-username>
         :local ifName ("<pppoe-" . \$pUser . ">")
         :local iId [/interface find where name=\$ifName]
-        
-        :if ([:len \$iId] = 0) do={
-            # Coba cari dengan nama user langsung
-            :set iId [/interface find where name=\$pUser]
-        }
+        :if ([:len \$iId] = 0) do={ :set iId [/interface find where name=\$pUser] }
         
         :if ([:len \$iId] > 0) do={
             :local id [:pick \$iId 0]
-            :local rx [/interface get \$id rx-byte]
-            :local tx [/interface get \$id tx-byte]
-            :local isDisabled [/interface get \$id disabled]
+            :local rx [:tostr [/interface get \$id rx-byte]]
+            :local tx [:tostr [/interface get \$id tx-byte]]
+            :local bytes (\$rx . "/" . \$tx)
             
-            :local disabled "false"
-            :if (\$isDisabled) do={ :set disabled "true" }
-
-            :local bytes ([:tostr \$rx] . "/" . [:tostr \$tx])
-            
-            # Escape values
             :local escUser [\$escapeJson \$pUser]
-            :local escBytes [\$escapeJson \$bytes]
             :local escName [\$escapeJson \$ifName]
             
-            # Build JSON
-            :set qJson (\$qJson . \$qSep . "{\\"name\\":\\"" . \$escName . "\\",\\"target\\":\\"" . \$escUser . "\\",\\"maxLimit\\":\\"\\",\\"disabled\\":" . \$disabled . ",\\"bytes\\":\\"" . \$escBytes . "\\",\\"rate\\":\\"0/0\\"}")
+            :set qJson (\$qJson . \$qSep . "{\\"n\\":\\"" . \$escName . "\\",\\"t\\":\\"" . \$escUser . "\\",\\"b\\":\\"" . \$bytes . "\\",\\"r\\":\\"0/0\\"}")
             :set qSep ","
+            :set count (\$count + 1)
+            :if (\$count >= \$batchLimit) do={
+                [\$sendBatch \$qJson \$routerId \$endpoint \$token]
+                :set qJson ""
+                :set qSep ""
+                :set count 0
+            }
         }
     } on-error={}
 }
@@ -426,49 +431,32 @@ export const generateMonitoringScript = (apiToken, queueType = "simple") => {
   } else {
     // Queue Simple script (default)
     script += `
-# Queue Simple
 /queue simple
 :foreach qId in=[find] do={
-    :local name [get \$qId name]
-    :local target [get \$qId target]
-    :local maxLimit [get \$qId max-limit]
-    :local disabled [get \$qId disabled]
-    :local bytes [get \$qId bytes]
-    :local rate [get \$qId rate]
-
-    # Handle nilai nil/null
-    :if ([:typeof \$bytes] = "nil") do={ :set bytes "0/0" }
-    :if ([:typeof \$rate] = "nil") do={ :set rate "0/0" }
-    :if ([:typeof \$name] = "nil") do={ :set name "" }
-    :if ([:typeof \$target] = "nil") do={ :set target "" }
-    :if ([:typeof \$maxLimit] = "nil") do={ :set maxLimit "" }
-
-    # Escape semua nilai
-    :set name [\$escapeJson \$name]
-    :set target [\$escapeJson \$target]
-    :set maxLimit [\$escapeJson \$maxLimit]
-    :set bytes [\$escapeJson \$bytes]
-    :set rate [\$escapeJson \$rate]
+    :local name [\$escapeJson [get \$qId name]]
+    :local target [\$escapeJson [get \$qId target]]
+    :local bytes [:tostr [get \$qId bytes]]
+    :local rate [:tostr [get \$qId rate]]
 
     :if ([:len \$name] > 0) do={
-        :set qJson (\$qJson . \$qSep . "{\\"name\\":\\"" . \$name . "\\",\\"target\\":\\"" . \$target . "\\",\\"maxLimit\\":\\"" . \$maxLimit . "\\",\\"disabled\\":" . \$disabled . ",\\"bytes\\":\\"" . \$bytes . "\\",\\"rate\\":\\"" . \$rate . "\\"}")
+        :set qJson (\$qJson . \$qSep . "{\\"n\\":\\"" . \$name . "\\",\\"t\\":\\"" . \$target . "\\",\\"b\\":\\"" . \$bytes . "\\",\\"r\\":\\"" . \$rate . "\\"}")
         :set qSep ","
+        :set count (\$count + 1)
+        :if (\$count >= \$batchLimit) do={
+            [\$sendBatch \$qJson \$routerId \$endpoint \$token]
+            :set qJson ""
+            :set qSep ""
+            :set count 0
+        }
     }
 }
 `;
   }
 
-  // Script footer (common untuk simple dan tree)
+  // Script footer
   script += `
-# Build JSON
-:local data ("{\\"routerIdentity\\":\\"" . [\$escapeJson \$routerId] . "\\",\\"queues\\":[" . \$qJson . "]}")
-
-# Send dengan error handling
-:do {
-    /tool fetch url=\$endpoint http-method=post http-header-field=("Content-Type: application/json","Authorization: " . \$token) http-data=\$data keep-result=no check-certificate=no
-} on-error={
-    :log error "Failed to send monitoring data"
-}
+# Send remaining data
+[\$sendBatch \$qJson \$routerId \$endpoint \$token]
 `;
 
   return script;

@@ -750,7 +750,7 @@ Selamat menggunakan internet! 😊`;
                       process.env.SMTP_PORT,
                     );
                     transports.sendMail({
-                      from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
+                      from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
                       to: dataUsers.email,
                       cc: getUser?.["email"] ?? "",
                       subject: "Pembelian voucher",
@@ -1332,7 +1332,7 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
   );
 
   transports.sendMail({
-    from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
+    from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
     bcc:
       process.env.NODE_ENV == "development" ? "" : "adeabdurahman7@gmail.com",
     to: getPaymentList.user.email,
@@ -1990,7 +1990,7 @@ async function sendNotifyUser(historyPayment) {
         process.env.SMTP_PORT,
       );
       transports.sendMail({
-        from: `Wiku ID <adehotspot2@gmail.com>`, // sender address
+        from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
         to: reseller.email, // list of receivers
         subject: "Pembayaran Diterima",
         context: {

@@ -506,7 +506,7 @@ export const generatePaymentTripay = async (history, getUser) => {
         ? "https://tripay.co.id/api-sandbox/transaction/create"
         : "https://tripay.co.id/api/transaction/create";
 
-    const paymentMethod = "QRIS2";
+    const paymentMethod = "QRIS";
     const merchantRef = history.invoiceId;
     const amount = Number(history.amount) + Number(history.adminFee);
 

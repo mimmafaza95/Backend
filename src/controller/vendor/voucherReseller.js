@@ -28,7 +28,13 @@ dotenv.config();
 
 export const voucherGroupList = async (req, res) => {
   try {
-    const { page = 1, pageSize = 10, search = null, field = null } = req.query;
+    const {
+      page = 1,
+      pageSize = 10,
+      search = null,
+      field = null,
+      mikrotikId = null,
+    } = req.query;
 
     let whereCondition = {
       where: {},
@@ -47,6 +53,7 @@ export const voucherGroupList = async (req, res) => {
           model: Vendor,
           where: {
             userId: req.userId,
+            ...(mikrotikId && { id: mikrotikId }),
           },
         },
       ],
@@ -73,19 +80,26 @@ export const voucherGroupList = async (req, res) => {
     }
 
     let dataGroup = await VoucherGenerator.findAndCountAll(whereCondition);
-    for (let i = 0; i < dataGroup.rows.length; i++) {
-      const history = await HistoryPayment.findOne({
+
+    if (dataGroup.rows.length > 0) {
+      const groupIds = dataGroup.rows.map((row) => row.id);
+      const histories = await HistoryPayment.findAll({
         where: {
           paymentType: "generate_voucher_reseller",
-          referenceId: dataGroup.rows[i].id,
+          referenceId: { [Op.in]: groupIds },
         },
       });
-      dataGroup.rows[i]["paymentUrl"] = null;
-      dataGroup.rows[i].dataValues["adminFee"] = null;
-      if (history) {
-        dataGroup.rows[i].dataValues["paymentUrl"] = history.paymentUrl;
-        dataGroup.rows[i].dataValues["adminFee"] = history.adminFee;
-      }
+
+      const historyMap = histories.reduce((acc, history) => {
+        acc[history.referenceId] = history;
+        return acc;
+      }, {});
+
+      dataGroup.rows.forEach((row) => {
+        const history = historyMap[row.id];
+        row.dataValues["paymentUrl"] = history ? history.paymentUrl : null;
+        row.dataValues["adminFee"] = history ? history.adminFee : null;
+      });
     }
     return res.json({
       success: true,
@@ -825,24 +839,16 @@ export const getBalanceVoucher = async (req, res) => {
       userId: {
         [Op.in]: resellerIds,
       },
+      ...(req.query.mikrotikId && { vendorId: req.query.mikrotikId }),
     };
 
     // Tambahkan kondisi waktu berdasarkan type
     if (type === "daily") {
-      whereCondition[Op.and] = [
-        Sequelize.where(
-          Sequelize.fn("YEAR", Sequelize.col("createdAt")),
-          currentYear,
-        ),
-        Sequelize.where(
-          Sequelize.fn("MONTH", Sequelize.col("createdAt")),
-          currentMonth,
-        ),
-        Sequelize.where(
-          Sequelize.fn("DAY", Sequelize.col("createdAt")),
-          now.day,
-        ),
-      ];
+      const startOfDay = now.startOf("day").toFormat("yyyy-MM-dd HH:mm:ss");
+      const endOfDay = now.endOf("day").toFormat("yyyy-MM-dd HH:mm:ss");
+      whereCondition.createdAt = {
+        [Op.between]: [startOfDay, endOfDay],
+      };
     } else if (type === "weekly") {
       const startOfWeek = now.startOf("week").toISO(); // Awal minggu
       const endOfWeek = now.endOf("week").toISO(); // Akhir minggu
@@ -850,16 +856,11 @@ export const getBalanceVoucher = async (req, res) => {
         [Op.between]: [startOfWeek, endOfWeek],
       };
     } else if (type === "monthly") {
-      whereCondition[Op.and] = [
-        Sequelize.where(
-          Sequelize.fn("YEAR", Sequelize.col("createdAt")),
-          currentYear,
-        ),
-        Sequelize.where(
-          Sequelize.fn("MONTH", Sequelize.col("createdAt")),
-          currentMonth,
-        ),
-      ];
+      const startOfMonth = now.startOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
+      const endOfMonth = now.endOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
+      whereCondition.createdAt = {
+        [Op.between]: [startOfMonth, endOfMonth],
+      };
     } else if (type === "select_month" && startDate && endDate) {
       const start = DateTime.fromISO(startDate).toISO();
       const end = DateTime.fromISO(endDate).toISO();
@@ -914,13 +915,27 @@ export const getIncomeReseller = async (req, res) => {
       ? getReseller.map((item) => item.id)
       : [];
 
+    // Resolve Vendor ID from mikrotikId
+    let targetVendorId = req.vendorId;
+    if (req.query.mikrotikId) {
+      const getVendorObj = await Vendor.findOne({
+        where: {
+          userId: req.userId,
+          vendorMikrotikId: req.query.mikrotikId,
+        },
+      });
+      if (getVendorObj) {
+        targetVendorId = getVendorObj.id;
+      }
+    }
+
     // Inisialisasi kondisi default
     let whereCondition = {
       status: "SUCCESS",
       paymentType: {
-        [Op.in]: ["purchase_voucher_generator"],
+        [Op.in]: ["purchase_voucher_generator", "generate_voucher_reseller"],
       },
-      vendorId: req.vendorId,
+      vendorId: targetVendorId,
       userId: {
         [Op.in]: selectedResellerId ? [selectedResellerId] : resellerIds,
       },
@@ -931,7 +946,41 @@ export const getIncomeReseller = async (req, res) => {
         [Op.in]: selectedResellerId ? [selectedResellerId] : resellerIds,
       },
       status: "SUCCESS",
+      vendorId: targetVendorId,
     };
+
+    // Tambahkan kondisi waktu berdasarkan type
+    let dateFilter = null;
+    if (type === "daily") {
+      const startOfDay = now.startOf("day").toFormat("yyyy-MM-dd HH:mm:ss");
+      const endOfDay = now.endOf("day").toFormat("yyyy-MM-dd HH:mm:ss");
+      dateFilter = {
+        [Op.between]: [startOfDay, endOfDay],
+      };
+    } else if (type === "weekly") {
+      const startOfWeek = now.startOf("week").toFormat("yyyy-MM-dd HH:mm:ss");
+      const endOfWeek = now.endOf("week").toFormat("yyyy-MM-dd HH:mm:ss");
+      dateFilter = {
+        [Op.between]: [startOfWeek, endOfWeek],
+      };
+    } else if (type === "monthly") {
+      const startOfMonth = now.startOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
+      const endOfMonth = now.endOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
+      dateFilter = {
+        [Op.between]: [startOfMonth, endOfMonth],
+      };
+    } else if (type === "select_month" && startDate && endDate) {
+      const start = DateTime.fromISO(startDate).toISO();
+      const end = DateTime.fromISO(endDate).toISO();
+      dateFilter = {
+        [Op.between]: [start, end],
+      };
+    }
+
+    if (dateFilter) {
+      whereCondition.createdAt = dateFilter;
+      whereUser.createdAt = dateFilter;
+    }
 
     const totalPurchaseVoucher = await VoucherGenerator.count({
       where: whereUser,
@@ -944,52 +993,6 @@ export const getIncomeReseller = async (req, res) => {
         where: whereUser,
       },
     });
-
-    // Tambahkan kondisi waktu berdasarkan type
-    if (type === "daily") {
-      whereCondition[Op.and] = [
-        Sequelize.where(
-          Sequelize.fn("YEAR", Sequelize.col("createdAt")),
-          currentYear,
-        ),
-        Sequelize.where(
-          Sequelize.fn("MONTH", Sequelize.col("createdAt")),
-          currentMonth,
-        ),
-        Sequelize.where(
-          Sequelize.fn("DAY", Sequelize.col("createdAt")),
-          now.day,
-        ),
-      ];
-    } else if (type === "weekly") {
-      const startOfWeek = now.startOf("week").toISO(); // Awal minggu
-      const endOfWeek = now.endOf("week").toISO(); // Akhir minggu
-      whereCondition.createdAt = {
-        [Op.between]: [startOfWeek, endOfWeek],
-      };
-    } else if (type === "monthly") {
-      whereCondition[Op.and] = [
-        Sequelize.where(
-          Sequelize.fn("YEAR", Sequelize.col("createdAt")),
-          currentYear,
-        ),
-        Sequelize.where(
-          Sequelize.fn("MONTH", Sequelize.col("createdAt")),
-          currentMonth,
-        ),
-      ];
-    } else if (type === "select_month" && startDate && endDate) {
-      const start = DateTime.fromISO(startDate).toISO();
-      const end = DateTime.fromISO(endDate).toISO();
-      whereCondition.createdAt = {
-        [Op.between]: [start, end],
-      };
-    } else {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid type or missing parameters",
-      });
-    }
 
     // Hitung pendapatan
     let income = await HistoryPayment.sum("amount", {
@@ -1015,11 +1018,29 @@ export const getIncomeReseller = async (req, res) => {
 };
 
 export const getVoucherActive = async (req, res) => {
+  const { mikrotikId = null } = req.query;
+  let whereVendor = {
+    userId: req.userId,
+  };
+
+  if (mikrotikId) {
+    whereVendor["vendorMikrotikId"] = mikrotikId;
+  }
+
   const getVendor = await Vendor.findOne({
-    where: {
-      userId: req.userId,
-    },
+    where: whereVendor,
   });
+
+  if (!getVendor) {
+    return res.json({
+      success: false,
+      data: {
+        rows: [],
+        count: 0,
+      },
+      message: "Vendor tidak ditemukan",
+    });
+  }
 
   const getMikrotikConfig = await VendorMikrotik.findOne({
     where: {
@@ -1039,23 +1060,29 @@ export const getVoucherActive = async (req, res) => {
       logging: true,
     });
     try {
-      const getProfile = await VendorPackage.findAll({
+      const getProfile = await MappingProfile.findAll({
         where: {
-          vendorId: req.vendorId,
-          type: "voucher",
+          vendorMikrotikId: getVendor.vendorMikrotikId,
         },
-        raw: true,
-        nest: true,
+        include: {
+          model: VendorPackage,
+          where: {
+            vendorId: getVendor.id,
+            type: "voucher",
+          },
+        },
       });
 
+      const profileList = getProfile.map((item) => item.profile);
+      console.log(profileList, "ini profileList");
       // return res.json(getProfile)
       await clientMikrotik.connect();
-      let allUser = [];
       let listUser = await clientMikrotik.write("/ip/hotspot/active/print", []);
       // return res.json(listUser)
-      for (let i = 0; i < getProfile.length; i++) {
-        allUser = allUser.concat(listUser);
-      }
+      const allUser = listUser.filter((item) =>
+        profileList.includes(item.profile),
+      );
+
       return res.json({
         success: true,
         data: allUser,
@@ -1099,7 +1126,7 @@ export const generatePaymentTripay = async (history, getUser) => {
         ? "https://tripay.co.id/api-sandbox/transaction/create"
         : "https://tripay.co.id/api/transaction/create";
 
-    const paymentMethod = "QRIS2";
+    const paymentMethod = "QRIS";
     const merchantRef = history.invoiceId;
     const amount = history.amount + history.adminFee;
 

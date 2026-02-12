@@ -13,7 +13,7 @@ import CompanyInformation from "../../models/CompanyInformation.js";
 import RekeningVendor from "../../models/RekeningVendor.js";
 
 /**
- * Get comprehensive dashboard analytics for admin
+ * Get simple dashboard summary for admin (FAST)
  */
 export const getDashboardAnalytics = async (req, res) => {
   try {
@@ -110,7 +110,82 @@ export const getDashboardAnalytics = async (req, res) => {
       raw: true,
     });
 
-    // 4. Monthly Revenue Chart (last 12 months)
+    // 11. Total Balance All Vendors
+    const totalVendorBalance = await Vendor.sum("balance", {
+      where: {
+        balance: {
+          [Op.gt]: 0,
+        },
+      },
+    });
+
+    // 13. New companies this month
+    const newCompaniesThisMonth = await Users.count({
+      where: {
+        role: "vendor",
+        userId: null,
+        [Op.and]: [
+          Sequelize.where(fn("MONTH", col("createdAt")), currentMonth),
+          Sequelize.where(fn("YEAR", col("createdAt")), currentYear),
+        ],
+      },
+    });
+
+    // 14. Online users count
+    const onlineUsersList = await OnlineUsers.getListUser();
+
+    // Calculate revenue growth percentage
+    const currentRevenue = parseFloat(revenueThisMonth?.total) || 0;
+    const lastRevenue = parseFloat(revenueLastMonth?.total) || 0;
+    const revenueGrowth =
+      lastRevenue > 0
+        ? (((currentRevenue - lastRevenue) / lastRevenue) * 100).toFixed(2)
+        : 0;
+
+    return res.json({
+      success: true,
+      data: {
+        summary: {
+          totalCompanies,
+          totalVendors,
+          totalMembers,
+          activeSubscriptions,
+          pendingWithdraw,
+          expiringSoon,
+          newCompaniesThisMonth,
+          onlineUsers: onlineUsersList?.count || 0,
+          totalVendorBalance: totalVendorBalance || 0,
+          paidCompaniesCount: paidCompaniesCount || 0,
+        },
+        revenue: {
+          thisMonth: currentRevenue,
+          lastMonth: lastRevenue,
+          growth: parseFloat(revenueGrowth),
+        },
+      },
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+/**
+ * Get detailed dashboard analytics (Charts, Rankings, Transactions) - HEAVY
+ */
+export const getDashboardDetails = async (req, res) => {
+  try {
+    const currentDate = new Date();
+    const currentMonth = currentDate.getMonth() + 1;
+    const currentYear = currentDate.getFullYear();
+
+    // 1. Monthly Revenue Chart (last 12 months)
     const monthlyRevenue = await BussinessHistoryPayment.findAll({
       attributes: [
         [Sequelize.fn("YEAR", Sequelize.col("createdAt")), "year"],
@@ -139,7 +214,7 @@ export const getDashboardAnalytics = async (req, res) => {
       raw: true,
     });
 
-    // 5. Company/Vendor Growth Chart (last 12 months)
+    // 2. Company/Vendor Growth Chart (last 12 months)
     const vendorGrowth = await Users.findAll({
       attributes: [
         [Sequelize.fn("YEAR", Sequelize.col("createdAt")), "year"],
@@ -168,7 +243,7 @@ export const getDashboardAnalytics = async (req, res) => {
       raw: true,
     });
 
-    // 6. Package Distribution (Pie Chart)
+    // 3. Package Distribution (Pie Chart)
     const packageDistribution = await VendorSubscription.findAll({
       attributes: [
         "packageId",
@@ -192,59 +267,48 @@ export const getDashboardAnalytics = async (req, res) => {
       nest: true,
     });
 
-    // 7. Top 10 Companies by Members - Using proper aggregation
-    // First, get all companies with their vendor IDs
-    const allCompanies = await Users.findAll({
+    // 4. Optimized Top 10 Companies by Members
+    const topCompaniesByMembers = await Users.findAll({
       where: {
         role: "vendor",
         userId: null,
       },
+      attributes: [
+        "id",
+        "name",
+        "email",
+        "imageProfile",
+        [
+          Sequelize.literal(`(
+          SELECT COUNT(*) 
+          FROM member AS m 
+          WHERE m.vendorId IN (
+            SELECT v.id FROM vendor AS v WHERE v.userId = users.id
+          )
+        )`),
+          "memberCount",
+        ],
+      ],
       include: [
         {
           model: CompanyInformation,
           attributes: ["name", "vendorLogo"],
         },
-        {
-          model: Vendor,
-          attributes: ["id", "name"],
-        },
       ],
-      attributes: ["id", "name", "email", "imageProfile"],
+      order: [[Sequelize.literal("memberCount"), "DESC"]],
+      limit: 10,
     });
 
-    // Get member count for each company
-    const companiesWithMembers = await Promise.all(
-      allCompanies.map(async (company) => {
-        const vendorIds = company.vendors?.map((v) => v.id) || [];
-        let memberCount = 0;
+    // Transform for consistency
+    const sanitizedTopMembers = topCompaniesByMembers.map((company) => ({
+      id: company.id,
+      name: company.company_information?.name || company.name,
+      email: company.email,
+      logo: company.company_information?.vendorLogo || company.imageProfile,
+      memberCount: parseInt(company.get("memberCount")) || 0,
+    }));
 
-        if (vendorIds.length > 0) {
-          memberCount = await Member.count({
-            where: {
-              vendorId: {
-                [Op.in]: vendorIds,
-              },
-            },
-          });
-        }
-
-        return {
-          id: company.id,
-          name: company.company_information?.name || company.name,
-          email: company.email,
-          logo: company.company_information?.vendorLogo || company.imageProfile,
-          vendorCount: company.vendors?.length || 0,
-          memberCount,
-        };
-      }),
-    );
-
-    // Sort by member count DESC and take top 10
-    const topCompaniesWithMembers = companiesWithMembers
-      .sort((a, b) => b.memberCount - a.memberCount)
-      .slice(0, 10);
-
-    // 8. Top 10 Companies by Revenue
+    // 5. Top 10 Companies by Revenue
     const topCompaniesByRevenue = await BussinessHistoryPayment.findAll({
       attributes: [
         "userId",
@@ -285,7 +349,7 @@ export const getDashboardAnalytics = async (req, res) => {
       nest: true,
     });
 
-    // 9. Subscription Status Overview
+    // 6. Subscription Status Overview
     const subscriptionStatus = await VendorSubscription.findAll({
       attributes: [
         "status",
@@ -295,7 +359,7 @@ export const getDashboardAnalytics = async (req, res) => {
       raw: true,
     });
 
-    // 10. Recent Transactions (last 10)
+    // 7. Recent Transactions (last 10)
     const recentTransactions = await BussinessHistoryPayment.findAll({
       include: [
         {
@@ -313,16 +377,7 @@ export const getDashboardAnalytics = async (req, res) => {
       limit: 10,
     });
 
-    // 11. Total Balance All Vendors
-    const totalVendorBalance = await Vendor.sum("balance", {
-      where: {
-        balance: {
-          [Op.gt]: 0,
-        },
-      },
-    });
-
-    // 12. Daily Revenue for current month (for line chart)
+    // 8. Daily Revenue for current month
     const dailyRevenueThisMonth = await BussinessHistoryPayment.findAll({
       attributes: [
         [Sequelize.fn("DATE", Sequelize.col("createdAt")), "date"],
@@ -340,52 +395,9 @@ export const getDashboardAnalytics = async (req, res) => {
       raw: true,
     });
 
-    // 13. New companies this month
-    const newCompaniesThisMonth = await Users.count({
-      where: {
-        role: "vendor",
-        userId: null,
-        [Op.and]: [
-          Sequelize.where(fn("MONTH", col("createdAt")), currentMonth),
-          Sequelize.where(fn("YEAR", col("createdAt")), currentYear),
-        ],
-      },
-    });
-
-    // 14. Online users count
-    const onlineUsers = await OnlineUsers.getListUser();
-
-    // Calculate revenue growth percentage
-    const currentRevenue = parseFloat(revenueThisMonth?.total) || 0;
-    const lastRevenue = parseFloat(revenueLastMonth?.total) || 0;
-    const revenueGrowth =
-      lastRevenue > 0
-        ? (((currentRevenue - lastRevenue) / lastRevenue) * 100).toFixed(2)
-        : 0;
-
     return res.json({
       success: true,
       data: {
-        // Summary Cards
-        summary: {
-          totalCompanies,
-          totalVendors,
-          totalMembers,
-          activeSubscriptions,
-          pendingWithdraw,
-          expiringSoon,
-          newCompaniesThisMonth,
-          onlineUsers: onlineUsers?.count || 0,
-          totalVendorBalance: totalVendorBalance || 0,
-          paidCompaniesCount: paidCompaniesCount || 0,
-        },
-        // Revenue
-        revenue: {
-          thisMonth: currentRevenue,
-          lastMonth: lastRevenue,
-          growth: parseFloat(revenueGrowth),
-        },
-        // Charts Data
         charts: {
           monthlyRevenue,
           vendorGrowth,
@@ -397,12 +409,10 @@ export const getDashboardAnalytics = async (req, res) => {
           })),
           subscriptionStatus,
         },
-        // Rankings
         rankings: {
-          topCompaniesByMembers: topCompaniesWithMembers.slice(0, 10),
+          topCompaniesByMembers: sanitizedTopMembers,
           topCompaniesByRevenue,
         },
-        // Recent Activity
         recentTransactions,
       },
     });

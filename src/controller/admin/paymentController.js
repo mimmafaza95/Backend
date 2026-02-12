@@ -93,6 +93,18 @@ export const approveRequest = async (req, res) => {
       );
       const getUser = await Users.findByPk(getHistory.userId);
       if (getUser) {
+
+        await HistoryPayment.update(
+          {
+            status: "SUCCESS",
+          },
+          {
+            where: {
+              id: historyId,
+            },
+          },
+        );
+
         const transports = transporter(
           process.env.SMTP_HOST,
           process.env.SMTP_USERNAME,
@@ -100,7 +112,7 @@ export const approveRequest = async (req, res) => {
           process.env.SMTP_PORT,
         );
         transports.sendMail({
-          from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
+          from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
           to: getUser.email, // list of receivers
           subject: "Penarikan Dana Berhasil",
           context: {
@@ -138,7 +150,7 @@ export const approveRequest = async (req, res) => {
           template: "reminder_member", // html body
         });
 
-        await sendNotification({
+        sendNotification({
           title: "Penarikan Dana Berhasil",
           description: `Penarikan dana dari akun Anda dengan invoice ${getHistory.invoiceId} telah berhasil diproses`,
           slug: "withdraw",
@@ -178,18 +190,7 @@ export const approveRequest = async (req, res) => {
           ],
         };
 
-        sendNotifUser([getUser.id, 1], message);
-
-        await HistoryPayment.update(
-          {
-            status: "SUCCESS",
-          },
-          {
-            where: {
-              id: historyId,
-            },
-          },
-        );
+        sendNotifUser([getUser.id], message);
       }
 
       return res.json({

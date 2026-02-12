@@ -46,9 +46,9 @@ export const receiveDataQueues = async (req, res) => {
       });
     }
 
-    const { queues = [], routerIdentity } = req.body;
+    const { queues = [], routerIdentity, is_partial = false } = req.body;
     const dataVendor = JSON.parse(decryptSession(authHeader));
-
+    console.log(queues,'ini dia daftar')
     const allMembers = await Member.findAll({
       where: { vendorId: dataVendor.vendorId },
       attributes: ["id", "username", "memberType"],
@@ -66,22 +66,32 @@ export const receiveDataQueues = async (req, res) => {
     const queueMapIp = {};
 
     for (const q of queues) {
-      if (!q.target || !q.bytes || !q.name) continue;
+      // Support both long and short keys
+      const name = q.n || q.name;
+      const target = q.t || q.target;
+      const bytes = q.b || q.bytes;
+      const rate = q.r || q.rate;
 
-      const ip = q.target.split("/")[0];
-      const baseName = normalizeQueueName(q.name);
-      const uniqueName = parseUniqueName(q.name);
-      const service = getServiceType(q.name);
+      if (!target || !bytes || !name) continue;
 
-      const [rx, tx] = q.bytes.split("/").map((v) => Number(v || 0));
-      if (isNaN(rx) || isNaN(tx)) continue;
+      const ip = target.split("/")[0];
+      const baseName = normalizeQueueName(name);
+      const uniqueName = parseUniqueName(name);
+      const service = getServiceType(name);
+
+      const [rx, tx] = bytes.split("/").map((v) => Number(v || 0));
+      // Handle single value (e.g. from Queue Tree)
+      const finalRx = rx || 0;
+      const finalTx = tx !== undefined ? tx : finalRx; // if tx is missing, use rx (for single counter queues)
+
+      if (isNaN(finalRx) || isNaN(finalTx)) continue;
 
       let rateRx = 0,
         rateTx = 0;
-      if (q.rate) {
-        const [rRx, rTx] = q.rate.split("/");
+      if (rate) {
+        const [rRx, rTx] = rate.split("/");
         rateRx = parseRateToBps(rRx);
-        rateTx = parseRateToBps(rTx);
+        rateTx = rTx !== undefined ? parseRateToBps(rTx) : rateRx;
       }
 
       if (!queueMap[uniqueName]) {
@@ -110,8 +120,8 @@ export const receiveDataQueues = async (req, res) => {
         };
       }
 
-      queueMap[uniqueName].rxBytes += rx;
-      queueMap[uniqueName].txBytes += tx;
+      queueMap[uniqueName].rxBytes += finalRx;
+      queueMap[uniqueName].txBytes += finalTx;
       queueMap[uniqueName].rateRx = Math.max(
         queueMap[uniqueName].rateRx,
         rateRx,
@@ -123,8 +133,8 @@ export const receiveDataQueues = async (req, res) => {
       queueMap[uniqueName].ips.add(ip);
       queueMap[uniqueName].raws.push(q);
 
-      queueMapIp[ip].rxBytes += rx;
-      queueMapIp[ip].txBytes += tx;
+      queueMapIp[ip].rxBytes += finalRx;
+      queueMapIp[ip].txBytes += finalTx;
       queueMapIp[ip].rateRx = Math.max(queueMapIp[ip].rateRx, rateRx);
       queueMapIp[ip].rateTx = Math.max(queueMapIp[ip].rateTx, rateTx);
       queueMapIp[ip].ips.add(ip);
@@ -165,6 +175,9 @@ export const receiveDataQueues = async (req, res) => {
         ipAddress = findMember.ips.values().next().value;
         rawData = findMember.raws;
         isOnline = true;
+      } else if (is_partial) {
+        // Jika data partial dan member tidak ada di chunk ini, jangan buat log
+        continue;
       }
 
       let rxBytes = 0;

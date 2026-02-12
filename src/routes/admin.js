@@ -28,6 +28,7 @@ const router = express.Router();
 // Dashboard Analytics Routes
 router.get("/dashboard_summary", dashboards.summaryCard);
 router.get("/dashboard/analytics", dashboardAnalytics.getDashboardAnalytics);
+router.get("/dashboard/details", dashboardAnalytics.getDashboardDetails);
 router.get("/dashboard/company-stats", dashboardAnalytics.getCompanyStats);
 router.get(
   "/dashboard/transaction-analytics",

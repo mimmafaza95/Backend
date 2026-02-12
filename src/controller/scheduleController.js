@@ -105,7 +105,7 @@ export const scheduleVendorSubscription = async (req, res) => {
               );
 
               transports.sendMail({
-                from: `Wiku ID <${process.env.SMTP_USERNAME}>`,
+                from: `Wiku ID <${process.env.FROM_MAIL}>`,
                 to: getSubscript[i].user.email,
                 subject: "Akun Anda Telah Dinonaktifkan",
                 context: {
@@ -142,7 +142,7 @@ export const scheduleVendorSubscription = async (req, res) => {
             );
 
             transports.sendMail({
-              from: `Wiku ID <${process.env.SMTP_USERNAME}>`,
+              from: `Wiku ID <${process.env.FROM_MAIL}>`,
               to: getSubscript[i].user.email,
               subject: `Peringatan: Akun Anda akan dinonaktifkan dalam ${daysRemaining} hari`,
               context: {
@@ -323,7 +323,7 @@ export const reminderVendor = async (req, res) => {
                   process.env.SMTP_PORT,
                 );
                 transports.sendMail({
-                  from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
+                  from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
                   to: getSubscript[i].user.email, // list of receivers
                   subject: "Perpanjang Paket Anda",
                   context: {
@@ -916,7 +916,7 @@ async function sendBackupEmail(backupFilePath) {
     });
 
     const mailOptions = {
-      from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
+      from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
       to: "adeabdurahman7@gmail.com",
       subject: "Backup MySQL",
       text: `Berikut adalah file backup ${

@@ -20,6 +20,8 @@ import {
   startMonthlyBandwidthScheduler,
 } from "./services/polling/resetBandwidthLog.js";
 import { startFollowUpScheduler } from "./services/polling/followUpScheduler.js";
+import { startDbBackupScheduler } from "./services/polling/dbBackupScheduler.js";
+
 import basicAuthMiddleware from "./middleware/Queue.js";
 
 dotenv.config();
@@ -44,6 +46,7 @@ setBullBoardSetter(setQueues);
 startPollingMikrotik();
 startDailyBandwidthScheduler();
 startMonthlyBandwidthScheduler();
+startDbBackupScheduler();
 // startFollowUpScheduler();
 
 app.use("/admin/queues", basicAuthMiddleware, serverAdapter.getRouter());

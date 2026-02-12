@@ -596,7 +596,7 @@ Selamat menggunakan internet! 😊`;
             process.env.SMTP_PORT,
           );
           transports.sendMail({
-            from: `Wiku ID <${process.env.SMTP_USERNAME}>`, // sender address
+            from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
             to: dataUsers.email,
             subject: "Pembelian voucher",
             context: {
