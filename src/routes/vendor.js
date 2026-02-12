@@ -1,4 +1,27 @@
 import express from "express";
+import rateLimit from "express-rate-limit";
+
+const emailTestLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000, // 1 menit
+  max: 3, // Maksimal 3 kali test per menit
+  message: {
+    success: false,
+    message: "Terlalu banyak percobaan kirim email. Silakan tunggu 1 menit.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const whatsappTestLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 3,
+  message: {
+    success: false,
+    message: "Terlalu banyak percobaan kirim WhatsApp. Silakan tunggu 1 menit.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 import * as Members from "../controller/vendor/memberController.js";
 import * as UserHotspot from "../controller/vendor/hotspotController.js";
 import {
@@ -174,6 +197,7 @@ router.get("/smtp/google/auth", SmtpVendor.getGoogleAuthUrl);
 router.post("/smtp/create", SmtpVendor.createSmtp);
 router.put("/smtp/update/:id", SmtpVendor.updateSmtp);
 router.delete("/smtp/delete/:id", SmtpVendor.deleteSmtp);
+router.post("/smtp/test/:id", emailTestLimiter, SmtpVendor.testSendEmail);
 
 // BILLING
 router.get("/billing/list", Billing.billingList);
@@ -245,6 +269,11 @@ router.get("/business_payment/list", BusinessPay.getBusinessPaymentList);
 router.get("/whatsapp/list", Whatsapps.getDeviceList);
 router.get("/whatsapp/start/:id", Whatsapps.startWhatsapp);
 router.post("/whatsapp/create", Whatsapps.addDeviceWa);
+router.post(
+  "/whatsapp/test/:id",
+  whatsappTestLimiter,
+  Whatsapps.testSendWhatsapp,
+);
 router.put("/whatsapp/update/:id", Whatsapps.updateDevice);
 router.delete("/whatsapp/delete/:id", Whatsapps.deleteDevice);
 router.get("/whatsapp/logout/:id", Whatsapps.logoutWhatsapp);

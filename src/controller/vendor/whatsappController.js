@@ -77,7 +77,7 @@ export const sendMessage = async (req, res) => {
       await WhatsappClient.sendMessage(target, getDevice.token);
 
       sendNotifUser([getMember.userId], message);
-      
+
       sendNotification({
         userId: getMember.userId,
         title: "Pesan Masuk",
@@ -90,7 +90,7 @@ export const sendMessage = async (req, res) => {
             whatsappDeviceId: getDevice.id,
           },
         }),
-        route : ""
+        route: "",
       });
 
       return res.json({
@@ -540,6 +540,55 @@ export const logoutWhatsapp = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: error.message,
+    });
+  }
+};
+
+export const testSendWhatsapp = async (req, res) => {
+  const { id } = req.params;
+  const { targetNumber } = req.body;
+
+  try {
+    const device = await WhatsappModule.findOne({
+      where: {
+        id: id,
+        userId: req.userId,
+      },
+    });
+
+    if (!device) {
+      return res.status(404).json({
+        success: false,
+        message: "Device WhatsApp tidak ditemukan",
+      });
+    }
+
+    const target = [
+      {
+        number: targetNumber.toString(),
+        message:
+          "*Wiku Test Message*\n\nHalo, ini adalah pesan percobaan untuk memastikan koneksi WhatsApp Anda di Wiku sudah aktif dan berjalan dengan baik. \n\n✅ Koneksi Berhasil!",
+      },
+    ];
+
+    const response = await WhatsappClient.sendMessage(target, device.token);
+
+    if (response.success) {
+      return res.json({
+        success: true,
+        message: "Pesan percobaan berhasil dikirim!",
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: `Gagal mengirim pesan: ${response.message || "Pastikan device terhubung"}`,
+      });
+    }
+  } catch (error) {
+    console.error("WhatsApp Test Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: `Terjadi kesalahan sistem: ${error.message || error.toString()}`,
     });
   }
 };

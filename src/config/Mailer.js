@@ -3,6 +3,7 @@ import dotenv from "dotenv";
 import hbs from "nodemailer-express-handlebars";
 import dirName from "./dirname.js";
 import path from "path";
+import { decryptData } from "../helper/HelperAll.js";
 const authPath = path.join(dirName, "../view_mail");
 
 dotenv.config();
@@ -23,15 +24,23 @@ export const transporter = (arg1, username, password, port, security) => {
   }
 
   const {
-    host,
-    password: configPassword,
+    host: rawHost,
+    password: rawPassword,
     port: configPort,
     security: configSecurity,
     authType,
-    refreshToken,
+    refreshToken: rawRefreshToken,
+    accessToken: rawAccessToken,
     email,
   } = config;
-  const configUsername = config.username || config.email || username;
+
+  const host = decryptData(rawHost);
+  const configPassword = decryptData(rawPassword);
+  const configUsername = decryptData(
+    config.username || config.email || username,
+  );
+  const refreshToken = decryptData(rawRefreshToken);
+  const accessToken = decryptData(rawAccessToken);
 
   let auth = {
     user: configUsername,
@@ -39,11 +48,28 @@ export const transporter = (arg1, username, password, port, security) => {
   };
 
   if (authType === "google") {
+    const cleanClientId = process.env.APP_GOOGLE_CLIENT_ID?.replace(
+      /['"]+/g,
+      "",
+    );
+    const cleanClientSecret = process.env.APP_GOOGLE_CLIENT_SECRET?.replace(
+      /['"]+/g,
+      "",
+    );
+
+    console.log("OAuth2 Debug:", {
+      user: email,
+      clientIdLength: cleanClientId?.length,
+      clientSecretLength: cleanClientSecret?.length,
+      refreshTokenLength: refreshToken?.length,
+      hasRefreshToken: !!refreshToken,
+    });
+
     auth = {
       type: "OAuth2",
       user: email,
-      clientId: process.env.APP_GOOGLE_CLIENT_ID,
-      clientSecret: process.env.APP_GOOGLE_CLIENT_SECRET,
+      clientId: cleanClientId,
+      clientSecret: cleanClientSecret,
       refreshToken: refreshToken,
     };
   }
@@ -51,8 +77,7 @@ export const transporter = (arg1, username, password, port, security) => {
   const mailOptions = {
     host: host,
     port: configPort,
-    secure:
-      configSecurity === "ssl" || configSecurity === "tls" || configPort == 465,
+    secure: configPort == 465 || configSecurity === "ssl",
     auth: auth,
   };
 

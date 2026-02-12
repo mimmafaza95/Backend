@@ -1,5 +1,11 @@
-import { google } from "googleapis";
-import { cekPackagesVendors } from "../../helper/HelperAll.js";
+import pkg from "googleapis";
+const { google } = pkg;
+import { transporter } from "../../config/Mailer.js";
+import {
+  cekPackagesVendors,
+  encryptData,
+  decryptData,
+} from "../../helper/HelperAll.js";
 import VendorBilling from "../../models/VendorBilling.js";
 import VendorSmtp from "../../models/VendorSmtp.js";
 import * as Sentry from "@sentry/node";
@@ -21,7 +27,7 @@ export const getGoogleAuthUrl = async (req, res) => {
   try {
     const scopes = [
       "https://www.googleapis.com/auth/userinfo.email",
-      "https://www.googleapis.com/auth/gmail.send",
+      "https://mail.google.com/",
     ];
 
     const url = oauth2Client.generateAuthUrl({
@@ -68,10 +74,17 @@ export const googleCallback = async (req, res) => {
       },
     });
 
+    const encryptedAccessToken = tokens.access_token
+      ? encryptData(tokens.access_token)
+      : null;
+    const encryptedRefreshToken = tokens.refresh_token
+      ? encryptData(tokens.refresh_token)
+      : null;
+
     if (cekSmtp) {
       await cekSmtp.update({
-        accessToken: tokens.access_token,
-        refreshToken: tokens.refresh_token || cekSmtp.refreshToken,
+        accessToken: encryptedAccessToken,
+        refreshToken: encryptedRefreshToken || cekSmtp.refreshToken,
         expiryDate: tokens.expiry_date,
       });
     } else {
@@ -79,10 +92,10 @@ export const googleCallback = async (req, res) => {
         userId: userId,
         name: `Google - ${email}`,
         email: email,
-        username: email,
+        username: encryptData(email),
         authType: "google",
-        accessToken: tokens.access_token,
-        refreshToken: tokens.refresh_token,
+        accessToken: encryptedAccessToken,
+        refreshToken: encryptedRefreshToken,
         expiryDate: tokens.expiry_date,
         isDefault: false,
       });
@@ -121,9 +134,19 @@ export const getSmtpConfig = async (req, res) => {
     }
 
     const smtp = await VendorSmtp.findAll(whereCondition);
+
+    const decryptedSmtp = smtp.map((item) => {
+      const data = item.toJSON();
+      data.host = decryptData(data.host);
+      data.port = decryptData(data.port);
+      data.username = decryptData(data.username);
+      data.password = decryptData(data.password);
+      return data;
+    });
+
     return res.json({
       success: true,
-      data: smtp,
+      data: decryptedSmtp,
       message: "Success get data",
     });
   } catch (error) {
@@ -153,11 +176,12 @@ export const createSmtp = async (req, res) => {
     }
     const createSmtp = await VendorSmtp.create({
       name: name,
-      host: host,
-      port: port,
+      host: encryptData(host),
+      port: encryptData(port),
       email: email,
+      username: email,
       security: security,
-      password: password,
+      password: encryptData(password),
       isDefault: isDefault,
       userId: req.userId,
     });
@@ -212,11 +236,11 @@ export const updateSmtp = async (req, res) => {
     await VendorSmtp.update(
       {
         name: name,
-        port: port,
-        host: host,
+        port: encryptData(port),
+        host: encryptData(host),
         security: security,
         email: email,
-        password: password,
+        password: encryptData(password),
         isDefault: false,
       },
       {
@@ -269,6 +293,67 @@ export const deleteSmtp = async (req, res) => {
     return res.status(400).json({
       success: false,
       message: error.toString(),
+    });
+  }
+};
+
+export const testSendEmail = async (req, res) => {
+  const { id } = req.params;
+  const { targetEmail } = req.body;
+
+  try {
+    const smtp = await VendorSmtp.findOne({
+      where: {
+        id: id,
+        userId: req.userId,
+      },
+    });
+
+    if (!smtp) {
+      return res.status(404).json({
+        success: false,
+        message: "SMTP Configuration not found",
+      });
+    }
+
+    const mailer = transporter({
+      host: smtp.host,
+      port: smtp.port,
+      username: smtp.username,
+      password: smtp.password,
+      security: smtp.security,
+      authType: smtp.authType,
+      accessToken: smtp.accessToken,
+      refreshToken: smtp.refreshToken,
+      email: smtp.email,
+    });
+
+    const mailOptions = {
+      from: `Wiku Test <${process.env.FROM_MAIL || smtp.email}>`,
+      to: targetEmail || smtp.email,
+      subject: "Test Koneksi SMTP Wiku",
+      html: `
+        <div style="font-family: sans-serif; padding: 20px; border: 1px solid #eee; border-radius: 10px;">
+          <h2 style="color: #4CAF50;">Koneksi SMTP Berhasil!</h2>
+          <p>Halo,</p>
+          <p>Ini adalah email percobaan untuk memastikan konfigurasi SMTP Anda di <b>Wiku</b> sudah berjalan dengan baik.</p>
+          <hr style="border: none; border-top: 1px solid #eee;">
+          <p style="font-size: 12px; color: #888;">Email ini dikirim secara otomatis oleh sistem.</p>
+        </div>
+      `,
+    };
+
+    await mailer.sendMail(mailOptions);
+
+    return res.json({
+      success: true,
+      message: "Email percobaan berhasil dikirim!",
+    });
+  } catch (error) {
+    console.error("SMTP Test Error:", error);
+    return res.status(400).json({
+      success: false,
+      message: `Gagal mengirim email: ${error.message || error.toString()}`,
     });
   }
 };
