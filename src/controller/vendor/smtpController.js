@@ -4,10 +4,17 @@ import VendorBilling from "../../models/VendorBilling.js";
 import VendorSmtp from "../../models/VendorSmtp.js";
 import * as Sentry from "@sentry/node";
 
+const hostBackend = process.env.HOST_BACKEND
+  ? process.env.HOST_BACKEND.replace(/['"]+/g, "").replace(/\/$/, "")
+  : "";
+const redirectUri = process.env.GOOGLE_REDIRECT_URI
+  ? process.env.GOOGLE_REDIRECT_URI.replace(/['"]+/g, "")
+  : `${hostBackend}/vendor/smtp/google/callback`;
+
 const oauth2Client = new google.auth.OAuth2(
   process.env.APP_GOOGLE_CLIENT_ID,
   process.env.APP_GOOGLE_CLIENT_SECRET,
-  `${process.env.HOST_BACKEND.replace(/['"]+/g, "")}/vendor/smtp/google/callback`,
+  redirectUri,
 );
 
 export const getGoogleAuthUrl = async (req, res) => {
