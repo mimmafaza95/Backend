@@ -80,27 +80,36 @@ export const startDailyBandwidthScheduler = () => {
         console.log("[CRON] No data to aggregate for yesterday");
       }
 
-      // 2. RETENTION POLICY (HAPUS DATA > 7 HARI)
-      const retentionDate = new Date();
-      retentionDate.setDate(retentionDate.getDate() - 7);
+      await transaction.commit();
+      console.log("[CRON] Daily Bandwidth Aggregation SUCCESS");
 
-      const deleted = await MemberBandwidthLog.destroy({
+      // 2. RETENTION POLICY (PISAH DARI TRANSAKSI AGAR RINGAN)
+      // Hapus data mentah yang sudah lebih dari 1 hari (24 jam)
+      const retentionDate = new Date();
+      retentionDate.setDate(retentionDate.getDate() - 1);
+
+      // Jalankan penghapusan secara async di luar transaksi utama
+      MemberBandwidthLog.destroy({
         where: {
           createdAt: {
             [Op.lt]: retentionDate,
           },
         },
-        transaction,
-      });
-
-      console.log(
-        `[CRON] Retention Policy: Deleted ${deleted} logs older than ${retentionDate.toISOString()}`
-      );
-
-      await transaction.commit();
-      console.log("[CRON] Daily Bandwidth Aggregation SUCCESS");
+      })
+        .then((deleted) => {
+          console.log(
+            `[CRON] Retention Policy: Deleted ${deleted} logs older than 24 hours.`,
+          );
+        })
+        .catch((err) => {
+          console.error("[CRON] Retention Policy Error:", err);
+        });
     } catch (err) {
-      await transaction.rollback();
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        // Transaksi mungkin sudah di-commit, abaikan error rollback
+      }
       console.error("[CRON] Daily Bandwidth Aggregation ERROR", err);
     }
   });
@@ -174,7 +183,7 @@ export const startMonthlyBandwidthScheduler = () => {
 
         await MemberBandwidthLogMonthly.bulkCreate(payload, { transaction });
         console.log(
-          `[CRON] Monthly Aggregation Created: ${rows.length} records`
+          `[CRON] Monthly Aggregation Created: ${rows.length} records`,
         );
       } else {
         console.log("[CRON] No data to aggregate for last month");

@@ -15,12 +15,14 @@ import UserPermissions from "../../models/UserPermissions.js";
 // Helper function untuk mendapatkan model bandwidth berdasarkan parameter 'last'
 const getBandwidthModel = (last) => {
   switch (last) {
+    case "last_week":
+    case "14_day":
     case "last_month":
       return MemberBandwidthLogDaily;
     case "last_year":
       return MemberBandwidthLogMonthly;
     default:
-      // last_day, last_week, 14_day tetap pakai MemberBandwidthLog
+      // last_day tetap pakai MemberBandwidthLog
       return MemberBandwidthLog;
   }
 };
@@ -28,6 +30,8 @@ const getBandwidthModel = (last) => {
 // Helper function untuk mendapatkan table alias berdasarkan parameter 'last'
 const getBandwidthTableAlias = (last) => {
   switch (last) {
+    case "last_week":
+    case "14_day":
     case "last_month":
       return "member_bandwidth_log_daily";
     case "last_year":
@@ -298,10 +302,11 @@ const getTrafficQueryParams = (last, tableAlias = "member_bandwidth_log") => {
     order = [],
     realtimeStart = null;
 
-  if (last === "last_week") {
-    // 7 hari terakhir dengan nama hari
+  if (last === "last_week" || last === "14_day") {
+    // 7 atau 14 hari terakhir dengan nama hari/tanggal
+    const daysBack = last === "last_week" ? 6 : 13;
     const sinceDate = DateTime.now()
-      .minus({ days: 6 })
+      .minus({ days: daysBack })
       .startOf("day")
       .toJSDate();
     attributes = [
@@ -360,14 +365,18 @@ const buildTrafficAggregate = async (
   memberIncludeForLog,
   BandwidthModel = MemberBandwidthLog,
 ) => {
-  if (last === "last_week") {
-    // 7 hari terakhir dengan nama hari
+  if (last === "last_week" || last === "14_day") {
+    // 7 atau 14 hari terakhir
+    const daysBack = last === "last_week" ? 6 : 13;
     const days = [];
-    for (let i = 6; i >= 0; i--) {
+    for (let i = daysBack; i >= 0; i--) {
       const d = DateTime.now().minus({ days: i });
       days.push({
         dateKey: d.toFormat("yyyy-LL-dd"),
-        label: d.setLocale("id").toFormat("cccc"),
+        label:
+          last === "last_week"
+            ? d.setLocale("id").toFormat("cccc")
+            : d.toFormat("dd/LL"),
         download: 0,
         upload: 0,
       });
