@@ -5,6 +5,7 @@ import routerAdmin from "./admin.js";
 import VoucherRoute from "./voucher.js";
 import ResellerRoute from "./reseller.js";
 import Auth from "./auth.js";
+import * as SmtpVendor from "../controller/vendor/smtpController.js";
 import { verifyToken } from "../middleware/verifyToken.js";
 import { RoleVendor } from "../middleware/RoleVendor.js";
 import { RoleMember } from "../middleware/RoleMember.js";
@@ -78,6 +79,7 @@ router.use("/admin", RoleAdmin, routerAdmin);
 router.use("/member", RoleMember, routerMember);
 router.use("/reseller", RoleReseller, ResellerRoute);
 // VENDOR
+router.get("/vendor/smtp/google/callback", SmtpVendor.googleCallback);
 router.use("/vendor", verifyToken, RoleVendor, routeVendor);
 router.post("/update_image_profile", verifyToken, updateImageProfile);
 router.get("/update_subs", updateSubs);

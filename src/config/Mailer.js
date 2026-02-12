@@ -1,32 +1,82 @@
-import nodemailer from "nodemailer"
+import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import hbs from "nodemailer-express-handlebars";
 import dirName from "./dirname.js";
-import path from "path"
-const authPath = path.join(dirName, '../view_mail');
+import path from "path";
+const authPath = path.join(dirName, "../view_mail");
 
 dotenv.config();
 
-export const transporter = (host , username, password , port , security) => {
-  const mailers = nodemailer.createTransport({
+export const transporter = (arg1, username, password, port, security) => {
+  let config = {};
+  if (typeof arg1 === "object" && arg1 !== null) {
+    config = arg1;
+  } else {
+    config = {
+      host: arg1,
+      username: username,
+      password: password,
+      port: port,
+      security: security,
+      authType: "manual",
+    };
+  }
+
+  const {
+    host,
+    password: configPassword,
+    port: configPort,
+    security: configSecurity,
+    authType,
+    refreshToken,
+    email,
+  } = config;
+  const configUsername = config.username || config.email || username;
+
+  let auth = {
+    user: configUsername,
+    pass: configPassword,
+  };
+
+  if (authType === "google") {
+    auth = {
+      type: "OAuth2",
+      user: email,
+      clientId: process.env.APP_GOOGLE_CLIENT_ID,
+      clientSecret: process.env.APP_GOOGLE_CLIENT_SECRET,
+      refreshToken: refreshToken,
+    };
+  }
+
+  const mailOptions = {
     host: host,
-    port: port,
-    secure: security === 'tls', // true for port 465, false for other ports
-    auth: {
-      user: username,
-      pass: password,
-    },
-  }); 
+    port: configPort,
+    secure:
+      configSecurity === "ssl" || configSecurity === "tls" || configPort == 465,
+    auth: auth,
+  };
 
-  mailers.use('compile', hbs({
-    viewEngine: {
-      extName: '.handlebars',
-      partialsDir: authPath,
-      defaultLayout: false
-    },
-    viewPath: authPath,
-    extName: ".handlebars"
-  }));
+  if (authType === "google") {
+    delete mailOptions.host;
+    delete mailOptions.port;
+    delete mailOptions.secure;
+    mailOptions.service = "gmail";
+  }
 
-  return mailers
-}
+  const mailers = nodemailer.createTransport(mailOptions);
+
+  mailers.use(
+    "compile",
+    hbs({
+      viewEngine: {
+        extName: ".handlebars",
+        partialsDir: authPath,
+        defaultLayout: false,
+      },
+      viewPath: authPath,
+      extName: ".handlebars",
+    }),
+  );
+
+  return mailers;
+};

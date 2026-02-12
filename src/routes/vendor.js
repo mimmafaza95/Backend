@@ -170,6 +170,7 @@ router.get("/mikrotik_log/list", LogMikrotik.logActivityList);
 
 // SMTP
 router.get("/smtp/get", SmtpVendor.getSmtpConfig);
+router.get("/smtp/google/auth", SmtpVendor.getGoogleAuthUrl);
 router.post("/smtp/create", SmtpVendor.createSmtp);
 router.put("/smtp/update/:id", SmtpVendor.updateSmtp);
 router.delete("/smtp/delete/:id", SmtpVendor.deleteSmtp);
