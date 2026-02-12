@@ -48,7 +48,7 @@ export const receiveDataQueues = async (req, res) => {
 
     const { queues = [], routerIdentity, is_partial = false } = req.body;
     const dataVendor = JSON.parse(decryptSession(authHeader));
-    console.log(queues,'ini dia daftar')
+
     const allMembers = await Member.findAll({
       where: { vendorId: dataVendor.vendorId },
       attributes: ["id", "username", "memberType"],
@@ -147,6 +147,11 @@ export const receiveDataQueues = async (req, res) => {
     const logs = [];
 
     for (const member of allMembers) {
+      const lastLog =
+        member.member_bandwidth_logs.length > 0
+          ? member.member_bandwidth_logs[0]
+          : null;
+
       let rxNow = 0;
       let txNow = 0;
       let rateRx = 0;
@@ -162,10 +167,12 @@ export const receiveDataQueues = async (req, res) => {
             ? "hotspot"
             : "static";
 
+      // Improved lookup: try with prefix and without prefix
       const findMember =
         service === "static"
           ? queueMapIp[member.username]
-          : queueMap[`${service}-${member.username}`];
+          : queueMap[`${service}-${member.username}`] ||
+            queueMap[member.username];
 
       if (findMember) {
         rxNow = findMember.rxBytes;
@@ -175,9 +182,19 @@ export const receiveDataQueues = async (req, res) => {
         ipAddress = findMember.ips.values().next().value;
         rawData = findMember.raws;
         isOnline = true;
-      } else if (is_partial) {
-        // Jika data partial dan member tidak ada di chunk ini, jangan buat log
-        continue;
+      } else {
+        if (is_partial) continue;
+
+        // Prevent database bloat: don't write another offline log if they were already offline
+        if (lastLog && !lastLog.isOnline) continue;
+
+        // CRITICAL FIX: If member is not found (offline or missed poll),
+        // we use the last known cumulative bytes from the database.
+        // This prevents the 'lastRxBytes' from resetting to 0, which caused
+        // huge traffic spikes when the member was eventually found again.
+        rxNow = lastLog ? Number(lastLog.lastRxBytes || 0) : 0;
+        txNow = lastLog ? Number(lastLog.lastTxBytes || 0) : 0;
+        isOnline = false;
       }
 
       let rxBytes = 0;
@@ -189,26 +206,34 @@ export const receiveDataQueues = async (req, res) => {
       let lastTxBytes = txNow;
       let lastTotalBytes = rxNow + txNow;
 
-      if (member.member_bandwidth_logs.length > 0) {
-        const lastLog = member.member_bandwidth_logs[0];
-
+      if (lastLog) {
+        // Calculate delta since last poll
         const deltaRx = rxNow - Number(lastLog.lastRxBytes || 0);
         const deltaTx = txNow - Number(lastLog.lastTxBytes || 0);
 
-        const safeRx = deltaRx > 0 ? deltaRx : 0;
-        const safeTx = deltaTx > 0 ? deltaTx : 0;
+        // Only record positive usage when online.
+        // If delta is negative (router reset), safeRx becomes 0.
+        const safeRx = deltaRx > 0 && isOnline ? deltaRx : 0;
+        const safeTx = deltaTx > 0 && isOnline ? deltaTx : 0;
 
         rxBytes = Number(lastLog.rxBytes || 0) + safeRx;
         txBytes = Number(lastLog.txBytes || 0) + safeTx;
 
         usageRx = safeRx;
         usageTx = safeTx;
+      } else {
+        // First log for this member
+        rxBytes = 0;
+        txBytes = 0;
+        usageRx = 0;
+        usageTx = 0;
       }
 
       logs.push({
         memberId: member.id,
         vendorMikrotikId: dataVendor.mikrotikId,
         memberType: member.memberType,
+        source: "queue",
         routerIdentity: routerIdentity || null,
         username: member.username,
         ipAddress,
