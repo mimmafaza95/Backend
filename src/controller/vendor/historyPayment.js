@@ -146,6 +146,16 @@ export const getHistoryPayment = async (req, res) => {
       },
     };
 
+    if (
+      req.userChildId &&
+      req.roleName !== "Full Admin" &&
+      req.regionAccessList
+    ) {
+      whereCondition["$member.vendorRegionId$"] = {
+        [Op.in]: req.regionAccessList.split(","),
+      };
+    }
+
     const getVendorBilling = await VendorBilling.findOne({
       where: {
         userId: req.userId,
@@ -244,7 +254,13 @@ export const getHistoryPayment = async (req, res) => {
       include: [
         {
           model: Member,
-          required: sortKey.includes("member.") ? true : false,
+          required:
+            sortKey.includes("member.") ||
+            (req.userChildId &&
+              req.roleName !== "Full Admin" &&
+              req.regionAccessList)
+              ? true
+              : false,
           include: [
             {
               model: Users,
@@ -594,6 +610,16 @@ export const getHistoryPaymentByMember = async (req, res) => {
       },
     };
 
+    if (
+      req.userChildId &&
+      req.roleName !== "Full Admin" &&
+      req.regionAccessList
+    ) {
+      whereCondition["$member.vendorRegionId$"] = {
+        [Op.in]: req.regionAccessList.split(","),
+      };
+    }
+
     if (search) {
       whereCondition = {
         memberId: memberId,
@@ -743,59 +769,74 @@ export const detailInvoice = async (req, res) => {
       where: {
         invoiceId: invoiceId,
       },
-      include: [
-        {
-          model: Member,
-          required: false,
-          include: [
-            {
-              model: Users,
-              required: false,
-              attributes: ["imageProfile", "id", "name", "email"],
-            },
-            {
-              model: VendorPackage,
-            },
-            {
-              model: Vendor,
-              attributes: ["id", "name", "vendorMikrotikId", "vendorCode"],
-              include: {
-                model: VendorMikrotik,
-                attributes: ["name"],
-              },
-            },
-            {
-              model: AccountList,
-              required: false,
-            },
-            {
-              model: MemberAttachment,
-              required: false,
-            },
-            {
-              model: VendorRegion,
-              as: "vendorRegion",
-              required: false,
-            },
-            {
-              model: MemberBandwidthUsage,
-              required: false,
-            },
-            {
-              model: TaxMasters,
-              required: false,
-            },
-            {
-              model: VendorOdp,
-              required: false,
-            },
-          ],
-        },
-        {
-          model: HistoryPaymentDetail,
-        },
-      ],
     };
+
+    if (
+      req.userChildId &&
+      req.roleName !== "Full Admin" &&
+      req.regionAccessList
+    ) {
+      allWhere.where["$member.vendorRegionId$"] = {
+        [Op.in]: req.regionAccessList.split(","),
+      };
+    }
+    allWhere.include = [
+      {
+        model: Member,
+        required:
+          req.userChildId &&
+          req.roleName !== "Full Admin" &&
+          req.regionAccessList
+            ? true
+            : false,
+        include: [
+          {
+            model: Users,
+            required: false,
+            attributes: ["imageProfile", "id", "name", "email"],
+          },
+          {
+            model: VendorPackage,
+          },
+          {
+            model: Vendor,
+            attributes: ["id", "name", "vendorMikrotikId", "vendorCode"],
+            include: {
+              model: VendorMikrotik,
+              attributes: ["name"],
+            },
+          },
+          {
+            model: AccountList,
+            required: false,
+          },
+          {
+            model: MemberAttachment,
+            required: false,
+          },
+          {
+            model: VendorRegion,
+            as: "vendorRegion",
+            required: false,
+          },
+          {
+            model: MemberBandwidthUsage,
+            required: false,
+          },
+          {
+            model: TaxMasters,
+            required: false,
+          },
+          {
+            model: VendorOdp,
+            required: false,
+          },
+        ],
+      },
+      {
+        model: HistoryPaymentDetail,
+      },
+    ];
     // return res.json(allWhere)
     let detailTrans = await HistoryPayment.findOne(allWhere);
     // return res.json(detailTrans)

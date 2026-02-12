@@ -540,6 +540,7 @@ export const dataPermissionLogin = () => {
     "vendor_odp_index",
     "vendor_router_index",
     "vendor_voucher_index",
+    "user_management",
   ];
 };
 
@@ -813,8 +814,10 @@ export const createJournalData = async (
       transDate: DateTime.now().setZone(vendor.timeZone).toFormat("yyyy-MM-dd"),
       totalDebit,
       totalCredit,
-      description: historyPayment.paymentType == 'payment_subscription' ? historyPayment.name :
-        historyPayment?.description || parseType?.description || null,
+      description:
+        historyPayment.paymentType == "payment_subscription"
+          ? historyPayment.name
+          : historyPayment?.description || parseType?.description || null,
       vendorId,
     };
 

@@ -11,6 +11,8 @@ export const verifyToken = (req, res, next) => {
       req.email = decoded.email;
       req.userId = decoded.userId;
       req.role = decoded.role;
+      req.roleName = decoded.roleName ?? null;
+      req.regionAccessList = decoded.regionAccessList ?? null;
       req.memberId = decoded["memberId"] ?? null;
       req.userChildId = decoded["userChildId"] ?? null;
       next();

@@ -1056,6 +1056,11 @@ export const refreshTokenData = async (req, res) => {
           nest: true,
         });
         dataUser["permission"] = userPermissions.name.split(",");
+        if (getUser.roleName !== "Full Admin") {
+          dataUser["permission"] = dataUser["permission"].filter(
+            (p) => p !== "user_management",
+          );
+        }
         const CekRekening = await RekeningVendor.findOne({
           where: {
             userId: req.userId,

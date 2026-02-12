@@ -102,6 +102,24 @@ export const listMember = async (req, res) => {
       };
     }
 
+    // Region Access Control for Sub-Users
+    if (
+      req.userChildId &&
+      req.roleName !== "Full Admin" &&
+      req.regionAccessList
+    ) {
+      const allowedRegions = req.regionAccessList.split(",");
+      if (baseWhere.vendorRegionId) {
+        const currentRegions = vendorRegionId.toString().split(",");
+        const intersectedRegions = currentRegions.filter((id) =>
+          allowedRegions.includes(id),
+        );
+        baseWhere.vendorRegionId = { [Op.in]: intersectedRegions };
+      } else {
+        baseWhere.vendorRegionId = { [Op.in]: allowedRegions };
+      }
+    }
+
     if (isOdp === "false") {
       baseWhere.vendorOdpId = null;
     } else if (isOdp === "true") {
@@ -254,10 +272,39 @@ export const listMember = async (req, res) => {
     /* ==============================
      * 9. SUMMARY COUNTS (FAST)
      * ============================== */
+    const baseCountWhere = {};
+
+    // Apply Region Access Control + User Selected Region Filter
+    if (
+      req.userChildId &&
+      req.roleName !== "Full Admin" &&
+      req.regionAccessList
+    ) {
+      const allowedRegions = req.regionAccessList.split(",");
+      if (vendorRegionId) {
+        const currentRegions = vendorRegionId.toString().split(",");
+        const intersectedRegions = currentRegions.filter((id) =>
+          allowedRegions.includes(id),
+        );
+        baseCountWhere.vendorRegionId = { [Op.in]: intersectedRegions };
+      } else {
+        baseCountWhere.vendorRegionId = { [Op.in]: allowedRegions };
+      }
+    } else if (vendorRegionId) {
+      baseCountWhere.vendorRegionId = {
+        [Op.in]: vendorRegionId.toString().split(","),
+      };
+    }
+
     const vendorInclude = {
       model: Vendor,
       required: true,
-      where: { userId: req.userId },
+      where: {
+        userId: req.userId,
+        ...(vendorMikrotikId && vendorMikrotikId !== "Semua"
+          ? { vendorMikrotikId }
+          : {}),
+      },
     };
 
     const [
@@ -267,21 +314,31 @@ export const listMember = async (req, res) => {
       countDisconnect,
       countDisable,
     ] = await Promise.all([
-      Member.count({ include: vendorInclude }),
+      Member.count({ where: baseCountWhere, include: vendorInclude }),
       Member.count({
-        where: { status: 1, isConnected: true, isolir: false },
+        where: {
+          ...baseCountWhere,
+          status: 1,
+          isConnected: true,
+          isolir: false,
+        },
         include: vendorInclude,
       }),
       Member.count({
-        where: { status: 1, isolir: true },
+        where: { ...baseCountWhere, status: 1, isolir: true },
         include: vendorInclude,
       }),
       Member.count({
-        where: { status: 1, isConnected: false, isolir: false },
+        where: {
+          ...baseCountWhere,
+          status: 1,
+          isConnected: false,
+          isolir: false,
+        },
         include: vendorInclude,
       }),
       Member.count({
-        where: { status: 0 },
+        where: { ...baseCountWhere, status: 0 },
         include: vendorInclude,
       }),
     ]);
