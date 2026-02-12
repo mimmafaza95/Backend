@@ -48,7 +48,7 @@ export const backupAndUploadToDrive = async () => {
     const dbHost = process.env.DATABASE_HOST || "localhost";
     const dbPort = process.env.DATABASE_PORT || "3306";
     const dbPass = process.env.DATABASE_PASSWORD
-      ? `-p${process.env.DATABASE_PASSWORD}`
+      ? `-p'${process.env.DATABASE_PASSWORD}'`
       : "";
     const mysqldumpPath = process.env.BACKUP_PATH || "mysqldump";
 
