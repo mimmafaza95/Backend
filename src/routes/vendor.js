@@ -70,6 +70,7 @@ import * as CustomWidget from "../controller/vendor/customWidgetController.js";
 import * as MessageTemplateController from "../controller/vendor/messageTemplateController.js";
 import * as Support from "../controller/vendor/supportController.js";
 import * as Olt from "../controller/vendor/oltController.js";
+import * as Inventory from "../controller/vendor/inventoryController.js";
 
 const router = express.Router();
 
@@ -484,5 +485,14 @@ router.get("/olt/data/:deviceId", Olt.getOltData);
 router.get("/olt/onus/:deviceId", Olt.getOltOnus);
 router.put("/olt/onus/map/:onuId", Olt.mapOnuToMember);
 router.get("/olt/members/search", Olt.searchMembers);
+
+// INVENTORY
+router.get("/inventory/item/list", Inventory.getItems);
+router.post("/inventory/item/create", Inventory.createItem);
+router.post("/inventory/item/stock-in", Inventory.stockIn);
+router.put("/inventory/item/update/:id", Inventory.updateItem);
+router.delete("/inventory/item/delete/:id", Inventory.deleteItem);
+router.get("/inventory/technician/list", Inventory.getTechnicianStock);
+router.get("/inventory/mutation/list", Inventory.getMutations);
 
 export default router;

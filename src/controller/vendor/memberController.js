@@ -866,7 +866,15 @@ export const createMember = async (req, res) => {
           adminFee: adminFee,
           description: "Tagihan Internet " + name,
           status: "PENDING",
-          monthYear: DateTime.now().setZone("Asia/Jakarta").toFormat("yyyy-MM"),
+          monthYear: (() => {
+            const now = DateTime.now().setZone("Asia/Jakarta");
+            const bDate = Number(billingDate || 1);
+            // Jika tanggal billing lebih kecil dari hari ini, tagihan ini untuk bulan depan
+            if (bDate < now.day) {
+              return now.plus({ month: 1 }).toFormat("yyyy-MM");
+            }
+            return now.toFormat("yyyy-MM");
+          })(),
           memberId: createMembers.id,
           vendorId: getVendor.id,
         },

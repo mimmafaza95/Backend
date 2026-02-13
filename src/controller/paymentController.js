@@ -914,7 +914,7 @@ Selamat menggunakan internet! 😊`;
               });
 
               if (getPaymentList.paymentType === "payment_subscription") {
-                if (members && members.isolir) {
+                if (members) {
                   await changeMemberActive(members);
                 }
 
