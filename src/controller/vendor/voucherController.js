@@ -390,6 +390,7 @@ export const historyTransaction = async (req, res) => {
     if (req.query.mikrotikId) {
       whereVendor["vendorMikrotikId"] = req.query.mikrotikId;
     }
+
     let history = await HistoryPayment.findAndCountAll({
       where: whereCondition,
       include: {
@@ -404,14 +405,16 @@ export const historyTransaction = async (req, res) => {
 
     for (let i = 0; i < history.rows.length; i++) {
       const datVoucher = JSON.parse(history.rows[i].dataValues.payload);
-      const getVoucher = await VendorVoucher.findOne({
-        where: {
-          id: datVoucher.voucherId,
-        },
-        raw: true,
-        nest: true,
-      });
-      history.rows[i].dataValues["voucher"] = getVoucher;
+      if (datVoucher.voucherId) {
+        const getVoucher = await VendorVoucher.findOne({
+          where: {
+            id: datVoucher.voucherId,
+          },
+          raw: true,
+          nest: true,
+        });
+        history.rows[i].dataValues["voucher"] = getVoucher;
+      }
     }
 
     return res.json({

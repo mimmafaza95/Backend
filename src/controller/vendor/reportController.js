@@ -308,60 +308,63 @@ export const getCashFlow = async (req, res) => {
         const accNo = acc.accountNo;
         const accType = acc.accountType;
 
-        // Gunakan Nilai Asli Baris (Debit - Kredit atau sebaliknya)
-        // Arus Kas Masuk (isKasMasuk = true) biasanya lawannya di sisi CREDIT
-        // Arus Kas Keluar (isKasMasuk = false) biasanya lawannya di sisi DEBIT
-        const lineAmount = isKasMasuk
-          ? parseFloat(line.credit || 0) - parseFloat(line.debit || 0)
-          : parseFloat(line.debit || 0) - parseFloat(line.credit || 0);
+        // Dampak Kas: Kredit - Debit
+        // Untuk akun lawan (contra line):
+        // - Jika dikredit (biasanya Pendapatan/Kewajiban bertambah), berarti kas bertambah (Debit Kas).
+        // - Jika didebit (biasanya Beban/Aset bertambah), berarti kas berkurang (Kredit Kas).
+        const cashImpact =
+          parseFloat(line.credit || 0) - parseFloat(line.debit || 0);
 
-        if (lineAmount === 0) continue;
+        if (cashImpact === 0) continue;
 
         const isInvestasiKeyword = investasiKeywords.some((kw) =>
           accName.toLowerCase().includes(kw.toLowerCase()),
         );
 
         if (accType === "Pendapatan") {
+          // Pendapatan biasanya masuk (positif), tapi jika refund jadi negatif
           if (!operasiMasukMap[accName])
             operasiMasukMap[accName] = { amount: 0, accountNo: accNo };
-          operasiMasukMap[accName].amount += lineAmount;
-          operasiNet += lineAmount;
+          operasiMasukMap[accName].amount += cashImpact;
+          operasiNet += cashImpact;
         } else if (accType === "Beban") {
           if (isInvestasiKeyword) {
+            // Jika ada beban yang masuk kategori investasi (misal pembelian alat kecil masuk beban)
             if (!investasiMap[accName])
               investasiMap[accName] = { amount: 0, accountNo: accNo };
-            investasiMap[accName].amount += lineAmount;
-            investasiNet += lineAmount;
+            investasiMap[accName].amount += cashImpact;
+            investasiNet += cashImpact;
           } else {
+            // Operasi Keluar (Biasanya negatif)
             if (!operasiKeluarMap[accName])
               operasiKeluarMap[accName] = { amount: 0, accountNo: accNo };
-            operasiKeluarMap[accName].amount += lineAmount;
-            operasiNet -= lineAmount;
+            operasiKeluarMap[accName].amount += cashImpact;
+            operasiNet += cashImpact;
           }
         } else if (accType === "Aset") {
           if (isInvestasiKeyword) {
             if (!investasiMap[accName])
               investasiMap[accName] = { amount: 0, accountNo: accNo };
-            investasiMap[accName].amount += lineAmount;
-            investasiNet += lineAmount;
+            investasiMap[accName].amount += cashImpact;
+            investasiNet += cashImpact;
           } else {
-            if (lineAmount > 0) {
+            // Aset lancar lainnya (Piutang dsb) masuk ke Operasi
+            if (cashImpact > 0) {
               if (!operasiMasukMap[accName])
                 operasiMasukMap[accName] = { amount: 0, accountNo: accNo };
-              operasiMasukMap[accName].amount += lineAmount;
-              operasiNet += lineAmount;
+              operasiMasukMap[accName].amount += cashImpact;
             } else {
               if (!operasiKeluarMap[accName])
                 operasiKeluarMap[accName] = { amount: 0, accountNo: accNo };
-              operasiKeluarMap[accName].amount += Math.abs(lineAmount);
-              operasiNet += lineAmount;
+              operasiKeluarMap[accName].amount += cashImpact;
             }
+            operasiNet += cashImpact;
           }
         } else if (["Ekuitas", "Kewajiban"].includes(accType)) {
           if (!pendanaanMap[accName])
             pendanaanMap[accName] = { amount: 0, accountNo: accNo };
-          pendanaanMap[accName].amount += lineAmount;
-          pendanaanNet += lineAmount;
+          pendanaanMap[accName].amount += cashImpact;
+          pendanaanNet += cashImpact;
         }
       }
     }
@@ -380,7 +383,7 @@ export const getCashFlow = async (req, res) => {
       .map(([name, data]) => ({
         accountNo: data.accountNo,
         accountName: name,
-        amount: parseFloat((-data.amount).toFixed(2)),
+        amount: parseFloat(data.amount.toFixed(2)), // Sekarang langsung menggunakan nilai asli (negatif)
       }));
 
     const investasi = Object.entries(investasiMap)
