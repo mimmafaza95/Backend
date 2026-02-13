@@ -29,6 +29,7 @@ import { createJobsBilling } from "../helper/job/JobsBilling.js";
 import { createJobsSuspendMember } from "../helper/job/JobsSuspendMember.js";
 import CompanyInformation from "../models/CompanyInformation.js";
 import { backupAndUploadToDrive } from "../helper/dbBackupDrive.js";
+import { changeMemberActive } from "./paymentController.js";
 
 // di jalankan 1 kali sehari setiap jam 1 malam
 export const scheduleVendorSubscription = async (req, res) => {
@@ -863,6 +864,57 @@ export const ResetMemberBillings = async (req, res) => {
       success: false,
       message: error.toString(),
     });
+  }
+};
+
+export const reactivatePaidMembers = async (req, res) => {
+  try {
+    if (req.query.params === "7h3W0rLd1nY0urH4n") {
+      const timeZone = "Asia/Jakarta";
+      const currentMonth = DateTime.now().setZone(timeZone).toFormat("yyyy-MM");
+
+      // 1. Cari semua member yang sedang terisolir
+      const isolatedMembers = await Member.findAll({
+        where: {
+          isolir: true,
+          status: 1,
+        },
+      });
+
+      console.log(
+        `[Reactivate] Found ${isolatedMembers.length} isolated members. Checking payments for ${currentMonth}...`,
+      );
+
+      let reactivatedCount = 0;
+      for (const member of isolatedMembers) {
+        // 2. Cek apakah ada invoice SUCCESS untuk bulan ini
+        const paidInvoice = await HistoryPayment.findOne({
+          where: {
+            memberId: member.id,
+            monthYear: currentMonth,
+            status: "SUCCESS",
+          },
+        });
+
+        if (paidInvoice) {
+          console.log(
+            `[Reactivate] Member ${member.id} (${member.username}) has paid for ${currentMonth}. Reactivating...`,
+          );
+          await changeMemberActive(member);
+          reactivatedCount++;
+        }
+      }
+
+      return res.json({
+        success: true,
+        message: `Successfully checked ${isolatedMembers.length} members. Reactivated ${reactivatedCount} members.`,
+      });
+    }
+    return res.status(403).json({ success: false, message: "Forbidden" });
+  } catch (error) {
+    console.error("Error in reactivatePaidMembers:", error);
+    Sentry.captureException(error);
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 

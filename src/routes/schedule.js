@@ -11,4 +11,5 @@ router.get("/suspend_member", Schedule.checkSuspendMemberJob);
 router.get("/due_date_reminder", Schedule.checkDueDateJob);
 router.get("/backup_database", Schedule.backupDatabase);
 router.get("/check_device", Schedule.checkDeviceFonnte);
+router.get("/reactivate_paid_members", Schedule.reactivatePaidMembers);
 export default router;
