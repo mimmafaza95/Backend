@@ -59,7 +59,7 @@ export const backupAndUploadToDrive = async () => {
     console.log(`[Backup] Starting backup for ${dbName}...`);
 
     // Command command mysqldump
-    const dumpCommand = `"${mysqldumpPath}" -h ${dbHost} -P ${dbPort} -u ${dbUser} ${dbPass} ${dbName} > "${filePath}"`;
+    const dumpCommand = `"${mysqldumpPath}" -h ${dbHost} -P ${dbPort} -u ${dbUser} ${dbPass} --ignore-table=${dbName}.member_bandwidth_log --ignore-table=${dbName}.member_bandwidth_log_daily --ignore-table=${dbName}.member_bandwidth_log_monthly ${dbName} > "${filePath}"`;
     await execPromise(dumpCommand);
 
     console.log(`[Backup] Searching for folder: ${folderName}`);
