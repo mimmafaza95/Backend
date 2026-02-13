@@ -189,7 +189,7 @@ export const mikrotikCreate = async (req, res) => {
     });
 
     await VendorMikrotik.build({
-      name: identity[0]?.["name"] || "Mikrotik",
+      name: name || identity[0]?.["name"] || "Mikrotik",
       host,
       username,
       password,
@@ -407,6 +407,7 @@ export const mikrotikConfigUpdate = async (req, res) => {
     port = null,
     isActive,
     accessType,
+    name = null,
   } = req.body;
   const mikrotikId = req.params.id;
   try {
@@ -451,7 +452,7 @@ export const mikrotikConfigUpdate = async (req, res) => {
     }
 
     let payload = {
-      name: identity[0]?.["name"],
+      name: name || identity[0]?.["name"] || "Mikrotik",
       host: encryptData(host),
       port: encryptData(port),
       accessType,
@@ -488,6 +489,8 @@ export const mikrotikConfigUpdate = async (req, res) => {
       payload["password"] = encryptData(password);
     }
 
+    payload["isActive"] = true;
+
     await VendorMikrotik.update(payload, {
       where: {
         id: mikrotikId,
@@ -502,6 +505,14 @@ export const mikrotikConfigUpdate = async (req, res) => {
     console.log(error);
     Sentry.captureException(
       error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    await VendorMikrotik.update(
+      {
+        isActive: false,
+      },
+      {
+        where: { id: mikrotikId },
+      },
     );
     if (error["name"] === "SequelizeValidationError") {
       return res.status(400).json({
@@ -688,15 +699,18 @@ export const testConnectionMikrotik = async (req, res) => {
     // =========================
     // UPDATE DB
     // =========================
-    await VendorMikrotik.update(
-      {
-        name: identity?.name ?? null,
-        model: resource?.["board-name"] ?? null,
-      },
-      {
-        where: { id: mikrotikId },
-      },
-    );
+    let payloadUpdate = {
+      model: resource?.["board-name"] ?? null,
+      isActive: true,
+    };
+
+    if (!getMikrotiks?.name) {
+      payloadUpdate["name"] = identity?.name;
+    }
+
+    await VendorMikrotik.update(payloadUpdate, {
+      where: { id: mikrotikId },
+    });
 
     return res.json({
       success: true,
@@ -706,6 +720,14 @@ export const testConnectionMikrotik = async (req, res) => {
   } catch (error) {
     console.error("Mikrotik connection error:", error);
     Sentry.captureException(error);
+    await VendorMikrotik.update(
+      {
+        isActive: false,
+      },
+      {
+        where: { id: mikrotikId },
+      },
+    );
     return res.status(400).json({
       success: false,
       message:

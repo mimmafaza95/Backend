@@ -7,7 +7,6 @@ import { RouterOSAPI } from "node-routeros";
 import { decryptData } from "../../helper/HelperAll.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import Member from "../../models/Member.js";
-import * as Sentry from "@sentry/node";
 import MemberMonitoringConfig from "../../models/MemberMonitoringConfig.js";
 import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
 
@@ -80,7 +79,15 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
   let client;
 
   try {
-    const mikrotik = await VendorMikrotik.findByPk(mikrotikId, { raw: true });
+    const mikrotik = await VendorMikrotik.findOne(
+      {
+        where: {
+          id: mikrotikId,
+          isActive: true,
+        },
+      },
+      { raw: true },
+    );
 
     if (!mikrotik) {
       console.warn(`[POLL] Mikrotik ${mikrotikId} not found`);
@@ -255,7 +262,16 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
       success: true,
     };
   } catch (e) {
-    Sentry.captureException(e);
+    await VendorMikrotik.update(
+      {
+        isActive: false,
+      },
+      {
+        where: {
+          id: mikrotikId,
+        },
+      },
+    );
     console.error(`[POLL] Mikrotik ${mikrotikId} fatal`, e);
     return { mikrotikId, success: false };
   } finally {
