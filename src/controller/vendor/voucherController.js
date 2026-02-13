@@ -405,7 +405,7 @@ export const historyTransaction = async (req, res) => {
 
     for (let i = 0; i < history.rows.length; i++) {
       const datVoucher = JSON.parse(history.rows[i].dataValues.payload);
-      if (datVoucher.voucherId) {
+      if (datVoucher?.voucherId && datVoucher?.username) {
         const getVoucher = await VendorVoucher.findOne({
           where: {
             id: datVoucher.voucherId,

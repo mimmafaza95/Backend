@@ -425,7 +425,7 @@ const generateInvoiceVcr = () => {
 
 export const getCheckoutStatus = async (req, res) => {
   try {
-    const invoiceId = req.query.invoiceId;
+    const invoiceId = req.query.invoiceId || req.query.code;
 
     let history = await HistoryPayment.findOne({
       where: {

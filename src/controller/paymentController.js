@@ -408,6 +408,8 @@ export const receiveNotif = async (req, res) => {
         });
         console.log(responseStatus, getPaymentList?.["status"], "hasil status");
         if (getPaymentList) {
+          // Capture original payload (metadata from checkout) before any updates
+          const originalPayload = getPaymentList.payload;
           if (
             responseStatus == "SUCCESS" &&
             getPaymentList?.["status"] !== "SUCCESS"
@@ -450,11 +452,8 @@ export const receiveNotif = async (req, res) => {
               dataUpdate["paymentMethod"] = parseDataPayment?.["paymentMethod"];
             }
 
-            await HistoryPayment.update(dataUpdate, {
-              where: {
-                id: getPaymentList.id,
-              },
-            });
+            // Use instance update to keep the object in sync including computed fields
+            await getPaymentList.update(dataUpdate);
 
             if (getPaymentList.paymentType === "generate_voucher_reseller") {
               const getListGroup = await VoucherGenerator.findByPk(
@@ -566,7 +565,20 @@ export const receiveNotif = async (req, res) => {
               const getUser = await Users.findByPk(vendor.userId);
 
               if (getPaymentList.paymentType === "purchase_voucher") {
-                let dataUsers = JSON.parse(getPaymentList.payload);
+                let dataUsers = JSON.parse(originalPayload || "{}");
+                // Merge webhook body into dataUsers to retain metadata (voucherId, etc)
+                // while capturing transaction details from the gateway.
+                dataUsers = {
+                  ...dataUsers,
+                  ...parseDataPayment.body,
+                  actualGatewayFee: actualGatewayFee,
+                };
+
+                // Update payload immediately so metadata is preserved even if voucher generation fails
+                await getPaymentList.update({
+                  payload: JSON.stringify(dataUsers),
+                });
+
                 const voucher = await VendorVoucher.findOne({
                   where: {
                     id: dataUsers.voucherId,
@@ -576,7 +588,7 @@ export const receiveNotif = async (req, res) => {
                 let balancePlus =
                   getPaymentList.totalAmount -
                   getPaymentList.adminFee -
-                  (getPaymentList.gatewayFee || 0);
+                  (actualGatewayFee || 0);
 
                 const getRekeneing = await Vendor.findOne({
                   where: {
