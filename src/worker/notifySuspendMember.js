@@ -151,6 +151,16 @@ export const startSuspendMember = (companyId) => {
                 billingDateTime = billingDateTime.plus({ months: 1 });
               }
 
+              // SAFETY CHECK: Jika periode billing belum dimulai, jangan isolir.
+              // Ini mencegah invoice yang dibuat lebih awal (misal untuk bulan depan)
+              // tapi salah label monthYear, sehingga dianggap tagihan bulan lalu.
+              if (billingDateTime > tanggalSekarang) {
+                console.log(
+                  `[SuspendWorker] Member ${memberData.id} belum memasuki periode billing (${billingDateTime.toISODate()}), skip.`,
+                );
+                continue;
+              }
+
               const isolirDate = billingDateTime.plus({
                 days: dueDateInterval + isolirInterval,
               });
@@ -289,6 +299,11 @@ export const startSuspendMember = (companyId) => {
                   billingDateTime = billingDateTime.plus({ months: 1 });
                 }
 
+                // SAFETY CHECK: Jika periode billing belum dimulai, jangan kirim reminder/isolir.
+                if (billingDateTime > tanggalSekarang) {
+                  continue;
+                }
+
                 const dueDate = billingDateTime.plus({ days: dueDateInterval });
 
                 if (dueDate <= tanggalSekarang && isolirInterval > 0) {
@@ -379,13 +394,37 @@ export const startSuspendMember = (companyId) => {
 
         const latestInvoice = await HistoryPayment.findOne({
           where: { id: itemMember.history_payments[0].id },
-          attributes: ["id", "status"],
+          attributes: ["id", "status", "monthYear"],
           raw: true,
         });
 
         if (!latestInvoice || latestInvoice.status !== "PENDING") {
           console.log(
             `Invoice ${itemMember.history_payments[0].id} status: ${latestInvoice?.status || "NOT_FOUND"}, skip process untuk member ${itemMember.id}`,
+          );
+          return;
+        }
+
+        // Cek apakah ada invoice lain untuk bulan yang sama yang sudah SUCCESS
+        // Ini untuk menangani kasus duplikat invoice (satu PENDING, satu SUCCESS)
+        const duplicateSuccessInvoice = await HistoryPayment.findOne({
+          where: {
+            memberId: itemMember.id,
+            monthYear: latestInvoice.monthYear,
+            status: "SUCCESS",
+          },
+          attributes: ["id"],
+          raw: true,
+        });
+
+        if (duplicateSuccessInvoice) {
+          console.log(
+            `Member ${itemMember.id} memiliki invoice SUCCESS untuk bulan ${latestInvoice.monthYear}, batalkan isolir (duplikat detect)`,
+          );
+          // Opsional: Tandai invoice pending ini sebagai CANCEL agar tidak diproses lagi
+          await HistoryPayment.update(
+            { status: "CANCEL", approveBy: "system (auto cleanup duplicate)" },
+            { where: { id: latestInvoice.id } },
           );
           return;
         }
