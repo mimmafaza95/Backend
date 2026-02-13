@@ -26,6 +26,23 @@ import basicAuthMiddleware from "./middleware/Queue.js";
 
 dotenv.config();
 
+// Global Error Handlers to prevent process crash
+process.on("uncaughtException", (error) => {
+  console.error("[CRITICAL] Uncaught Exception:", error);
+  Sentry.captureException(error);
+  // Optional: monitor if process should exit
+});
+
+process.on("unhandledRejection", (reason, promise) => {
+  console.error(
+    "[CRITICAL] Unhandled Rejection at:",
+    promise,
+    "reason:",
+    reason,
+  );
+  Sentry.captureException(reason);
+});
+
 const app = express();
 app.set("trust proxy", 1);
 
@@ -117,6 +134,18 @@ app.use(
 
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
+
+// Handle JSON Syntax Errors
+app.use((err, req, res, next) => {
+  if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
+    console.error("Bad JSON format detected:", err.message);
+    return res.status(400).send({
+      success: false,
+      message: "Invalid JSON payload",
+    });
+  }
+  next();
+});
 
 app.use(router);
 

@@ -28,6 +28,7 @@ import nodemailer from "nodemailer";
 import { createJobsBilling } from "../helper/job/JobsBilling.js";
 import { createJobsSuspendMember } from "../helper/job/JobsSuspendMember.js";
 import CompanyInformation from "../models/CompanyInformation.js";
+import { backupAndUploadToDrive } from "../helper/dbBackupDrive.js";
 
 // di jalankan 1 kali sehari setiap jam 1 malam
 export const scheduleVendorSubscription = async (req, res) => {
@@ -865,25 +866,21 @@ export const ResetMemberBillings = async (req, res) => {
   }
 };
 
-export const backupDatabase = (req, res) => {
-  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const backupFileName = `../../backup_database/backup-${timestamp}.sql`;
-  const backupFilePath = path.join(dirname, backupFileName);
-  // return res.json(backupFilePath)
+export const backupDatabase = async (req, res) => {
   try {
     if (req.query.params === "7h3W0rLd1nY0urH4n") {
-      const command = `${process.env.BACKUP_PATH} -u root -p${process.env.DATABASE_PASSWORD} ${process.env.DATABASE_NAME} > ${backupFilePath}`;
-      exec(command, async (error, stdout, stderr) => {
-        if (error) {
-          console.error("Backup failed:", error.message);
-          return;
-        }
-        if (stderr) console.warn("Warning:", stderr);
-        await sendBackupEmail(backupFilePath);
-        await deleteBackupFile(backupFilePath);
-      });
+      // Trigger backup to Google Drive (Safe for large files)
+      backupAndUploadToDrive()
+        .then(() =>
+          console.log("[Backup] Manual trigger: Backup to Drive successful"),
+        )
+        .catch((err) =>
+          console.error("[Backup] Manual trigger: Backup to Drive failed", err),
+        );
+
       return res.json({
         success: true,
+        message: "Backup to Google Drive started in background",
       });
     } else {
       return res.status(403).json({
@@ -902,50 +899,6 @@ export const backupDatabase = (req, res) => {
     });
   }
 };
-
-async function sendBackupEmail(backupFilePath) {
-  return new Promise((resolve, reject) => {
-    const transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: process.env.SMTP_PORT,
-      secure: process.env.SMTP_SECURITY === "tls", // true for port 465, false for other ports
-      auth: {
-        user: process.env.SMTP_USERNAME,
-        pass: process.env.SMTP_PASSWORD,
-      },
-    });
-
-    const mailOptions = {
-      from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
-      to: "adeabdurahman7@gmail.com",
-      subject: "Backup MySQL",
-      text: `Berikut adalah file backup ${
-        process.env.NODE_ENV
-      } MySQL Wiku ID. ${new Intl.DateTimeFormat("id-ID", {
-        day: "2-digit",
-        month: "long",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }).format(new Date())}`,
-      attachments: [
-        {
-          filename: path.basename(backupFilePath),
-          path: backupFilePath,
-        },
-      ],
-    };
-
-    // Mengirim email
-    transporter.sendMail(mailOptions, (error, info) => {
-      if (error) {
-        reject(`Error sending email: ${error}`);
-      } else {
-        resolve(info.response);
-      }
-    });
-  });
-}
 
 async function deleteBackupFile(backupFilePath) {
   return new Promise((resolve, reject) => {
