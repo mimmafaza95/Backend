@@ -79,10 +79,6 @@ export const startSuspendMember = (companyId) => {
           const currentMonth = DateTime.now()
             .setZone(timeZone)
             .toFormat("yyyy-MM");
-          const lastMonth = DateTime.now()
-            .setZone(timeZone)
-            .minus({ months: 1 })
-            .toFormat("yyyy-MM");
 
           const members = await Member.findAll({
             where: {
@@ -95,7 +91,7 @@ export const startSuspendMember = (companyId) => {
                 model: HistoryPayment,
                 where: {
                   status: "PENDING",
-                  // PERBAIKAN: Menghapus filter bulan agar semua tunggakan lama ikut terdeteksi
+                  monthYear: { [Op.lte]: currentMonth },
                 },
                 required: true,
                 attributes: [
@@ -174,7 +170,7 @@ export const startSuspendMember = (companyId) => {
 
                 // PERBAIKAN: Mempercepat delay menjadi i * 5 detik (sebelumnya 1 menit)
                 const staggeredDelay =
-                  i * 60000 + Math.floor(Math.random() * 120000);
+                  i * 5000 + Math.floor(Math.random() * 10000);
 
                 await queue.add(
                   "suspend-member",
@@ -230,6 +226,10 @@ export const startSuspendMember = (companyId) => {
           });
           const timeZone = company.timeZone || "Asia/Jakarta";
 
+          const currentMonth = DateTime.now()
+            .setZone(timeZone)
+            .toFormat("yyyy-MM");
+
           const members = await Member.findAll({
             where: {
               vendorId: { [Op.in]: getAllVendor.map((v) => v.id) },
@@ -239,7 +239,10 @@ export const startSuspendMember = (companyId) => {
             include: [
               {
                 model: HistoryPayment,
-                where: { status: "PENDING" },
+                where: {
+                  status: "PENDING",
+                  monthYear: { [Op.lte]: currentMonth },
+                },
                 required: true,
                 attributes: [
                   "id",
@@ -308,7 +311,10 @@ export const startSuspendMember = (companyId) => {
                   await queue.add(
                     "suspend-member",
                     {
-                      itemMember: memberData,
+                      itemMember: {
+                        ...memberData,
+                        history_payments: [pendingInvoice],
+                      },
                       billingData: billing.get({ plain: true }),
                       type: "due_date",
                     },
@@ -353,17 +359,35 @@ export const startSuspendMember = (companyId) => {
         }
 
         // ===============================
-        // FRESH CHECK: Cek ulang status invoice terbaru dari database
+        // FRESH CHECK: Cek ulang status member & invoice terbaru dari database
         // ===============================
+        const currentMember = await Member.findByPk(itemMember.id, {
+          attributes: ["id", "isolir", "status"],
+          raw: true,
+        });
+
+        if (!currentMember) {
+          console.log(`Member ${itemMember.id} tidak ditemukan, skip`);
+          return;
+        }
+
+        // Jika tujuan job adalah isolir, tapi member di DB sudah isolir, lewati
+        if (type === "isolir" && currentMember.isolir) {
+          console.log(
+            `Member ${itemMember.id} sudah dalam status ISOLIR, skip`,
+          );
+          return;
+        }
+
         const latestInvoice = await HistoryPayment.findOne({
           where: { id: itemMember.history_payments[0].id },
           attributes: ["id", "status"],
           raw: true,
         });
 
-        if (!latestInvoice || latestInvoice.status === "SUCCESS") {
+        if (!latestInvoice || latestInvoice.status !== "PENDING") {
           console.log(
-            `Invoice ${itemMember.history_payments[0].id} sudah SUCCESS atau tidak ditemukan, skip process untuk member ${itemMember.id}`,
+            `Invoice ${itemMember.history_payments[0].id} status: ${latestInvoice?.status || "NOT_FOUND"}, skip process untuk member ${itemMember.id}`,
           );
           return;
         }
@@ -726,7 +750,7 @@ Salam hangat,
         }
 
         // REMOVED: Duplikat Member.update yang menyebabkan race condition
-        // Update isolir sudah dilakukan di line 165-168 dengan kondisi isolateSuccess
+        // Update isolir sudah dilakukan di atas (line 587) dengan kondisi isolateSuccess
       } catch (error) {
         Sentry.captureException(error);
         console.error("Queue process error:", error);
