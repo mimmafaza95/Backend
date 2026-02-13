@@ -429,6 +429,33 @@ export const startSuspendMember = (companyId) => {
           return;
         }
 
+        // Cek apakah ada invoice yang LEBIH BARU yang sudah SUCCESS
+        // Jika bulan depan sudah dibayar, maka bulan ini (yang pending) dianggap zombie atau sudah terbayar lewat akumulasi
+        const newerSuccessInvoice = await HistoryPayment.findOne({
+          where: {
+            memberId: itemMember.id,
+            monthYear: { [Op.gt]: latestInvoice.monthYear },
+            status: "SUCCESS",
+          },
+          attributes: ["id", "monthYear"],
+          raw: true,
+        });
+
+        if (newerSuccessInvoice) {
+          console.log(
+            `Member ${itemMember.id} sudah membayar tagihan yang lebih baru (${newerSuccessInvoice.monthYear}), batalkan isolir untuk tagihan lama (${latestInvoice.monthYear})`,
+          );
+          // Tandai invoice lama ini sebagai CANCEL agar tidak menjadi beban terus di sistem
+          await HistoryPayment.update(
+            {
+              status: "CANCEL",
+              approveBy: "system (detected newer payment SUCCESS)",
+            },
+            { where: { id: latestInvoice.id } },
+          );
+          return;
+        }
+
         // ===============================
         // 2. GET COMPANY
         // ===============================
