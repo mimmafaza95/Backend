@@ -38,7 +38,7 @@ import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
 import DiscountMasters from "../../models/DiscountMasters.js";
 import { Op, fn, col, Sequelize } from "sequelize"; // Ensure Op is imported if not already
 
-const buildOrderClause = (sortKey, sortOrder) => {
+const buildOrderClause = (sortKey, sortOrder, defaultBillingDate) => {
   // Jika sortKey mengandung titik (.), berarti sorting dari tabel relasi
   if (sortKey.includes(".")) {
     const parts = sortKey.split(".");
@@ -56,6 +56,40 @@ const buildOrderClause = (sortKey, sortOrder) => {
 
       const model = modelMap[association];
       if (model) {
+        if (association === "member") {
+          // Special handling for billing and intervals to match UI display (calculateDay)
+          if (column === "billingDate") {
+            return [
+              [
+                Sequelize.literal(
+                  `CAST(COALESCE(NULLIF(\`member\`.\`billingDate\`, ''), ${defaultBillingDate || 1}) AS UNSIGNED)`,
+                ),
+                sortOrder,
+              ],
+            ];
+          }
+          if (column === "dueDateInterval") {
+            return [
+              [
+                Sequelize.literal(
+                  `DAY(STR_TO_DATE(CONCAT(\`history_payment\`.\`monthYear\`, "-", LPAD(COALESCE(NULLIF(\`member\`.\`billingDate\`, ''), ${defaultBillingDate || 1}), 2, "0")), "%Y-%m-%d") + INTERVAL \`member\`.\`dueDateInterval\` DAY)`,
+                ),
+                sortOrder,
+              ],
+            ];
+          }
+          if (column === "isolirInterval") {
+            return [
+              [
+                Sequelize.literal(
+                  `DAY(STR_TO_DATE(CONCAT(\`history_payment\`.\`monthYear\`, "-", LPAD(COALESCE(NULLIF(\`member\`.\`billingDate\`, ''), ${defaultBillingDate || 1}), 2, "0")), "%Y-%m-%d") + INTERVAL (\`member\`.\`dueDateInterval\` + \`member\`.\`isolirInterval\`) DAY)`,
+                ),
+                sortOrder,
+              ],
+            ];
+          }
+        }
+
         // Jika association menggunakan alias (as), gunakan object dengan as
         if (association === "approveByUser") {
           return [[{ model: Users, as: "approveByUser" }, column, sortOrder]];
@@ -304,10 +338,17 @@ export const getHistoryPayment = async (req, res) => {
           required: false,
         },
       ],
-      order: buildOrderClause(sortKey, sortOrder),
+      order: buildOrderClause(
+        sortKey,
+        sortOrder,
+        getVendorBilling?.billingDate,
+      ),
     };
 
-    console.log(buildOrderClause(sortKey, sortOrder), "ini hasil order");
+    console.log(
+      buildOrderClause(sortKey, sortOrder, getVendorBilling?.billingDate),
+      "ini hasil order",
+    );
 
     // If chartOfAccountId filter is provided, we need to filter through JournalVoucher
     if (chartOfAccountFilter) {
