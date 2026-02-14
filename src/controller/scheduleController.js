@@ -873,32 +873,46 @@ export const reactivatePaidMembers = async (req, res) => {
       const timeZone = "Asia/Jakarta";
       const currentMonth = DateTime.now().setZone(timeZone).toFormat("yyyy-MM");
 
-      // 1. Cari semua member yang sedang terisolir
-      const isolatedMembers = await Member.findAll({
+      // 1. Cari semua invoice SUCCESS di bulan ini
+      const successfulPayments = await HistoryPayment.findAll({
         where: {
-          isolir: true,
-          status: 1,
+          monthYear: currentMonth,
+          status: "SUCCESS",
+          paymentType: "payment_subscription",
         },
+        attributes: ["memberId", "id", "monthYear"],
       });
 
+      const memberIds = [...new Set(successfulPayments.map((p) => p.memberId))];
       console.log(
-        `[Reactivate] Found ${isolatedMembers.length} isolated members. Checking payments for ${currentMonth}...`,
+        `[Reactivate] Found ${memberIds.length} members with successful payments for ${currentMonth}.`,
       );
 
       let reactivatedCount = 0;
-      for (const member of isolatedMembers) {
-        // 2. Cek apakah ada invoice SUCCESS untuk bulan ini
-        const paidInvoice = await HistoryPayment.findOne({
-          where: {
-            memberId: member.id,
-            monthYear: currentMonth,
-            status: "SUCCESS",
-          },
-        });
+      let cancelledInvoicesCount = 0;
 
-        if (paidInvoice) {
+      for (const mId of memberIds) {
+        // A. Batalkan semua invoice PENDING di bulan ini atau sebelumnya untuk member ini
+        // Karena mereka sudah bayar di bulan berjalan (SUCCESS), maka yang pending di masa lalu/sekarang dianggap lunas/redundant
+        const cancelled = await HistoryPayment.update(
+          {
+            status: "CANCEL",
+          },
+          {
+            where: {
+              memberId: mId,
+              status: "PENDING",
+              monthYear: { [Op.lte]: currentMonth },
+            },
+          },
+        );
+        cancelledInvoicesCount += cancelled[0];
+
+        // B. Cek status isolir member
+        const member = await Member.findByPk(mId);
+        if (member && member.isolir) {
           console.log(
-            `[Reactivate] Member ${member.id} (${member.username}) has paid for ${currentMonth}. Reactivating...`,
+            `[Reactivate] Member ${member.username} is isolated but has SUCCESS payment. Reactivating...`,
           );
           await changeMemberActive(member);
           reactivatedCount++;
@@ -907,7 +921,7 @@ export const reactivatePaidMembers = async (req, res) => {
 
       return res.json({
         success: true,
-        message: `Successfully checked ${isolatedMembers.length} members. Reactivated ${reactivatedCount} members.`,
+        message: `Processed ${memberIds.length} members. Reactivated ${reactivatedCount} members and cancelled ${cancelledInvoicesCount} zombie invoices.`,
       });
     }
     return res.status(403).json({ success: false, message: "Forbidden" });
