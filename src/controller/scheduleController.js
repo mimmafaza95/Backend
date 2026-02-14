@@ -30,6 +30,7 @@ import { createJobsSuspendMember } from "../helper/job/JobsSuspendMember.js";
 import CompanyInformation from "../models/CompanyInformation.js";
 import { backupAndUploadToDrive } from "../helper/dbBackupDrive.js";
 import { changeMemberActive } from "./paymentController.js";
+import JournalVoucher from "../models/JournalVoucher.js";
 
 // di jalankan 1 kali sehari setiap jam 1 malam
 export const scheduleVendorSubscription = async (req, res) => {
@@ -1027,6 +1028,65 @@ export const checkDeviceFonnte = async (req, res) => {
 
       return res.json({
         success: true,
+      });
+    } else {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden",
+      });
+    }
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const toSuccessPayment = async (req, res) => {
+  try {
+    if (req.query.params === "7h3W0rLd1nY0urH4n") {
+      const getHistoryPayment = await HistoryPayment.findAll({
+        where: {
+          status: "CANCEL",
+          paymentType: "payment_subscription",
+        },
+        raw: true,
+        nest: true,
+      });
+      // return res.json(getHistoryPayment)
+      let count = 0;
+      for (let i = 0; i < getHistoryPayment.length; i++) {
+        const getJournal = await JournalVoucher.findOne({
+          where: {
+            referenceId: getHistoryPayment[i].id,
+            referenceTable : 'history_payment'
+          },
+          raw: true,
+          nest: true,
+        });
+        if (getJournal) {
+          count++
+          await HistoryPayment.update(
+            {
+              status: "SUCCESS",
+            },
+            {
+              where: {
+                id: getHistoryPayment[i].id,
+              },
+            },
+          );
+        }
+      }
+
+      return res.json({
+        success: true,
+        count
       });
     } else {
       return res.status(403).json({
