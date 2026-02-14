@@ -41,11 +41,13 @@ export const voucherGroupList = async (req, res) => {
       include: [
         {
           model: Users,
+          required: false,
           as: "reseller",
           attributes: ["id", "name", "email"],
         },
         {
           model: Users,
+          required : false,
           as: "user",
           attributes: ["id", "name", "email"],
         },
@@ -53,7 +55,7 @@ export const voucherGroupList = async (req, res) => {
           model: Vendor,
           where: {
             userId: req.userId,
-            ...(mikrotikId && { id: mikrotikId }),
+            ...(mikrotikId && { vendorMikrotikId: mikrotikId }),
           },
         },
       ],
