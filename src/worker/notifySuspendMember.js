@@ -167,10 +167,10 @@ export const startSuspendMember = (companyId) => {
                   console.log(
                     `[SuspendWorker] Member ${memberData.id} tagihan ${pendingInvoice.monthYear} sudah stale (action month passed), cancel.`,
                   );
-                  await HistoryPayment.update(
-                    { status: "CANCEL", approveBy: "system (cycle expired)" },
-                    { where: { id: pendingInvoice.id } },
-                  );
+                  // await HistoryPayment.update(
+                  //   { status: "CANCEL" },
+                  //   { where: { id: pendingInvoice.id } },
+                  // );
                   continue;
                 }
               }
@@ -324,10 +324,10 @@ export const startSuspendMember = (companyId) => {
                     isolirDate.hasSame(tanggalSekarang, "month");
 
                   if (!isActionInCurrentMonth) {
-                    await HistoryPayment.update(
-                      { status: "CANCEL", approveBy: "system (cycle expired)" },
-                      { where: { id: pendingInvoice.id } },
-                    );
+                    // await HistoryPayment.update(
+                    //   { status: "CANCEL", approveBy: "system (cycle expired)" },
+                    //   { where: { id: pendingInvoice.id } },
+                    // );
                     continue;
                   }
                 }
@@ -448,10 +448,10 @@ export const startSuspendMember = (companyId) => {
             `Member ${itemMember.id} memiliki invoice SUCCESS untuk bulan ${latestInvoice.monthYear}, batalkan isolir (duplikat detect)`,
           );
           // Opsional: Tandai invoice pending ini sebagai CANCEL agar tidak diproses lagi
-          await HistoryPayment.update(
-            { status: "CANCEL" },
-            { where: { id: latestInvoice.id } },
-          );
+          // await HistoryPayment.update(
+          //   { status: "CANCEL" },
+          //   { where: { id: latestInvoice.id } },
+          // );
           return;
         }
 
@@ -472,12 +472,12 @@ export const startSuspendMember = (companyId) => {
             `Member ${itemMember.id} sudah membayar tagihan yang lebih baru (${newerSuccessInvoice.monthYear}), batalkan isolir untuk tagihan lama (${latestInvoice.monthYear})`,
           );
           // Tandai invoice lama ini sebagai CANCEL agar tidak menjadi beban terus di sistem
-          await HistoryPayment.update(
-            {
-              status: "CANCEL",
-            },
-            { where: { id: latestInvoice.id } },
-          );
+          // await HistoryPayment.update(
+          //   {
+          //     status: "CANCEL",
+          //   },
+          //   { where: { id: latestInvoice.id } },
+          // );
           return;
         }
 
