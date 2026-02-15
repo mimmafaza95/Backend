@@ -138,6 +138,18 @@ export const startSuspendMember = (companyId) => {
               // Gunakan tagihan tertua untuk menentukan tanggal isolir
               const pendingInvoice = pendingInvoices[0];
 
+              let billingDateTime = DateTime.fromFormat(
+                pendingInvoice.monthYear,
+                "yyyy-MM",
+                { zone: timeZone },
+              ).set({
+                day: billingDay,
+              });
+
+              if (billingType === "postpaid") {
+                billingDateTime = billingDateTime.plus({ months: 1 });
+              }
+
               const isolirDate = billingDateTime.plus({
                 days: dueDateInterval + isolirInterval,
               });

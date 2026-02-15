@@ -29,6 +29,7 @@ export const summaryCard = async (req, res) => {
             },
             include: {
                 model: Users,
+                required : false,
                 attributes: ['id', 'name', 'email', 'imageProfile']
             }
         })
