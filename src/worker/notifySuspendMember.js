@@ -138,13 +138,24 @@ export const startSuspendMember = (companyId) => {
               // Gunakan tagihan tertua untuk menentukan tanggal isolir
               const pendingInvoice = pendingInvoices[0];
 
+              // FIX: Handle invalid date untuk billingDate 29-31 di bulan dengan hari lebih sedikit
               let billingDateTime = DateTime.fromFormat(
                 pendingInvoice.monthYear,
                 "yyyy-MM",
                 { zone: timeZone },
-              ).set({
-                day: billingDay,
-              });
+              );
+
+              // Cek max hari di bulan ini (prevent overflow ke bulan berikutnya)
+              const maxDayInMonth = billingDateTime.daysInMonth;
+              const safeBillingDay = Math.min(billingDay, maxDayInMonth);
+
+              if (safeBillingDay !== billingDay) {
+                console.log(
+                  `[SuspendWorker] Member ${memberData.id}: billingDay ${billingDay} adjusted to ${safeBillingDay} (${pendingInvoice.monthYear} has ${maxDayInMonth} days)`,
+                );
+              }
+
+              billingDateTime = billingDateTime.set({ day: safeBillingDay });
 
               if (billingType === "postpaid") {
                 billingDateTime = billingDateTime.plus({ months: 1 });
@@ -156,23 +167,22 @@ export const startSuspendMember = (companyId) => {
 
               const dueDate = billingDateTime.plus({ days: dueDateInterval });
 
-              // --- LOGIKA SMART FILTER CYCLE ---
-              // Jika tagihan bulan lalu, hanya proses jika Jatuh Tempo atau Isolir-nya terjadi di BULAN INI.
+              // --- SMART FILTER: Cek Apakah Invoice Masih Relevan ---
+              // Invoice lama (>2 bulan) sudah di-auto-cancel oleh billing worker
+              // Di sini hanya perlu cek apakah isolirDate sudah lewat
               if (pendingInvoice.monthYear < currentMonth) {
-                const isActionInCurrentMonth =
-                  dueDate.hasSame(tanggalSekarang, "month") ||
-                  isolirDate.hasSame(tanggalSekarang, "month");
-
-                if (!isActionInCurrentMonth) {
+                // Jika isolirDate belum lewat, skip
+                if (isolirDate > tanggalSekarang) {
                   console.log(
-                    `[SuspendWorker] Member ${memberData.id} tagihan ${pendingInvoice.monthYear} sudah stale (action month passed), cancel.`,
+                    `[SuspendWorker] Member ${memberData.id} tagihan ${pendingInvoice.monthYear} belum sampai isolirDate, skip.`,
                   );
-                  // await HistoryPayment.update(
-                  //   { status: "CANCEL" },
-                  //   { where: { id: pendingInvoice.id } },
-                  // );
                   continue;
                 }
+
+                // Isolir date sudah lewat, proses catch-up
+                console.log(
+                  `[SuspendWorker] Member ${memberData.id} tagihan ${pendingInvoice.monthYear} catch-up isolir (cross-month case).`,
+                );
               }
 
               // SAFETY CHECK: Jika periode billing belum dimulai, jangan isolir.
@@ -190,9 +200,10 @@ export const startSuspendMember = (companyId) => {
                 }
                 const queue = starterQueueList.get(targetCompanyCode);
 
-                // PERBAIKAN: Mempercepat delay menjadi i * 5 detik (sebelumnya 1 menit)
+                // Safe delay: 1-3 menit per member untuk prevent WhatsApp ban
+                // Base: 1 menit + Random: 0-2 menit = Total: 1-3 menit
                 const staggeredDelay =
-                  i * 5000 + Math.floor(Math.random() * 10000);
+                  i * 60000 + Math.floor(Math.random() * 120000);
 
                 await queue.add(
                   "suspend-member",
@@ -204,7 +215,14 @@ export const startSuspendMember = (companyId) => {
                     billingData: billing.get({ plain: true }),
                     type: "isolir",
                   },
-                  { delay: staggeredDelay },
+                  {
+                    delay: staggeredDelay,
+                    attempts: 3,
+                    backoff: {
+                      type: "exponential",
+                      delay: 30000, // 30s, 60s, 120s
+                    },
+                  },
                 );
               }
             } catch (err) {
@@ -299,13 +317,24 @@ export const startSuspendMember = (companyId) => {
               );
 
               for (const pendingInvoice of memberData.history_payments) {
+                // FIX: Handle invalid date untuk billingDate 29-31 di bulan dengan hari lebih sedikit
                 let billingDateTime = DateTime.fromFormat(
                   pendingInvoice.monthYear,
                   "yyyy-MM",
                   { zone: timeZone },
-                ).set({
-                  day: billingDay,
-                });
+                );
+
+                // Cek max hari di bulan ini (prevent overflow ke bulan berikutnya)
+                const maxDayInMonth = billingDateTime.daysInMonth;
+                const safeBillingDay = Math.min(billingDay, maxDayInMonth);
+
+                if (safeBillingDay !== billingDay) {
+                  console.log(
+                    `[SuspendWorker] Member ${memberData.id}: billingDay ${billingDay} adjusted to ${safeBillingDay} (${pendingInvoice.monthYear} has ${maxDayInMonth} days)`,
+                  );
+                }
+
+                billingDateTime = billingDateTime.set({ day: safeBillingDay });
 
                 if (billingType === "postpaid") {
                   billingDateTime = billingDateTime.plus({ months: 1 });
@@ -317,19 +346,29 @@ export const startSuspendMember = (companyId) => {
                   days: dueDateInterval + isolirInterval,
                 });
 
-                // --- LOGIKA SMART FILTER CYCLE (DUE DATE) ---
-                if (pendingInvoice.monthYear < currentMonth) {
-                  const isActionInCurrentMonth =
-                    dueDate.hasSame(tanggalSekarang, "month") ||
-                    isolirDate.hasSame(tanggalSekarang, "month");
+                // --- ANTI-SPAM: Skip reminder jika isolir terlalu dekat ---
+                // Jika isolirInterval 0-1 hari, member akan langsung isolir tanpa grace period
+                // Lebih baik skip reminder untuk avoid spam notification
+                if (isolirInterval <= 1) {
+                  console.log(
+                    `[SuspendWorker] Member ${memberData.id} isolirInterval=${isolirInterval} (<=1), skip reminder untuk avoid spam.`,
+                  );
+                  continue;
+                }
 
-                  if (!isActionInCurrentMonth) {
-                    // await HistoryPayment.update(
-                    //   { status: "CANCEL", approveBy: "system (cycle expired)" },
-                    //   { where: { id: pendingInvoice.id } },
-                    // );
+                // --- SMART FILTER: Cek Apakah Invoice Masih Relevan ---
+                // Invoice lama (>2 bulan) sudah di-auto-cancel oleh billing worker
+                // Di sini hanya perlu cek apakah dueDate sudah lewat
+                if (pendingInvoice.monthYear < currentMonth) {
+                  // Jika due date belum lewat, skip
+                  if (dueDate > tanggalSekarang) {
                     continue;
                   }
+
+                  // Due date sudah lewat, proses catch-up
+                  console.log(
+                    `[SuspendWorker] Member ${memberData.id} tagihan ${pendingInvoice.monthYear} catch-up reminder (cross-month case).`,
+                  );
                 }
 
                 if (dueDate <= tanggalSekarang) {
@@ -344,8 +383,10 @@ export const startSuspendMember = (companyId) => {
                   }
                   const queue = starterQueueList.get(targetCompanyCode);
 
+                  // Safe delay: 1-3 menit per member untuk prevent WhatsApp ban
+                  // Base: 1 menit + Random: 0-2 menit = Total: 1-3 menit
                   const staggeredDelay =
-                    i * 5000 + Math.floor(Math.random() * 10000);
+                    i * 60000 + Math.floor(Math.random() * 120000);
 
                   await queue.add(
                     "suspend-member",
@@ -357,7 +398,14 @@ export const startSuspendMember = (companyId) => {
                       billingData: billing.get({ plain: true }),
                       type: "due_date",
                     },
-                    { delay: staggeredDelay },
+                    {
+                      delay: staggeredDelay,
+                      attempts: 2, // Due date reminder: retry lebih sedikit
+                      backoff: {
+                        type: "exponential",
+                        delay: 60000, // 60s, 120s
+                      },
+                    },
                   );
                 }
               }
@@ -424,7 +472,7 @@ export const startSuspendMember = (companyId) => {
           raw: true,
         });
 
-        if (!latestInvoice || latestInvoice.status !== "PENDING") {
+        if (!latestInvoice || latestInvoice.status == "SUCCESS") {
           console.log(
             `Invoice ${itemMember.history_payments[0].id} status: ${latestInvoice?.status || "NOT_FOUND"}, skip process untuk member ${itemMember.id}`,
           );
@@ -447,11 +495,6 @@ export const startSuspendMember = (companyId) => {
           console.log(
             `Member ${itemMember.id} memiliki invoice SUCCESS untuk bulan ${latestInvoice.monthYear}, batalkan isolir (duplikat detect)`,
           );
-          // Opsional: Tandai invoice pending ini sebagai CANCEL agar tidak diproses lagi
-          // await HistoryPayment.update(
-          //   { status: "CANCEL" },
-          //   { where: { id: latestInvoice.id } },
-          // );
           return;
         }
 
@@ -471,13 +514,6 @@ export const startSuspendMember = (companyId) => {
           console.log(
             `Member ${itemMember.id} sudah membayar tagihan yang lebih baru (${newerSuccessInvoice.monthYear}), batalkan isolir untuk tagihan lama (${latestInvoice.monthYear})`,
           );
-          // Tandai invoice lama ini sebagai CANCEL agar tidak menjadi beban terus di sistem
-          // await HistoryPayment.update(
-          //   {
-          //     status: "CANCEL",
-          //   },
-          //   { where: { id: latestInvoice.id } },
-          // );
           return;
         }
 
@@ -626,6 +662,24 @@ export const startSuspendMember = (companyId) => {
           itemMember.autoSuspend &&
           billingData.autoSuspend
         ) {
+          // LAST-SECOND CHECK: Cek ulang invoice tepat sebelum isolir
+          // Untuk mencegah race condition dengan payment
+          const lastSecondInvoiceCheck = await HistoryPayment.findOne({
+            where: { id: itemMember.history_payments[0].id },
+            attributes: ["id", "status", "approveBy"],
+            raw: true,
+          });
+
+          if (
+            !lastSecondInvoiceCheck ||
+            lastSecondInvoiceCheck.status !== "PENDING"
+          ) {
+            console.log(
+              `[LastSecondCheck] Invoice ${itemMember.history_payments[0].id} status changed to ${lastSecondInvoiceCheck?.status || "NOT_FOUND"}, cancel isolir for member ${itemMember.id}`,
+            );
+            return;
+          }
+
           for (let attempt = 1; attempt <= INTERNAL_MAX_RETRIES; attempt++) {
             try {
               console.log(
@@ -683,6 +737,18 @@ export const startSuspendMember = (companyId) => {
                 error.message,
               );
 
+              // Log detail error untuk debugging
+              console.error(
+                `[IsolateError] Member: ${itemMember.customerCode}, Type: ${itemMember.memberType}, Error:`,
+                {
+                  message: error.message,
+                  stack: error.stack?.split("\n").slice(0, 3).join("\n"),
+                  mikrotikHost: getVendor?.vendor_mikrotik?.host
+                    ? "[ENCRYPTED]"
+                    : "N/A",
+                },
+              );
+
               // Jika bukan attempt terakhir, tunggu sebelum retry
               if (attempt < INTERNAL_MAX_RETRIES) {
                 console.log(
@@ -734,7 +800,9 @@ export const startSuspendMember = (companyId) => {
         // ===============================
         // 9. EMAIL NOTIFICATION
         // ===============================
+        // CASE 1: Isolir notification (only for autoSuspend)
         if (
+          type === "isolir" &&
           billingData.isEmail &&
           itemMember.autoSuspend &&
           billingData.autoSuspend
@@ -770,6 +838,41 @@ export const startSuspendMember = (companyId) => {
           }
         }
 
+        // CASE 2: Due date reminder (for ALL members)
+        if (type === "due_date" && billingData.isEmail) {
+          try {
+            const smtpData = await VendorSmtp.findOne({
+              where: { id: billingData.vendorSmtpId },
+              raw: true,
+            });
+
+            if (smtpData && itemMember.user?.email) {
+              const transports = transporter(
+                smtpData.host,
+                smtpData.email,
+                smtpData.password,
+                smtpData.port,
+              );
+
+              await transports.sendMail({
+                from: `${getVendor.name} <${smtpData.email}>`,
+                to: itemMember.user.email,
+                subject: "Pengingat Jatuh Tempo Tagihan",
+                context: {
+                  vendorLogo:
+                    getVendor.vendorLogo ?? `https://wiku.app/img/wiku.png`,
+                  content:
+                    billingData.messageEmailDueDate ||
+                    "Tagihan Anda akan jatuh tempo.",
+                },
+                template: "reminder_member",
+              });
+            }
+          } catch (err) {
+            Sentry.captureException(err);
+          }
+        }
+
         // ===============================
         // 10. WHATSAPP NOTIFICATION
         // ===============================
@@ -777,15 +880,23 @@ export const startSuspendMember = (companyId) => {
           billingData.isWhatsapp &&
           getDevice &&
           getDevice.status === 1 &&
-          itemMember.whatsappNo &&
-          (type === "due_date" || (type === "isolir" && itemMember.autoSuspend))
+          itemMember.whatsappNo
         ) {
-          let dataMessage =
+          let dataMessage = null;
+
+          // CASE 1: Isolir notification (only if autoSuspend)
+          if (
             type === "isolir" &&
             billingData.autoSuspend &&
             itemMember.autoSuspend
-              ? billingData.messageWhatsappIsolir
-              : billingData.messageWhatsappDueDate;
+          ) {
+            dataMessage = billingData.messageWhatsappIsolir;
+          }
+
+          // CASE 2: Due date reminder (for ALL members)
+          if (type === "due_date") {
+            dataMessage = billingData.messageWhatsappDueDate;
+          }
 
           if (dataMessage) {
             dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, (match, key) => {

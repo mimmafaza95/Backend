@@ -187,7 +187,39 @@ export const startBillingMember = (companyId) => {
                   });
 
                 if (created) {
-                  // --- LOGIKA AKUMULASI HUTANG (Hanya saat create baru) ---
+                  // --- LOGIKA CLEANUP INVOICE LAMA (>2 BULAN) ---
+                  // Auto-cancel invoice yang sudah terlalu lama (prevent zombie invoice)
+                  const twoMonthsAgo = billMonth
+                    .minus({ months: 2 })
+                    .toFormat("yyyy-MM");
+
+                  const oldInvoices = await HistoryPayment.findAll({
+                    where: {
+                      memberId: itemMember.id,
+                      monthYear: { [Op.lt]: twoMonthsAgo },
+                      status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
+                    },
+                    attributes: ["id", "monthYear", "status"],
+                  });
+
+                  if (oldInvoices.length > 0) {
+                    console.log(
+                      `[BillingWorker] Auto-cancel ${oldInvoices.length} old invoices (>2 months) for member ${itemMember.id}`,
+                    );
+
+                    await HistoryPayment.update(
+                      {
+                        status: "CANCEL",
+                      },
+                      {
+                        where: {
+                          id: { [Op.in]: oldInvoices.map((inv) => inv.id) },
+                        },
+                      },
+                    );
+                  }
+
+                  // --- LOGIKA AKUMULASI HUTANG (Hanya bulan lalu yang masih valid) ---
                   const lastMonthStr = billMonth
                     .minus({ months: 1 })
                     .toFormat("yyyy-MM");
@@ -204,6 +236,10 @@ export const startBillingMember = (companyId) => {
                   });
 
                   if (prevInvoice) {
+                    console.log(
+                      `[BillingWorker] Accumulating debt from ${lastMonthStr} to ${targetMonthYear} for member ${itemMember.id}`,
+                    );
+
                     await createInvoice.update({
                       amount:
                         parseFloat(prevInvoice.amount) +
