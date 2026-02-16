@@ -509,7 +509,7 @@ export const checkSuspendMemberJob = async (req, res) => {
         const currentTime = DateTime.now().setZone(zone).toFormat("HH:mm");
         timeConditions.push({
           [Op.and]: [
-            // { billingTime: currentTime.trim() },
+            { billingTime: currentTime.trim() },
             { "$user.company_information.timeZone$": zone },
           ],
         });
