@@ -15,7 +15,7 @@ import {
 import { Op } from "sequelize";
 import Member from "../../models/Member.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
-
+import { sendNotifUser } from "../../helper/WebPush.js";
 dotenv.config();
 
 // Start WhatsApp client

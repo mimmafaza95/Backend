@@ -486,8 +486,6 @@ export const scheduleBillingMember = async (req, res) => {
   }
 };
 
-// di jalankan setiap jam 12:30
-
 export const checkSuspendMemberJob = async (req, res) => {
   console.log(
     `[${DateTime.now().toFormat(
@@ -511,7 +509,7 @@ export const checkSuspendMemberJob = async (req, res) => {
         const currentTime = DateTime.now().setZone(zone).toFormat("HH:mm");
         timeConditions.push({
           [Op.and]: [
-            { billingTime: currentTime.trim() },
+            // { billingTime: currentTime.trim() },
             { "$user.company_information.timeZone$": zone },
           ],
         });
@@ -524,6 +522,7 @@ export const checkSuspendMemberJob = async (req, res) => {
         where: {
           isActive: true,
           ...(req.query.force === "true" ? {} : { [Op.or]: timeConditions }),
+          ...(req.query.force === "true" ? { id: 4 } : {}),
         },
         attributes: ["id", "userId"],
         include: {
@@ -533,7 +532,7 @@ export const checkSuspendMemberJob = async (req, res) => {
           include: {
             model: CompanyInformation,
             where: { status: 1 },
-            attributes: ["id", "vendorCode"],
+            attributes: ["id", "vendorCode","name"],
           },
         },
       });
@@ -542,10 +541,11 @@ export const checkSuspendMemberJob = async (req, res) => {
         `[checkSuspendMemberJob] Found ${billings.length} vendors to process`,
       );
 
+
       for (const billing of billings) {
         await createJobsSuspendMember({
-          type: "TRIGGER_SUSPEND",
-          companyId: billing.user.company_information.vendorCode,
+          type: "TRIGGER_REMINDER_OR_SUSPEND",
+          companyId: billing.user.company_information.id,
           billingId: billing.id,
           userId: billing.userId,
         });
@@ -559,82 +559,6 @@ export const checkSuspendMemberJob = async (req, res) => {
     return res.status(403).json({ success: false, message: "Forbidden" });
   } catch (error) {
     console.error("❌ Error di checkSuspendMemberJob:", error);
-    Sentry.captureException(error);
-  }
-};
-
-// Scheduler khusus untuk Reminder Jatuh Tempo
-export const checkDueDateJob = async (req, res) => {
-  console.log(
-    `[${DateTime.now().toFormat(
-      "yyyy-MM-dd HH:mm:ss",
-    )}] Running checkDueDateJob...`,
-  );
-
-  try {
-    if (req.query.params == "7h3W0rLd1nY0urH4n") {
-      const activeTimeZones = await CompanyInformation.findAll({
-        where: { status: 1 },
-        attributes: [
-          [Sequelize.fn("DISTINCT", Sequelize.col("timeZone")), "timeZone"],
-        ],
-        raw: true,
-      });
-
-      let timeConditions = [];
-      for (const tz of activeTimeZones) {
-        const zone = tz.timeZone || "Asia/Jakarta";
-        const currentTime = DateTime.now().setZone(zone).toFormat("HH:mm");
-        timeConditions.push({
-          [Op.and]: [
-            { billingTime: currentTime.trim() },
-            { "$user.company_information.timeZone$": zone },
-          ],
-        });
-      }
-
-      if (timeConditions.length === 0)
-        return res.json({ success: true, message: "No active timezones" });
-
-      const billings = await VendorBilling.findAll({
-        where: {
-          isActive: true,
-          ...(req.query.force === "true" ? {} : { [Op.or]: timeConditions }),
-        },
-        attributes: ["id", "userId"],
-        include: {
-          model: Users,
-          required: true,
-          attributes: ["id"],
-          include: {
-            model: CompanyInformation,
-            where: { status: 1 },
-            attributes: ["id", "vendorCode"],
-          },
-        },
-      });
-
-      console.log(
-        `[checkDueDateJob] Found ${billings.length} vendors to process`,
-      );
-
-      for (const billing of billings) {
-        await createJobsSuspendMember({
-          type: "TRIGGER_DUE_DATE",
-          companyId: billing.user.company_information.vendorCode,
-          billingId: billing.id,
-          userId: billing.userId,
-        });
-      }
-
-      return res.json({
-        success: true,
-        message: `Queued ${billings.length} vendors for due date processing`,
-      });
-    }
-    return res.status(403).json({ success: false, message: "Forbidden" });
-  } catch (error) {
-    console.error("❌ Error di checkDueDateJob:", error);
     Sentry.captureException(error);
   }
 };

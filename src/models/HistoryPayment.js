@@ -59,12 +59,6 @@ const HistoryPayment = db.define(
     },
     monthYear: {
       type: DataTypes.STRING,
-      validate: {
-        is: {
-          args: /^\d{4}-\d{2}$/,
-          msg: "monthYear must be in YYYY-MM format (e.g., 2026-02)",
-        },
-      },
     },
     payload: {
       type: DataTypes.TEXT("long"),

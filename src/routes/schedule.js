@@ -8,7 +8,6 @@ router.get("/reminder_vendor", Schedule.reminderVendor);
 router.get("/member_reminder", Schedule.scheduleBillingMember);
 router.get("/reset_member_billing", Schedule.ResetMemberBillings);
 router.get("/suspend_member", Schedule.checkSuspendMemberJob);
-router.get("/due_date_reminder", Schedule.checkDueDateJob);
 router.get("/backup_database", Schedule.backupDatabase);
 router.get("/check_device", Schedule.checkDeviceFonnte);
 router.get("/reactivate_paid_members", Schedule.reactivatePaidMembers);
