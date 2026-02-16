@@ -932,7 +932,6 @@ export const isolateCustomer = async (req) => {
     clientMikrotik,
     getMember,
     connectionType,
-    redirectUrl,
     isolir,
     isDisabled = false,
   } = req;

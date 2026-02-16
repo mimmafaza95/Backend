@@ -67,3 +67,44 @@ export const createJobsWhatsappBroadcast = async (body) => {
     };
   }
 };
+
+export const createJobsWhatsappSuspend = async (body) => {
+  try {
+    const { companyId, invoiceId } = body;
+
+    if (!companyId) {
+      throw new Error("companyId tidak boleh kosong");
+    }
+
+    const whatsappQueue = getWhatsappQueue(companyId);
+
+    startWhatsappQueue(companyId);
+
+    // Random delay 1-3 menit
+    const randomDelay = Math.floor(Math.random() * (180000 - 60000) + 60000);
+
+    await whatsappQueue.add("whatsapp-broadcast", body, {
+      delay: randomDelay,
+      attempts: 3,
+      backoff: {
+        type: "exponential",
+        delay: 60000,
+      },
+    });
+
+    console.log(
+      `[JOB] Suspend notification job added for invoice: ${invoiceId}`,
+    );
+
+    return {
+      success: true,
+      message: "Jobs berhasil di tambahkan",
+    };
+  } catch (error) {
+    console.log(error);
+    return {
+      success: false,
+      message: error.toString(),
+    };
+  }
+};

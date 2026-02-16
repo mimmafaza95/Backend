@@ -186,40 +186,78 @@ export const startBillingMember = (companyId) => {
                     },
                   });
 
-                if (!created) {
-                  existingInvoice = createInvoice.get({ plain: true });
-                } else {
-                  // Check Debt logic
+                if (created) {
+                  // --- LOGIKA CLEANUP INVOICE LAMA (>2 BULAN) ---
+                  // Auto-cancel invoice yang sudah terlalu lama (prevent zombie invoice)
+                  const twoMonthsAgo = billMonth
+                    .minus({ months: 2 })
+                    .toFormat("yyyy-MM");
+
+                  const oldInvoices = await HistoryPayment.findAll({
+                    where: {
+                      memberId: itemMember.id,
+                      monthYear: { [Op.lt]: twoMonthsAgo },
+                      status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
+                    },
+                    attributes: ["id", "monthYear", "status"],
+                  });
+
+                  if (oldInvoices.length > 0) {
+                    console.log(
+                      `[BillingWorker] Auto-cancel ${oldInvoices.length} old invoices (>2 months) for member ${itemMember.id}`,
+                    );
+
+                    await HistoryPayment.update(
+                      {
+                        status: "CANCEL",
+                      },
+                      {
+                        where: {
+                          id: { [Op.in]: oldInvoices.map((inv) => inv.id) },
+                        },
+                      },
+                    );
+                  }
+
+                  // --- LOGIKA AKUMULASI HUTANG (Hanya bulan lalu yang masih valid) ---
+                  const lastMonthStr = billMonth
+                    .minus({ months: 1 })
+                    .toFormat("yyyy-MM");
+
                   const prevInvoice = await HistoryPayment.findOne({
                     where: {
                       memberId: itemMember.id,
-                      monthYear: billMonth
-                        .minus({ months: 1 })
-                        .toFormat("yyyy-MM"),
+                      monthYear: lastMonthStr,
                       status: {
                         [Op.not]: "SUCCESS",
                       },
                     },
+                    order: [["createdAt", "DESC"]],
                   });
 
                   if (prevInvoice) {
+                    console.log(
+                      `[BillingWorker] Accumulating debt from ${lastMonthStr} to ${targetMonthYear} for member ${itemMember.id}`,
+                    );
+
                     await createInvoice.update({
                       amount:
                         parseFloat(prevInvoice.amount) +
                         parseFloat(itemMember.price),
                       referencePayment: prevInvoice.id,
                     });
-                    await prevInvoice.update({ status: "CANCEL" });
+                    await prevInvoice.update({
+                      status: "CANCEL",
+                    });
                   }
 
-                  // Tax & Final Amount Calculation
+                  // --- LOGIKA DISKON & PAJAK ---
                   const refreshedInv = await createInvoice.reload();
                   let baseAmount = parseFloat(refreshedInv.amount);
                   let totalAmount = baseAmount;
                   let discountAmount = 0;
                   let historyDetail = [];
 
-                  // --- DISCOUNT LOGIC (Worker Billing) ---
                   if (member?.discountMasterId && member?.discount_master) {
                     const discount = member.discount_master;
                     const discountStartDate = DateTime.fromISO(
@@ -230,15 +268,11 @@ export const startBillingMember = (companyId) => {
                     );
 
                     let isValid = true;
-
-                    // Check Start Date
                     if (invoiceDate < discountStartDate.startOf("month")) {
                       isValid = false;
                     }
 
-                    // Check End Date / Duration
                     if (isValid) {
-                      // Check fixed end date dari master diskon
                       if (discount.endDate) {
                         const discountEndDate = DateTime.fromISO(
                           discount.endDate,
@@ -247,14 +281,11 @@ export const startBillingMember = (companyId) => {
                           isValid = false;
                         }
                       }
-
-                      // Check duration months
                       if (discount.durationMonths) {
                         const diff = invoiceDate.diff(
                           discountStartDate,
                           "months",
                         ).months;
-                        // Durasi 3 bulan = bulan ke-0, ke-1, ke-2 masih berlaku
                         if (diff >= discount.durationMonths) {
                           isValid = false;
                         }
@@ -270,13 +301,9 @@ export const startBillingMember = (companyId) => {
                       } else {
                         val = parseFloat(discount.discountValue);
                       }
-
-                      // Cap at base price
                       if (val > baseAmount) val = baseAmount;
-
                       discountAmount = val;
 
-                      // Add to detail as negative value
                       historyDetail.push({
                         title: `Diskon: ${discount.name}`,
                         amount: -discountAmount,
@@ -287,14 +314,12 @@ export const startBillingMember = (companyId) => {
                     }
                   }
 
-                  // Price after discount
                   let priceAfterDiscount = baseAmount - discountAmount;
                   if (priceAfterDiscount < 0) priceAfterDiscount = 0;
                   totalAmount = priceAfterDiscount;
 
-                  // --- TAX LOGIC ---
                   if (member.taxable && member.tax_master) {
-                    const harga = priceAfterDiscount; // Use discounted price as base
+                    const harga = priceAfterDiscount;
                     const taxRate = member.tax_master.percentage / 100;
 
                     if (itemMember.inclusiveTax) {
@@ -307,7 +332,6 @@ export const startBillingMember = (companyId) => {
                         inclusiveTax: true,
                         showInvoice: true,
                       });
-                      // totalAmount already set to priceAfterDiscount (includes tax)
                     } else {
                       const taxAmount = +(harga * taxRate).toFixed(2);
                       totalAmount = +(priceAfterDiscount + taxAmount).toFixed(
@@ -336,6 +360,8 @@ export const startBillingMember = (companyId) => {
                   existingInvoice = (await createInvoice.reload()).get({
                     plain: true,
                   });
+                } else {
+                  existingInvoice = createInvoice.get({ plain: true });
                 }
               }
 

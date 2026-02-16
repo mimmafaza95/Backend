@@ -1,6 +1,7 @@
 import { Worker } from "bullmq";
 import WhatsappClient from "../helper/WhatsapClient.js";
 import dotenv from "dotenv";
+import HistoryPayment from "../models/HistoryPayment.js";
 dotenv.config();
 
 const connection = {
@@ -18,7 +19,21 @@ export const startWhatsappQueue = (companyId) => {
   const worker = new Worker(
     `whatsappListQueue-${companyId}`,
     async (job) => {
-      const { body, token } = job.data;
+      const { body, token, invoiceId } = job.data;
+
+      if (invoiceId) {
+        const checkInvoice = await HistoryPayment.findByPk(invoiceId);
+        if (!checkInvoice || checkInvoice.status !== "PENDING") {
+          console.log(
+            `[WhatsappQueue] Invoice ${invoiceId} is no longer PENDING, skipping message.`,
+          );
+          return {
+            success: true,
+            message: "Skipped: Invoice not pending",
+          };
+        }
+      }
+
       const sendMessage = await WhatsappClient.sendMessage(body, token);
       if (!sendMessage?.success) {
         throw new Error(sendMessage?.message || "Gagal mengirim pesan");

@@ -1860,7 +1860,7 @@ async function sendNotifMember(req) {
   }
 }
 
-async function changeMemberActive(member) {
+export const changeMemberActive = async (member) => {
   try {
     const getVendor = await Vendor.findOne({
       where: {

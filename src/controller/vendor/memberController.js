@@ -5,7 +5,7 @@ import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
 import Users from "../../models/Users.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
-import { Op } from "sequelize";
+import { Op, Sequelize } from "sequelize";
 import db from "../../config/database.js";
 import VendorPackage from "../../models/VendorPackage.js";
 import {
@@ -51,6 +51,70 @@ import {
 } from "../../helper/ExcelHelper.js";
 
 dotenv.config();
+
+const buildOrderClause = (sortKey, sortOrder, defaultBillingDate) => {
+  // Jika sortKey mengandung titik (.), berarti sorting dari tabel relasi
+  if (sortKey.includes(".")) {
+    const parts = sortKey.split(".");
+
+    if (parts.length === 2) {
+      const [association, column] = parts;
+
+      const modelMap = {
+        user: Users,
+        vendor_package: VendorPackage,
+        vendorRegion: VendorRegion,
+        tax_master: TaxMasters,
+        discount_master: DiscountMasters,
+        vendor_odp: VendorOdp,
+      };
+
+      const model = modelMap[association];
+      if (model) {
+        return [[model, column, sortOrder]];
+      }
+    }
+  }
+
+  // Handle columns in Member table with special logic
+  if (sortKey === "billingDate") {
+    return [
+      [
+        Sequelize.literal(
+          `CAST(COALESCE(NULLIF(billingDate, ''), ${defaultBillingDate || 1}) AS UNSIGNED)`,
+        ),
+        sortOrder,
+      ],
+    ];
+  }
+
+  if (sortKey === "dueDateInterval") {
+    const currentMonthYear = DateTime.now().toFormat("yyyy-MM");
+    return [
+      [
+        Sequelize.literal(
+          `DAY(STR_TO_DATE(CONCAT('${currentMonthYear}', "-", LPAD(COALESCE(NULLIF(billingDate, ''), ${defaultBillingDate || 1}), 2, "0")), "%Y-%m-%d") + INTERVAL dueDateInterval DAY)`,
+        ),
+        sortOrder,
+      ],
+    ];
+  }
+
+  if (sortKey === "isolirInterval") {
+    const currentMonthYear = DateTime.now().toFormat("yyyy-MM");
+    return [
+      [
+        Sequelize.literal(
+          `DAY(STR_TO_DATE(CONCAT('${currentMonthYear}', "-", LPAD(COALESCE(NULLIF(billingDate, ''), ${defaultBillingDate || 1}), 2, "0")), "%Y-%m-%d") + INTERVAL (dueDateInterval + isolirInterval) DAY)`,
+        ),
+        sortOrder,
+      ],
+    ];
+  }
+
+  // Default: sorting dari tabel utama (Member)
+  return [[sortKey, sortOrder]];
+};
 
 export const listMember = async (req, res) => {
   try {
@@ -198,24 +262,16 @@ export const listMember = async (req, res) => {
     ];
 
     /* ==============================
-     * 4. ORDER (SAFE)
+     * 4. BILLING LOGIC & ORDER (SAFE)
      * ============================== */
-    const allowedSort = [
-      "createdAt",
-      "username",
-      "customerCode",
-      "billingDate",
-    ];
-    const safeSortKey = allowedSort.includes(sortKey) ? sortKey : "createdAt";
-    const safeSortOrder = sortOrder === "ASC" ? "ASC" : "DESC";
+    const billing = await VendorBilling.findOne({
+      where: { userId: req.userId },
+    });
 
-    /* ==============================
-     * 5. QUERY OPTIONS
-     * ============================== */
     const queryOptions = {
       where: baseWhere,
       include,
-      order: [[safeSortKey, safeSortOrder]],
+      order: buildOrderClause(sortKey, sortOrder, billing?.billingDate),
       distinct: true,
     };
 
@@ -248,10 +304,6 @@ export const listMember = async (req, res) => {
     /* ==============================
      * 8. BILLING LOGIC
      * ============================== */
-    const billing = await VendorBilling.findOne({
-      where: { userId: req.userId },
-    });
-
     if (billing) {
       for (const row of data.rows) {
         const billingDay = row.billingDate || billing.billingDate;

@@ -29,6 +29,8 @@ import { createJobsBilling } from "../helper/job/JobsBilling.js";
 import { createJobsSuspendMember } from "../helper/job/JobsSuspendMember.js";
 import CompanyInformation from "../models/CompanyInformation.js";
 import { backupAndUploadToDrive } from "../helper/dbBackupDrive.js";
+import { changeMemberActive } from "./paymentController.js";
+import JournalVoucher from "../models/JournalVoucher.js";
 
 // di jalankan 1 kali sehari setiap jam 1 malam
 export const scheduleVendorSubscription = async (req, res) => {
@@ -484,8 +486,6 @@ export const scheduleBillingMember = async (req, res) => {
   }
 };
 
-// di jalankan setiap jam 12:30
-
 export const checkSuspendMemberJob = async (req, res) => {
   console.log(
     `[${DateTime.now().toFormat(
@@ -522,6 +522,7 @@ export const checkSuspendMemberJob = async (req, res) => {
         where: {
           isActive: true,
           ...(req.query.force === "true" ? {} : { [Op.or]: timeConditions }),
+          ...(req.query.force === "true" ? { id: 4 } : {}),
         },
         attributes: ["id", "userId"],
         include: {
@@ -531,7 +532,7 @@ export const checkSuspendMemberJob = async (req, res) => {
           include: {
             model: CompanyInformation,
             where: { status: 1 },
-            attributes: ["id", "vendorCode"],
+            attributes: ["id", "vendorCode","name"],
           },
         },
       });
@@ -540,10 +541,11 @@ export const checkSuspendMemberJob = async (req, res) => {
         `[checkSuspendMemberJob] Found ${billings.length} vendors to process`,
       );
 
+
       for (const billing of billings) {
         await createJobsSuspendMember({
-          type: "TRIGGER_SUSPEND",
-          companyId: billing.user.company_information.vendorCode,
+          type: "TRIGGER_REMINDER_OR_SUSPEND",
+          companyId: billing.user.company_information.id,
           billingId: billing.id,
           userId: billing.userId,
         });
@@ -561,79 +563,297 @@ export const checkSuspendMemberJob = async (req, res) => {
   }
 };
 
-// Scheduler khusus untuk Reminder Jatuh Tempo
-export const checkDueDateJob = async (req, res) => {
-  console.log(
-    `[${DateTime.now().toFormat(
-      "yyyy-MM-dd HH:mm:ss",
-    )}] Running checkDueDateJob...`,
-  );
-
+// di jalankan setiap tanggal 1 jam 1 malam
+export const ResetMemberBillings = async (req, res) => {
   try {
-    if (req.query.params == "7h3W0rLd1nY0urH4n") {
-      const activeTimeZones = await CompanyInformation.findAll({
-        where: { status: 1 },
+    if (req.query.params === "7h3W0rLd1nY0urH4n") {
+      const listVendor = await Vendor.findAll({
+        where: {
+          status: 1,
+        },
         attributes: [
-          [Sequelize.fn("DISTINCT", Sequelize.col("timeZone")), "timeZone"],
+          "id",
+          "vendorCode",
+          "name",
+          "email",
+          "whatsappNo",
+          "address",
+          "userId",
+          "timeZone",
         ],
-        raw: true,
+        include: [
+          {
+            model: Users,
+            attributes: ["name", "email"],
+            required: true,
+            include: {
+              model: VendorSubscription,
+              required: true,
+              attributes: [
+                "id",
+                "startDate",
+                "endDate",
+                "status",
+                "paymentStatus",
+                "userId",
+              ],
+              include: {
+                model: Package,
+                required: true,
+                attributes: ["id", "name", "slug", "price"],
+              },
+            },
+          },
+        ],
       });
 
-      let timeConditions = [];
-      for (const tz of activeTimeZones) {
-        const zone = tz.timeZone || "Asia/Jakarta";
-        const currentTime = DateTime.now().setZone(zone).toFormat("HH:mm");
-        timeConditions.push({
-          [Op.and]: [
-            { billingTime: currentTime.trim() },
-            { "$user.company_information.timeZone$": zone },
-          ],
+      res.json({
+        success: true,
+        message: "Successfully",
+      });
+
+      for (let i = 0; i < listVendor.length; i++) {
+        const item = listVendor[i].dataValues;
+        const getBilling = await VendorBilling.findOne({
+          where: {
+            vendorId: item.id,
+          },
+          raw: true,
+          nest: true,
+          attributes: ["id", "billingDate", "billingTime"],
+        });
+        // return res.json(DateTime.now().setZone(item.timaZone).toFormat('dd') === DateTime.fromFormat(getBilling.billingDate ?? '02', 'dd').minus({ days: 5 }).setZone(item.timeZone).toFormat('dd'))
+        await new Promise(async (resolve, reject) => {
+          try {
+            let getMember = await Member.findAll({
+              where: {
+                vendorId: item.id,
+                status: 1,
+              },
+              include: [
+                {
+                  model: Users,
+                  required: true,
+                },
+              ],
+              limit: item.user.vendor_subcription.maxCustomer,
+              raw: true,
+              nest: true,
+            });
+
+            let listMembers = [];
+            let listTanggal = ["01", "02", "03", "04", "05"];
+            // return res.json(getMember)
+            for (let mbr = 0; mbr < getMember.length; mbr++) {
+              let billingDate =
+                getMember[mbr]["billingDate"] || getBilling.billingDate;
+              let cekTanggal = DateTime.fromFormat(billingDate ?? "06", "dd")
+                .minus({ days: 5 })
+                .setZone(item.timeZone)
+                .toFormat("dd");
+              if (
+                DateTime.now().setZone(item.timeZone).toFormat("dd") ===
+                cekTanggal
+              ) {
+                getMember[mbr]["invoiceId"] = await generateInvoiceIDCustomer();
+                const getHistorys = await HistoryPayment.findOne({
+                  where: {
+                    memberId: getMember[mbr].id,
+                    monthYear: DateTime.now()
+                      .setZone(item.timeZone)
+                      .toFormat("yyyy-MM"),
+                  },
+                  raw: true,
+                  nest: true,
+                });
+                // return res.json(getHistorys)
+                let lastPayment = DateTime.now()
+                  .setZone(item.timeZone)
+                  .minus({ month: 1 })
+                  .toFormat("yyyy-MM");
+                if (listTanggal.includes(cekTanggal)) {
+                  lastPayment = DateTime.now()
+                    .setZone(item.timeZone)
+                    .toFormat("yyyy-MM");
+                }
+                if (!getHistorys) {
+                  listMembers.push(getMember[mbr]);
+                  const getHistoryBefore = await HistoryPayment.findAll({
+                    where: {
+                      memberId: getMember[mbr].id,
+                      status: {
+                        [Op.in]: ["PENDING", "CANCEL"],
+                      },
+                      monthYear: lastPayment,
+                    },
+                    order: [["createdAt", "DESC"]],
+                    raw: true,
+                    nest: true,
+                  });
+
+                  if (getHistoryBefore.length > 0) {
+                    getMember[mbr].price += getHistoryBefore[0].amount;
+                  }
+
+                  let idTrans = getHistoryBefore.map((items) => items.id);
+                  await HistoryPayment.update(
+                    {
+                      status: "CANCEL",
+                      approveBy: "system",
+                      paymentType: "payment_subscription",
+                    },
+                    {
+                      where: {
+                        id: {
+                          [Op.in]: idTrans,
+                        },
+                      },
+                    },
+                  );
+                  getMember[mbr]["referencePayment"] =
+                    idTrans.length > 0 ? idTrans.toString() : null;
+                }
+              }
+            }
+
+            const cekRekening = await RekeningVendor.findOne({
+              where: {
+                userId: item.userId,
+              },
+            });
+
+            let adminFee = 3000;
+            if (
+              cekRekening &&
+              cekRekening?.["vendorPaymentType"] != "default"
+            ) {
+              adminFee = cekRekening.customerAdminFee;
+            }
+
+            let monthInvoice = DateTime.now()
+              .setZone(item.timeZone)
+              .toFormat("yyyy-MM");
+            if (listTanggal.includes(cekTanggal)) {
+              monthInvoice = DateTime.now()
+                .setZone(item.timeZone)
+                .plus({ month: 1 })
+                .toFormat("yyyy-MM");
+            }
+            // return res.json(listMembers)
+            await HistoryPayment.bulkCreate(
+              listMembers.map((mbr) => {
+                return {
+                  invoiceId: mbr.invoiceId,
+                  paymentId: null,
+                  paymentMethod: null,
+                  title: `Tagihan bulan ${DateTime.now()
+                    .setZone(item.timeZone)
+                    .toLocaleString({ month: "long", year: "numeric" })}`,
+                  name: mbr.user.name,
+                  paymentType: "payment_subscription",
+                  amount: mbr.price,
+                  adminFee: adminFee,
+                  description: "Tagihan Internet " + mbr.user.name,
+                  status: "PENDING",
+                  monthYear: monthInvoice,
+                  referencePayment: mbr.referencePayment,
+                  memberId: mbr.id,
+                };
+              }),
+            );
+
+            resolve({
+              success: true,
+            });
+          } catch (error) {
+            console.log(error);
+            Sentry.captureException(
+              error?.["response"] ? JSON.stringify(error.response.data) : error,
+            );
+            reject(error);
+          }
         });
       }
+    } else {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden",
+      });
+    }
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
-      if (timeConditions.length === 0)
-        return res.json({ success: true, message: "No active timezones" });
+export const reactivatePaidMembers = async (req, res) => {
+  try {
+    if (req.query.params === "7h3W0rLd1nY0urH4n") {
+      const timeZone = "Asia/Jakarta";
+      const currentMonth = DateTime.now().setZone(timeZone).toFormat("yyyy-MM");
 
-      const billings = await VendorBilling.findAll({
+      // 1. Cari semua invoice SUCCESS di bulan ini
+      const successfulPayments = await HistoryPayment.findAll({
         where: {
-          isActive: true,
-          ...(req.query.force === "true" ? {} : { [Op.or]: timeConditions }),
+          monthYear: currentMonth,
+          status: "SUCCESS",
+          paymentType: "payment_subscription",
         },
-        attributes: ["id", "userId"],
-        include: {
-          model: Users,
-          required: true,
-          attributes: ["id"],
-          include: {
-            model: CompanyInformation,
-            where: { status: 1 },
-            attributes: ["id", "vendorCode"],
-          },
-        },
+        attributes: ["memberId", "id", "monthYear"],
       });
 
+      const memberIds = [...new Set(successfulPayments.map((p) => p.memberId))];
       console.log(
-        `[checkDueDateJob] Found ${billings.length} vendors to process`,
+        `[Reactivate] Found ${memberIds.length} members with successful payments for ${currentMonth}.`,
       );
 
-      for (const billing of billings) {
-        await createJobsSuspendMember({
-          type: "TRIGGER_DUE_DATE",
-          companyId: billing.user.company_information.vendorCode,
-          billingId: billing.id,
-          userId: billing.userId,
-        });
+      let reactivatedCount = 0;
+      let cancelledInvoicesCount = 0;
+
+      for (const mId of memberIds) {
+        // A. Batalkan semua invoice PENDING di bulan ini atau sebelumnya untuk member ini
+        // Karena mereka sudah bayar di bulan berjalan (SUCCESS), maka yang pending di masa lalu/sekarang dianggap lunas/redundant
+        const cancelled = await HistoryPayment.update(
+          {
+            status: "CANCEL",
+          },
+          {
+            where: {
+              memberId: mId,
+              status: "PENDING",
+              monthYear: { [Op.lte]: currentMonth },
+            },
+          },
+        );
+        cancelledInvoicesCount += cancelled[0];
+
+        // B. Cek status isolir member
+        const member = await Member.findByPk(mId);
+        if (member && member.isolir) {
+          console.log(
+            `[Reactivate] Member ${member.username} is isolated but has SUCCESS payment. Reactivating...`,
+          );
+          await changeMemberActive(member);
+          reactivatedCount++;
+        }
       }
 
       return res.json({
         success: true,
-        message: `Queued ${billings.length} vendors for due date processing`,
+        message: `Processed ${memberIds.length} members. Reactivated ${reactivatedCount} members and cancelled ${cancelledInvoicesCount} zombie invoices.`,
       });
     }
     return res.status(403).json({ success: false, message: "Forbidden" });
   } catch (error) {
-    console.error("❌ Error di checkDueDateJob:", error);
+    console.error("Error in reactivatePaidMembers:", error);
     Sentry.captureException(error);
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
@@ -732,6 +952,65 @@ export const checkDeviceFonnte = async (req, res) => {
 
       return res.json({
         success: true,
+      });
+    } else {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden",
+      });
+    }
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const toSuccessPayment = async (req, res) => {
+  try {
+    if (req.query.params === "7h3W0rLd1nY0urH4n") {
+      const getHistoryPayment = await HistoryPayment.findAll({
+        where: {
+          status: "CANCEL",
+          paymentType: "payment_subscription",
+        },
+        raw: true,
+        nest: true,
+      });
+      // return res.json(getHistoryPayment)
+      let count = 0;
+      for (let i = 0; i < getHistoryPayment.length; i++) {
+        const getJournal = await JournalVoucher.findOne({
+          where: {
+            referenceId: getHistoryPayment[i].id,
+            referenceTable : 'history_payment'
+          },
+          raw: true,
+          nest: true,
+        });
+        if (getJournal) {
+          count++
+          await HistoryPayment.update(
+            {
+              status: "SUCCESS",
+            },
+            {
+              where: {
+                id: getHistoryPayment[i].id,
+              },
+            },
+          );
+        }
+      }
+
+      return res.json({
+        success: true,
+        count
       });
     } else {
       return res.status(403).json({
