@@ -56,11 +56,42 @@ export const backupAndUploadToDrive = async () => {
     const fileName = `database_wiku_backup.sql`;
     const filePath = path.join(process.cwd(), fileName);
 
-    console.log(`[Backup] Starting backup for ${dbName}...`);
+    const mysqlPath = mysqldumpPath.replace("mysqldump", "mysql");
+    const ignoredTables = [
+      "member_bandwidth_log",
+      "member_bandwidth_log_daily",
+      "member_bandwidth_log_monthly",
+    ];
 
-    // Command command mysqldump
-    const dumpCommand = `"${mysqldumpPath}" -h ${dbHost} -P ${dbPort} -u ${dbUser} ${dbPass} --ignore-table=${dbName}.member_bandwidth_log --ignore-table=${dbName}.member_bandwidth_log_daily --ignore-table=${dbName}.member_bandwidth_log_monthly ${dbName} > "${filePath}"`;
-    await execPromise(dumpCommand);
+    console.log(`[Backup] Fetching table list for ${dbName}...`);
+    const getTablesCmd = `"${mysqlPath}" -h ${dbHost} -P ${dbPort} -u ${dbUser} ${dbPass} -N -e "SHOW TABLES FROM ${dbName}"`;
+    const { stdout: tablesStdout } = await execPromise(getTablesCmd);
+    const tables = tablesStdout
+      .split("\n")
+      .map((t) => t.trim())
+      .filter((t) => t && !ignoredTables.includes(t));
+
+    console.log(`[Backup] Starting backup for ${tables.length} tables...`);
+
+    // Initialize/Clear local backup file
+    fs.writeFileSync(
+      filePath,
+      `-- Wiku Database Backup\n-- Date: ${new Date().toISOString()}\n\nSET FOREIGN_KEY_CHECKS=0;\n\n`,
+    );
+
+    // Backup each table one by one with a small delay
+    for (const table of tables) {
+      console.log(`[Backup] Dumping table: ${table}...`);
+      // Added --single-transaction and --quick to prevent locking and reduce memory usage
+      const tableDumpCmd = `"${mysqldumpPath}" -h ${dbHost} -P ${dbPort} -u ${dbUser} ${dbPass} --single-transaction --quick --skip-lock-tables ${dbName} ${table} >> "${filePath}"`;
+      await execPromise(tableDumpCmd);
+
+      // Jeda 1 detik agar database tidak terbebani secara terus menerus
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+
+    // Add footer to re-enable FK checks
+    fs.appendFileSync(filePath, "\nSET FOREIGN_KEY_CHECKS=1;\n");
 
     console.log(`[Backup] Searching for folder: ${folderName}`);
 
