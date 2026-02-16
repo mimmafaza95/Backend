@@ -122,30 +122,76 @@ export const startSuspendMember = (companyId) => {
 
               const maxDay = tanggalSekarang.daysInMonth;
               const safeBillingDay = Math.min(billingDay, maxDay);
-              const billingDate = tanggalSekarang.set({ day: safeBillingDay });
-              const dueDate = billingDate.plus({ days: dueDateInterval });
-              const isolirDate = dueDate.plus({ days: isolirInterval });
 
-              let sameDueDate =
-                tanggalSekarang.toFormat("yyyy-MM-dd") ===
-                dueDate.toFormat("yyyy-MM-dd");
-              let sameIsolirDate =
-                tanggalSekarang.toFormat("yyyy-MM-dd") ===
-                isolirDate.toFormat("yyyy-MM-dd");
-              console.log(sameDueDate, sameIsolirDate, "ini sameIsolirDate");
+              // 1. Siklus Bulan Ini
+              const billingDateCur = tanggalSekarang.set({
+                day: safeBillingDay,
+              });
+              const dueDateCur = billingDateCur.plus({ days: dueDateInterval });
+              const isolirDateCur = dueDateCur.plus({ days: isolirInterval });
+
+              // 2. Siklus Bulan Lalu (antisipasi isolir yang nyebrang bulan)
+              // Gunakan daysInMonth dari bulan lalu untuk safe day
+              const tanggalBulanLalu = tanggalSekarang.minus({ months: 1 });
+              const safeBillingDayPrev = Math.min(
+                billingDay,
+                tanggalBulanLalu.daysInMonth,
+              );
+              const billingDatePrev = tanggalBulanLalu.set({
+                day: safeBillingDayPrev,
+              });
+              const dueDatePrev = billingDatePrev.plus({
+                days: dueDateInterval,
+              });
+              const isolirDatePrev = dueDatePrev.plus({ days: isolirInterval });
+
+              const todayFormat = tanggalSekarang.toFormat("yyyy-MM-dd");
+
+              let sameDueDate = false;
+              let sameIsolirDate = false;
+              let targetMonthYear = null;
+              let activeDueDate = null;
+              let activeIsolirDate = null;
+
+              // Check Siklus Bulan Ini
+              if (todayFormat === dueDateCur.toFormat("yyyy-MM-dd")) {
+                sameDueDate = true;
+                activeDueDate = dueDateCur;
+                activeIsolirDate = isolirDateCur;
+                // Jika dueDate nyebrang bulan, invoice ada di bulan billing
+                targetMonthYear =
+                  dueDateCur.toFormat("yyyy-MM") >
+                  billingDateCur.toFormat("yyyy-MM")
+                    ? billingDateCur.toFormat("yyyy-MM")
+                    : billingDateCur.toFormat("yyyy-MM");
+              } else if (todayFormat === isolirDateCur.toFormat("yyyy-MM-dd")) {
+                sameIsolirDate = true;
+                activeDueDate = dueDateCur;
+                activeIsolirDate = isolirDateCur;
+                targetMonthYear =
+                  dueDateCur.toFormat("yyyy-MM") >
+                  billingDateCur.toFormat("yyyy-MM")
+                    ? billingDateCur.toFormat("yyyy-MM")
+                    : billingDateCur.toFormat("yyyy-MM");
+              }
+              // Check Siklus Bulan Lalu (Jika belum match di atas)
+              else if (todayFormat === dueDatePrev.toFormat("yyyy-MM-dd")) {
+                sameDueDate = true;
+                activeDueDate = dueDatePrev;
+                activeIsolirDate = isolirDatePrev;
+                targetMonthYear = billingDatePrev.toFormat("yyyy-MM");
+              } else if (
+                todayFormat === isolirDatePrev.toFormat("yyyy-MM-dd")
+              ) {
+                sameIsolirDate = true;
+                activeDueDate = dueDatePrev;
+                activeIsolirDate = isolirDatePrev;
+                targetMonthYear = billingDatePrev.toFormat("yyyy-MM");
+              }
 
               if (sameDueDate || sameIsolirDate) {
-                let targetMonthYear;
-                if (
-                  dueDate.toFormat("yyyy-MM") > billingDate.toFormat("yyyy-MM")
-                ) {
-                  targetMonthYear = billingDate.toFormat("yyyy-MM");
-                } else {
-                  targetMonthYear = tanggalSekarang.toFormat("yyyy-MM");
-                }
-
-                let dueDateFormat = dueDate.toFormat("dd-MM-yyyy");
-                let isolirDateFormat = isolirDate.toFormat("dd-MM-yyyy");
+                let dueDateFormat = activeDueDate.toFormat("dd-MM-yyyy");
+                let isolirDateFormat = activeIsolirDate.toFormat("dd-MM-yyyy");
                 let billingData = billing.get({ plain: true });
 
                 const getInvoice = await findInvoiceMember(
@@ -207,11 +253,16 @@ export const startSuspendMember = (companyId) => {
                     currency: "IDR",
                     maximumFractionDigits: 0,
                   }).format(getInvoice.totalAmount),
-                  jatuh_tempo: dueDate.setLocale("id").toFormat("dd MMMM yyyy"),
+                  jatuh_tempo: activeDueDate
+                    .setLocale("id")
+                    .toFormat("dd MMMM yyyy"),
                   tanggal_tagihan: listTanggal.join(", "),
-                  expired_date: dueDate
+                  expired_date: activeDueDate
                     .setLocale("id")
                     .toFormat("dd MMMM yyyy"), // backward compatibility
+                  tanggal_isolir: activeIsolirDate
+                    .setLocale("id")
+                    .toFormat("dd MMMM yyyy"),
                   payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${getInvoice.invoiceId}`,
                   contact: company.email,
                 };
@@ -398,7 +449,6 @@ async function checkMemberDuedateWithSuspend(data) {
             isDisabled: false,
           });
 
-          // Update member status in DB
           await Member.update(
             { isolir: true },
             { where: { id: memberData.id } },
