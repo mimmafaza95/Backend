@@ -132,6 +132,8 @@ export const startSuspendMember = (companyId) => {
               let sameIsolirDate =
                 tanggalSekarang.toFormat("yyyy-MM-dd") ===
                 isolirDate.toFormat("yyyy-MM-dd");
+              console.log(sameDueDate, sameIsolirDate, "ini sameIsolirDate");
+
               if (sameDueDate || sameIsolirDate) {
                 let targetMonthYear;
                 if (
