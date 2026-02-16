@@ -6,7 +6,11 @@ import VendorSmtp from "../models/VendorSmtp.js";
 import { transporter } from "../config/Mailer.js";
 import WhatsappModule from "../models/WhatsappModule.js";
 import { RouterOSAPI } from "node-routeros";
-import { decryptData, isolateCustomer } from "../helper/HelperAll.js";
+import {
+  decryptData,
+  isolateCustomer,
+  paramsLogins,
+} from "../helper/HelperAll.js";
 import Member from "../models/Member.js";
 import HistoryPayment from "../models/HistoryPayment.js";
 import VendorMikrotik from "../models/VendorMikrotik.js";
@@ -22,6 +26,11 @@ import VendorOdp from "../models/vendorOdp.js";
 import VendorPackage from "../models/VendorPackage.js";
 import * as Sentry from "@sentry/node";
 import LogActivity from "../models/LogActivity.js";
+import HistoryPaymentDetail from "../models/HistoryPaymentDetail.js";
+import {
+  createJobsWhatsappBroadcast,
+  createJobsWhatsappSuspend,
+} from "../helper/job/jobWhatsappBot.js";
 
 dotenv.config();
 
@@ -33,122 +42,19 @@ const connection = {
 const starterWorkerList = new Map();
 const starterQueueList = new Map();
 
-// ================================================
-// HELPER: Hitung tanggal billing, jatuh tempo, dan isolir
-// ================================================
-function calculateBillingDates({
-  invoiceMonthYear,
-  billingDay,
-  billingType,
-  dueDateInterval,
-  isolirInterval,
-  timeZone,
-}) {
-  // Parse bulan invoice (misal "2026-02") → tanggal 1 bulan itu
-  let billingDateTime = DateTime.fromFormat(invoiceMonthYear, "yyyy-MM", {
-    zone: timeZone,
-  });
-
-  // Prevent overflow: jika billingDay 31 tapi bulan hanya 28 hari
-  const maxDayInMonth = billingDateTime.daysInMonth;
-  const safeBillingDay = Math.min(billingDay, maxDayInMonth);
-  billingDateTime = billingDateTime.set({ day: safeBillingDay });
-
-  // Hitung jatuh tempo dan tanggal isolir
-  const dueDate = billingDateTime.plus({ days: dueDateInterval });
-  const isolirDate = dueDate.plus({ days: isolirInterval });
-
-  return { billingDateTime, dueDate, isolirDate, safeBillingDay };
-}
-
-// ================================================
-// HELPER: Tentukan bulan invoice mana yang harus dicek
-// Logika: hitung dari tanggal billing + dueDateInterval
-// Jika hasilnya masuk bulan depan, invoice tetap dari bulan billing
-// ================================================
-function determineInvoiceMonth({
-  billingDay,
-  dueDateInterval,
-  billingType,
-  timeZone,
-  tanggalSekarang,
-}) {
-  // Mulai dari bulan sekarang
-  let checkMonth = tanggalSekarang.startOf("month");
-  const safeBillingDay = Math.min(billingDay, checkMonth.daysInMonth);
-  let billingDateTime = checkMonth.set({ day: safeBillingDay });
-
-  if (billingType === "postpaid") {
-    billingDateTime = billingDateTime.plus({ months: 1 });
-  }
-
-  const dueDate = billingDateTime.plus({ days: dueDateInterval });
-
-  // Jika dueDate bulan ini belum lewat, cek bulan sebelumnya
-  // Karena mungkin invoice bulan lalu yang jatuh tempo-nya baru lewat
-  if (dueDate > tanggalSekarang) {
-    // Due date bulan ini belum lewat, cek invoice bulan sebelumnya
-    checkMonth = tanggalSekarang.minus({ months: 1 }).startOf("month");
-  }
-
-  return checkMonth.toFormat("yyyy-MM");
-}
-
-// ================================================
-// HELPER: Cek apakah invoice member sudah SUCCESS untuk bulan tertentu
-// Return true jika SUDAH LUNAS (harus di-skip)
-// ================================================
-async function isInvoicePaid(memberId, monthYear) {
-  const successInvoice = await HistoryPayment.findOne({
-    where: {
-      memberId: memberId,
-      monthYear: monthYear,
-      status: "SUCCESS",
-    },
-    attributes: ["id"],
-    raw: true,
-  });
-  return !!successInvoice;
-}
-
-// ================================================
-// HELPER: Cari invoice PENDING untuk member di bulan tertentu
-// ================================================
-async function findPendingInvoice(memberId, monthYear) {
+async function findInvoiceMember(memberId, monthYear) {
   return await HistoryPayment.findOne({
     where: {
       memberId: memberId,
       monthYear: monthYear,
-      status: "PENDING",
     },
-    attributes: [
-      "id",
-      "monthYear",
-      "status",
-      "invoiceId",
-      "referencePayment",
-      "amount",
-      "totalAmount",
+    include: [
+      {
+        model: HistoryPaymentDetail,
+      },
     ],
     order: [["createdAt", "DESC"]],
-    raw: true,
   });
-}
-
-// ================================================
-// HELPER: Cek apakah ada invoice SUCCESS yang lebih baru
-// ================================================
-async function hasNewerSuccessInvoice(memberId, monthYear) {
-  const newerSuccess = await HistoryPayment.findOne({
-    where: {
-      memberId: memberId,
-      monthYear: { [Op.gt]: monthYear },
-      status: "SUCCESS",
-    },
-    attributes: ["id", "monthYear"],
-    raw: true,
-  });
-  return newerSuccess;
 }
 
 export const startSuspendMember = (companyId) => {
@@ -159,9 +65,6 @@ export const startSuspendMember = (companyId) => {
   const worker = new Worker(
     `SuspendMember-${companyId}`,
     async (job) => {
-      console.log(
-        `[SuspendWorker-${companyId}] Picking up job: ${job.name} (ID: ${job.id})`,
-      );
       const { type } = job.data;
 
       if (type === "TRIGGER_REMINDER_OR_SUSPEND") {
@@ -196,11 +99,13 @@ export const startSuspendMember = (companyId) => {
               isolir: false,
             },
             include: [
-              { model: Users, required: true, attributes: ["name", "email"] },
+              {
+                model: Users,
+                attributes: ["name", "email"],
+              },
               { model: VendorRegion, as: "vendorRegion", required: false },
               { model: VendorOdp, required: false },
               { model: VendorPackage, required: false },
-              { model: TaxMasters, required: false },
             ],
             limit: subs?.maxCustomer || 500,
           });
@@ -211,18 +116,181 @@ export const startSuspendMember = (companyId) => {
             const member = members[i];
             try {
               const memberData = member.get({ plain: true });
-              const billingType = memberData.billingType || "fixed";
               const dueDateInterval = memberData.dueDateInterval ?? 0;
               const isolirInterval = memberData.isolirInterval ?? 0;
-              const billingDay = Number(
-                memberData.billingDate || billing.billingDate || 5,
-              );
+              const billingDay = Number(memberData.billingDate || 5);
 
-              let dateToAction = null
-              if(dueDateInterval == 0){
-                dateToAction = DateTime.fromFormat(memberData.mo).setZone(timeZone).toFormat("yyyy-MM-dd");
-              }else{
-                dateToAction = DateTime.now().setZone(timeZone).toFormat("yyyy-MM-dd");
+              const maxDay = tanggalSekarang.daysInMonth;
+              const safeBillingDay = Math.min(billingDay, maxDay);
+              const billingDate = tanggalSekarang.set({ day: safeBillingDay });
+              const dueDate = billingDate.plus({ days: dueDateInterval });
+              const isolirDate = dueDate.plus({ days: isolirInterval });
+
+              let sameDueDate =
+                tanggalSekarang.toFormat("yyyy-MM-dd") ===
+                dueDate.toFormat("yyyy-MM-dd");
+              let sameIsolirDate =
+                tanggalSekarang.toFormat("yyyy-MM-dd") ===
+                isolirDate.toFormat("yyyy-MM-dd");
+              console.log(sameDueDate, sameIsolirDate, "ini sameIsolirDate");
+
+              if (sameDueDate || sameIsolirDate) {
+                let targetMonthYear;
+                if (
+                  dueDate.toFormat("yyyy-MM") > billingDate.toFormat("yyyy-MM")
+                ) {
+                  targetMonthYear = billingDate.toFormat("yyyy-MM");
+                } else {
+                  targetMonthYear = tanggalSekarang.toFormat("yyyy-MM");
+                }
+
+                let dueDateFormat = dueDate.toFormat("dd-MM-yyyy");
+                let isolirDateFormat = isolirDate.toFormat("dd-MM-yyyy");
+                let billingData = billing.get({ plain: true });
+
+                const getInvoice = await findInvoiceMember(
+                  memberData.id,
+                  targetMonthYear,
+                );
+
+                if (!getInvoice) continue;
+
+                const rawDates = new Set();
+                let refId = getInvoice.referencePayment;
+                rawDates.add(getInvoice.monthYear);
+                for (let i = 0; i < 20 && refId; i++) {
+                  const ref = await HistoryPayment.findOne({
+                    where: { id: refId },
+                    attributes: ["monthYear", "referencePayment", "status"],
+                    raw: true,
+                    nest: true,
+                  });
+                  if (!ref || ref.status === "SUCCESS") break;
+                  rawDates.add(ref.monthYear);
+                  refId = ref.referencePayment;
+                }
+
+                let listTanggal = [...rawDates]
+                  .sort()
+                  .map((m) =>
+                    DateTime.fromISO(m)
+                      .setLocale("id")
+                      .setZone(company.timeZone)
+                      .toFormat("MMMM yyyy"),
+                  );
+
+                let replacements = {
+                  nama_pelanggan: memberData.user?.name || "-",
+                  id_pelanggan: memberData.customerCode || "-",
+                  wilayah: memberData.vendorRegion?.name || "-",
+                  odp: memberData.vendor_odp?.name || "-",
+                  paket: memberData.vendor_package?.name || "-",
+                  harga_paket: new Intl.NumberFormat("id-ID", {
+                    style: "currency",
+                    currency: "IDR",
+                    maximumFractionDigits: 0,
+                  }).format(memberData.price),
+                  jumlah_tagihan: new Intl.NumberFormat("id-ID", {
+                    style: "currency",
+                    currency: "IDR",
+                    maximumFractionDigits: 0,
+                  }).format(getInvoice.totalAmount),
+                  company_email: company.email || "-",
+                  company_whatsapp: company.whatsappNo || "-",
+                  company_name: company.name || "-",
+                  username: memberData.username || "-",
+                  password: memberData.password || "-",
+                  ppn: "-",
+                  diskon: "",
+                  total: new Intl.NumberFormat("id-ID", {
+                    style: "currency",
+                    currency: "IDR",
+                    maximumFractionDigits: 0,
+                  }).format(getInvoice.totalAmount),
+                  jatuh_tempo: dueDate.setLocale("id").toFormat("dd MMMM yyyy"),
+                  tanggal_tagihan: listTanggal.join(", "),
+                  expired_date: dueDate
+                    .setLocale("id")
+                    .toFormat("dd MMMM yyyy"), // backward compatibility
+                  payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${getInvoice.invoiceId}`,
+                  contact: company.email,
+                };
+
+                if (getInvoice.history_payment_details.length > 0) {
+                  let findDiscount = getInvoice.history_payment_details.find(
+                    (item) =>
+                      String(item.title).toLowerCase().includes("diskon"),
+                  );
+                  if (findDiscount) {
+                    replacements.diskon =
+                      findDiscount.title +
+                      ` ${new Intl.NumberFormat("id-ID", {
+                        style: "currency",
+                        currency: "IDR",
+                        maximumFractionDigits: 0,
+                      }).format(parseFloat(findDiscount.amount))}`;
+                  }
+                  let findPPN = getInvoice.history_payment_details.find(
+                    (item) => String(item.title).toLowerCase().includes("ppn"),
+                  );
+                  if (findPPN) {
+                    replacements.ppn =
+                      findPPN.title +
+                      ` ${new Intl.NumberFormat("id-ID", {
+                        style: "currency",
+                        currency: "IDR",
+                        maximumFractionDigits: 0,
+                      }).format(parseFloat(findPPN.amount))}`;
+                  }
+                }
+
+                let messageWhatsappIsolir = String(
+                  billingData.messageWhatsappIsolir,
+                ).replace(/\[([^\]]+)\]/g, function (match, key) {
+                  return replacements[key] || match;
+                });
+
+                let messageWhatsappDueDate = String(
+                  billingData.messageWhatsappDueDate,
+                ).replace(/\[([^\]]+)\]/g, function (match, key) {
+                  return replacements[key] || match;
+                });
+                if (getInvoice.status == "PENDING") {
+                  if (dueDateFormat === isolirDateFormat) {
+                    if (sameDueDate) {
+                      await checkMemberDuedateWithSuspend({
+                        memberData: memberData,
+                        company: company.get({ plain: true }),
+                        billingData: billingData,
+                        messageWhatsappIsolir: messageWhatsappIsolir,
+                        messageWhatsappDueDate: messageWhatsappDueDate,
+                        getInvoice: getInvoice,
+                      });
+                    }
+                  } else {
+                    if (sameDueDate) {
+                      // Hari ini jatuh tempo → kirim reminder saja (belum isolir)
+                      await checkMemberDuedate({
+                        memberData: memberData,
+                        company: company.get({ plain: true }),
+                        billingData: billingData,
+                        messageWhatsappDueDate: messageWhatsappDueDate,
+                        getInvoice: getInvoice,
+                      });
+                    }
+
+                    if (sameIsolirDate) {
+                      // Hari ini isolir → kirim notif isolir + eksekusi isolir
+                      await checkMemberSuspend({
+                        memberData: memberData,
+                        company: company.get({ plain: true }),
+                        billingData: billingData,
+                        messageWhatsappIsolir: messageWhatsappIsolir,
+                        getInvoice: getInvoice,
+                      });
+                    }
+                  }
+                }
               }
             } catch (err) {
               console.error(
@@ -258,3 +326,262 @@ export const startSuspendMember = (companyId) => {
 
   starterWorkerList.set(companyId, worker);
 };
+
+// ================================================
+// Kondisi: dueDateFormat === isolirDateFormat (isolirInterval = 0)
+// Jatuh tempo & isolir di hari yang sama
+// → Kirim WA (pesan isolir atau reminder tergantung autoSuspend) + isolir jika autoSuspend aktif
+// ================================================
+async function checkMemberDuedateWithSuspend(data) {
+  let clientMikrotik = null;
+  try {
+    const {
+      memberData,
+      company,
+      billingData,
+      messageWhatsappIsolir,
+      messageWhatsappDueDate,
+      getInvoice,
+    } = data;
+
+    // Re-check invoice status before action
+    const checkInvoice = await HistoryPayment.findByPk(getInvoice.id);
+    if (!checkInvoice || checkInvoice.status !== "PENDING") {
+      console.log(
+        `[SuspendWorker] Invoice ${getInvoice.id} is no longer PENDING, skipping actions.`,
+      );
+      return false;
+    }
+
+    if (billingData.isWhatsapp) {
+      const getWhatsappModule = await WhatsappModule.findByPk(
+        billingData.whatsappModuleId,
+      );
+      let target = [
+        {
+          number: memberData.whatsappNo,
+          message:
+            billingData.autoSuspend && memberData.autoSuspend
+              ? messageWhatsappIsolir
+              : messageWhatsappDueDate,
+        },
+      ];
+
+      if (target[0].message) {
+        await createJobsWhatsappSuspend({
+          companyId: company.vendorCode,
+          token: getWhatsappModule.token,
+          body: target,
+          broadcastId: billingData.id,
+          broadcastTitle: "Tagihan Jatuh Tempo",
+          invoiceId: getInvoice.id,
+        });
+      }
+    }
+
+    if (billingData.autoSuspend && memberData.autoSuspend) {
+      const getVendor = await Vendor.findByPk(memberData.vendorId);
+      const getClientMikrotik = await VendorMikrotik.findOne({
+        where: { id: getVendor.vendorMikrotikId },
+        raw: true,
+        nest: true,
+      });
+      if (getClientMikrotik) {
+        try {
+          clientMikrotik = new RouterOSAPI(paramsLogins(getClientMikrotik));
+          await clientMikrotik.connect();
+          await isolateCustomer({
+            clientMikrotik,
+            getMember: memberData,
+            connectionType: memberData.memberType,
+            isolir: true,
+            isDisabled: false,
+          });
+
+          // Update member status in DB
+          await Member.update(
+            { isolir: true },
+            { where: { id: memberData.id } },
+          );
+        } catch (error) {
+          await LogActivity.create({
+            title: `Isolir ${memberData.user?.name} Gagal`,
+            method: "POST",
+            payload: JSON.stringify({
+              memberId: memberData.id,
+              invoiceId: getInvoice.id,
+              error: error.toString(),
+            }),
+            icon: "pi pi-user-minus",
+            severity: "error",
+            message: `Pastikan VPN terhubung dengan baik`,
+            action: "isolate_failed",
+            userId: company.userId,
+          });
+          console.log(error);
+        }
+      }
+    }
+
+    return true;
+  } catch (error) {
+    console.log(error);
+    return false;
+  } finally {
+    if (clientMikrotik) {
+      await clientMikrotik.close();
+    }
+  }
+}
+
+// ================================================
+// Kondisi: dueDateFormat !== isolirDateFormat + sameDueDate
+// Hari ini = jatuh tempo, tapi isolir nanti (isolirInterval > 0)
+// → Kirim reminder jatuh tempo saja, TIDAK isolir
+// ================================================
+async function checkMemberDuedate(data) {
+  try {
+    const {
+      memberData,
+      company,
+      billingData,
+      messageWhatsappDueDate,
+      getInvoice,
+    } = data;
+
+    // Re-check invoice status before action
+    const checkInvoice = await HistoryPayment.findByPk(getInvoice.id);
+    if (!checkInvoice || checkInvoice.status !== "PENDING") {
+      return false;
+    }
+
+    if (billingData.isWhatsapp) {
+      const getWhatsappModule = await WhatsappModule.findByPk(
+        billingData.whatsappModuleId,
+      );
+      let target = [
+        {
+          number: memberData.whatsappNo,
+          message: messageWhatsappDueDate,
+        },
+      ];
+
+      if (target[0].message) {
+        await createJobsWhatsappSuspend({
+          companyId: company.vendorCode,
+          token: getWhatsappModule.token,
+          body: target,
+          broadcastId: billingData.id,
+          broadcastTitle: "Reminder Jatuh Tempo",
+          invoiceId: getInvoice.id,
+        });
+      }
+    }
+
+    return true;
+  } catch (error) {
+    console.log(error);
+    return false;
+  }
+}
+
+// ================================================
+// Kondisi: dueDateFormat !== isolirDateFormat + sameIsolirDate
+// Hari ini = tanggal isolir (setelah jatuh tempo lewat)
+// → Kirim notif isolir + eksekusi isolir di MikroTik
+// ================================================
+async function checkMemberSuspend(data) {
+  let clientMikrotik = null;
+  try {
+    const {
+      memberData,
+      company,
+      billingData,
+      messageWhatsappIsolir,
+      getInvoice,
+    } = data;
+
+    // Re-check invoice status before action
+    const checkInvoice = await HistoryPayment.findByPk(getInvoice.id);
+    if (!checkInvoice || checkInvoice.status !== "PENDING") {
+      return false;
+    }
+
+    // Kirim pesan isolir via WhatsApp
+    if (billingData.isWhatsapp) {
+      const getWhatsappModule = await WhatsappModule.findByPk(
+        billingData.whatsappModuleId,
+      );
+      let target = [
+        {
+          number: memberData.whatsappNo,
+          message: messageWhatsappIsolir,
+        },
+      ];
+
+      if (target[0].message) {
+        await createJobsWhatsappSuspend({
+          companyId: company.vendorCode,
+          token: getWhatsappModule.token,
+          body: target,
+          broadcastId: billingData.id,
+          broadcastTitle: "Notifikasi Isolir",
+          invoiceId: getInvoice.id,
+        });
+      }
+    }
+
+    // Eksekusi isolir di MikroTik
+    if (billingData.autoSuspend && memberData.autoSuspend) {
+      const getVendor = await Vendor.findByPk(memberData.vendorId);
+      const getClientMikrotik = await VendorMikrotik.findOne({
+        where: { id: getVendor.vendorMikrotikId },
+        raw: true,
+        nest: true,
+      });
+      if (getClientMikrotik) {
+        try {
+          clientMikrotik = new RouterOSAPI(paramsLogins(getClientMikrotik));
+          await clientMikrotik.connect();
+          await isolateCustomer({
+            clientMikrotik,
+            getMember: memberData,
+            connectionType: memberData.memberType,
+            isolir: true,
+            isDisabled: false,
+          });
+          await Member.update(
+            { isolir: true },
+            { where: { id: memberData.id } },
+          );
+        } catch (error) {
+          await LogActivity.create({
+            title: `Isolir ${memberData.user?.name} Gagal`,
+            method: "POST",
+            payload: JSON.stringify({
+              memberId: memberData.id,
+              invoiceId: getInvoice.id,
+              error: error.toString(),
+            }),
+            icon: "pi pi-user-minus",
+            severity: "error",
+            message: `Pastikan VPN terhubung dengan baik`,
+            action: "isolate_failed",
+            userId: company.userId,
+          });
+
+          console.log(error);
+        }
+      }
+    }
+
+    return true;
+  } catch (error) {
+    console.log(error);
+    return false;
+  } finally {
+    if (clientMikrotik) {
+      await clientMikrotik.close();
+    }
+  }
+}
