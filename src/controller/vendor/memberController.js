@@ -14,6 +14,7 @@ import {
   generateInvoiceIDCustomer,
   isolateCustomer,
   deleteUserMikrotik,
+  generateJournalNumber,
 } from "../../helper/HelperAll.js";
 import VendorOdp from "../../models/vendorOdp.js";
 import * as Sentry from "@sentry/node";
@@ -37,6 +38,12 @@ import TaxMasters from "../../models/TaxModule.js";
 import MemberSession from "../../models/MemberSession.js";
 import DiscountMasters from "../../models/DiscountMasters.js";
 import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
+import InventoryStock from "../../models/InventoryStock.js";
+import InventoryMutation from "../../models/InventoryMutation.js";
+import InventoryItem from "../../models/InventoryItem.js";
+import ChartOfAccount from "../../models/ChartOfAccount.js";
+import JournalVoucher from "../../models/JournalVoucher.js";
+import JournalVoucherDetail from "../../models/JournalVoucherDetail.js";
 import {
   parseExcelFile,
   transformExcelData,
@@ -518,6 +525,9 @@ export const createMember = async (req, res) => {
     discountMasterId,
     discountStartDate,
     createInvoice,
+    installationFee,
+    inventoryStockId,
+    coaAccountId,
   } = req.body;
 
   // Start transaction for atomic operations
@@ -944,7 +954,6 @@ export const createMember = async (req, res) => {
           if (inclusiveTax === true || inclusiveTax === "true") {
             const dpp = +(harga / (1 + taxRate)).toFixed(2);
             taxAmount = +(harga - dpp).toFixed(2);
-            console.log(taxAmount, "ini tax amount");
             totalAmount = harga;
           } else {
             taxAmount = +(harga * taxRate).toFixed(2);
@@ -1070,6 +1079,170 @@ export const createMember = async (req, res) => {
         transaction,
       },
     );
+
+    // -----------------------------------------------------------------
+    // INVENTORY & JOURNAL INTEGRATION
+    // -----------------------------------------------------------------
+    const company = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+      attributes: ["id"],
+      transaction,
+    });
+    if (company) {
+      // 1. Handle Device Deployment
+      if (inventoryStockId) {
+        const stock = await InventoryStock.findByPk(inventoryStockId, {
+          include: [{ model: InventoryItem }],
+          transaction,
+        });
+        const dataStock = stock ? stock.get({ plain: true }) : null;
+        if (dataStock && dataStock.status === "ready") {
+          const totalValue = parseFloat(dataStock.buyPrice || 0) * 1;
+
+          // Update stock status
+          await stock.update(
+            {
+              status: "deployed",
+              memberId: createMembers.id,
+            },
+            { transaction },
+          );
+
+          // Find HPP Account (5-1000) and Inventory Account
+          const hppAccount = await ChartOfAccount.findOne({
+            where: { accountNo: "5-1000" },
+            transaction,
+          });
+          const invAccountId = dataStock.inventory_item?.coaId;
+          let journalVoucherId = null;
+          if (hppAccount && invAccountId && totalValue > 0) {
+            const journalNumber = `JV-${generateJournalNumber()}`;
+            const journal = await JournalVoucher.create(
+              {
+                number: journalNumber,
+                totalDebit: totalValue,
+                totalCredit: totalValue,
+                referenceTable: "inventory_mutations",
+                usedFor: "out",
+                transactionType: "JV",
+                transactionTypeName: "Journal Voucher",
+                description: `Pemasangan Alat: ${dataStock.inventory_item?.name} - Pelanggan: ${name}`,
+                transDate: DateTime.now()
+                  .setZone(company.timeZone)
+                  .toFormat("yyyy-MM-dd"),
+                vendorId: getVendor.id,
+                userId: req.userId,
+              },
+              { transaction },
+            );
+
+            journalVoucherId = journal.id;
+
+            // Debit: HPP
+            await JournalVoucherDetail.create(
+              {
+                journalVoucherId: journal.id,
+                chartOfAccountId: hppAccount.id,
+                amountType: "DEBIT",
+                debit: totalValue,
+                credit: 0,
+                description: `Beban HPP: ${dataStock.inventory_item?.name}`,
+              },
+              { transaction },
+            );
+
+            // Credit: Inventory
+            await JournalVoucherDetail.create(
+              {
+                journalVoucherId: journal.id,
+                chartOfAccountId: invAccountId,
+                amountType: "CREDIT",
+                debit: 0,
+                credit: totalValue,
+                description: `Pengurangan Stok: ${dataStock.inventory_item?.name}`,
+              },
+              { transaction },
+            );
+          }
+
+          // Record mutation log
+          await InventoryMutation.create(
+            {
+              companyId: company.id,
+              itemId: dataStock.itemId,
+              stockId: dataStock.id,
+              type: "deploy",
+              description: `Pemasangan ke pelanggan: ${name} (${createMembers.customerCode})`,
+              quantity: 1,
+              totalCost: totalValue,
+              journalVoucherId,
+            },
+            { transaction },
+          );
+        }
+      }
+
+      // 2. Handle Installation Fee (Income)
+      if (parseFloat(installationFee) > 0 && coaAccountId) {
+        // Find Installation Income Account (usually starts with 4-)
+        // We'll search for "Pendapatan Pasang" or "Aktivasi" or fallback to 4-1000
+        let incomeAccount = await ChartOfAccount.findOne({
+          where: {
+            accountNo: "4-1010",
+          },
+          transaction,
+        });
+
+        if (incomeAccount) {
+          const totalFee = parseFloat(installationFee);
+          const journalNumber = `CR-${generateJournalNumber()}`; // Cash Receipt
+          const journal = await JournalVoucher.create(
+            {
+              number: journalNumber,
+              totalDebit: totalFee,
+              totalCredit: totalFee,
+              referenceTable: "member",
+              usedFor: "in",
+              transactionType: "CR",
+              transactionTypeName: "Cash Receipt",
+              description: `Biaya Pasang Pelanggan: ${name}`,
+              transDate: DateTime.now()
+                .setZone("Asia/Jakarta")
+                .toFormat("yyyy-MM-dd"),
+              vendorId: getVendor.id,
+              userId: req.userId,
+            },
+            { transaction },
+          );
+
+          // Debit: Selected Cash/Bank Account
+          await JournalVoucherDetail.create(
+            {
+              journalVoucherId: journal.id,
+              chartOfAccountId: coaAccountId,
+              amountType: "DEBIT",
+              debit: totalFee,
+              credit: 0,
+              description: `Terima Biaya Pasang: ${name}`,
+            },
+            { transaction },
+          );
+
+          // Credit: Installation Income Account
+          await JournalVoucherDetail.create(
+            {
+              journalVoucherId: journal.id,
+              chartOfAccountId: incomeAccount.id,
+              amountType: "CREDIT",
+              debit: 0,
+              credit: totalFee,
+              description: `Pendapatan Pasang: ${name}`,
+            },
+            { transaction },
+          );
+        }
+      }
+    }
 
     // Commit transaction and close Mikrotik connection
     await transaction.commit();
@@ -1840,6 +2013,27 @@ export const deleteMember = async (req, res) => {
     }
 
     if (getMember) {
+      // 1. Release Inventory Stock
+      await InventoryStock.update(
+        {
+          status: "ready",
+          memberId: null,
+        },
+        {
+          where: {
+            memberId: getMember.id,
+          },
+        },
+      );
+
+      // 2. Delete Linked Journals (Installation Fee)
+      await JournalVoucher.destroy({
+        where: {
+          referenceTable: "member", // Matches the 'member' set in createMember
+          referenceId: getMember.id,
+        },
+      });
+
       await HistoryPayment.destroy({
         where: {
           memberId: getMember.id,

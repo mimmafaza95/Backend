@@ -2,6 +2,7 @@ import db from "../config/database.js";
 import { DataTypes } from "sequelize";
 import CompanyInformation from "./CompanyInformation.js";
 import ChartOfAccount from "./ChartOfAccount.js";
+import Vendor from "./Vendor.js";
 
 const InventoryItem = db.define(
   "inventory_items",
@@ -11,6 +12,10 @@ const InventoryItem = db.define(
       allowNull: false,
     },
     coaId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    vendorId: {
       type: DataTypes.INTEGER,
       allowNull: true,
     },
@@ -43,6 +48,10 @@ InventoryItem.belongsTo(CompanyInformation, {
 });
 InventoryItem.belongsTo(ChartOfAccount, {
   foreignKey: "coaId",
+  onDelete: "SET NULL",
+});
+InventoryItem.belongsTo(Vendor, {
+  foreignKey: "vendorId",
   onDelete: "SET NULL",
 });
 

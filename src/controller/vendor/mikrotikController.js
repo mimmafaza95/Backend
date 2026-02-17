@@ -674,7 +674,6 @@ export const testConnectionMikrotik = async (req, res) => {
           "/ip/hotspot/user/profile/print",
           [`?name=${map.profile}`],
         );
-        console.log(profiles, "ini ada profile");
         if (!profiles?.length) continue;
 
         const profile = profiles[0];

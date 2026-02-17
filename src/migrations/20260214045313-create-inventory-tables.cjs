@@ -22,6 +22,12 @@ module.exports = {
         onDelete: "SET NULL",
         allowNull: true,
       },
+      vendorId: {
+        type: Sequelize.INTEGER,
+        references: { model: "vendor", key: "id" },
+        onDelete: "SET NULL",
+        allowNull: true,
+      },
       name: {
         type: Sequelize.STRING,
         allowNull: false,
@@ -96,6 +102,15 @@ module.exports = {
         type: Sequelize.ENUM("ready", "deployed", "maintenance", "lost"),
         defaultValue: "ready",
       },
+      quantity: {
+        type: Sequelize.DECIMAL(10, 2),
+        defaultValue: 1.0,
+        allowNull: false,
+      },
+      buyPrice: {
+        type: Sequelize.DECIMAL(15, 2),
+        defaultValue: 0,
+      },
       createdAt: {
         allowNull: false,
         type: Sequelize.DATE,
@@ -158,6 +173,21 @@ module.exports = {
       },
       description: {
         type: Sequelize.STRING,
+      },
+      quantity: {
+        type: Sequelize.DECIMAL(10, 2),
+        defaultValue: 1.0,
+        allowNull: false,
+      },
+      totalCost: {
+        type: Sequelize.DECIMAL(15, 2),
+        defaultValue: 0,
+      },
+      journalVoucherId: {
+        type: Sequelize.INTEGER,
+        references: { model: "journal_voucher", key: "id" },
+        onDelete: "SET NULL",
+        allowNull: true,
       },
       createdAt: {
         allowNull: false,

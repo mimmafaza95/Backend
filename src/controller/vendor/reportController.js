@@ -187,6 +187,8 @@ export const getCashFlow = async (req, res) => {
         [Op.and]: [
           { accountName: { [Op.notLike]: "%Piutang%" } },
           { accountName: { [Op.notLike]: "%PPN%" } },
+          { accountName: { [Op.notLike]: "%Persediaan%" } },
+          { accountName: { [Op.notLike]: "%Stok%" } },
         ],
       },
       attributes: ["id"],

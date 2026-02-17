@@ -38,6 +38,14 @@ const InventoryStock = db.define(
       type: DataTypes.ENUM("ready", "deployed", "maintenance", "lost"),
       defaultValue: "ready",
     },
+    quantity: {
+      type: DataTypes.DECIMAL(10, 2),
+      defaultValue: 1.0,
+    },
+    buyPrice: {
+      type: DataTypes.DECIMAL(15, 2),
+      defaultValue: 0,
+    },
   },
   {
     freezeTableName: true,

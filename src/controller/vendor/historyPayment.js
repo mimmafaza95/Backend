@@ -2000,6 +2000,22 @@ export const approvePayment = async (req, res) => {
         userId: getMember.userId,
       });
 
+      let dataUpdateMember = {
+        isolir: false,
+      };
+
+      if (getMember.billingType === "rolling") {
+        dataUpdateMember["billingDate"] = DateTime.now()
+          .setZone("Asia/Jakarta")
+          .toFormat("dd");
+      }
+
+      await Member.update(dataUpdateMember, {
+        where: {
+          id: getMember.id,
+        },
+      });
+
       if (sendMessage && getMember && getMember?.["whatsappNo"]) {
         const getDevice = await WhatsappModule.findByPk(whatsappDeviceId);
         if (getDevice) {
@@ -2043,7 +2059,6 @@ export const approvePayment = async (req, res) => {
             clientMikrotik: clientMikrotik,
             getMember: getMember,
             connectionType: getMember?.["memberType"],
-            redirectUrl: "203.194.112.96",
             isolir: false,
             isDisabled: false,
           });
@@ -2052,22 +2067,6 @@ export const approvePayment = async (req, res) => {
           console.log(error);
         }
       }
-
-      const dataUpdateMember = {
-        isolir: false,
-      };
-
-      if (getMember.billingType === "rolling") {
-        dataUpdateMember["billingDate"] = DateTime.now()
-          .setZone("Asia/Jakarta")
-          .toFormat("dd");
-      }
-
-      await Member.update(dataUpdateMember, {
-        where: {
-          id: getMember.id,
-        },
-      });
     }
 
     let getUser = null;

@@ -488,11 +488,18 @@ router.get("/olt/members/search", Olt.searchMembers);
 
 // INVENTORY
 router.get("/inventory/item/list", Inventory.getItems);
+router.get(
+  "/inventory/item/available-stocks/:itemId",
+  Inventory.getAvailableStocks,
+);
 router.post("/inventory/item/create", Inventory.createItem);
 router.post("/inventory/item/stock-in", Inventory.stockIn);
 router.put("/inventory/item/update/:id", Inventory.updateItem);
 router.delete("/inventory/item/delete/:id", Inventory.deleteItem);
 router.get("/inventory/technician/list", Inventory.getTechnicianStock);
+router.get("/inventory/stock/detail/:id", Inventory.getStockDetail);
+router.post("/inventory/transfer", Inventory.transferStock);
+router.post("/inventory/deploy", Inventory.deployStock);
 router.get("/inventory/mutation/list", Inventory.getMutations);
 
 export default router;

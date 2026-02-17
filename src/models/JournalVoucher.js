@@ -26,7 +26,7 @@ const JournalVoucher = db.define('journal_voucher', {
     type: DataTypes.INTEGER
   },
   transactionType: {
-    type: DataTypes.ENUM(['CSB', 'VO', 'VG', 'VR', 'JV', 'VS'])
+    type: DataTypes.ENUM(['CSB', 'VO', 'VG', 'VR', 'JV', 'VS','CR'])
   },
   transactionTypeName: {
     type: DataTypes.STRING
