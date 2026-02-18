@@ -372,6 +372,23 @@ export const stockIn = async (req, res) => {
       );
     }
 
+    // --- CREATE MUTATION LOGS ---
+    const mutationData = createdStocks.map((stock) => ({
+      companyId: company.id,
+      itemId: inventoryItem.id,
+      stockId: stock.id,
+      batchId: batchId,
+      type: "purchase",
+      description: description || `Pembelian Stok: ${inventoryItem.name}`,
+      quantity: 1,
+      totalCost: unitCost,
+      fromOwnerId: null,
+      toOwnerId: null,
+      journalVoucherId: journalVoucherId,
+    }));
+
+    await InventoryMutation.bulkCreate(mutationData, { transaction: t });
+
     await t.commit();
     res.status(201).json({
       success: true,
