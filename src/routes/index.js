@@ -67,6 +67,22 @@ router.use("/schedule", ScheduleRoute);
 router.post("/member/billing/payment", paymentBilling);
 router.get("/cek_payment_status", Payments.checkPaymentStatus);
 router.get("/proxy-qris", proxyDownloadQRIS);
+router.get("/proxy-image", async (req, res) => {
+  try {
+    const { url } = req.query;
+    if (!url || !url.includes("storage.googleapis.com")) {
+      return res.status(400).json({ success: false, message: "Invalid URL" });
+    }
+    const fetch = (await import("node-fetch")).default;
+    const response = await fetch(url);
+    const buffer = await response.buffer();
+    const contentType = response.headers.get("content-type") || "image/png";
+    const base64 = `data:${contentType};base64,${buffer.toString("base64")}`;
+    return res.json({ success: true, data: base64 });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.toString() });
+  }
+});
 router.get("/seo/payment", Payments.seoPaymentPage);
 router.get("/checkout_status", getCheckoutStatus);
 router.get("/member/payment_method_list", getListPaymentChannel);
@@ -125,7 +141,6 @@ router.post("/subs", async (req, res) => {
 });
 
 router.post("/monitoring_receive", receiveDataQueues);
-
 
 router.get("/update_data_permission", async (req, res) => {
   try {
