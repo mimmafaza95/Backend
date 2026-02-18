@@ -14,7 +14,7 @@ router.get("/user_list", dashboardController.getUserList);
 router.get("/bandwidth_usage", dashboardController.getMemberBandwidthUsage);
 router.get(
   "/bandwidth_traffic_log",
-  dashboardController.getBandwidthTrafficLog
+  dashboardController.getBandwidthTrafficLog,
 );
 
 // BILLING
@@ -36,4 +36,7 @@ router.post("/support/send_message", supportController.sendMessage);
 router.get("/acs/get", acsController.getdeviceMember);
 router.post("/acs/update_parameter", acsController.updateParameterAcsMember);
 router.get("/acs/check_device", acsController.checkDevice);
+
+// Create Invoice (Bayar di Awal)
+router.post("/billing/create_invoice", Billings.createInvoice);
 export default router;

@@ -585,26 +585,13 @@ export const createInvoice = async (req, res) => {
       },
     });
 
-    const getBillingConfig = await VendorBilling.findOne({
-      where: {
-        userId: getCompany.userId,
-      },
-    });
-
     let adminFee = 4000;
     if (getRekening) {
       adminFee = getRekening.customerAdminFee ?? 4000;
     }
 
-    // Fix DateTime logic
-    const dt = DateTime.fromISO(req.monthYear).setLocale("id");
-    if (!dt.isValid) {
-      return res.status(400).json({
-        success: false,
-        message: "Format tanggal tidak valid",
-      });
-    }
-
+    // Use current month
+    const dt = DateTime.now().setZone("Asia/Jakarta").setLocale("id");
     const monthYearDb = dt.toFormat("yyyy-MM");
     const monthYearDisplay = dt.toFormat("MMMM yyyy");
 
