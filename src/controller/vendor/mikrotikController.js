@@ -624,6 +624,7 @@ export const testConnectionMikrotik = async (req, res) => {
     const getMikrotiks = await VendorMikrotik.findByPk(mikrotikId, {
       raw: true,
     });
+
     if (!getMikrotiks) {
       return res.status(404).json({
         success: false,
@@ -635,14 +636,12 @@ export const testConnectionMikrotik = async (req, res) => {
       where: { vendorMikrotikId: getMikrotiks.id },
       raw: true,
     });
-
+    console.log(decryptData(getMikrotiks.port),  Number(decryptData(getMikrotiks.port)),'ini port nya')
     clientMikrotik = new RouterOSAPI({
       host: decryptData(getMikrotiks.host),
-      port: Number(decryptData(getMikrotiks.port)) || 8728,
+      port: Number(decryptData(getMikrotiks.port)),
       user: decryptData(getMikrotiks.username),
       password: decryptData(getMikrotiks.password),
-      timeout: 5000,
-      keepalive: false,
       logging: false,
     });
 
