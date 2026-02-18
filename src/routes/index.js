@@ -75,7 +75,8 @@ router.get("/proxy-image", async (req, res) => {
     }
     const fetch = (await import("node-fetch")).default;
     const response = await fetch(url);
-    const buffer = await response.buffer();
+    const arrayBuffer = await response.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
     const contentType = response.headers.get("content-type") || "image/png";
     const base64 = `data:${contentType};base64,${buffer.toString("base64")}`;
     return res.json({ success: true, data: base64 });
