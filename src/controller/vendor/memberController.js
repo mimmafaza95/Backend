@@ -322,12 +322,24 @@ export const listMember = async (req, res) => {
         });
 
         row.dataValues.billingDate = billingDay;
-        row.dataValues.suspendDate = baseDate
-          .plus({ days: billingDay + (row.dueDateInterval || billing.numberOfDaySuspend) + row.isolirInterval})
-          .toFormat("dd");
-        row.dataValues.dueDate = baseDate
-          .plus({ days: billingDay + (row.dueDateInterval || billing.numberOfDaySuspend)})
-          .toFormat("dd");
+        
+        if(row.dueDateInterval){
+          row.dataValues.suspendDate = baseDate
+            .plus({ days: billingDay + (row.dueDateInterval || billing.numberOfDaySuspend) + row.isolirInterval})
+            .toFormat("dd");
+          row.dataValues.dueDate = baseDate
+            .plus({ days: billingDay + (row.dueDateInterval || billing.numberOfDaySuspend)})
+            .toFormat("dd");
+        }
+
+        if(row.dueDateInterval){
+          row.dataValues.suspendDate = baseDate
+            .plus({ days: billingDay + (row.dueDateInterval || billing.numberOfDaySuspend) + row.isolirInterval})
+            .toFormat("dd");
+          row.dataValues.dueDate = baseDate
+            .plus({ days: billingDay + (row.dueDateInterval || billing.numberOfDaySuspend)})
+            .toFormat("dd");
+        }
       }
     }
 
