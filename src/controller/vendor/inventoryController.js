@@ -11,6 +11,7 @@ import { generateJournalNumber, decryptData } from "../../helper/HelperAll.js";
 import { DateTime } from "luxon";
 import db from "../../config/database.js";
 import Vendor from "../../models/Vendor.js";
+import Member from "../../models/Member.js";
 
 export const getItems = async (req, res) => {
   try {
@@ -34,7 +35,7 @@ export const getItems = async (req, res) => {
         {
           model: InventoryStock,
           as: "stocks",
-          attributes: ["id", "status", "quantity", "buyPrice"],
+          attributes: ["id", "status", "quantity", "buyPrice", "ownerId"],
         },
       ],
       limit: parseInt(pageSize),
@@ -297,6 +298,23 @@ export const stockIn = async (req, res) => {
       }
     }
 
+    // --- CREATE STOCKS ---
+    const stockData = items.map((item) => ({
+      itemId: inventoryItem.id,
+      companyId: company.id,
+      ownerId: null, // Di gudang
+      serialNumber: item.sn || null,
+      macAddress: item.mac || null,
+      condition: condition || "new",
+      status: "ready", // Default status saat masuk gudang
+      buyPrice: unitCost,
+      batchId: batchId,
+    }));
+
+    const createdStocks = await InventoryStock.bulkCreate(stockData, {
+      transaction: t,
+    });
+
     // --- JOURNAL LOGIC ---
     let journalVoucherId = null;
     if (totalCost > 0 && coaCreditId && inventoryItem.coaId) {
@@ -348,193 +366,21 @@ export const stockIn = async (req, res) => {
           amountType: "CREDIT",
           debit: 0,
           credit: totalCost,
-          description: `Pembayar: ${inventoryItem.name}`,
+          description: `Pembayaran Stok: ${inventoryItem.name} (${totalUnits} unit)`,
         },
         { transaction: t },
       );
     }
 
-    const createdStocks = [];
-    const mutations = [];
-
-    if (isQtyMode) {
-      const stock = await InventoryStock.create(
-        {
-          itemId,
-          companyId: company.id,
-          condition: condition || "new",
-          status: "ready",
-          quantity: totalUnits,
-          buyPrice: unitCost,
-        },
-        { transaction: t },
-      );
-
-      createdStocks.push(stock);
-      mutations.push({
-        companyId: company.id,
-        itemId,
-        stockId: stock.id,
-        batchId,
-        toOwnerId: req.userId,
-        type: "purchase",
-        description: description || `Input stok baru: ${totalUnits} unit`,
-        quantity: totalUnits,
-        totalCost: totalCost || 0,
-        journalVoucherId,
-      });
-    } else {
-      for (const item of items) {
-        const stock = await InventoryStock.create(
-          {
-            itemId,
-            companyId: company.id,
-            serialNumber: item.sn || null,
-            macAddress: item.mac || null,
-            condition: condition || "new",
-            status: "ready",
-            quantity: 1,
-            buyPrice: unitCost,
-          },
-          { transaction: t },
-        );
-
-        createdStocks.push(stock);
-        mutations.push({
-          companyId: company.id,
-          itemId,
-          stockId: stock.id,
-          batchId,
-          toOwnerId: req.userId,
-          type: "purchase",
-          description:
-            description || `Input stok baru (${item.sn || "Tanpa SN"})`,
-          quantity: 1,
-          totalCost: unitCost,
-          journalVoucherId,
-        });
-      }
-    }
-
-    await InventoryMutation.bulkCreate(mutations, { transaction: t });
     await t.commit();
-
     res.status(201).json({
       success: true,
-      message: `${totalUnits} unit stok berhasil ditambahkan${journalVoucherId ? " & terpost ke Jurnal" : ""}`,
+      message: `${items.length} unit stok berhasil ditambahkan`,
       data: createdStocks,
     });
   } catch (error) {
-    if (t) await t.rollback();
+    await t.rollback();
     console.error("Error in stockIn:", error);
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
-export const transferStock = async (req, res) => {
-  try {
-    const { stockIds, toOwnerId, description, transferQuantities } = req.body;
-
-    if (!stockIds || !Array.isArray(stockIds) || stockIds.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Pilih setidaknya satu barang untuk ditransfer",
-      });
-    }
-
-    const company = await CompanyInformation.findOne({
-      where: { userId: req.userId },
-      attributes: ["id"],
-    });
-
-    const stocks = await InventoryStock.findAll({
-      where: {
-        id: { [Op.in]: stockIds },
-        companyId: company.id,
-      },
-    });
-
-    if (stocks.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "Data stok tidak ditemukan",
-      });
-    }
-
-    const batchId = `TRANSFER-${Date.now()}-${Math.random().toString(36).substr(2, 5).toUpperCase()}`;
-    const mutations = [];
-
-    for (const stock of stocks) {
-      const fromOwnerId = stock.ownerId;
-      const requestedQty = parseFloat(
-        (transferQuantities && transferQuantities[stock.id]) || stock.quantity,
-      );
-
-      let recordId = stock.id;
-
-      if (stock.serialNumber || requestedQty >= parseFloat(stock.quantity)) {
-        // Serialized or Full Transfer
-        await stock.update({ ownerId: toOwnerId || null });
-      } else {
-        // Partial Transfer (Non-Serial Only)
-        // Reduce original
-        await stock.update({
-          quantity: parseFloat(stock.quantity) - requestedQty,
-        });
-
-        // Find or create destination record
-        const destinationRecord = await InventoryStock.findOne({
-          where: {
-            itemId: stock.itemId,
-            companyId: company.id,
-            ownerId: toOwnerId || null,
-            status: stock.status,
-            condition: stock.condition,
-            serialNumber: null,
-          },
-        });
-
-        if (destinationRecord) {
-          await destinationRecord.increment("quantity", { by: requestedQty });
-          recordId = destinationRecord.id;
-        } else {
-          const newStock = await InventoryStock.create({
-            itemId: stock.itemId,
-            companyId: company.id,
-            ownerId: toOwnerId || null,
-            status: stock.status,
-            condition: stock.condition,
-            serialNumber: null,
-            quantity: requestedQty,
-          });
-          recordId = newStock.id;
-        }
-      }
-
-      // Create Mutation Log
-      mutations.push({
-        companyId: company.id,
-        itemId: stock.itemId,
-        stockId: recordId, // Use destination record ID for the log
-        batchId,
-        fromOwnerId: fromOwnerId,
-        toOwnerId: toOwnerId || null,
-        type: "transfer",
-        description:
-          description ||
-          `Transfer ${requestedQty} unit barang ke ${toOwnerId ? "teknisi" : "gudang"}`,
-        quantity: requestedQty,
-      });
-    }
-
-    await InventoryMutation.bulkCreate(mutations);
-
-    res.status(200).json({
-      success: true,
-      message: `${stocks.length} barang berhasil ditransfer`,
-    });
-  } catch (error) {
-    console.error("Error in transferStock:", error);
     res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -547,13 +393,15 @@ export const getAvailableStocks = async (req, res) => {
       attributes: ["id"],
     });
 
+    // Cari stok yang ada di Company (Gudang Pusat) dan belum dipegang teknisi (ownerId null)
     const stocks = await InventoryStock.findAll({
       where: {
-        itemId,
         companyId: company.id,
-        ownerId: null,
+        itemId,
+        ownerId: null, // Artinya masih di Gudang Pusat
         status: "ready",
       },
+      attributes: ["id", "serialNumber", "macAddress", "condition", "status"],
     });
 
     res.status(200).json({
@@ -561,6 +409,141 @@ export const getAvailableStocks = async (req, res) => {
       data: stocks,
     });
   } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const transferItem = async (req, res) => {
+  const t = await db.transaction();
+  try {
+    const { stockIds, toOwnerId, description } = req.body;
+
+    const company = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+      attributes: ["id"],
+      transaction: t,
+    });
+
+    // Update Owner Stok
+    await InventoryStock.update(
+      { ownerId: toOwnerId, status: "deployed" }, // Status deployed = ada di lapangan/teknisi
+      {
+        where: {
+          id: { [Op.in]: stockIds },
+          companyId: company.id,
+        },
+        transaction: t,
+      },
+    );
+
+    const getStock = await InventoryStock.findAll({
+      where: {
+        id: { [Op.in]: stockIds },
+        companyId: company.id,
+      },
+      transaction: t,
+    });
+
+    const getOwner = await Users.findOne({
+      where: {
+        id: toOwnerId,
+      },
+      transaction: t,
+    });
+
+    // Catat Mutasi Transfer
+    const mutations = getStock.map((stock) => ({
+      companyId: company.id,
+      stockId: stock.id,
+      batchId: `TRF-${Date.now()}`,
+      itemId: stock.itemId,
+      fromOwnerId: null, // Dari Gudang Pusat
+      toOwnerId, // Ke Teknisi
+      type: "transfer",
+      description: description || `Transfer ke ${getOwner.name}`,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }));
+
+    await InventoryMutation.bulkCreate(mutations, { transaction: t });
+
+    await t.commit();
+    res.status(200).json({
+      success: true,
+      message: "Berhasil transfer barang ke teknisi",
+    });
+  } catch (error) {
+    await t.rollback();
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const returnItem = async (req, res) => {
+  const t = await db.transaction();
+  try {
+    const { stockIds, description, condition } = req.body;
+
+    const company = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+      attributes: ["id"],
+      transaction: t,
+    });
+
+    const stocks = await InventoryStock.findAll({
+      where: {
+        id: { [Op.in]: stockIds },
+        companyId: company.id,
+      },
+      transaction: t,
+    });
+
+    if (!stocks.length) {
+      await t.rollback();
+      return res
+        .status(404)
+        .json({ success: false, message: "Stok tidak ditemukan" });
+    }
+
+    // Update Owner Stok menjadi NULL (Gudang Pusat)
+    // Update kondisi jika ada perubahan (misal rusak)
+    await InventoryStock.update(
+      {
+        ownerId: null,
+        status: condition === "broken" ? "maintenance" : "ready",
+        condition: condition || "new",
+      },
+      {
+        where: {
+          id: { [Op.in]: stockIds },
+          companyId: company.id,
+        },
+        transaction: t,
+      },
+    );
+
+    // Catat Mutasi Return
+    const mutations = stocks.map((stock) => ({
+      companyId: company.id,
+      stockId: stock.id,
+      itemId: stock.itemId,
+      batchId: `RET-${Date.now()}`,
+      fromOwnerId: stock.ownerId, // Dari Teknisi
+      toOwnerId: null, // Ke Gudang Pusat
+      type: "return",
+      description: description || "Pengembalian ke Gudang",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }));
+
+    await InventoryMutation.bulkCreate(mutations, { transaction: t });
+
+    await t.commit();
+    res.status(200).json({
+      success: true,
+      message: "Barang berhasil dikembalikan ke Gudang Pusat",
+    });
+  } catch (error) {
+    await t.rollback();
     res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -767,6 +750,80 @@ export const deployStock = async (req, res) => {
     });
   } catch (error) {
     if (t) await t.rollback();
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const getItemDetail = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const company = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+      attributes: ["id"],
+    });
+
+    const item = await InventoryItem.findOne({
+      where: { id, companyId: company.id },
+      include: [
+        { model: ChartOfAccount, attributes: ["accountNo", "accountName"] },
+        {
+          model: InventoryStock,
+          as: "stocks",
+          include: [
+            { as: "Owner", model: Users, attributes: ["name"] },
+            {
+              model: Member,
+              attributes: ["memberId"],
+              include: {
+                model: Users,
+                attributes: ["name"],
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    if (!item) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Item tidak ditemukan" });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: item,
+      message: "Detail item berhasil diambil",
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const deleteStock = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const company = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+      attributes: ["id"],
+    });
+
+    const stock = await InventoryStock.findOne({
+      where: { id, companyId: company.id },
+    });
+
+    if (!stock) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Stok tidak ditemukan" });
+    }
+
+    await stock.destroy();
+    res.status(200).json({
+      success: true,
+      message: "Stok berhasil dihapus",
+    });
+  } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };

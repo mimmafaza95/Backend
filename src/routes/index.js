@@ -126,66 +126,6 @@ router.post("/subs", async (req, res) => {
 
 router.post("/monitoring_receive", receiveDataQueues);
 
-function generateRandomEmail(usernames, domain = "wiku.app") {
-  const chars = "123456789";
-  let username = `${usernames}_`;
-  for (let i = 0; i < 5; i++) {
-    username += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return `${username}@${domain}`;
-}
-
-router.get("/update_billing_date", async (req, res) => {
-  try {
-    let listDate = [
-      { billingDate: "01", value: "1" },
-      { billingDate: "02", value: "2" },
-      { billingDate: "03", value: "3" },
-      { billingDate: "04", value: "4" },
-      { billingDate: "05", value: "5" },
-      { billingDate: "06", value: "6" },
-      { billingDate: "07", value: "7" },
-      { billingDate: "08", value: "8" },
-      { billingDate: "09", value: "9" },
-    ];
-    const getListMember = await Member.findAll({
-      where: {
-        billingDate: {
-          [Op.in]: listDate.map((item) => item.billingDate),
-        },
-      },
-      attributes: ["userId", "billingDate"],
-    });
-
-    for (let i = 0; i < getListMember.length; i++) {
-      const element = getListMember[i];
-      let findDate = listDate.find(
-        (item) => item.billingDate === element.billingDate,
-      );
-      if (findDate) {
-        await Member.update(
-          {
-            billingDate: findDate.value,
-          },
-          {
-            where: {
-              userId: element.userId,
-            },
-          },
-        );
-      }
-    }
-    return res.json({
-      success: true,
-      updatedCount: getListMember.length,
-    });
-  } catch (error) {
-    return res.json({
-      success: false,
-      message: error.toString(),
-    });
-  }
-});
 
 router.get("/update_data_permission", async (req, res) => {
   try {

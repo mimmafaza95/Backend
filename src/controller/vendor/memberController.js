@@ -323,7 +323,10 @@ export const listMember = async (req, res) => {
 
         row.dataValues.billingDate = billingDay;
         row.dataValues.suspendDate = baseDate
-          .plus({ days: billing.numberOfDaySuspend })
+          .plus({ days: billingDay + (row.dueDateInterval || billing.numberOfDaySuspend) + row.isolirInterval})
+          .toFormat("dd");
+        row.dataValues.dueDate = baseDate
+          .plus({ days: billingDay + (row.dueDateInterval || billing.numberOfDaySuspend)})
           .toFormat("dd");
       }
     }
@@ -2337,7 +2340,6 @@ export const updateIsolir = async (req, res) => {
         clientMikrotik: clientMikrotik,
         getMember: getMember,
         connectionType: getMember?.["memberType"],
-        redirectUrl: "203.194.112.96",
         isolir: isolir,
         isDisabled: false,
       });

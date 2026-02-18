@@ -496,9 +496,12 @@ router.post("/inventory/item/create", Inventory.createItem);
 router.post("/inventory/item/stock-in", Inventory.stockIn);
 router.put("/inventory/item/update/:id", Inventory.updateItem);
 router.delete("/inventory/item/delete/:id", Inventory.deleteItem);
+router.delete("/inventory/stock/delete/:id", Inventory.deleteStock);
+router.get("/inventory/item/detail/:id", Inventory.getItemDetail);
 router.get("/inventory/technician/list", Inventory.getTechnicianStock);
 router.get("/inventory/stock/detail/:id", Inventory.getStockDetail);
-router.post("/inventory/transfer", Inventory.transferStock);
+router.post("/inventory/transfer", Inventory.transferItem);
+router.post("/inventory/return", Inventory.returnItem);
 router.post("/inventory/deploy", Inventory.deployStock);
 router.get("/inventory/mutation/list", Inventory.getMutations);
 

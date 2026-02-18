@@ -83,7 +83,6 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
       {
         where: {
           id: mikrotikId,
-          isActive: true,
         },
       },
       { raw: true },

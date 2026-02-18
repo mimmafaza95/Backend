@@ -128,4 +128,11 @@ export const listPermission = [
   "vendor_coa_create",
   "vendor_coa_update",
   "vendor_coa_delete",
+
+  "vendor_inventory_index",
+  "vendor_inventory_create",
+  "vendor_inventory_update",
+  "vendor_inventory_delete",
+  "vendor_inventory_stock_in",
+  "vendor_inventory_stock_out",
 ]
