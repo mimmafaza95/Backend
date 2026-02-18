@@ -440,17 +440,19 @@ export const mikrotikConfigUpdate = async (req, res) => {
         username = decryptData(getMikrotik.username);
         password = decryptData(getMikrotik.password);
       }
+
       const clientMikrotik = new RouterOSAPI({
         host,
-        port,
+        port: Number(port),
         user: username,
         password,
       });
+      
       await clientMikrotik.connect();
       identity = await clientMikrotik.write("/system/identity/print");
       await clientMikrotik.close();
     }
-
+    
     let payload = {
       name: name || identity[0]?.["name"] || "Mikrotik",
       host: encryptData(host),
