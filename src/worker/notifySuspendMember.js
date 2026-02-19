@@ -190,8 +190,6 @@ export const startSuspendMember = (companyId) => {
               }
 
               if (sameDueDate || sameIsolirDate) {
-                let dueDateFormat = activeDueDate.toFormat("dd-MM-yyyy");
-                let isolirDateFormat = activeIsolirDate.toFormat("dd-MM-yyyy");
                 let billingData = billing.get({ plain: true });
 
                 const getInvoice = await findInvoiceMember(

@@ -571,7 +571,7 @@ export const checkSuspendMemberJob = async (req, res) => {
       for (const billing of billings) {
         await createJobsSuspendMember({
           type: "TRIGGER_REMINDER_OR_SUSPEND",
-          companyId: billing.user.company_information.id,
+          companyId: billing.user.company_information.vendorCode,
           billingId: billing.id,
           userId: billing.userId,
         });
