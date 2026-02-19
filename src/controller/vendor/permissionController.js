@@ -138,10 +138,19 @@ export const createUser = async (req, res) => {
     }
 
     if (mikrotikList.length == 0) {
-      validateData.push({
-        message: "Akses mikrotik belum di pilih",
-        path: "mikrotikList",
-      });
+      if (roleName === "Full Admin") {
+        // Full Admin: otomatis ambil semua mikrotik milik vendor
+        const allMikrotik = await VendorMikrotik.findAll({
+          where: { userId: req.userId },
+          attributes: ["id"],
+        });
+        mikrotikList = allMikrotik.map((m) => m.id);
+      } else {
+        validateData.push({
+          message: "Akses mikrotik belum di pilih",
+          path: "mikrotikList",
+        });
+      }
     }
 
     await Users.build({ name, email, password }).validate();
@@ -325,10 +334,19 @@ export const updateUser = async (req, res) => {
     }
 
     if (mikrotikList.length == 0) {
-      validateData.push({
-        message: "Akses mikrotik belum di pilih",
-        path: "mikrotikList",
-      });
+      if (roleName === "Full Admin") {
+        // Full Admin: otomatis ambil semua mikrotik milik vendor
+        const allMikrotik = await VendorMikrotik.findAll({
+          where: { userId: req.userId },
+          attributes: ["id"],
+        });
+        mikrotikList = allMikrotik.map((m) => m.id);
+      } else {
+        validateData.push({
+          message: "Akses mikrotik belum di pilih",
+          path: "mikrotikList",
+        });
+      }
     }
 
     const getUser = await Users.findByPk(userIds);
