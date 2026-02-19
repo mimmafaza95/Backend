@@ -71,6 +71,7 @@ import * as MessageTemplateController from "../controller/vendor/messageTemplate
 import * as Support from "../controller/vendor/supportController.js";
 import * as Olt from "../controller/vendor/oltController.js";
 import * as Inventory from "../controller/vendor/inventoryController.js";
+import * as RoleManage from "../controller/vendor/roleController.js";
 
 const router = express.Router();
 
@@ -329,6 +330,14 @@ router.get("/user_management/list", UserManage.permissionList);
 router.post("/user_management/create", UserManage.createUser);
 router.put("/user_management/update/:id", UserManage.updateUser);
 router.delete("/user_management/delete/:id", UserManage.deleteUsers);
+
+// role management
+router.get("/role/list", RoleManage.roleList);
+router.get("/role/available", RoleManage.getAvailableRoles);
+router.get("/role/detail/:id", RoleManage.roleDetail);
+router.post("/role/create", RoleManage.createRole);
+router.put("/role/update/:id", RoleManage.updateRole);
+router.delete("/role/delete/:id", RoleManage.deleteRole);
 
 // voucher reseller
 router.get("/voucher_reseller/list", Reseller.voucherGroupList);

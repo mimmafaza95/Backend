@@ -9,6 +9,7 @@ export const listPermission = [
 
   "vendor_customer_dashboard",
   "vendor_customer_config",
+  "vendor_customer_remote",
 
   "user_management",
 

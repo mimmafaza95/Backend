@@ -8,7 +8,11 @@
     "dev": "nodemon --exec babel-node --openssl-legacy-provider src/index.js > ./cek_value.log",
     "start": "node build/index.js --openssl-legacy-provider",
     "test": "echo \"Error: no test specified\" && exit 1",
-    "deploy": "./deploy.sh"
+    "deploy": "./deploy.sh",
+    "migrate": "sequelize-cli db:migrate",
+    "migrate:undo": "sequelize-cli db:migrate:undo",
+    "seed": "sequelize-cli db:seed:all",
+    "seed:undo": "sequelize-cli db:seed:undo:all"
   },
   "type": "module",
   "keywords": [],

@@ -148,14 +148,20 @@ export const getDeviceList = async (req, res) => {
     let whereCondition = {
       userId: req.userId,
     };
+
     if (isAdmin == "true") {
       whereCondition = {
         [Op.or]: [
           {
             userId: null,
-            token: "wiku_admin_devices",
           },
+          {
+            userId: req.userId,
+          }
         ],
+        [Op.not] : {
+          token : 'wiku_agent_ai'
+        }
       };
     }
 

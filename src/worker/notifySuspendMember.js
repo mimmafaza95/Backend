@@ -143,7 +143,7 @@ export const startSuspendMember = (companyId) => {
               const dueDatePrev = billingDatePrev.plus({
                 days: dueDateInterval,
               });
-              const isolirDatePrev = dueDatePrev.plus({ days: isolirInterval });
+              const isolirDatePrev = dueDatePrev.plus({ days: isolirInterval || 0 });
 
               const todayFormat = tanggalSekarang.toFormat("yyyy-MM-dd");
 
@@ -307,7 +307,7 @@ export const startSuspendMember = (companyId) => {
                   return replacements[key] || match;
                 });
                 if (getInvoice.status == "PENDING") {
-                  if (dueDateFormat === isolirDateFormat) {
+                  if (dueDatePrev === isolirDatePrev) {
                     if (sameDueDate) {
                       await checkMemberDuedateWithSuspend({
                         memberData: memberData,
