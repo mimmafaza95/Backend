@@ -108,25 +108,30 @@ export const createUser = async (req, res) => {
   const salt = await bcrypt.genSalt();
   try {
     if (permissions.length == 0 && roleName != "Reseller") {
-      const company = await CompanyInformation.findOne({
-        where: { userId: req.userId },
-      });
-      const companyId = company ? company.id : null;
-
-      const getRole = await Role.findOne({
-        where: {
-          name: roleName,
-          [Op.or]: [{ isSystem: true }, { companyId: companyId }],
-        },
-      });
-
-      if (getRole && getRole.permissions) {
-        permissions = getRole.permissions.split(",").map((p) => p.trim());
+      if (roleName === "Full Admin") {
+        // Full Admin: tidak perlu validasi izin, backend akan set semua
+        // permissions diisi di bawah setelah user dibuat
       } else {
-        validateData.push({
-          message: "Izin halaman wajib di pilih",
-          path: "permissions",
+        const company = await CompanyInformation.findOne({
+          where: { userId: req.userId },
         });
+        const companyId = company ? company.id : null;
+
+        const getRole = await Role.findOne({
+          where: {
+            name: roleName,
+            [Op.or]: [{ isSystem: true }, { companyId: companyId }],
+          },
+        });
+
+        if (getRole && getRole.permissions) {
+          permissions = getRole.permissions.split(",").map((p) => p.trim());
+        } else {
+          validateData.push({
+            message: "Izin halaman wajib di pilih",
+            path: "permissions",
+          });
+        }
       }
     }
 
@@ -302,27 +307,29 @@ export const updateUser = async (req, res) => {
   const salt = await bcrypt.genSalt();
   try {
     if (permissions.length == 0 && roleName != "Reseller") {
-      const company = await CompanyInformation.findOne({
-        where: { userId: req.userId },
-      });
-      const companyId = company ? company.id : null;
-
-      const getRole = await Role.findOne({
-        where: {
-          name: roleName,
-          [Op.or]: [{ isSystem: true }, { companyId: companyId }],
-        },
-      });
-
-      // return res.json(getRole)
-
-      if (getRole && getRole.permissions) {
-        permissions = getRole.permissions.split(",").map((p) => p.trim());
+      if (roleName === "Full Admin") {
+        // Full Admin: tidak perlu validasi izin, backend akan set semua
       } else {
-        validateData.push({
-          message: "Izin halaman wajib di pilih",
-          path: "permissions",
+        const company = await CompanyInformation.findOne({
+          where: { userId: req.userId },
         });
+        const companyId = company ? company.id : null;
+
+        const getRole = await Role.findOne({
+          where: {
+            name: roleName,
+            [Op.or]: [{ isSystem: true }, { companyId: companyId }],
+          },
+        });
+
+        if (getRole && getRole.permissions) {
+          permissions = getRole.permissions.split(",").map((p) => p.trim());
+        } else {
+          validateData.push({
+            message: "Izin halaman wajib di pilih",
+            path: "permissions",
+          });
+        }
       }
     }
 
