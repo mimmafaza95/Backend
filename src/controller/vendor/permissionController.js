@@ -10,6 +10,7 @@ import { Op } from "sequelize";
 import Vendor from "../../models/Vendor.js";
 import Role from "../../models/Role.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
+import { listPermission } from "../../config/listPermission.js";
 dotenv.config();
 
 export const permissionList = async (req, res) => {
@@ -109,8 +110,8 @@ export const createUser = async (req, res) => {
   try {
     if (permissions.length == 0 && roleName != "Reseller") {
       if (roleName === "Full Admin") {
-        // Full Admin: tidak perlu validasi izin, backend akan set semua
-        // permissions diisi di bawah setelah user dibuat
+        // Full Admin: pakai seluruh listPermission sebagai permissions
+        permissions = [...listPermission];
       } else {
         const company = await CompanyInformation.findOne({
           where: { userId: req.userId },
@@ -308,7 +309,8 @@ export const updateUser = async (req, res) => {
   try {
     if (permissions.length == 0 && roleName != "Reseller") {
       if (roleName === "Full Admin") {
-        // Full Admin: tidak perlu validasi izin, backend akan set semua
+        // Full Admin: pakai seluruh listPermission sebagai permissions
+        permissions = [...listPermission];
       } else {
         const company = await CompanyInformation.findOne({
           where: { userId: req.userId },
