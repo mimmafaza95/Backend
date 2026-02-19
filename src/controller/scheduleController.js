@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import BussinessHistoryPayment from "../models/BussinessHistoryPayment.js";
 import Vendor from "../models/Vendor.js";
 import VendorSubscription from "../models/VendorSubscription.js";
@@ -245,11 +246,14 @@ export const reminderVendor = async (req, res) => {
             getSubscript[i].paymentStatus !== "PENDING"
           ) {
             const invoiceId = generateInvoiceID();
-            const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`);
+            const apiKey = process.env.API_KEY_TRIPAY;
+            const privateKey = process.env.PRIVAT_KEY_TRIPAY;
+            const merchantCode = process.env.TRIPAY_MERCHANT_CODE;
+
             let baseURrl =
               process.env.NODE_ENV == "development"
-                ? "https://bigflip.id/big_sandbox_api/v2/pwf/bill"
-                : "https://bigflip.id/api/v2/pwf/bill";
+                ? "https://tripay.co.id/api-sandbox/transaction/create"
+                : "https://tripay.co.id/api/transaction/create";
 
             getSubscript[i].dataValues.price = getSubscript[i].package.price;
 
@@ -264,33 +268,55 @@ export const reminderVendor = async (req, res) => {
               },
             );
 
-            let config = {
-              method: "POST",
-              maxBodyLength: Infinity,
-              url: baseURrl,
-              headers: {
-                "Content-Type": "application/x-www-form-urlencoded",
-                Accept: "application/json",
-                Authorization: "Basic " + btoaEncode,
-              },
-              data: qs.stringify({
-                title: invoiceId,
-                type: "SINGLE",
-                step: "2",
-                sender_name: getSubscript[i].user.name,
-                sender_email: getSubscript[i].user.email,
-                amount: getSubscript[i].price,
-                expired_date: tanggalSekarang
-                  .plus({ days: 30 })
-                  .toFormat("yyyy-LL-dd HH:mm"),
-                is_address_required: 0,
-                is_phone_number_required: 0,
-              }),
+            const baseAmount = parseInt(getSubscript[i].price);
+            // Biaya admin QRIS2: flat Rp750 + 0.7%
+            const flat = 750;
+            const percentDecimal = 0.7 / 100;
+            const finalAmount = Math.ceil(
+              (baseAmount + flat) / (1 - percentDecimal),
+            );
+            const gatewayFee = finalAmount - baseAmount;
+
+            const merchantRef = invoiceId;
+            const expiryTimestamp = Math.floor(
+              tanggalSekarang.plus({ days: 30 }).toSeconds(),
+            );
+
+            const signature = crypto
+              .createHmac("sha256", privateKey)
+              .update(merchantCode + merchantRef + finalAmount)
+              .digest("hex");
+
+            const payload = {
+              method: "QRIS2",
+              merchant_ref: merchantRef,
+              amount: finalAmount,
+              customer_name: getSubscript[i].user.name,
+              customer_email: getSubscript[i].user.email,
+              customer_phone: "081234567890",
+              order_items: [
+                {
+                  name: `Perpanjang Paket ${getSubscript[i].package.name}`,
+                  price: finalAmount,
+                  quantity: 1,
+                },
+              ],
+              expired_time: expiryTimestamp,
+              signature: signature,
             };
 
-            await axios
-              .request(config)
-              .then(async (response) => {
+            try {
+              const response = await axios.post(baseURrl, payload, {
+                headers: {
+                  Accept: "application/json",
+                  "Content-Type": "application/json",
+                  Authorization: "Bearer " + apiKey,
+                },
+              });
+
+              if (response.data.success) {
+                const tripayData = response.data.data;
+
                 await VendorSubscription.update(
                   {
                     paymentStatus: "PENDING",
@@ -305,16 +331,17 @@ export const reminderVendor = async (req, res) => {
                 const getPaymentList = await BussinessHistoryPayment.create({
                   title: "Perpanjang Paket",
                   invoiceId: invoiceId,
-                  paymentId: response.data.link_id,
+                  paymentId: tripayData.reference,
                   paymentType: "payment_package",
-                  paymentMethod: null,
-                  amount: parseFloat(response.data.amount),
-                  paymentUrl: "https://" + response.data.link_url,
+                  paymentMethod: "QRIS",
+                  amount: parseFloat(tripayData.amount),
+                  paymentUrl: tripayData.checkout_url,
                   status: "PENDING",
                   userId: getSubscript[i].userId,
                   payload: JSON.stringify({
                     packageName: getSubscript[i].package.name,
                     packageId: getSubscript[i].package.id,
+                    tripay: tripayData,
                   }),
                   vendorSubcriptionId: getSubscript[i].id,
                 });
@@ -350,19 +377,19 @@ export const reminderVendor = async (req, res) => {
                     }).format(getPaymentList.createdAt),
                     paket: getSubscript[i]?.["package"]?.["name"],
                     status: "PENDING",
-                    paymentUrl: "https://" + response.data.link_url,
+                    paymentUrl: tripayData.checkout_url,
                   },
                   template: "notif_pay_to_users", // html body
                 });
-              })
-              .catch((error) => {
-                Sentry.captureException(
-                  error?.["response"]
-                    ? JSON.stringify(error.response.data)
-                    : error,
-                );
-                console.log(error.response.data);
-              });
+              }
+            } catch (error) {
+              Sentry.captureException(
+                error?.["response"]
+                  ? JSON.stringify(error.response.data)
+                  : error,
+              );
+              console.log(error?.response?.data || error);
+            }
           }
         } catch (error) {
           throw error;
@@ -532,7 +559,7 @@ export const checkSuspendMemberJob = async (req, res) => {
           include: {
             model: CompanyInformation,
             where: { status: 1 },
-            attributes: ["id", "vendorCode","name"],
+            attributes: ["id", "vendorCode", "name"],
           },
         },
       });
@@ -540,7 +567,6 @@ export const checkSuspendMemberJob = async (req, res) => {
       console.log(
         `[checkSuspendMemberJob] Found ${billings.length} vendors to process`,
       );
-
 
       for (const billing of billings) {
         await createJobsSuspendMember({
@@ -988,13 +1014,13 @@ export const toSuccessPayment = async (req, res) => {
         const getJournal = await JournalVoucher.findOne({
           where: {
             referenceId: getHistoryPayment[i].id,
-            referenceTable : 'history_payment'
+            referenceTable: "history_payment",
           },
           raw: true,
           nest: true,
         });
         if (getJournal) {
-          count++
+          count++;
           await HistoryPayment.update(
             {
               status: "SUCCESS",
@@ -1010,7 +1036,7 @@ export const toSuccessPayment = async (req, res) => {
 
       return res.json({
         success: true,
-        count
+        count,
       });
     } else {
       return res.status(403).json({

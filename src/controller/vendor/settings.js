@@ -446,44 +446,67 @@ export const updatePackageVendor = async (req, res) => {
         });
 
         if (getPaymentBefore) {
-          // If we have a pending payment and NO paymentMethod is provided,
-          // return the existing pending payment info
-          if (!paymentMethod) {
-            return res.json({
-              success: true,
-              message: "Ada pembayaran tertunda",
-              data: {
-                link_url: getPaymentBefore.paymentUrl.replace("https://", ""),
-                link_id: getPaymentBefore.paymentId,
-                status: getPaymentBefore.status,
-                invoiceId: getPaymentBefore.invoiceId,
-              },
-            });
+          // Cek apakah payment sebelumnya sudah expired
+          let isExpired = false;
+          try {
+            const payloadData =
+              typeof getPaymentBefore.payload === "string"
+                ? JSON.parse(getPaymentBefore.payload)
+                : getPaymentBefore.payload;
+            if (payloadData?.tripay?.expired_time) {
+              const nowTimestamp = Math.floor(
+                DateTime.now().setZone("Asia/Jakarta").toSeconds(),
+              );
+              isExpired = nowTimestamp >= payloadData.tripay.expired_time;
+            }
+          } catch (e) {
+            // ignore parse error
           }
 
-          // If paymentMethod is provided, we might be changing method or re-processing
-          // but first check if it's the exact same method and we already have a URL
-          if (
-            getPaymentBefore.paymentMethod === paymentMethod &&
-            getPaymentBefore.paymentUrl
-          ) {
-            return res.json({
-              success: true,
-              message: "Melanjutkan pembayaran",
-              data: {
-                link_url: getPaymentBefore.paymentUrl.replace("https://", ""),
-                link_id: getPaymentBefore.paymentId,
-                status: getPaymentBefore.status,
-                invoiceId: getPaymentBefore.invoiceId,
-                tripay:
-                  typeof getPaymentBefore.payload === "string"
-                    ? JSON.parse(getPaymentBefore.payload).tripay
-                    : getPaymentBefore.payload?.tripay,
-              },
-            });
+          if (!isExpired) {
+            // If we have a pending payment and NO paymentMethod is provided,
+            // return the existing pending payment info
+            if (!paymentMethod) {
+              return res.json({
+                success: true,
+                message: "Ada pembayaran tertunda",
+                data: {
+                  link_url: getPaymentBefore.paymentUrl.replace("https://", ""),
+                  link_id: getPaymentBefore.paymentId,
+                  status: getPaymentBefore.status,
+                  invoiceId: getPaymentBefore.invoiceId,
+                  tripay:
+                    typeof getPaymentBefore.payload === "string"
+                      ? JSON.parse(getPaymentBefore.payload).tripay
+                      : getPaymentBefore.payload?.tripay,
+                },
+              });
+            }
+
+            // If paymentMethod is provided, we might be changing method or re-processing
+            // but first check if it's the exact same method and we already have a URL
+            if (
+              getPaymentBefore.paymentMethod === paymentMethod &&
+              getPaymentBefore.paymentUrl
+            ) {
+              return res.json({
+                success: true,
+                message: "Melanjutkan pembayaran",
+                data: {
+                  link_url: getPaymentBefore.paymentUrl.replace("https://", ""),
+                  link_id: getPaymentBefore.paymentId,
+                  status: getPaymentBefore.status,
+                  invoiceId: getPaymentBefore.invoiceId,
+                  tripay:
+                    typeof getPaymentBefore.payload === "string"
+                      ? JSON.parse(getPaymentBefore.payload).tripay
+                      : getPaymentBefore.payload?.tripay,
+                },
+              });
+            }
           }
 
-          // Otherwise, cancel the previous one and create new
+          // Expired atau ganti method → cancel dan buat baru
           await getPaymentBefore.update({ status: "FAILED" });
         }
 
@@ -511,72 +534,29 @@ export const updatePackageVendor = async (req, res) => {
         });
 
         let responsePayment = { success: false };
+        const selectedMethod = paymentMethod || "QRIS2";
 
-        if (!paymentMethod) {
-          // Fallback to Flip (default behavior if no method selected yet)
-          const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`);
-          let baseURrl =
-            process.env.NODE_ENV == "development"
-              ? "https://bigflip.id/big_sandbox_api/v2/pwf/bill"
-              : "https://bigflip.id/api/v2/pwf/bill";
+        // Use Tripay
+        const result = await setPaymentTripayBusiness({
+          user: cekUser,
+          amount: getPackage.price,
+          history: getPaymentList,
+          paymentMethod: selectedMethod,
+          title: getPaymentList.title,
+        });
 
-          const flipRes = await axios.post(
-            baseURrl,
-            qs.stringify({
-              title: invoiceId,
-              type: "SINGLE",
-              step: "2",
-              sender_name: cekUser.name,
-              sender_email: cekUser.email,
-              amount: getPackage.price,
-              expired_date: tanggalSekarang
-                .plus({ days: 1 })
-                .toFormat("yyyy-LL-dd HH:mm"),
-              is_address_required: 0,
-              is_phone_number_required: 0,
-            }),
-            {
-              headers: {
-                "Content-Type": "application/x-www-form-urlencoded",
-                Accept: "application/json",
-                Authorization: "Basic " + btoaEncode,
-              },
-            },
-          );
-
-          await getPaymentList.update({
-            paymentId: flipRes.data.link_id,
-            paymentUrl: "https://" + flipRes.data.link_url,
-          });
-
+        if (result.success) {
           responsePayment = {
             success: true,
-            data: flipRes.data,
-            message: "Permintaan berhasil di kirim",
+            data: {
+              link_url: result.paymentUrl.replace("https://", ""),
+              link_id: getPaymentList.paymentId,
+              tripay: result.data,
+            },
+            message: "Instruksi pembayaran berhasil dibuat",
           };
         } else {
-          // Use Tripay
-          const result = await setPaymentTripayBusiness({
-            user: cekUser,
-            amount: getPackage.price,
-            history: getPaymentList,
-            paymentMethod: paymentMethod,
-            title: getPaymentList.title,
-          });
-
-          if (result.success) {
-            responsePayment = {
-              success: true,
-              data: {
-                link_url: result.paymentUrl.replace("https://", ""),
-                link_id: getPaymentList.paymentId,
-                tripay: result.data,
-              },
-              message: "Instruksi pembayaran berhasil dibuat",
-            };
-          } else {
-            return res.json({ success: false, message: result.message });
-          }
+          return res.json({ success: false, message: result.message });
         }
 
         // Send Email Notification
