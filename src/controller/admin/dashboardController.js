@@ -66,7 +66,7 @@ export const summaryCard = async (req, res) => {
       },
     });
 
-    const sumVoucherOnlineThisMonth = await HistoryPayment.findOne({
+    const sumVoucherOnline = await HistoryPayment.findOne({
       attributes: [
         [
           Sequelize.fn("SUM", Sequelize.literal("adminFee")),
@@ -88,7 +88,7 @@ export const summaryCard = async (req, res) => {
       countTransVoucherOnline,
       getSales,
       countSales,
-      sumVoucherOnlineThisMonth : sumVoucherOnlineThisMonth.totalSales,
+      sumVoucherOnline : sumVoucherOnline.totalSales,
     });
   } catch (error) {
     console.log(error);
