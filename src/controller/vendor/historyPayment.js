@@ -2028,9 +2028,13 @@ export const approvePayment = async (req, res) => {
           WhatsappClient.sendMessage(target, getDevice.token);
         }
       }
+      console.log(coaDebit,'ini coaDebit')
 
+      getHistoryPayment.dataValues["adminFee"] = 0;
+      getHistoryPayment.dataValues["gatewayFee"] = 0;
+      console.log(getHistoryPayment.get({ plain: true }),'lalalala');
       await createJournalData(
-        getHistoryPayment,
+        getHistoryPayment.get({ plain: true }),
         getMember.vendorId,
         "CSB",
         coaDebit.accountNo,
@@ -2375,8 +2379,12 @@ export const approveMultipleInvoice = async (req, res) => {
 
         // Create journal data
         invoice.dataValues["description"] = getMember.user?.name || "";
+        invoice.dataValues["adminFee"] = 0;
+        invoice.dataValues["gatewayFee"] = 0;
+
+        console.log(invoice,'ini dia gaes')
         await createJournalData(
-          invoice,
+          invoice.get({ plain: true }),
           getMember.vendorId,
           "CSB",
           coaDebit.accountNo,

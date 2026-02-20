@@ -602,6 +602,8 @@ export const createJournalData = async (
       amount: revenueAmount,
     });
 
+    console.log(customerPaidAdminFee,'ini admin fee nya')
+
     // 🔹 Pendapatan Admin Fee / Tambahan (Credit) - Jika customer bayar admin extra
     if (customerPaidAdminFee > 0) {
       journalDetails.push({
@@ -680,6 +682,7 @@ export const createJournalData = async (
       else if (d.amountType === "DEBIT") totalDebitAdjustments += d.amount;
     });
 
+    console.log(journalDetails,'ini detail journal')
     // Total Akhir yang harus dibalance di sisi Debit (Omzet + Fee + PPN - Diskon)
     const targetDebitBalance = totalCreditSide - totalDebitAdjustments;
 
@@ -724,6 +727,7 @@ export const createJournalData = async (
     );
 
     // 🔹 Kas / Bank (Debit)
+    console.log("netCashReceived",coaCash, netCashReceived);
     journalDetails.push({
       accountNo: coaCash,
       amountType: "DEBIT",
@@ -786,7 +790,7 @@ export const createJournalData = async (
         `Journal not balanced. Debit=${totalDebit}, Credit=${totalCredit}`,
       );
     }
-
+    console.log(journalDetails,'ini detail journal')
     // =========================
     // 5️⃣ AMBIL COA SEKALI (ANTI N+1)
     // =========================
