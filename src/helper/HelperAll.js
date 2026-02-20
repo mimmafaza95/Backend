@@ -595,15 +595,6 @@ export const createJournalData = async (
 
     const journalDetails = [];
 
-    // 🔹 Pendapatan Jasa (Credit)
-    journalDetails.push({
-      accountNo: coaRevenue,
-      amountType: "CREDIT",
-      amount: revenueAmount,
-    });
-
-    console.log(customerPaidAdminFee,'ini admin fee nya')
-
     // 🔹 Pendapatan Admin Fee / Tambahan (Credit) - Jika customer bayar admin extra
     if (customerPaidAdminFee > 0) {
       journalDetails.push({
@@ -727,11 +718,17 @@ export const createJournalData = async (
     );
 
     // 🔹 Kas / Bank (Debit)
-    console.log("netCashReceived",coaCash, netCashReceived);
+
     journalDetails.push({
       accountNo: coaCash,
       amountType: "DEBIT",
       amount: netCashReceived,
+    });
+
+    journalDetails.push({
+      accountNo: coaRevenue,
+      amountType: "CREDIT",
+      amount: revenueAmount,
     });
 
     // 🔹 Beban Admin Gateway (Debit)
