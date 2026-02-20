@@ -541,3 +541,96 @@ export const getTransactionAnalytics = async (req, res) => {
     });
   }
 };
+
+/**
+ * Get daily voucher sales analytics based on adminFee
+ */
+export const getVoucherAnalytics = async (req, res) => {
+  try {
+    const { month, year } = req.query;
+    const currentDate = new Date();
+    const isAllMonths = month === "all";
+    const targetMonth =
+      month && !isAllMonths ? parseInt(month) : currentDate.getMonth() + 1;
+    const targetYear = year ? parseInt(year) : currentDate.getFullYear();
+
+    let whereCondition = {
+      status: "SUCCESS",
+      paymentType: "purchase_voucher",
+    };
+
+    let andConditions = [
+      Sequelize.where(fn("YEAR", col("createdAt")), targetYear),
+    ];
+
+    if (!isAllMonths) {
+      andConditions.push(
+        Sequelize.where(fn("MONTH", col("createdAt")), targetMonth),
+      );
+    }
+
+    whereCondition[Op.and] = andConditions;
+
+    let attributes = [
+      [Sequelize.fn("SUM", Sequelize.col("adminFee")), "totalAdminFee"],
+      [Sequelize.fn("COUNT", Sequelize.col("id")), "count"],
+    ];
+
+    let group = [];
+    let order = [];
+
+    if (isAllMonths) {
+      attributes.push([
+        Sequelize.fn("MONTH", Sequelize.col("createdAt")),
+        "month",
+      ]);
+      group = [Sequelize.fn("MONTH", Sequelize.col("createdAt"))];
+      order = [[Sequelize.fn("MONTH", Sequelize.col("createdAt")), "ASC"]];
+    } else {
+      attributes.push([
+        Sequelize.fn("DATE", Sequelize.col("createdAt")),
+        "date",
+      ]);
+      group = [Sequelize.fn("DATE", Sequelize.col("createdAt"))];
+      order = [[Sequelize.fn("DATE", Sequelize.col("createdAt")), "ASC"]];
+    }
+
+    const voucherSales = await HistoryPayment.findAll({
+      attributes,
+      where: whereCondition,
+      group,
+      order,
+      raw: true,
+    });
+
+    const summary = await HistoryPayment.findOne({
+      attributes: [
+        [Sequelize.fn("SUM", Sequelize.col("adminFee")), "totalAdminFee"],
+        [Sequelize.fn("COUNT", Sequelize.col("id")), "totalTransactions"],
+      ],
+      where: whereCondition,
+      raw: true,
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        isAllMonths,
+        sales: voucherSales,
+        summary: {
+          totalAdminFee: parseFloat(summary?.totalAdminFee) || 0,
+          totalTransactions: parseInt(summary?.totalTransactions) || 0,
+        },
+      },
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};

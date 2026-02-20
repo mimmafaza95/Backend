@@ -66,7 +66,7 @@ startDailyBandwidthScheduler();
 startMonthlyBandwidthScheduler();
 startDbBackupScheduler();
 startCleanupScheduler();
-// startFollowUpScheduler();
+startFollowUpScheduler();
 
 app.use("/admin/queues", basicAuthMiddleware, serverAdapter.getRouter());
 initActiveQueuesFromRedis();

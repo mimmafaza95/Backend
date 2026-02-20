@@ -34,6 +34,10 @@ router.get(
   "/dashboard/transaction-analytics",
   dashboardAnalytics.getTransactionAnalytics,
 );
+router.get(
+  "/dashboard/voucher-analytics",
+  dashboardAnalytics.getVoucherAnalytics,
+);
 router.get("/payment_method/list", paymentMethods.getPaymentMethodList);
 router.post("/payment_method/create", paymentMethods.createPaymentMethod);
 
