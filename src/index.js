@@ -21,6 +21,7 @@ import {
 } from "./services/polling/resetBandwidthLog.js";
 import { startFollowUpScheduler } from "./services/polling/followUpScheduler.js";
 import { startDbBackupScheduler } from "./services/polling/dbBackupScheduler.js";
+import { startCleanupScheduler } from "./services/polling/cleanupScheduler.js";
 
 import basicAuthMiddleware from "./middleware/Queue.js";
 
@@ -64,6 +65,7 @@ startPollingMikrotik();
 startDailyBandwidthScheduler();
 startMonthlyBandwidthScheduler();
 startDbBackupScheduler();
+startCleanupScheduler();
 // startFollowUpScheduler();
 
 app.use("/admin/queues", basicAuthMiddleware, serverAdapter.getRouter());

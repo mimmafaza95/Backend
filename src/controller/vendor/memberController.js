@@ -100,7 +100,7 @@ const buildOrderClause = (sortKey, sortOrder, defaultBillingDate) => {
     return [
       [
         Sequelize.literal(
-          `DAY(STR_TO_DATE(CONCAT('${currentMonthYear}', "-", LPAD(COALESCE(NULLIF(billingDate, ''), ${defaultBillingDate || 1}), 2, "0")), "%Y-%m-%d") + INTERVAL dueDateInterval DAY)`,
+          `DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(billingDate, ''), ${defaultBillingDate || 1}) AS SIGNED) - 1 + CAST(COALESCE(dueDateInterval, 0) AS SIGNED)) DAY))`,
         ),
         sortOrder,
       ],
@@ -112,7 +112,7 @@ const buildOrderClause = (sortKey, sortOrder, defaultBillingDate) => {
     return [
       [
         Sequelize.literal(
-          `DAY(STR_TO_DATE(CONCAT('${currentMonthYear}', "-", LPAD(COALESCE(NULLIF(billingDate, ''), ${defaultBillingDate || 1}), 2, "0")), "%Y-%m-%d") + INTERVAL (dueDateInterval + isolirInterval) DAY)`,
+          `DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(billingDate, ''), ${defaultBillingDate || 1}) AS SIGNED) - 1 + CAST(COALESCE(dueDateInterval, 0) AS SIGNED) + CAST(COALESCE(isolirInterval, 0) AS SIGNED)) DAY))`,
         ),
         sortOrder,
       ],
@@ -322,16 +322,18 @@ export const listMember = async (req, res) => {
         });
 
         row.dataValues.billingDate = billingDay;
-        
-        if(row.dueDateInterval){
+
+        if (row.dueDateInterval) {
           row.dataValues.dueDate = baseDate
-            .plus({ days:(Number(row.dueDateInterval) || 0)})
+            .plus({ days: Number(row.dueDateInterval) || 0 })
             .toFormat("dd");
         }
 
-        if(row.isolirInterval){
+        if (row.isolirInterval) {
           row.dataValues.suspendDate = baseDate
-            .plus({ days: (Number(row.dueDateInterval)) + Number(row.isolirInterval)})
+            .plus({
+              days: Number(row.dueDateInterval) + Number(row.isolirInterval),
+            })
             .toFormat("dd");
         }
       }

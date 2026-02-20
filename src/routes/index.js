@@ -16,6 +16,7 @@ import {
   getNotification,
   readNotification,
   readALlNotification,
+  deleteNotification,
 } from "../controller/authentication.js";
 import {
   getPaymentMethodList,
@@ -114,6 +115,7 @@ router.get(
 router.get("/notification", verifyToken, getNotification);
 router.put("/notification/read/:id", verifyToken, readNotification);
 router.post("/notification/read_all", verifyToken, readALlNotification);
+router.delete("/notification/delete/:id", verifyToken, deleteNotification);
 
 router.get("/payment_method_list", getPaymentMethodList);
 

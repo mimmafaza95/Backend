@@ -72,7 +72,7 @@ const buildOrderClause = (sortKey, sortOrder, defaultBillingDate) => {
             return [
               [
                 Sequelize.literal(
-                  `DAY(STR_TO_DATE(CONCAT(\`history_payment\`.\`monthYear\`, "-", LPAD(COALESCE(NULLIF(\`member\`.\`billingDate\`, ''), ${defaultBillingDate || 1}), 2, "0")), "%Y-%m-%d") + INTERVAL \`member\`.\`dueDateInterval\` DAY)`,
+                  `DAY(DATE_ADD(STR_TO_DATE(CONCAT(\`history_payment\`.\`monthYear\`, '-01'), '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(\`member\`.\`billingDate\`, ''), ${defaultBillingDate || 1}) AS SIGNED) - 1 + CAST(COALESCE(\`member\`.\`dueDateInterval\`, 0) AS SIGNED)) DAY))`,
                 ),
                 sortOrder,
               ],
@@ -82,7 +82,7 @@ const buildOrderClause = (sortKey, sortOrder, defaultBillingDate) => {
             return [
               [
                 Sequelize.literal(
-                  `DAY(STR_TO_DATE(CONCAT(\`history_payment\`.\`monthYear\`, "-", LPAD(COALESCE(NULLIF(\`member\`.\`billingDate\`, ''), ${defaultBillingDate || 1}), 2, "0")), "%Y-%m-%d") + INTERVAL (\`member\`.\`dueDateInterval\` + \`member\`.\`isolirInterval\`) DAY)`,
+                  `DAY(DATE_ADD(STR_TO_DATE(CONCAT(\`history_payment\`.\`monthYear\`, '-01'), '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(\`member\`.\`billingDate\`, ''), ${defaultBillingDate || 1}) AS SIGNED) - 1 + CAST(COALESCE(\`member\`.\`dueDateInterval\`, 0) AS SIGNED) + CAST(COALESCE(\`member\`.\`isolirInterval\`, 0) AS SIGNED)) DAY))`,
                 ),
                 sortOrder,
               ],

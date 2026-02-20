@@ -974,6 +974,31 @@ export const readALlNotification = async (req, res) => {
   }
 };
 
+export const deleteNotification = async (req, res) => {
+  try {
+    const notifId = req.params.id;
+    await Notification.destroy({
+      where: {
+        id: notifId,
+        userId: req["userChildId"] || req.userId,
+      },
+    });
+
+    return res.json({
+      success: true,
+      message: "Notifikasi berhasil di hapus",
+    });
+  } catch (error) {
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
 export const refreshTokenData = async (req, res) => {
   try {
     let dataUser = {};
