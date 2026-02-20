@@ -47,12 +47,9 @@ import Users from "../models/Users.js";
 import { listPermission } from "../config/listPermission.js";
 import UserPermissions from "../models/UserPermissions.js";
 import { Op } from "sequelize";
-import SocketIo from "../helper/Socket-io.js";
-import Member from "../models/Member.js";
-import HistoryPayment from "../models/HistoryPayment.js";
 import * as AiInstructions from "../controller/admin/aiInstructionController.js";
 import Vendor from "../models/Vendor.js";
-import { sanitizeUsername } from "../helper/ExcelHelper.js";
+import { getJournalByInvoice } from "../controller/index.js";
 
 const router = express.Router();
 
@@ -126,22 +123,6 @@ router.post("/voucher_checkout", checkoutVoucher);
 router.get("/company_info/:id", getCompanyInfo);
 router.get("/company_list", getListCompanySubs);
 
-router.post("/subs", async (req, res) => {
-  try {
-    console.log(req.body, "ini masuk nih gaes");
-
-    return res.json({
-      success: true,
-      data: req.body,
-    });
-  } catch (error) {
-    console.log(error);
-    return res.json({
-      success: false,
-      message: error.toString(),
-    });
-  }
-});
 
 router.post("/monitoring_receive", receiveDataQueues);
 
@@ -187,57 +168,6 @@ router.get("/update_data_permission", async (req, res) => {
   }
 });
 
-router.get("/test_payment", async (req, res) => {
-  try {
-    const userId = req.query.userId;
-
-    if (!userId) {
-      return res.json({
-        success: false,
-        message: "User ID is required",
-      });
-    }
-
-    const dataHistory = await HistoryPayment.findOne({
-      include: [
-        {
-          model: Member,
-          attributes: ["id", "customerCode"],
-          where: {
-            userId: Number(userId),
-          },
-          required: true,
-        },
-      ],
-      order: [["createdAt", "DESC"]],
-    });
-
-    // const messageMember = {
-    //   icon: "success",
-    //   title: `Pembayaran Diterima`,
-    //   message: `Pembayaran ${dataHistory.invoiceId} berhasil diterima.`,
-    //   type: "notif",
-    //   notifType: "payment",
-    //   store: [],
-    //   data: dataHistory
-    // };
-
-    // await sendNotifUser([Number(userId)], messageMember);
-
-    SocketIo.emit(`member_payment_${dataHistory?.memberId}`, dataHistory);
-
-    return res.json({
-      success: true,
-      data: dataHistory,
-    });
-  } catch (error) {
-    console.log(error);
-    return res.json({
-      success: false,
-      message: error.toString(),
-    });
-  }
-});
 
 router.post("/user_subscribe", async (req, res) => {
   try {
@@ -288,6 +218,7 @@ router.post("/user_subscribe", async (req, res) => {
 
 router.get("/start/polling", SnmpMonitor.startMonitor);
 router.get("/monitor_device", SnmpMonitor.getDevice);
+
 router.get("/get_device", async (req, res) => {
   const data = await Mikrotik.findAll();
   return res.json({
@@ -295,5 +226,7 @@ router.get("/get_device", async (req, res) => {
     data,
   });
 });
+
+router.get("/update_journal", getJournalByInvoice);
 
 export default router;

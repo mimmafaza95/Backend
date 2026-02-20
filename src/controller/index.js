@@ -19,6 +19,8 @@ import Users from "../models/Users.js";
 import UserPermissions from "../models/UserPermissions.js";
 import crypto from "crypto";
 import { DateTime } from "luxon";
+import JournalVoucher from "../models/JournalVoucher.js";
+import JournalVoucherDetail from "../models/JournalVoucherDetail.js";
 dotenv.config();
 
 export const testRouterClient = async (req, res) => {
@@ -569,6 +571,39 @@ export const getListCompanySubs = async (req, res) => {
     return res.json({
       success: true,
       data: getCompany,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+
+
+export const getJournalByInvoice = async (req, res) => {
+  try {
+    const getJournal = await JournalVoucher.findAll({
+      where: {
+        transactionType: "CSB",
+        referenceTable : 'history_payment'
+      },
+      attributes : ['id', 'transactionType', 'referenceTable', 'referenceId', 'createdAt', 'updatedAt'],
+      include : [
+        {
+          model : JournalVoucherDetail,
+        }
+      ]
+    });
+
+    return res.json({
+      success: true,
+      data: getJournal,
     });
   } catch (error) {
     console.log(error);
