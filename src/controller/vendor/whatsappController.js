@@ -61,7 +61,7 @@ export const startWhatsapp = async (req, res) => {
 };
 
 export const sendMessage = async (req, res) => {
-  const { memberId, message, whatsappDeviceId } = req.body;
+  const { memberId, message, whatsappDeviceId , type , invoiceId} = req.body;
   try {
     const getMember = await Member.findByPk(memberId);
     const getDevice = await WhatsappModule.findByPk(whatsappDeviceId);
@@ -73,15 +73,25 @@ export const sendMessage = async (req, res) => {
           message: message,
         },
       ];
+      // return res.json(req.body)
+      
+      // await WhatsappClient.sendMessage(target, getDevice.token);
 
-      await WhatsappClient.sendMessage(target, getDevice.token);
-
-      sendNotifUser([getMember.userId], message);
+      let listType = ['billing','more']
+      if(listType.includes(type)){
+        sendNotifUser([getMember.userId], {
+          type : type == 'billing' ? 'notif_billing' : 'broadcast_message',
+          title : type == 'billing' ? 'Tagihan Masuk' : 'Informasi',
+          message : message,
+          url : process.env.HOST_FRONTEND + '/member_payment?code=' + invoiceId,
+        });
+      }
 
       sendNotification({
         userId: getMember.userId,
-        title: "Pesan Masuk",
+        title: type == 'billing' ? 'Tagihan Masuk' : 'Informasi',
         description: message,
+        slug : type == 'billing' ? 'payment_subscription' : 'broadcast_message',
         payload: JSON.stringify({
           type: "whatsapp",
           data: {
@@ -89,6 +99,7 @@ export const sendMessage = async (req, res) => {
             message: message,
             whatsappDeviceId: getDevice.id,
           },
+          invoiceId : invoiceId,
         }),
         route: "",
       });

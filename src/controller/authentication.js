@@ -26,6 +26,7 @@ import UserSubscribtion from "../models/UserSubscribtion.js";
 import VendorPackage from "../models/VendorPackage.js";
 import CompanyInformation from "../models/CompanyInformation.js";
 import WhatsappClient from "../helper/WhatsapClient.js";
+import VendorRegion from "../models/VendorRegion.js";
 
 dotenv.config();
 
@@ -1162,18 +1163,32 @@ export const refreshTokenData = async (req, res) => {
         where: {
           userId: dataUser.id,
         },
-        include: {
-          model: VendorPackage,
-          required: false,
-        },
+        include: [
+          {
+            model: VendorPackage,
+            required: false,
+          },
+          {
+            model: VendorRegion,
+            as : 'vendorRegion',
+            required: false,
+          },
+        ],
       });
 
       dataUser.dataValues["member"] = getMember;
 
       const getVendor = await Vendor.findByPk(getMember.vendorId, {
-        attributes: ["id", "name", "bannerImage", "vendorLogo", "userId","companyInformationId"],
+        attributes: [
+          "id",
+          "name",
+          "bannerImage",
+          "vendorLogo",
+          "userId",
+          "companyInformationId",
+        ],
       });
-      
+
       if (getVendor) {
         dataUser.dataValues["vendor"] = await CompanyInformation.findOne({
           where: {

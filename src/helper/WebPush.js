@@ -21,13 +21,11 @@ export const sendNotifUser = async (userId, message) => {
                 }
             }
         })
-
         if (getFcm.length > 0) {
             for (let i = 0; i < getFcm.length; i++) {
                 const subscription = getFcm[i].fcm
                 await new Promise(resolve => setTimeout(resolve, 1000))
                 try {
-
                     if (getFcm[i].type == 'web') {
                         await webpush.sendNotification(JSON.parse(subscription), JSON.stringify(message), {
                             TTL: 60,
@@ -42,7 +40,6 @@ export const sendNotifUser = async (userId, message) => {
                     }
 
                 } catch (error) {
-                    console.log(error, 'ini error notif')
                     await UserSubscribtion.destroy({
                         where: {
                             id: getFcm[i].id
@@ -57,7 +54,6 @@ export const sendNotifUser = async (userId, message) => {
             message: "Notif berhasil di kirim"
         }
     } catch (error) {
-        console.log(error)
         return {
             success: false,
             message: error.toString()

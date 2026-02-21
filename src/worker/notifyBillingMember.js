@@ -441,20 +441,6 @@ export const startBillingMember = (companyId) => {
         nest: true,
       });
 
-      await sendNotification({
-        title: "Tagihan Pembayaran",
-        description: `Kami ingin mengingatkan Anda bahwa tagihan pembayaran untuk layanan internet Anda telah tersedia.`,
-        slug: "payment_subscription",
-        payload: JSON.stringify({
-          invoiceId: itemMember.history_payments[0].invoiceId,
-          amount: itemMember.history_payments[0].amount,
-          route: "",
-        }),
-        route:
-          "/member/history_payment/" + itemMember.history_payments[0].invoiceId,
-        userId: itemMember.userId,
-      });
-
       const rawDates = new Set();
       let refId = itemMember.history_payments[0].referencePayment;
       rawDates.add(itemMember.history_payments[0].monthYear);
@@ -571,7 +557,27 @@ export const startBillingMember = (companyId) => {
         payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${currentInvoice.invoiceId}`,
         contact: company.email,
       };
-      console.log(replacements, "replacements");
+
+      let dataMessageMobile = billingData.messageWhatsapp?.toString();
+      dataMessageMobile = dataMessageMobile.replace(
+        /\[([^\]]+)\]/g,
+        function (match, key) {
+          return replacements[key] || match;
+        },
+      );
+
+      await sendNotification({
+        title: "Tagihan Pembayaran",
+        description: dataMessageMobile ?? "Tagihan pembayaran untuk layanan internet Anda telah tersedia.",
+        slug: "payment_subscription",
+        payload: JSON.stringify({
+          invoiceId: itemMember.history_payments[0].invoiceId,
+          amount: itemMember.history_payments[0].amount,
+        }),
+        route:
+          "/member/history_payment/" + itemMember.history_payments[0].invoiceId,
+        userId: itemMember.userId,
+      });
 
       if (billingData.isEmail) {
         const smtpData = await VendorSmtp.findOne({
