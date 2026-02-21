@@ -12,9 +12,10 @@ export const checkDevice = async (req, res) => {
     });
 
     if (!getMember) {
-      return res.status(404).json({
+      return res.json({
         success: false,
         message: "Member not found",
+        data : []
       });
     }
 
@@ -25,9 +26,10 @@ export const checkDevice = async (req, res) => {
     });
 
     if (!getDevice) {
-      return res.status(404).json({
+      return res.json({
         success: false,
         message: "Device not found",
+        data : []
       });
     }
 

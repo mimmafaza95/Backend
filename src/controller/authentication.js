@@ -1171,9 +1171,9 @@ export const refreshTokenData = async (req, res) => {
       dataUser.dataValues["member"] = getMember;
 
       const getVendor = await Vendor.findByPk(getMember.vendorId, {
-        attributes: ["id", "name", "bannerImage", "vendorLogo", "userId"],
+        attributes: ["id", "name", "bannerImage", "vendorLogo", "userId","companyInformationId"],
       });
-
+      
       if (getVendor) {
         dataUser.dataValues["vendor"] = await CompanyInformation.findOne({
           where: {
