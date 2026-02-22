@@ -1,15 +1,12 @@
 import { Worker, Queue } from "bullmq";
-import WhatsappClient from "../helper/WhatsapClient.js";
 import dotenv from "dotenv";
 import { DateTime } from "luxon";
-import VendorSmtp from "../models/VendorSmtp.js";
-import { transporter } from "../config/Mailer.js";
 import WhatsappModule from "../models/WhatsappModule.js";
 import { RouterOSAPI } from "node-routeros";
 import {
-  decryptData,
   isolateCustomer,
   paramsLogins,
+  sendNotification,
 } from "../helper/HelperAll.js";
 import Member from "../models/Member.js";
 import HistoryPayment from "../models/HistoryPayment.js";
@@ -20,7 +17,6 @@ import { Op } from "sequelize";
 import VendorBilling from "../models/VendorBilling.js";
 import Users from "../models/Users.js";
 import VendorSubscription from "../models/VendorSubscription.js";
-import TaxMasters from "../models/TaxModule.js";
 import VendorRegion from "../models/VendorRegion.js";
 import VendorOdp from "../models/vendorOdp.js";
 import VendorPackage from "../models/VendorPackage.js";
@@ -28,7 +24,7 @@ import * as Sentry from "@sentry/node";
 import LogActivity from "../models/LogActivity.js";
 import HistoryPaymentDetail from "../models/HistoryPaymentDetail.js";
 import { createJobsWhatsappSuspend } from "../helper/job/jobWhatsappBot.js";
-
+import { sendNotifUser } from "../helper/WebPush.js";
 dotenv.config();
 
 const connection = {
@@ -121,8 +117,16 @@ export const startSuspendMember = (companyId) => {
             let clientMikrotik = new RouterOSAPI(
               paramsLogins(getClientMikrotik),
             );
-            await clientMikrotik.connect();
-            clinetMikrotikMap.set(getAllVendor[i].id, clientMikrotik);
+            try {
+              await clientMikrotik.connect();
+              clinetMikrotikMap.set(getAllVendor[i].id, clientMikrotik);
+            } catch (error) {
+              console.log(
+                error,
+                "error connect mikrotik Schedule" + company.name,
+              );
+              clinetMikrotikMap.set(getAllVendor[i].id, null);
+            }
           }
 
           if (members.length === 0) return;
@@ -360,8 +364,21 @@ export const startSuspendMember = (companyId) => {
                               action: "isolate_failed",
                               userId: company.userId,
                             });
-                            console.log(error);
                           }
+                        } else {
+                          await LogActivity.create({
+                            title: `Isolir ${memberData.user?.name} Gagal`,
+                            method: "POST",
+                            payload: JSON.stringify({
+                              memberId: memberData.id,
+                              invoiceId: getInvoice.id,
+                            }),
+                            icon: "pi pi-user-minus",
+                            severity: "error",
+                            message: `Pastikan VPN terhubung dengan baik`,
+                            action: "isolate_failed",
+                            userId: company.userId,
+                          });
                         }
                       }
                     }
@@ -369,8 +386,6 @@ export const startSuspendMember = (companyId) => {
                   // Skenario 2: Jatuh tempo & isolir berbeda hari (interval > 0)
                   else {
                     if (sameDueDate) {
-                      console.log('masuk pertama')
-                      // Hari ini jatuh tempo → kirim reminder saja
                       await checkMemberDuedate({
                         memberData: memberData,
                         company: company.get({ plain: true }),
@@ -381,8 +396,6 @@ export const startSuspendMember = (companyId) => {
                     }
 
                     if (sameIsolirDate) {
-                      console.log('masuk kedua')
-                      // Hari ini isolir → kirim notif + eksekusi isolir
                       await checkMemberSuspend({
                         memberData: memberData,
                         company: company.get({ plain: true }),
@@ -422,8 +435,21 @@ export const startSuspendMember = (companyId) => {
                               action: "isolate_failed",
                               userId: company.userId,
                             });
-                            console.log(error);
                           }
+                        } else {
+                          await LogActivity.create({
+                            title: `Isolir ${memberData.user?.name} Gagal`,
+                            method: "POST",
+                            payload: JSON.stringify({
+                              memberId: memberData.id,
+                              invoiceId: getInvoice.id,
+                            }),
+                            icon: "pi pi-user-minus",
+                            severity: "error",
+                            message: `Pastikan VPN terhubung dengan baik`,
+                            action: "isolate_failed",
+                            userId: company.userId,
+                          });
                         }
                       }
                     }
@@ -518,6 +544,35 @@ async function checkMemberDuedateWithSuspend(data) {
           body: target,
           invoiceId: getInvoice.id,
         });
+
+        sendNotifUser([memberData.userId], {
+          type: "notif_billing",
+          title: "Tagihan Masuk",
+          message:
+            billingData.autoSuspend && memberData.autoSuspend
+              ? messageWhatsappIsolir
+              : messageWhatsappDueDate,
+          url:
+            process.env.HOST_FRONTEND +
+            "/member_payment?code=" +
+            getInvoice.invoiceId,
+        });
+
+        sendNotification({
+          userId: memberData.userId,
+          title: "Tagihan Masuk",
+          description: billingData.autoSuspend && memberData.autoSuspend
+              ? messageWhatsappIsolir
+              : messageWhatsappDueDate,
+          slug: "payment_subscription",
+          payload: JSON.stringify({
+            type: "whatsapp",
+            data: {
+              memberId: memberData.id,
+            },
+            invoiceId: getInvoice.id,
+          }),
+        });
       }
     }
 
@@ -525,10 +580,6 @@ async function checkMemberDuedateWithSuspend(data) {
   } catch (error) {
     console.log(error);
     return false;
-  } finally {
-    if (clientMikrotik) {
-      await clientMikrotik.close();
-    }
   }
 }
 
@@ -572,6 +623,30 @@ async function checkMemberDuedate(data) {
           broadcastId: billingData.id,
           broadcastTitle: "Reminder Jatuh Tempo",
           invoiceId: getInvoice.id,
+        });
+
+        sendNotifUser([memberData.userId], {
+          type: "notif_billing",
+          title: "Tagihan Jatuh Tempo",
+          message: messageWhatsappDueDate,
+          url:
+            process.env.HOST_FRONTEND +
+            "/member_payment?code=" +
+            getInvoice.invoiceId,
+        });
+
+        sendNotification({
+          userId: memberData.userId,
+          title: "Tagihan Jatuh Tempo",
+          description: messageWhatsappDueDate,
+          slug: "payment_subscription",
+          payload: JSON.stringify({
+            type: "whatsapp",
+            data: {
+              memberId: memberData.id,
+            },
+            invoiceId: getInvoice.id,
+          }),
         });
       }
     }
@@ -626,6 +701,30 @@ async function checkMemberSuspend(data) {
           broadcastTitle: "Notifikasi Isolir",
           invoiceId: getInvoice.id,
         });
+
+        sendNotifUser([memberData.userId], {
+          type: "notif_billing",
+          title: "Akun anda di isolir",
+          message: messageWhatsappIsolir,
+          url:
+            process.env.HOST_FRONTEND +
+            "/member_payment?code=" +
+            getInvoice.invoiceId,
+        });
+
+        sendNotification({
+          userId: memberData.userId,
+          title: "Akun anda di isolir",
+          description: messageWhatsappIsolir,
+          slug: "payment_subscription",
+          payload: JSON.stringify({
+            type: "whatsapp",
+            data: {
+              memberId: memberData.id,
+            },
+            invoiceId: getInvoice.id,
+          }),
+        });
       }
     }
 
@@ -635,9 +734,5 @@ async function checkMemberSuspend(data) {
   } catch (error) {
     console.log(error);
     return false;
-  } finally {
-    if (clientMikrotik) {
-      await clientMikrotik.close();
-    }
   }
 }

@@ -22,6 +22,7 @@ import { Op } from "sequelize";
 import { generateInvoiceIDCustomer } from "../helper/HelperAll.js";
 import * as Sentry from "@sentry/node";
 import RekeningVendor from "../models/RekeningVendor.js";
+import { sendNotifUser } from "../helper/WebPush.js";
 
 const connection = {
   host: process.env.REDIS_HOST || "127.0.0.1",
@@ -566,9 +567,21 @@ export const startBillingMember = (companyId) => {
         },
       );
 
+      sendNotifUser([itemMember.userId], {
+        type: "notif_billing",
+        title: "Tagihan Masuk",
+        message: dataMessageMobile ?? "Tagihan pembayaran untuk layanan internet Anda telah tersedia.",
+        url:
+          process.env.HOST_FRONTEND +
+          "/member_payment?code=" +
+          itemMember.history_payments[0].invoiceId,
+      });
+
       await sendNotification({
         title: "Tagihan Pembayaran",
-        description: dataMessageMobile ?? "Tagihan pembayaran untuk layanan internet Anda telah tersedia.",
+        description:
+          dataMessageMobile ??
+          "Tagihan pembayaran untuk layanan internet Anda telah tersedia.",
         slug: "payment_subscription",
         payload: JSON.stringify({
           invoiceId: itemMember.history_payments[0].invoiceId,
