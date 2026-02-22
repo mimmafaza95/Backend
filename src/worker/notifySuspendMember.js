@@ -1,4 +1,4 @@
-import { Worker, Queue } from "bullmq";
+import { Worker } from "bullmq";
 import dotenv from "dotenv";
 import { DateTime } from "luxon";
 import WhatsappModule from "../models/WhatsappModule.js";
@@ -33,7 +33,6 @@ const connection = {
 };
 
 const starterWorkerList = new Map();
-const starterQueueList = new Map();
 
 async function findInvoiceMember(memberId, monthYear) {
   return await HistoryPayment.findOne({
@@ -503,7 +502,6 @@ export const startSuspendMember = (companyId) => {
 // → Kirim WA (pesan isolir atau reminder tergantung autoSuspend) + isolir jika autoSuspend aktif
 // ================================================
 async function checkMemberDuedateWithSuspend(data) {
-  let clientMikrotik = null;
   try {
     const {
       memberData,
@@ -664,7 +662,6 @@ async function checkMemberDuedate(data) {
 // → Kirim notif isolir + eksekusi isolir di MikroTik
 // ================================================
 async function checkMemberSuspend(data) {
-  let clientMikrotik = null;
   try {
     const {
       memberData,
@@ -727,9 +724,6 @@ async function checkMemberSuspend(data) {
         });
       }
     }
-
-    // Eksekusi isolir di MikroTik
-
     return true;
   } catch (error) {
     console.log(error);
