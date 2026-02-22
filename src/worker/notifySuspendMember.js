@@ -27,10 +27,7 @@ import VendorPackage from "../models/VendorPackage.js";
 import * as Sentry from "@sentry/node";
 import LogActivity from "../models/LogActivity.js";
 import HistoryPaymentDetail from "../models/HistoryPaymentDetail.js";
-import {
-  createJobsWhatsappBroadcast,
-  createJobsWhatsappSuspend,
-} from "../helper/job/jobWhatsappBot.js";
+import { createJobsWhatsappSuspend } from "../helper/job/jobWhatsappBot.js";
 
 dotenv.config();
 
@@ -66,15 +63,18 @@ export const startSuspendMember = (companyId) => {
     `SuspendMember-${companyId}`,
     async (job) => {
       const { type } = job.data;
-
       if (type === "TRIGGER_REMINDER_OR_SUSPEND") {
         const { billingId, userId, companyId } = job.data;
         // console.log(job.data)
-
+        let clinetMikrotikMap = new Map();
         try {
           const billing = await VendorBilling.findByPk(billingId);
 
-          const company = await CompanyInformation.findByPk(companyId);
+          const company = await CompanyInformation.findOne({
+            where: {
+              vendorCode: companyId,
+            },
+          });
 
           if (!billing) return;
 
@@ -110,6 +110,21 @@ export const startSuspendMember = (companyId) => {
             limit: subs?.maxCustomer || 500,
           });
 
+          for (let i = 0; i < getAllVendor.length; i++) {
+            const getClientMikrotik = await VendorMikrotik.findOne({
+              where: {
+                id: getAllVendor[i].vendorMikrotikId,
+              },
+              raw: true,
+              nest: true,
+            });
+            let clientMikrotik = new RouterOSAPI(
+              paramsLogins(getClientMikrotik),
+            );
+            await clientMikrotik.connect();
+            clinetMikrotikMap.set(getAllVendor[i].id, clientMikrotik);
+          }
+
           if (members.length === 0) return;
 
           for (let i = 0; i < members.length; i++) {
@@ -127,68 +142,64 @@ export const startSuspendMember = (companyId) => {
               const billingDateCur = tanggalSekarang.set({
                 day: safeBillingDay,
               });
+
               const dueDateCur = billingDateCur.plus({ days: dueDateInterval });
               const isolirDateCur = dueDateCur.plus({ days: isolirInterval });
 
-              // 2. Siklus Bulan Lalu (antisipasi isolir yang nyebrang bulan)
-              // Gunakan daysInMonth dari bulan lalu untuk safe day
               const tanggalBulanLalu = tanggalSekarang.minus({ months: 1 });
               const safeBillingDayPrev = Math.min(
                 billingDay,
                 tanggalBulanLalu.daysInMonth,
               );
+
               const billingDatePrev = tanggalBulanLalu.set({
                 day: safeBillingDayPrev,
               });
+
+              const hariIni = tanggalSekarang.startOf("day");
+              const tglDueCur = dueDateCur.startOf("day");
+              const tglIsolirCur = isolirDateCur.startOf("day");
+
+              // Hitung siklus sebelumnya (Penting jika billing tgl 25 Jan -> Jatuh Tempo tgl 5 Feb)
               const dueDatePrev = billingDatePrev.plus({
                 days: dueDateInterval,
               });
-              const isolirDatePrev = dueDatePrev.plus({ days: isolirInterval || 0 });
-
-              const todayFormat = tanggalSekarang.toFormat("yyyy-MM-dd");
+              const isolirDatePrev = dueDatePrev.plus({
+                days: isolirInterval || 0,
+              });
+              const tglDuePrev = dueDatePrev.startOf("day");
+              const tglIsolirPrev = isolirDatePrev.startOf("day");
 
               let sameDueDate = false;
               let sameIsolirDate = false;
-              let targetMonthYear = null;
-              let activeDueDate = null;
-              let activeIsolirDate = null;
+              let targetMonthYear = billingDateCur.toFormat("yyyy-MM");
+              let activeDueDate = dueDateCur;
+              let activeIsolirDate = isolirDateCur;
 
-              // Check Siklus Bulan Ini
-              if (todayFormat === dueDateCur.toFormat("yyyy-MM-dd")) {
+              // Deteksi Event: Cek siklus ini dulu, jika tidak match baru cek siklus lalu
+              if (hariIni.hasSame(tglDueCur, "day")) {
                 sameDueDate = true;
                 activeDueDate = dueDateCur;
                 activeIsolirDate = isolirDateCur;
-                // Jika dueDate nyebrang bulan, invoice ada di bulan billing
-                targetMonthYear =
-                  dueDateCur.toFormat("yyyy-MM") >
-                  billingDateCur.toFormat("yyyy-MM")
-                    ? billingDateCur.toFormat("yyyy-MM")
-                    : billingDateCur.toFormat("yyyy-MM");
-              } else if (todayFormat === isolirDateCur.toFormat("yyyy-MM-dd")) {
+                targetMonthYear = billingDateCur.toFormat("yyyy-MM");
+              } else if (hariIni.hasSame(tglIsolirCur, "day")) {
                 sameIsolirDate = true;
                 activeDueDate = dueDateCur;
                 activeIsolirDate = isolirDateCur;
-                targetMonthYear =
-                  dueDateCur.toFormat("yyyy-MM") >
-                  billingDateCur.toFormat("yyyy-MM")
-                    ? billingDateCur.toFormat("yyyy-MM")
-                    : billingDateCur.toFormat("yyyy-MM");
-              }
-              // Check Siklus Bulan Lalu (Jika belum match di atas)
-              else if (todayFormat === dueDatePrev.toFormat("yyyy-MM-dd")) {
+                targetMonthYear = billingDateCur.toFormat("yyyy-MM");
+              } else if (hariIni.hasSame(tglDuePrev, "day")) {
                 sameDueDate = true;
                 activeDueDate = dueDatePrev;
                 activeIsolirDate = isolirDatePrev;
                 targetMonthYear = billingDatePrev.toFormat("yyyy-MM");
-              } else if (
-                todayFormat === isolirDatePrev.toFormat("yyyy-MM-dd")
-              ) {
+              } else if (hariIni.hasSame(tglIsolirPrev, "day")) {
                 sameIsolirDate = true;
                 activeDueDate = dueDatePrev;
                 activeIsolirDate = isolirDatePrev;
                 targetMonthYear = billingDatePrev.toFormat("yyyy-MM");
               }
 
+              console.log(sameDueDate, sameIsolirDate, "ini same");
               if (sameDueDate || sameIsolirDate) {
                 let billingData = billing.get({ plain: true });
 
@@ -304,8 +315,10 @@ export const startSuspendMember = (companyId) => {
                 ).replace(/\[([^\]]+)\]/g, function (match, key) {
                   return replacements[key] || match;
                 });
+
                 if (getInvoice.status == "PENDING") {
-                  if (dueDatePrev === isolirDatePrev) {
+                  // Skenario 1: Jatuh tempo & isolir di hari yang sama (interval = 0)
+                  if (activeDueDate.hasSame(activeIsolirDate, "day")) {
                     if (sameDueDate) {
                       await checkMemberDuedateWithSuspend({
                         memberData: memberData,
@@ -315,10 +328,49 @@ export const startSuspendMember = (companyId) => {
                         messageWhatsappDueDate: messageWhatsappDueDate,
                         getInvoice: getInvoice,
                       });
+
+                      if (billingData.autoSuspend && memberData.autoSuspend) {
+                        if (clinetMikrotikMap.get(memberData.vendorId)) {
+                          try {
+                            await isolateCustomer({
+                              clientMikrotik: clinetMikrotikMap.get(
+                                memberData.vendorId,
+                              ),
+                              getMember: memberData,
+                              connectionType: memberData.memberType,
+                              isolir: true,
+                              isDisabled: false,
+                            });
+                            await Member.update(
+                              { isolir: true },
+                              { where: { id: memberData.id } },
+                            );
+                          } catch (error) {
+                            await LogActivity.create({
+                              title: `Isolir ${memberData.user?.name} Gagal`,
+                              method: "POST",
+                              payload: JSON.stringify({
+                                memberId: memberData.id,
+                                invoiceId: getInvoice.id,
+                                error: error.toString(),
+                              }),
+                              icon: "pi pi-user-minus",
+                              severity: "error",
+                              message: `Pastikan VPN terhubung dengan baik`,
+                              action: "isolate_failed",
+                              userId: company.userId,
+                            });
+                            console.log(error);
+                          }
+                        }
+                      }
                     }
-                  } else {
+                  }
+                  // Skenario 2: Jatuh tempo & isolir berbeda hari (interval > 0)
+                  else {
                     if (sameDueDate) {
-                      // Hari ini jatuh tempo → kirim reminder saja (belum isolir)
+                      console.log('masuk pertama')
+                      // Hari ini jatuh tempo → kirim reminder saja
                       await checkMemberDuedate({
                         memberData: memberData,
                         company: company.get({ plain: true }),
@@ -329,7 +381,8 @@ export const startSuspendMember = (companyId) => {
                     }
 
                     if (sameIsolirDate) {
-                      // Hari ini isolir → kirim notif isolir + eksekusi isolir
+                      console.log('masuk kedua')
+                      // Hari ini isolir → kirim notif + eksekusi isolir
                       await checkMemberSuspend({
                         memberData: memberData,
                         company: company.get({ plain: true }),
@@ -337,6 +390,42 @@ export const startSuspendMember = (companyId) => {
                         messageWhatsappIsolir: messageWhatsappIsolir,
                         getInvoice: getInvoice,
                       });
+
+                      if (billingData.autoSuspend && memberData.autoSuspend) {
+                        if (clinetMikrotikMap.get(memberData.vendorId)) {
+                          try {
+                            await isolateCustomer({
+                              clientMikrotik: clinetMikrotikMap.get(
+                                memberData.vendorId,
+                              ),
+                              getMember: memberData,
+                              connectionType: memberData.memberType,
+                              isolir: true,
+                              isDisabled: false,
+                            });
+                            await Member.update(
+                              { isolir: true },
+                              { where: { id: memberData.id } },
+                            );
+                          } catch (error) {
+                            await LogActivity.create({
+                              title: `Isolir ${memberData.user?.name} Gagal`,
+                              method: "POST",
+                              payload: JSON.stringify({
+                                memberId: memberData.id,
+                                invoiceId: getInvoice.id,
+                                error: error.toString(),
+                              }),
+                              icon: "pi pi-user-minus",
+                              severity: "error",
+                              message: `Pastikan VPN terhubung dengan baik`,
+                              action: "isolate_failed",
+                              userId: company.userId,
+                            });
+                            console.log(error);
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -351,6 +440,12 @@ export const startSuspendMember = (companyId) => {
         } catch (error) {
           Sentry.captureException(error);
           throw error;
+        } finally {
+          for (let [key, value] of clinetMikrotikMap.entries()) {
+            if (value) {
+              value.close();
+            }
+          }
         }
         return;
       }
@@ -421,53 +516,8 @@ async function checkMemberDuedateWithSuspend(data) {
           companyId: company.vendorCode,
           token: getWhatsappModule.token,
           body: target,
-          broadcastId: billingData.id,
-          broadcastTitle: "Tagihan Jatuh Tempo",
           invoiceId: getInvoice.id,
         });
-      }
-    }
-
-    if (billingData.autoSuspend && memberData.autoSuspend) {
-      const getVendor = await Vendor.findByPk(memberData.vendorId);
-      const getClientMikrotik = await VendorMikrotik.findOne({
-        where: { id: getVendor.vendorMikrotikId },
-        raw: true,
-        nest: true,
-      });
-      if (getClientMikrotik) {
-        try {
-          clientMikrotik = new RouterOSAPI(paramsLogins(getClientMikrotik));
-          await clientMikrotik.connect();
-          await isolateCustomer({
-            clientMikrotik,
-            getMember: memberData,
-            connectionType: memberData.memberType,
-            isolir: true,
-            isDisabled: false,
-          });
-
-          await Member.update(
-            { isolir: true },
-            { where: { id: memberData.id } },
-          );
-        } catch (error) {
-          await LogActivity.create({
-            title: `Isolir ${memberData.user?.name} Gagal`,
-            method: "POST",
-            payload: JSON.stringify({
-              memberId: memberData.id,
-              invoiceId: getInvoice.id,
-              error: error.toString(),
-            }),
-            icon: "pi pi-user-minus",
-            severity: "error",
-            message: `Pastikan VPN terhubung dengan baik`,
-            action: "isolate_failed",
-            userId: company.userId,
-          });
-          console.log(error);
-        }
       }
     }
 
@@ -580,48 +630,6 @@ async function checkMemberSuspend(data) {
     }
 
     // Eksekusi isolir di MikroTik
-    if (billingData.autoSuspend && memberData.autoSuspend) {
-      const getVendor = await Vendor.findByPk(memberData.vendorId);
-      const getClientMikrotik = await VendorMikrotik.findOne({
-        where: { id: getVendor.vendorMikrotikId },
-        raw: true,
-        nest: true,
-      });
-      if (getClientMikrotik) {
-        try {
-          clientMikrotik = new RouterOSAPI(paramsLogins(getClientMikrotik));
-          await clientMikrotik.connect();
-          await isolateCustomer({
-            clientMikrotik,
-            getMember: memberData,
-            connectionType: memberData.memberType,
-            isolir: true,
-            isDisabled: false,
-          });
-          await Member.update(
-            { isolir: true },
-            { where: { id: memberData.id } },
-          );
-        } catch (error) {
-          await LogActivity.create({
-            title: `Isolir ${memberData.user?.name} Gagal`,
-            method: "POST",
-            payload: JSON.stringify({
-              memberId: memberData.id,
-              invoiceId: getInvoice.id,
-              error: error.toString(),
-            }),
-            icon: "pi pi-user-minus",
-            severity: "error",
-            message: `Pastikan VPN terhubung dengan baik`,
-            action: "isolate_failed",
-            userId: company.userId,
-          });
-
-          console.log(error);
-        }
-      }
-    }
 
     return true;
   } catch (error) {

@@ -2,6 +2,7 @@ import crypto from "crypto";
 import BussinessHistoryPayment from "../models/BussinessHistoryPayment.js";
 import Vendor from "../models/Vendor.js";
 import VendorSubscription from "../models/VendorSubscription.js";
+import * as Sentry from "@sentry/node";
 
 import qs from "qs";
 import { exec } from "child_process";
@@ -25,7 +26,6 @@ import { DateTime } from "luxon";
 import { Op, Sequelize } from "sequelize";
 import RekeningVendor from "../models/RekeningVendor.js";
 import WhatsappModule from "../models/WhatsappModule.js";
-import nodemailer from "nodemailer";
 import { createJobsBilling } from "../helper/job/JobsBilling.js";
 import { createJobsSuspendMember } from "../helper/job/JobsSuspendMember.js";
 import CompanyInformation from "../models/CompanyInformation.js";
@@ -567,7 +567,7 @@ export const checkSuspendMemberJob = async (req, res) => {
       console.log(
         `[checkSuspendMemberJob] Found ${billings.length} vendors to process`,
       );
-
+      // return res.json(billings)
       for (const billing of billings) {
         await createJobsSuspendMember({
           type: "TRIGGER_REMINDER_OR_SUSPEND",

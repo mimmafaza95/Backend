@@ -45,7 +45,7 @@ export const createJobsSuspendMember = async (body) => {
       ? 0
       : Math.floor(Math.random() * (120000 - 60000) + 60000);
 
-    await suspendQueue.add("suspend-member", body, {
+    await suspendQueue.add(`SuspendMember-${companyId}`, body, {
       delay: randomDelay,
       attempts: 3,
       backoff: {

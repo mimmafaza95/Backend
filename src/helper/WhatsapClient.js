@@ -81,7 +81,6 @@ class WhatsappClient {
         success: false,
         message: "Device not found",
       };
-
       if (getDevice) {
         if (getDevice.deviceType == "wiku") {
           const options = {
