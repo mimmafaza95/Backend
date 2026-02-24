@@ -259,7 +259,6 @@ export const updatePackage = async (req, res) => {
 
       for (let i = 0; i < mappingProfile.length; i++) {
         const element = mappingProfile[i];
-        console.log(element, "ini element");
         const getMikrotik = await VendorMikrotik.findOne({
           where: {
             id: element.vendorMikrotikId,

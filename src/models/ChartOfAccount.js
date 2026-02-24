@@ -52,4 +52,7 @@ const ChartOfAccount = db.define(
 
 ChartOfAccount.belongsTo(ChartOfAccount, { onDelete: "CASCADE" });
 ChartOfAccount.belongsTo(Users, { onDelete: "CASCADE" });
+Users.hasOne(ChartOfAccount, {
+  foreignKey: "userId",
+});
 export default ChartOfAccount;

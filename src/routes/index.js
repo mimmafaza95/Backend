@@ -50,7 +50,7 @@ import { Op } from "sequelize";
 import * as AiInstructions from "../controller/admin/aiInstructionController.js";
 import Vendor from "../models/Vendor.js";
 import { getJournalByInvoice } from "../controller/index.js";
-
+import ChartOfAccount from "../models/ChartOfAccount.js";
 const router = express.Router();
 
 router.get("/", (req, res) => {
@@ -123,6 +123,65 @@ router.post("/voucher_checkout", checkoutVoucher);
 router.get("/company_info/:id", getCompanyInfo);
 router.get("/company_list", getListCompanySubs);
 
+router.get("/update_coa_penagih", async (req, res) => {
+  try {
+    const getUserPenagih = await Users.findAll({
+      where: {
+        roleName: "Penagih",
+      },
+      include: {
+        model: ChartOfAccount,
+        required: false,
+      },
+    });
+    // return res.json(getUserPenagih)
+    let output = []
+    for (let i = 0; i < getUserPenagih.length; i++) {
+      const element = getUserPenagih[i];
+      if (!element.chart_of_account) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        const lastCoa = await ChartOfAccount.findOne({
+          where: {
+            accountNo: {
+              [Op.like]: `%1.1.8.%`,
+            },
+          },
+          order: [["accountNo", "DESC"]],
+        });
+
+        let nextNo = "1.1.8.001";
+        if (lastCoa && lastCoa.accountNo.startsWith("1.1.8")) {
+          const lastNum = parseInt(lastCoa.accountNo.split(".").pop());
+          nextNo = `1.1.8.${String(lastNum + 1).padStart(3, "0")}`;
+        }
+        const coaName = `Kas Kolektor - ${element.name}`;
+        output.push({
+          accountNo: nextNo,
+          accountName: coaName,
+          accountType: "Aset",
+          description: `Akun kas penampungan untuk kolektor ${element.name}`,
+          userId: element.id,
+        })
+        await ChartOfAccount.create({
+          accountNo: nextNo,
+          accountName: coaName,
+          accountType: "Aset",
+          description: `Akun kas penampungan untuk kolektor ${element.name}`,
+          userId: element.id,
+        });
+      }
+    }
+    return res.json({
+      success: true,
+      data: output,
+    })
+  } catch (error) {
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+});
 
 router.post("/monitoring_receive", receiveDataQueues);
 
@@ -167,7 +226,6 @@ router.get("/update_data_permission", async (req, res) => {
     });
   }
 });
-
 
 router.post("/user_subscribe", async (req, res) => {
   try {
