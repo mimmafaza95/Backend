@@ -237,7 +237,6 @@ router.post("/user_subscribe", async (req, res) => {
       },
     });
 
-    console.log(getFcm, "ini getFcm");
     if (userId) {
       if (!getFcm) {
         await UserSubscribtion.create({

@@ -1037,7 +1037,6 @@ export const refreshTokenData = async (req, res) => {
         raw: true,
         nest: true,
       });
-
       const getUser = await Users.findOne({
         where: {
           id: req.userChildId ?? req.userId,
@@ -1054,9 +1053,22 @@ export const refreshTokenData = async (req, res) => {
           where: {
             userId: getUser.id,
           },
+          attributes: [
+            "name",
+            "whatsappNo",
+            "feeAmount",
+            "mikrotikAccessList",
+            "salaryType",
+            "userId",
+          ],
           raw: true,
           nest: true,
         });
+
+        if (getUser.roleName == "Penagih") {
+          dataUser["user_permission"] = userPermissions;
+        }
+
         dataUser["permission"] = userPermissions.name?.split(",");
         if (getUser.roleName !== "Full Admin") {
           dataUser["permission"] = dataUser["permission"]?.filter(
