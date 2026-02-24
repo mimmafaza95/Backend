@@ -22,6 +22,14 @@ const UserPermissions = db.define(
     regionAccessList: {
       type: DataTypes.TEXT,
     },
+    salaryType: {
+      type: DataTypes.ENUM("fixed", "commission"),
+      defaultValue: "commission",
+    },
+    feeAmount: {
+      type: DataTypes.FLOAT,
+      defaultValue: 0,
+    },
   },
   {
     freezeTableName: true,

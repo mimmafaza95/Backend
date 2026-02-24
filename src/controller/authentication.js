@@ -36,7 +36,6 @@ export const Login = async (req, res) => {
     let cekUser = null;
     let vendorData = null;
     let validateError = [];
-    console.log(req.body, "ini req");
 
     if (select_by && select_by == "login") {
       if (!email) {
@@ -109,30 +108,6 @@ export const Login = async (req, res) => {
       }
     }
 
-    if (!cekUser.accessToken) {
-      const accessToken = jwt.sign(
-        {
-          userId: cekUser.id,
-          name: cekUser.name,
-          email: cekUser.email,
-          role: cekUser.role,
-          vendorId: cekUser.role == "vendor" ? vendorData.id : null,
-        },
-        process.env.ACCESS_TOKEN_SECRET,
-      );
-
-      await Users.update(
-        {
-          accessToken: accessToken,
-        },
-        {
-          where: {
-            id: cekUser.id,
-          },
-        },
-      );
-    }
-
     if (select_by === "login") {
       const compare = await bcrypt.compare(password, cekUser.password);
       if (!compare) {
@@ -149,6 +124,43 @@ export const Login = async (req, res) => {
       }
     }
 
+    if (cekUser.role == "vendor") {
+      vendorData = await Vendor.findOne({
+        where: {
+          userId: cekUser.userId || cekUser.id,
+        },
+      });
+    }
+
+    let tokenOptions = {};
+    if (cekUser.verifiedAt) {
+      tokenOptions.expiresIn = "14d";
+    }
+
+    const accessToken = jwt.sign(
+      {
+        userId: cekUser.id,
+        name: cekUser.name,
+        email: cekUser.email,
+        role: cekUser.role,
+        roleName: cekUser.roleName,
+        vendorId: vendorData?.id || null,
+      },
+      process.env.ACCESS_TOKEN_SECRET,
+      tokenOptions,
+    );
+
+    await Users.update(
+      {
+        accessToken: accessToken,
+      },
+      {
+        where: {
+          id: cekUser.id,
+        },
+      },
+    );
+
     let redirect = "member_dashboard";
 
     if (cekUser.role == "vendor") {
@@ -160,7 +172,10 @@ export const Login = async (req, res) => {
         nest: true,
       });
       redirect = "vendor_dashboard";
-      if (getPermission) {
+
+      if (cekUser.roleName === "Penagih") {
+        redirect = "collector_dashboard";
+      } else if (getPermission) {
         let tampungData = [];
         let dataPermission = dataPermissionLogin();
         let permission = getPermission?.["name"]
@@ -207,7 +222,7 @@ export const Login = async (req, res) => {
         { otp: codeOTP },
         process.env.ACCESS_TOKEN_SECRET,
         {
-          expiresIn: "1m",
+          expiresIn: "10m",
         },
       );
 
@@ -229,16 +244,20 @@ export const Login = async (req, res) => {
         process.env.SMTP_PORT,
         process.env.SMTP_SECURITY,
       );
-      transports.sendMail({
-        from: `Wiku ${process.env.SMTP_USERNAME}`,
-        to: cekUser.email,
-        subject: "Verifikasi Akun Anda",
-        context: {
-          name: cekUser.name || null,
-          otp: codeOTP,
-        },
-        template: "verify_email",
-      });
+      try {
+        transports.sendMail({
+          from: `Wiku ID <${process.env.FROM_MAIL}>`,
+          to: cekUser.email,
+          subject: "Verifikasi Akun Anda",
+          context: {
+            name: cekUser.name || null,
+            otp: codeOTP,
+          },
+          template: "verify_email",
+        });
+      } catch (err) {
+        console.log(err);
+      }
 
       const getCompany = await CompanyInformation.findOne({
         where: {
@@ -385,29 +404,6 @@ export const MemberLogin = async (req, res) => {
       }
     }
 
-    if (!cekUser.accessToken) {
-      const accessToken = jwt.sign(
-        {
-          userId: cekUser.id,
-          name: cekUser.name,
-          email: cekUser.email,
-          role: cekUser.role,
-          vendorId: cekUser.role == "vendor" ? vendorData.id : null,
-        },
-        process.env.ACCESS_TOKEN_SECRET,
-      );
-      await Users.update(
-        {
-          accessToken: accessToken,
-        },
-        {
-          where: {
-            id: cekUser.id,
-          },
-        },
-      );
-    }
-
     const compare = await bcrypt.compare(password, cekUser.password);
     if (!compare) {
       return res.json({
@@ -422,6 +418,41 @@ export const MemberLogin = async (req, res) => {
       });
     }
 
+    const tokenOptions = {};
+    if (cekUser.verifiedAt) {
+      tokenOptions.expiresIn = "14d";
+    }
+
+    const vendorData = await Vendor.findOne({
+      where: {
+        userId: cekUser.userId || cekUser.id,
+      },
+    });
+
+    const accessToken = jwt.sign(
+      {
+        userId: cekUser.id,
+        name: cekUser.name,
+        email: cekUser.email,
+        role: cekUser.role,
+        roleName: cekUser.roleName,
+        vendorId: vendorData?.id || null,
+      },
+      process.env.ACCESS_TOKEN_SECRET,
+      tokenOptions,
+    );
+
+    await Users.update(
+      {
+        accessToken: accessToken,
+      },
+      {
+        where: {
+          id: cekUser.id,
+        },
+      },
+    );
+
     let redirect = "member_dashboard";
 
     if (cekUser.role != "member") {
@@ -431,72 +462,12 @@ export const MemberLogin = async (req, res) => {
       });
     }
 
-    if (!cekUser.verifiedAt) {
-      let codeOTP = generateCodeOTP(4);
-      const verifyToken = jwt.sign(
-        { otp: codeOTP },
-        process.env.ACCESS_TOKEN_SECRET,
-        {
-          expiresIn: "1m",
-        },
-      );
-
-      await Users.update(
-        {
-          verifyToken: verifyToken,
-        },
-        {
-          where: {
-            id: cekUser.id,
-          },
-        },
-      );
-
-      const transports = transporter(
-        process.env.SMTP_HOST,
-        process.env.SMTP_USERNAME,
-        process.env.SMTP_PASSWORD,
-        process.env.SMTP_PORT,
-        process.env.SMTP_SECURITY,
-      );
-      transports.sendMail({
-        from: `Wiku ${process.env.SMTP_USERNAME}`,
-        to: cekUser.email,
-        subject: "Verifikasi Akun Anda",
-        context: {
-          name: cekUser.name || null,
-          otp: codeOTP,
-        },
-        template: "verify_email",
-      });
-
-      const getCompany = await CompanyInformation.findOne({
-        where: {
-          userId: cekUser.id,
-        },
-      });
-
-      if (getCompany && getCompany.whatsappNo) {
-        await WhatsappClient.sendMessage(
-          [
-            {
-              number: getCompany.whatsappNo,
-              message: `Halo *${cekUser.name}*, Kode OTP verifikasi anda adalah *${codeOTP}*. Jangan berikan kode ini kepada siapapun.`,
-            },
-          ],
-          "wiku_admin_devices",
-        );
-      }
-
-      redirect = "bussiness_form_otp";
-    }
-
     const member = await Member.findOne({
       where: {
         userId: cekUser.id,
       },
     });
-    console.log(vendorCode, "ini vendorCode");
+
     let response = {
       success: true,
       redirect: redirect,
@@ -551,6 +522,11 @@ export const checkVerified = async (req, res) => {
           tampungData.push(item);
         }
       });
+
+      if (getUser.roleName == "Penagih") {
+        tampungData.push("collector_dashboard");
+      }
+
       if (tampungData.length == 0) {
         return res.json({
           success: false,
@@ -1081,9 +1057,9 @@ export const refreshTokenData = async (req, res) => {
           raw: true,
           nest: true,
         });
-        dataUser["permission"] = userPermissions.name.split(",");
+        dataUser["permission"] = userPermissions.name?.split(",");
         if (getUser.roleName !== "Full Admin") {
-          dataUser["permission"] = dataUser["permission"].filter(
+          dataUser["permission"] = dataUser["permission"]?.filter(
             (p) => p !== "user_management",
           );
         }
@@ -1097,13 +1073,17 @@ export const refreshTokenData = async (req, res) => {
         let dataPermission = dataPermissionLogin();
 
         let permission = userPermissions?.["name"]
-          ? userPermissions.name.split(",")
+          ? userPermissions.name?.split(",")
           : [];
         permission.forEach((item) => {
           if (dataPermission.includes(item)) {
             tampungData.push(item);
           }
         });
+
+        if (getUser.roleName === "Penagih") {
+          tampungData = ["collector_dashboard"];
+        }
 
         if (tampungData.length == 0) {
           return res.json({
@@ -1170,7 +1150,7 @@ export const refreshTokenData = async (req, res) => {
           },
           {
             model: VendorRegion,
-            as : 'vendorRegion',
+            as: "vendorRegion",
             required: false,
           },
         ],
@@ -1294,10 +1274,30 @@ export const verifyOTp = async (req, res) => {
           }
         } else {
           if (decoded.otp === valueOtp) {
+            const vendorData = await Vendor.findOne({
+              where: {
+                userId: getUser.userId || getUser.id,
+              },
+            });
+
+            const accessToken = jwt.sign(
+              {
+                userId: getUser.id,
+                name: getUser.name,
+                email: getUser.email,
+                role: getUser.role,
+                roleName: getUser.roleName,
+                vendorId: vendorData?.id || null,
+              },
+              process.env.ACCESS_TOKEN_SECRET,
+              { expiresIn: "14d" },
+            );
+
             await Users.update(
               {
                 verifiedAt: new Date(),
                 verifyToken: null,
+                accessToken: accessToken,
               },
               {
                 where: {
@@ -1345,6 +1345,7 @@ export const verifyOTp = async (req, res) => {
             return res.json({
               success: true,
               redirect: redirect,
+              accessToken: accessToken,
               message: "Verifikasi berhasil",
             });
           } else {

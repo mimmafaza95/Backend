@@ -77,6 +77,10 @@ const RekeningVendor = db.define(
       type: DataTypes.TEXT,
       allowNull: true,
     },
+    transactionPin: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
   },
   {
     freezeTableName: true,

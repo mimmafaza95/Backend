@@ -2,6 +2,7 @@ import Vendor from "../../models/Vendor.js";
 import dotenv from "dotenv";
 import bcrypt from "bcryptjs";
 import Users from "../../models/Users.js";
+import jwt from "jsonwebtoken";
 import PaymentMethod from "../../models/PaymentMethod.js";
 import axios from "axios";
 import Package from "../../models/Package.js";
@@ -84,6 +85,7 @@ export const updatePaymentSetting = async (req, res) => {
       customerAdminFee,
       feePolicy,
       paymentMethodSelected,
+      transactionPin,
     } = req.body;
 
     let datacreate = {
@@ -102,6 +104,50 @@ export const updatePaymentSetting = async (req, res) => {
         ? JSON.stringify(paymentMethodSelected)
         : null,
     };
+
+    if (transactionPin) {
+      if (!req.body.otp) {
+        return res.status(400).json({
+          success: false,
+          message: "OTP wajib diisi untuk mengubah PIN transaksi",
+        });
+      }
+
+      const user = await Users.findByPk(userId);
+      if (!user.verifyToken) {
+        return res.status(400).json({
+          success: false,
+          message: "OTP tidak valid atau sudah kadaluarsa",
+        });
+      }
+
+      try {
+        const decoded = jwt.verify(
+          user.verifyToken,
+          process.env.ACCESS_TOKEN_SECRET,
+        );
+        if (decoded.otp !== req.body.otp) {
+          return res.status(400).json({
+            success: false,
+            message: "Kode OTP salah",
+          });
+        }
+
+        // Clear token after use
+        await Users.update({ verifyToken: null }, { where: { id: userId } });
+      } catch (err) {
+        return res.status(400).json({
+          success: false,
+          message: "Kode OTP kadaluarsa, silakan kirim ulang",
+        });
+      }
+
+      const salt = await bcrypt.genSalt(10);
+      datacreate.transactionPin = await bcrypt.hash(
+        transactionPin.toString(),
+        salt,
+      );
+    }
 
     await RekeningVendor.build({
       bank: bank.value,

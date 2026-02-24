@@ -83,20 +83,12 @@ export const approveRequest = async (req, res) => {
   try {
     const getHistory = await HistoryPayment.findByPk(historyId);
     if (getHistory) {
-      await createJournalData(
-        getHistory,
-        getHistory.vendorId,
-        "WD",
-        "101",
-        "105",
-        "out",
-      );
       const getUser = await Users.findByPk(getHistory.userId);
       if (getUser) {
-
         await HistoryPayment.update(
           {
             status: "SUCCESS",
+            approveBy : "system"
           },
           {
             where: {
@@ -111,6 +103,7 @@ export const approveRequest = async (req, res) => {
           process.env.SMTP_PASSWORD,
           process.env.SMTP_PORT,
         );
+
         transports.sendMail({
           from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
           to: getUser.email, // list of receivers

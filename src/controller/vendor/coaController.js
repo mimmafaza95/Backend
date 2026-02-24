@@ -2,6 +2,7 @@ import ChartOfAccount from "../../models/ChartOfAccount.js";
 import * as Sentry from "@sentry/node";
 import { Op } from "sequelize";
 import JournalVoucherDetail from "../../models/JournalVoucherDetail.js";
+import Users from "../../models/Users.js";
 
 // READ - List Chart of Accounts
 export const listCoa = async (req, res) => {
@@ -17,6 +18,12 @@ export const listCoa = async (req, res) => {
 
         let whereCondition = {};
 
+        const getUsers = await Users.findAll({
+            where: {
+                userId: req.userId
+            }
+        })
+
         if (search) {
             whereCondition = {
                 [Op.and]: [
@@ -31,7 +38,11 @@ export const listCoa = async (req, res) => {
                     {
                         [Op.or]: [
                             { userId: null },
-                            { userId: req.userId }
+                            {
+                                userId: {
+                                    [Op.in]: [req.userId, ...getUsers.map(item => item.id)]
+                                }
+                            }
                         ]
                     }
                 ]
@@ -40,7 +51,11 @@ export const listCoa = async (req, res) => {
             whereCondition = {
                 [Op.or]: [
                     { userId: null },
-                    { userId: req.userId }
+                    {
+                        userId: {
+                            [Op.in]: [req.userId, ...getUsers.map(item => item.id)]
+                        }
+                    }
                 ]
             };
         }

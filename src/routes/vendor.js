@@ -72,6 +72,7 @@ import * as Support from "../controller/vendor/supportController.js";
 import * as Olt from "../controller/vendor/oltController.js";
 import * as Inventory from "../controller/vendor/inventoryController.js";
 import * as RoleManage from "../controller/vendor/roleController.js";
+import * as Collector from "../controller/vendor/collectorController.js";
 
 const router = express.Router();
 
@@ -513,5 +514,20 @@ router.post("/inventory/transfer", Inventory.transferItem);
 router.post("/inventory/return", Inventory.returnItem);
 router.post("/inventory/deploy", Inventory.deployStock);
 router.get("/inventory/mutation/list", Inventory.getMutations);
+
+// COLLECTOR
+router.get("/collector/list_member", Collector.getCollectionList);
+router.post("/collector/pay_on_site", Collector.collectPayment);
+router.get("/collector/summary", Collector.getCollectorSummary);
+router.get("/collector/vendor/summary", Collector.getVendorSummary);
+router.get(
+  "/collector/vendor/collector_summary",
+  Collector.getVendorCollectorSummary,
+);
+router.get("/collector/vendor/collections", Collector.getVendorCollections);
+router.post("/collector/vendor/verify", Collector.verifyCollection);
+router.post("/collector/vendor/unverify", Collector.unverifyCollection);
+router.get("/collector/history", Collector.getCollectorHistory);
+router.post("/collector/submit_collection", Collector.submitCollection);
 
 export default router;

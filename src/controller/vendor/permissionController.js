@@ -11,6 +11,7 @@ import Vendor from "../../models/Vendor.js";
 import Role from "../../models/Role.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import { listPermission } from "../../config/listPermission.js";
+import ChartOfAccount from "../../models/ChartOfAccount.js";
 dotenv.config();
 
 export const permissionList = async (req, res) => {
@@ -105,10 +106,16 @@ export const createUser = async (req, res) => {
     permissions,
     roleName,
     whatsappNo,
+    salaryType,
+    feeAmount,
   } = req.body;
   const salt = await bcrypt.genSalt();
   try {
-    if (permissions.length == 0 && roleName != "Reseller") {
+    if (
+      permissions.length == 0 &&
+      roleName != "Reseller" &&
+      roleName != "Penagih"
+    ) {
       if (roleName === "Full Admin") {
         // Full Admin: pakai seluruh listPermission sebagai permissions
         permissions = [...listPermission];
@@ -222,7 +229,7 @@ export const createUser = async (req, res) => {
     } else {
       permissions = permissions.filter((p) => p !== "user_management");
     }
-    console.log(permissions, "ini hasil permission");
+
     await UserPermissions.create({
       whatsappNo: whatsappNo,
       name: permissions.length > 0 ? permissions.toString() : null,
@@ -230,7 +237,35 @@ export const createUser = async (req, res) => {
       regionAccessList:
         regionList && regionList.length > 0 ? regionList.toString() : null,
       userId: createUser.id,
+      salaryType: salaryType || null,
+      feeAmount: feeAmount || 0,
     });
+
+    if (roleName === "Penagih") {
+      // Otomatis buatkan Chart of Account (COA) untuk Kolektor
+      const lastCoa = await ChartOfAccount.findOne({
+        where: {
+          accountNo: {
+            [Op.like]: `%1.1.8.%`,
+          },
+        },
+        order: [["accountNo", "DESC"]],
+      });
+
+      let nextNo = "1.1.8.001"; // Default prefix untuk kas kolektor
+      if (lastCoa && lastCoa.accountNo.startsWith("1.1.8")) {
+        const lastNum = parseInt(lastCoa.accountNo.split(".").pop());
+        nextNo = `1.1.8.${String(lastNum + 1).padStart(3, "0")}`;
+      }
+
+      await ChartOfAccount.create({
+        accountNo: nextNo,
+        accountName: `Kas Kolektor - ${name}`,
+        accountType: "Aset",
+        description: `Akun kas penampungan untuk kolektor ${name}`,
+        userId: createUser.id,
+      });
+    }
 
     return res.json({
       success: true,
@@ -304,10 +339,16 @@ export const updateUser = async (req, res) => {
     permissions,
     roleName,
     whatsappNo,
+    salaryType,
+    feeAmount,
   } = req.body;
   const salt = await bcrypt.genSalt();
   try {
-    if (permissions.length == 0 && roleName != "Reseller") {
+    if (
+      permissions.length == 0 &&
+      roleName != "Reseller" &&
+      roleName != "Penagih"
+    ) {
       if (roleName === "Full Admin") {
         // Full Admin: pakai seluruh listPermission sebagai permissions
         permissions = [...listPermission];
@@ -415,9 +456,7 @@ export const updateUser = async (req, res) => {
       dataUpdate["password"] = await bcrypt.hash(password, salt);
     }
 
-    // return res.json(getUser)
-
-    const createUser = await Users.update(dataUpdate, {
+    await Users.update(dataUpdate, {
       where: {
         id: userIds,
       },
@@ -439,6 +478,8 @@ export const updateUser = async (req, res) => {
         regionAccessList:
           regionList && regionList.length > 0 ? regionList.toString() : null,
         userId: userIds,
+        salaryType: salaryType !== undefined ? salaryType : undefined,
+        feeAmount: feeAmount !== undefined ? feeAmount : undefined,
       },
       {
         where: {
@@ -446,6 +487,54 @@ export const updateUser = async (req, res) => {
         },
       },
     );
+
+    // Jika sebelumnya BUKAN Penagih, dan sekarang diubah jadi Penagih
+    if (getUser.roleName !== "Penagih" && roleName === "Penagih") {
+      const coaName = `Kas Kolektor - ${name}`;
+      const existingCoa = await ChartOfAccount.findOne({
+        where: {
+          userId: userIds,
+        },
+      });
+
+      if (!existingCoa) {
+        const lastCoa = await ChartOfAccount.findOne({
+          where: {
+            accountNo: {
+              [Op.like]: `%1.1.8.%`,
+            },
+          },
+          order: [["accountNo", "DESC"]],
+        });
+
+        let nextNo = "1.1.8.001";
+        if (lastCoa && lastCoa.accountNo.startsWith("1.1.8")) {
+          const lastNum = parseInt(lastCoa.accountNo.split(".").pop());
+          nextNo = `1.1.8.${String(lastNum + 1).padStart(3, "0")}`;
+        }
+
+        await ChartOfAccount.create({
+          accountNo: nextNo,
+          accountName: coaName,
+          accountType: "Aset",
+          description: `Akun kas penampungan untuk kolektor ${name}`,
+          userId: getUser.id,
+        });
+      }
+    } else if (getUser.roleName === "Penagih" && roleName !== "Penagih") {
+      // Jika sebelumnya Penagih dan sekarang diubah jadi yang lain, reset data collector
+      await UserPermissions.update(
+        {
+          salaryType: null,
+          feeAmount: 0,
+        },
+        {
+          where: {
+            userId: userIds,
+          },
+        },
+      );
+    }
 
     return res.json({
       success: true,

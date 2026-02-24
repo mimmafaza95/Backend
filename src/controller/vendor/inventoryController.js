@@ -330,7 +330,7 @@ export const stockIn = async (req, res) => {
           totalDebit: totalCost,
           totalCredit: totalCost,
           referenceTable: "inventory_mutations",
-          usedFor: "inventory_purchase",
+          usedFor: "out",
           transactionType: "JV",
           transactionTypeName: "Journal Voucher",
           description: description || `Pembelian Stok: ${inventoryItem.name}`,

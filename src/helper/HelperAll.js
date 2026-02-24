@@ -158,9 +158,7 @@ export const sendNotification = async (req) => {
 };
 
 export const generateJournalNumber = () => {
-  const timestamp = Date.now();
-  const rands = Math.floor(Math.random() * 90); // Dapatkan timestamp saat ini
-  return `${timestamp}`;
+  return Math.floor(10000000 + Math.random() * 9000000000).toString();
 };
 
 export const generateInvoiceID = () => {
@@ -169,15 +167,11 @@ export const generateInvoiceID = () => {
 };
 
 export const generateInvoiceIDCustomer = async () => {
-  const timestamp = Date.now();
-  const rands = Math.floor(Math.random() * 90); // Dapatkan timestamp saat ini
-  return `INV-${timestamp}${rands}`;
+  return Math.floor(10000000 + Math.random() * 90000000000).toString();
 };
 
 export const generateInvoiceVendor = () => {
-  const timestamp = Date.now();
-  const rands = Math.floor(Math.random() * 90); // Dapatkan timestamp saat ini
-  return `${timestamp}${rands}`;
+  return Math.floor(10000000 + Math.random() * 9000000000).toString();
 };
 
 export const generateRandomNumber = () => {
@@ -673,7 +667,7 @@ export const createJournalData = async (
       else if (d.amountType === "DEBIT") totalDebitAdjustments += d.amount;
     });
 
-    console.log(journalDetails,'ini detail journal')
+    console.log(journalDetails, "ini detail journal");
     // Total Akhir yang harus dibalance di sisi Debit (Omzet + Fee + PPN - Diskon)
     const targetDebitBalance = totalCreditSide - totalDebitAdjustments;
 
@@ -787,7 +781,7 @@ export const createJournalData = async (
         `Journal not balanced. Debit=${totalDebit}, Credit=${totalCredit}`,
       );
     }
-    console.log(journalDetails,'ini detail journal')
+    console.log(journalDetails, "ini detail journal");
     // =========================
     // 5️⃣ AMBIL COA SEKALI (ANTI N+1)
     // =========================

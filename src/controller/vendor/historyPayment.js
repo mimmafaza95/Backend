@@ -25,6 +25,7 @@ import { isolateCustomer } from "../../helper/HelperAll.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import VendorBilling from "../../models/VendorBilling.js";
 import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
+import CollectorCollection from "../../models/CollectorCollection.js";
 import TaxMasters from "../../models/TaxModule.js";
 import { sendNotifUser } from "../../helper/WebPush.js";
 import { createJobsWhatsappBroadcast } from "../../helper/job/jobWhatsappBot.js";
@@ -1715,10 +1716,22 @@ export const updateInvoice = async (req, res) => {
       dataUpdate["adminFee"] = 0;
     } else {
       dataUpdate["adminFee"] = 4000;
+
+      // Hapus Jurnal Payment (Penerimaan Kas)
       await JournalVoucher.destroy({
         where: {
           referenceId: paymentId,
           referenceTable: "history_payment",
+        },
+      });
+
+      // Synchronize with Collector flow:
+      // If invoice is cancelled/pending, remove it from collector's responsibility
+      // ONLY if it hasn't been verified (status < 3) at the office.
+      await CollectorCollection.destroy({
+        where: {
+          historyPaymentId: paymentId,
+          status: { [Op.lt]: 3 },
         },
       });
     }
@@ -2028,11 +2041,9 @@ export const approvePayment = async (req, res) => {
           WhatsappClient.sendMessage(target, getDevice.token);
         }
       }
-      console.log(coaDebit,'ini coaDebit')
-
       getHistoryPayment.dataValues["adminFee"] = 0;
       getHistoryPayment.dataValues["gatewayFee"] = 0;
-      console.log(getHistoryPayment.get({ plain: true }),'lalalala');
+
       await createJournalData(
         getHistoryPayment.get({ plain: true }),
         getMember.vendorId,
@@ -2382,7 +2393,7 @@ export const approveMultipleInvoice = async (req, res) => {
         invoice.dataValues["adminFee"] = 0;
         invoice.dataValues["gatewayFee"] = 0;
 
-        console.log(invoice,'ini dia gaes')
+        console.log(invoice, "ini dia gaes");
         await createJournalData(
           invoice.get({ plain: true }),
           getMember.vendorId,

@@ -19,6 +19,10 @@ export const listPermission = [
   "vendor_history_payment_create",
   "approve_history_payment",
 
+  "vendor_collector_monitoring",
+  "vendor_collector_monitoring_history",
+  "vendor_collector_monitoring_summary",
+
   "whatsapp_bot_index",
   "whatsapp_bot_create",
   "whatsapp_bot_update",
