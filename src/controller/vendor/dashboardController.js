@@ -854,7 +854,15 @@ export const getAiAdvice = async (req, res) => {
 
       case "journal":
         const journals = await JournalVoucher.findAll({
-          where: { vendorId: { [Op.in]: getBalance.map((v) => v.id) } },
+          where: {
+            vendorId: { [Op.in]: getBalance.map((v) => v.id) },
+            transDate: {
+              [Op.between]: [
+                now.startOf("month").toFormat("yyyy-MM-dd"),
+                now.endOf("month").toFormat("yyyy-MM-dd"),
+              ],
+            },
+          },
           limit: 10,
           order: [["transDate", "DESC"]],
           include: [
