@@ -10,6 +10,7 @@ import {
   createJobsWhatsappBroadcast,
   getWhatsappQueue,
 } from "../../helper/job/jobWhatsappBot.js";
+import { getAllQueues } from "../../helper/job/registerQueue.js";
 import Vendor from "../../models/Vendor.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import VendorOdp from "../../models/vendorOdp.js";
@@ -293,24 +294,41 @@ export const getQueueStatus = async (req, res) => {
         userId: req.userId,
       },
     });
-    const broadcastId = req.params.id;
-    const queue = getWhatsappQueue(`${getCompany.vendorCode}-${broadcastId}`);
-    const [waiting, active, completed, failed, delayed] = await Promise.all([
-      queue.getWaitingCount(),
-      queue.getActiveCount(),
-      queue.getCompletedCount(),
-      queue.getFailedCount(),
-      queue.getDelayedCount(),
-    ]);
+    const id = req.params.id;
+    let queue;
+
+    if (isNaN(id) || id.includes("-")) {
+      // It's a full queue name
+      const allQueues = getAllQueues();
+      queue = allQueues.find((q) => q.name === id);
+    } else {
+      // It's a broadcast ID
+      queue = getWhatsappQueue(`${getCompany.vendorCode}-${id}`);
+    }
+
+    if (!queue) throw new Error("Antrean tidak ditemukan atau belum aktif");
+
+    const [waiting, active, completed, failed, delayed, paused] =
+      await Promise.all([
+        queue.getWaitingCount(),
+        queue.getActiveCount(),
+        queue.getCompletedCount(),
+        queue.getFailedCount(),
+        queue.getDelayedCount(),
+        queue.isPaused(),
+      ]);
 
     // Get some recent jobs for history if needed
-    const completedJobs = await queue.getCompleted(0, 10);
-    const failedJobs = await queue.getFailed(0, 10);
-    const delayedJobs = await queue.getDelayed(0, 10);
+    const completedJobs = await queue.getCompleted(0, 50);
+    const failedJobs = await queue.getFailed(0, 50);
+    const delayedJobs = await queue.getDelayed(0, 50);
+    const activeJobs = await queue.getActive(0, 50);
+    const waitingJobs = await queue.getWaiting(0, 50);
 
     return res.json({
       success: true,
       data: {
+        isPaused: paused,
         counts: {
           waiting,
           active,
@@ -320,6 +338,17 @@ export const getQueueStatus = async (req, res) => {
           total: waiting + active + completed + failed + delayed,
         },
         history: {
+          active: activeJobs.map((job) => ({
+            id: job.id,
+            data: job.data,
+            processedOn: job.processedOn,
+            timestamp: job.timestamp,
+          })),
+          waiting: waitingJobs.map((job) => ({
+            id: job.id,
+            data: job.data,
+            timestamp: job.timestamp,
+          })),
           completed: completedJobs.map((job) => ({
             id: job.id,
             data: job.data,
@@ -331,18 +360,248 @@ export const getQueueStatus = async (req, res) => {
             data: job.data,
             failedReason: job.failedReason,
             finishedOn: job.finishedOn,
+            processedOn: job.processedOn,
+            timestamp: job.timestamp,
           })),
           delayed: delayedJobs.map((job) => ({
             id: job.id,
             data: job.data,
             delay: job.delay,
             processedOn: job.timestamp,
+            timestamp: job.timestamp,
           })),
         },
       },
     });
   } catch (error) {
     console.log(error);
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const getAllQueuesStatus = async (req, res) => {
+  try {
+    const getCompany = await CompanyInformation.findOne({
+      where: {
+        userId: req.userId,
+      },
+    });
+
+    const vendorCode = getCompany.vendorCode;
+    const companyId = getCompany.id;
+    const allQueues = getAllQueues();
+
+    // Filter queues that contain this vendor's code or numerical ID
+    const companyQueues = allQueues.filter(
+      (q) => q.name.includes(vendorCode),
+    );
+
+    const statusList = await Promise.all(
+      companyQueues.map(async (queue) => {
+        const [waiting, active, completed, failed, delayed, paused] =
+          await Promise.all([
+            queue.getWaitingCount(),
+            queue.getActiveCount(),
+            queue.getCompletedCount(),
+            queue.getFailedCount(),
+            queue.getDelayedCount(),
+            queue.isPaused(),
+          ]);
+
+        // Attempt to find a matching broadcast title if it's a broadcast queue
+        let displayName = queue.name;
+        if (queue.name.startsWith("whatsappListQueue-")) {
+          const broadcastId = queue.name.split("-").pop();
+          if (!isNaN(broadcastId)) {
+            const bot = await BroadcastBot.findByPk(broadcastId);
+            if (bot) displayName = `Broadcast: ${bot.title}`;
+          }
+        } else if (queue.name.startsWith("billingQueue-")) {
+          displayName = "Notifikasi Tagihan (Billing)";
+        } else if (queue.name.startsWith("SuspendMember-")) {
+          displayName = "Notifikasi Isolir (Suspend)";
+        }
+
+        return {
+          id: queue.name, // Use full name as ID for management
+          name: queue.name,
+          displayName: displayName,
+          isPaused: paused,
+          counts: {
+            waiting,
+            active,
+            completed,
+            failed,
+            delayed,
+            total: waiting + active + completed + failed + delayed,
+          },
+        };
+      }),
+    );
+
+    return res.json({
+      success: true,
+      data: statusList,
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const retryFailedJobs = async (req, res) => {
+  try {
+    const id = req.params.id;
+    const getCompany = await CompanyInformation.findOne({
+      where: {
+        userId: req.userId,
+      },
+    });
+
+    let queue;
+    if (isNaN(id) || id.includes("-") || id.includes("ListQueue")) {
+      const allQueues = getAllQueues();
+      queue = allQueues.find((q) => q.name === id);
+    } else {
+      queue = getWhatsappQueue(`${getCompany.vendorCode}-${id}`);
+    }
+
+    if (!queue) throw new Error("Antrean tidak ditemukan");
+
+    const failedJobs = await queue.getFailed();
+    await Promise.all(failedJobs.map((job) => job.retry()));
+
+    return res.json({
+      success: true,
+      message: `${failedJobs.length} pekerjaan yang gagal telah dikirim ulang`,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const pauseQueue = async (req, res) => {
+  try {
+    const id = req.params.id;
+    const getCompany = await CompanyInformation.findOne({
+      where: {
+        userId: req.userId,
+      },
+    });
+
+    let queue;
+    if (isNaN(id) || id.includes("-") || id.includes("ListQueue")) {
+      const allQueues = getAllQueues();
+      queue = allQueues.find((q) => q.name === id);
+    } else {
+      queue = getWhatsappQueue(`${getCompany.vendorCode}-${id}`);
+    }
+
+    if (!queue) throw new Error("Antrean tidak ditemukan");
+
+    const isPaused = await queue.isPaused();
+    if (isPaused) {
+      await queue.resume();
+    } else {
+      await queue.pause();
+    }
+
+    return res.json({
+      success: true,
+      message: isPaused ? "Antrean dilanjutkan" : "Antrean ditunda",
+      isPaused: !isPaused,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const removeJob = async (req, res) => {
+  try {
+    const id = req.params.id;
+    const getCompany = await CompanyInformation.findOne({
+      where: {
+        userId: req.userId,
+      },
+    });
+
+    let queue;
+    if (isNaN(id) || id.includes("-") || id.includes("ListQueue")) {
+      const allQueues = getAllQueues();
+      queue = allQueues.find((q) => q.name === id);
+    } else {
+      queue = getWhatsappQueue(`${getCompany.vendorCode}-${id}`);
+    }
+
+    if (!queue) throw new Error("Antrean tidak ditemukan");
+
+    const job = await queue.getJob(jobId);
+
+    if (job) {
+      await job.remove();
+      return res.json({
+        success: true,
+        message: "Pekerjaan berhasil dihapus",
+      });
+    }
+
+    return res.status(404).json({
+      success: false,
+      message: "Pekerjaan tidak ditemukan",
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const clearQueue = async (req, res) => {
+  try {
+    const id = req.params.id;
+    const { type = "failed" } = req.query; // failed, completed, waiting, delayed
+    const getCompany = await CompanyInformation.findOne({
+      where: {
+        userId: req.userId,
+      },
+    });
+
+    let queue;
+    if (isNaN(id) || id.includes("-") || id.includes("ListQueue")) {
+      const allQueues = getAllQueues();
+      queue = allQueues.find((q) => q.name === id);
+    } else {
+      queue = getWhatsappQueue(`${getCompany.vendorCode}-${id}`);
+    }
+
+    if (!queue) throw new Error("Antrean tidak ditemukan");
+
+    if (type === "failed") {
+      await queue.clean(0, 0, "failed");
+    } else if (type === "completed") {
+      await queue.clean(0, 0, "completed");
+    } else if (type === "all") {
+      await queue.drain(true);
+    }
+
+    return res.json({
+      success: true,
+      message: `Antrean ${type} berhasil dibersihkan`,
+    });
+  } catch (error) {
     return res.status(500).json({
       success: false,
       message: error.toString(),

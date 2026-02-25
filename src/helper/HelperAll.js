@@ -167,7 +167,7 @@ export const generateInvoiceID = () => {
 };
 
 export const generateInvoiceIDCustomer = async () => {
-  return Math.floor(10000000 + Math.random() * 90000000000).toString();
+  return `INV-${Math.floor(10000000 + Math.random() * 90000000000).toString()}`;
 };
 
 export const generateInvoiceVendor = () => {

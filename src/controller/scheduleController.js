@@ -3,13 +3,7 @@ import BussinessHistoryPayment from "../models/BussinessHistoryPayment.js";
 import Vendor from "../models/Vendor.js";
 import VendorSubscription from "../models/VendorSubscription.js";
 import * as Sentry from "@sentry/node";
-
-import qs from "qs";
-import { exec } from "child_process";
-import dirname from "../config/dirname.js";
 import fs from "fs/promises";
-import path from "path";
-
 import {
   generateInvoiceID,
   generateInvoiceIDCustomer,
@@ -255,18 +249,18 @@ export const reminderVendor = async (req, res) => {
                 ? "https://tripay.co.id/api-sandbox/transaction/create"
                 : "https://tripay.co.id/api/transaction/create";
 
-            getSubscript[i].dataValues.price = getSubscript[i].package.price;
+            // getSubscript[i].dataValues.price = getSubscript[i].package.price;
 
-            await VendorSubscription.update(
-              {
-                price: getSubscript[i].package.price,
-              },
-              {
-                where: {
-                  id: getSubscript[i].id,
-                },
-              },
-            );
+            // await VendorSubscription.update(
+            //   {
+            //     price: getSubscript[i].package.price,
+            //   },
+            //   {
+            //     where: {
+            //       id: getSubscript[i].id,
+            //     },
+            //   },
+            // );
 
             const baseAmount = parseInt(getSubscript[i].price);
             // Biaya admin QRIS2: flat Rp750 + 0.7%

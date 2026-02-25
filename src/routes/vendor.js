@@ -284,7 +284,12 @@ router.post("/whatsapp/send_message", Whatsapps.sendMessage);
 
 // Whatsapp Bot
 router.get("/whatsapp_bot/list", WhatsappBot.getListBot);
+router.get("/whatsapp_bot/queues/list", WhatsappBot.getAllQueuesStatus);
 router.get("/whatsapp_bot/queue-status/:id", WhatsappBot.getQueueStatus);
+router.post("/whatsapp_bot/queue/retry/:id", WhatsappBot.retryFailedJobs);
+router.post("/whatsapp_bot/queue/pause/:id", WhatsappBot.pauseQueue);
+router.delete("/whatsapp_bot/queue/job/:id/:jobId", WhatsappBot.removeJob);
+router.delete("/whatsapp_bot/queue/clear/:id", WhatsappBot.clearQueue);
 router.post("/whatsapp_bot/create", WhatsappBot.createBroadcast);
 router.put("/whatsapp_bot/update/:id", WhatsappBot.updateBot);
 router.delete("/whatsapp_bot/delete/:id", WhatsappBot.deleteBot);
