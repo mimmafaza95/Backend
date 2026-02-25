@@ -531,6 +531,7 @@ export const pauseQueue = async (req, res) => {
 export const removeJob = async (req, res) => {
   try {
     const id = req.params.id;
+    const jobId = req.params.jobId
     const getCompany = await CompanyInformation.findOne({
       where: {
         userId: req.userId,

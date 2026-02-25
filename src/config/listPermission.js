@@ -33,11 +33,6 @@ export const listPermission = [
   "vendor_package_update",
   "vendor_package_delete",
 
-  "vendor_olt_index",
-  "vendor_olt_create",
-  "vendor_olt_update",
-  "vendor_olt_delete",
-
   "vendor_package_hotspot",
   "vendor_package_hotspot_create",
   "vendor_package_hotspot_update",
