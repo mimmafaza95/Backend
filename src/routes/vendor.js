@@ -83,6 +83,7 @@ router.get("/dashboard/resource_mikrotik", Dashboard.getResourceMikrotik);
 router.post("/withdraw", Dashboard.requestWithdraw);
 router.get("/withdraw_history", Dashboard.historyWithdraw);
 router.get("/withdraw_history/:id", Dashboard.withdrawHistoryDetail);
+router.get("/dashboard/ai_advice", Dashboard.getAiAdvice);
 router.get("/log_activity/list", Dashboard.ActivityList);
 
 router.get("/member/list", Members.listMember);
@@ -483,6 +484,10 @@ router.put(
 router.delete(
   "/message_template/delete/:id",
   MessageTemplateController.deleteTemplate,
+);
+router.post(
+  "/message_template/ai_generate",
+  MessageTemplateController.aiGenerateTemplate,
 );
 
 // Support AI Ticketing

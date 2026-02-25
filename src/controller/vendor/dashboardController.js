@@ -5,10 +5,9 @@ import Member from "../../models/Member.js";
 import HistoryPayment from "../../models/HistoryPayment.js";
 import { DateTime } from "luxon";
 import LogActivity from "../../models/LogActivity.js";
-import { col, fn, Op, Sequelize } from "sequelize";
+import { fn, col, Op, Sequelize } from "sequelize";
 import {
   generateInvoiceVendor,
-  createJournalData,
   generateJournalNumber,
 } from "../../helper/HelperAll.js";
 import WhatsappModule from "../../models/WhatsappModule.js";
@@ -20,6 +19,12 @@ import CompanyInformation from "../../models/CompanyInformation.js";
 import JournalVoucherDetail from "../../models/JournalVoucherDetail.js";
 import ChartOfAccount from "../../models/ChartOfAccount.js";
 import RekeningVendor from "../../models/RekeningVendor.js";
+import AiDashboardService from "../../services/AiDashboardService.js";
+import InventoryItem from "../../models/InventoryItem.js";
+import InventoryStock from "../../models/InventoryStock.js";
+import InventoryMutation from "../../models/InventoryMutation.js";
+import VendorRegion from "../../models/VendorRegion.js";
+import FinanceService from "../../services/FinanceService.js";
 
 export const getBalanceSummary = async (req, res) => {
   try {
@@ -698,5 +703,403 @@ export const getResourceMikrotik = async (req, res) => {
       success: false,
       message: "Gagal mengambil resource MikroTik",
     });
+  }
+};
+
+const parseStatus = (status) => {
+  switch (status) {
+    case "SUCCESS":
+      return "Berhasil";
+    case "FAILED":
+      return "Gagal";
+    case "PENDING":
+      return "Pending";
+    case "CANCEL":
+      return "Dibatalkan";
+    default:
+      return status;
+  }
+};
+
+export const getAiAdvice = async (req, res) => {
+  try {
+    const { category, mikrotikId } = req.query;
+    let whereVendor = { userId: req.userId };
+
+    if (mikrotikId && mikrotikId != "0" && mikrotikId != 0) {
+      whereVendor = { vendorMikrotikId: Number(mikrotikId) };
+    }
+
+    const getBalance = await Vendor.findAll({
+      where: whereVendor,
+      attributes: ["balance", "id"],
+    });
+
+    const companyInfo = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+    });
+
+    const now = DateTime.now().setZone("Asia/Jakarta");
+    const monthYear = now.toFormat("yyyy-MM");
+    const startOfMonth = now.startOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
+    const endOfMonth = now.endOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
+
+    let adviceData = {};
+
+    switch (category) {
+      case "member":
+        const members = await Member.findAll({
+          include: [
+            { model: Vendor, where: whereVendor, required: true },
+            { model: VendorRegion, as: "vendorRegion", attributes: ["name"] },
+          ],
+          attributes: ["status", "isolir", "isConnected", "price"],
+        });
+
+        const formattedMembers = members.map((m) => {
+          let kondisi = "";
+          if (m.isolir) {
+            kondisi = "Ter-Isolir (Belum Bayar)";
+          } else if (m.status === 0) {
+            kondisi = "Non-Aktif (Disable Mikrotik)";
+          } else {
+            kondisi = m.isConnected
+              ? "Aktif & Terhubung (WiFi ON)"
+              : "Aktif but Diskonek (WiFi OFF)";
+          }
+
+          return {
+            status_pelanggan: kondisi,
+            harga_paket: m.price,
+            wilayah: m.vendorRegion?.name || "Tidak ada wilayah",
+          };
+        });
+
+        const activeCount = members.filter(
+          (m) => m.status === 1 && !m.isolir,
+        ).length;
+        const isolirCount = members.filter((m) => m.isolir).length;
+        const disableCount = members.filter((m) => m.status === 0).length;
+
+        adviceData = {
+          total: formattedMembers.length,
+          aktif_lancar: activeCount,
+          ter_isolir: isolirCount,
+          mikrotik_disable: disableCount,
+          data: formattedMembers,
+        };
+        break;
+
+      case "transaction":
+        const transStats = await HistoryPayment.findAll({
+          where: {
+            vendorId: { [Op.in]: getBalance.map((v) => v.id) },
+            monthYear: now.toFormat("yyyy-MM"),
+          },
+          attributes: [
+            "status",
+            [fn("COUNT", col("id")), "count"],
+            [fn("SUM", col("totalAmount")), "total"],
+          ],
+          group: ["status"],
+        });
+
+        // Group and sum by parsed status to ensure no duplicates for AI
+        const aggregated = transStats.reduce((acc, t) => {
+          const status = parseStatus(t.status || "PENDING");
+          if (!acc[status]) {
+            acc[status] = { count: 0, total: 0 };
+          }
+          acc[status].count += parseInt(t.dataValues.count || 0);
+          acc[status].total += parseFloat(t.dataValues.total || 0);
+          return acc;
+        }, {});
+
+        const detailTransaksi = Object.entries(aggregated).map(
+          ([status, vals]) => ({
+            status_pembayaran: status,
+            jumlah_invoice: vals.count,
+            total_nominal: new Intl.NumberFormat("id-ID", {
+              style: "currency",
+              currency: "IDR",
+              maximumFractionDigits: 0,
+            }).format(vals.total),
+          }),
+        );
+
+        adviceData = {
+          periode: now.setLocale("id").toFormat("MMMM yyyy"),
+          ringkasan: detailTransaksi,
+          catatan:
+            "Analisis performa penagihan dan pembayaran pelanggan bulan ini berdasarkan status invoice.",
+        };
+        break;
+
+      case "inventory":
+        const stockStats = await InventoryStock.findAll({
+          where: { companyId: companyInfo.id },
+          attributes: [
+            "status",
+            "condition",
+            [fn("COUNT", col("id")), "count"],
+          ],
+          group: ["status", "condition"],
+        });
+        const lowStocks = await InventoryItem.findAll({
+          where: { companyId: companyInfo.id },
+          include: [{ model: InventoryStock, as: "stocks" }],
+        });
+        adviceData = { stockStats, itemCount: lowStocks.length };
+        break;
+
+      case "journal":
+        const journals = await JournalVoucher.findAll({
+          where: { vendorId: { [Op.in]: getBalance.map((v) => v.id) } },
+          limit: 10,
+          order: [["transDate", "DESC"]],
+          include: [
+            {
+              model: JournalVoucherDetail,
+              include: [{ model: ChartOfAccount, attributes: ["accountName"] }],
+            },
+          ],
+        });
+
+        const listJurnal = journals.map((j) => ({
+          tanggal: DateTime.fromISO(j.transDate).toFormat("dd LLL yyyy"),
+          nomor_buk: j.number,
+          keterangan: j.description,
+          total_nilai: new Intl.NumberFormat("id-ID", {
+            style: "currency",
+            currency: "IDR",
+            maximumFractionDigits: 0,
+          }).format(
+            j.journal_voucher_details.reduce(
+              (sum, d) => sum + parseFloat(d.debit || 0),
+              0,
+            ),
+          ),
+        }));
+
+        adviceData = {
+          periode: now.setLocale("id").toFormat("MMMM yyyy"),
+          data_jurnal_terakhir: listJurnal,
+          catatan:
+            "Berikan ringkasan aktivitas penjurnalan terakhir dan pastikan tidak ada kejanggalan pada pencatatan.",
+        };
+        break;
+
+      case "profit_loss":
+        const startOfThisMonth = now.startOf("month").toFormat("yyyy-MM-dd");
+        const endOfThisMonth = now.endOf("month").toFormat("yyyy-MM-dd");
+        const vendorIds = getBalance.map((v) => v.id);
+
+        const { summary } = await FinanceService.getProfitLossData(
+          startOfThisMonth,
+          endOfThisMonth,
+          vendorIds,
+        );
+
+        const formatCurrencyAdv = (val) =>
+          new Intl.NumberFormat("id-ID", {
+            style: "currency",
+            currency: "IDR",
+            maximumFractionDigits: 0,
+          }).format(val || 0);
+
+        adviceData = {
+          periode: now.setLocale("id").toFormat("MMMM yyyy"),
+          data: [
+            {
+              label: "Total Pendapatan",
+              nilai: formatCurrencyAdv(summary.totalPendapatan),
+            },
+            {
+              label: "Total Beban",
+              nilai: formatCurrencyAdv(summary.totalBeban),
+            },
+            {
+              label: "Laba/Rugi Bersih",
+              nilai: formatCurrencyAdv(summary.labaRugiBersih),
+            },
+          ],
+          catatan:
+            "Gunakan data ini untuk memberikan analisis performa keuangan bulan ini.",
+        };
+        break;
+
+      case "cash_flow":
+        const startOfThisMonthCF = now.startOf("month").toFormat("yyyy-MM-dd");
+        const endOfThisMonthCF = now.endOf("month").toFormat("yyyy-MM-dd");
+        const vendorIdsCF = getBalance.map((v) => v.id);
+
+        const { summary: summaryCF } = await FinanceService.getCashFlowData(
+          startOfThisMonthCF,
+          endOfThisMonthCF,
+          vendorIdsCF,
+        );
+
+        const formatCurrencyCF = (val) =>
+          new Intl.NumberFormat("id-ID", {
+            style: "currency",
+            currency: "IDR",
+            maximumFractionDigits: 0,
+          }).format(val || 0);
+
+        adviceData = {
+          periode: now.setLocale("id").toFormat("MMMM yyyy"),
+          data: [
+            {
+              label: "Saldo Awal",
+              nilai: formatCurrencyCF(summaryCF.saldoAwal),
+            },
+            {
+              label: "Arus Kas Operasi",
+              nilai: formatCurrencyCF(summaryCF.operasiNet),
+            },
+            {
+              label: "Arus Kas Investasi",
+              nilai: formatCurrencyCF(summaryCF.investasiNet),
+            },
+            {
+              label: "Arus Kas Pendanaan",
+              nilai: formatCurrencyCF(summaryCF.pendanaanNet),
+            },
+            {
+              label: "Arus Kas Bersih",
+              nilai: formatCurrencyCF(summaryCF.arusKasBersih),
+            },
+            {
+              label: "Saldo Akhir",
+              nilai: formatCurrencyCF(summaryCF.saldoAkhir),
+            },
+          ],
+          catatan:
+            "Analisis perubahan kas ini untuk memberi saran likuiditas bisnis.",
+        };
+        break;
+
+      case "balance_sheet":
+        const startOfThisMonthBS = now.startOf("month").toFormat("yyyy-MM-dd");
+        const endOfThisMonthBS = now.endOf("month").toFormat("yyyy-MM-dd");
+        const vendorIdsBS = getBalance.map((v) => v.id);
+
+        const { summary: summaryBS } = await FinanceService.getBalanceSheetData(
+          startOfThisMonthBS,
+          endOfThisMonthBS,
+          vendorIdsBS,
+        );
+
+        const formatCurrencyBS = (val) =>
+          new Intl.NumberFormat("id-ID", {
+            style: "currency",
+            currency: "IDR",
+            maximumFractionDigits: 0,
+          }).format(val || 0);
+
+        adviceData = {
+          periode: now.setLocale("id").toFormat("MMMM yyyy"),
+          data: [
+            {
+              label: "Total Aset",
+              nilai: formatCurrencyBS(summaryBS.totalAsset),
+            },
+            {
+              label: "Total Kewajiban",
+              nilai: formatCurrencyBS(summaryBS.totalLiability),
+            },
+            {
+              label: "Total Ekuitas",
+              nilai: formatCurrencyBS(summaryBS.totalEquity),
+            },
+            {
+              label: "Status Keseimbangan",
+              nilai: summaryBS.isBalanced
+                ? "Seimbang (Balanced)"
+                : "Tidak Seimbang",
+            },
+          ],
+          catatan:
+            "Analisis rasio antara aset, utang, dan modal untuk melihat kesehatan jangka panjang.",
+        };
+        break;
+
+      case "mutation":
+        const startOfThisMonthM = now.startOf("month").toFormat("yyyy-MM-dd");
+        const endOfThisMonthM = now.endOf("month").toFormat("yyyy-MM-dd");
+        const vendorIdsM = getBalance.map((v) => v.id);
+
+        const { details: detailsM, summary: summaryM } =
+          await FinanceService.getMutationData(
+            startOfThisMonthM,
+            endOfThisMonthM,
+            vendorIdsM,
+          );
+        const formatCurrencyM = (val) =>
+          new Intl.NumberFormat("id-ID", {
+            style: "currency",
+            currency: "IDR",
+            maximumFractionDigits: 0,
+          }).format(val || 0);
+
+        adviceData = {
+          periode: now.setLocale("id").toFormat("MMMM yyyy"),
+          ringkasan: {
+            total_saldo_awal: formatCurrencyM(summaryM.totalSaldoAwal),
+            total_uang_masuk: formatCurrencyM(summaryM.totalMasuk),
+            total_uang_keluar: formatCurrencyM(summaryM.totalKeluar),
+            total_saldo_akhir: formatCurrencyM(summaryM.totalSaldoAkhir),
+          },
+          detail_per_akun: detailsM.map((d) => ({
+            nama_akun: d.accountName,
+            saldo_awal: formatCurrencyM(d.saldoAwal),
+            masuk: formatCurrencyM(d.masuk),
+            keluar: formatCurrencyM(d.keluar),
+            saldo_akhir: formatCurrencyM(d.saldoAkhir),
+          })),
+          catatan:
+            "Analisis aliran uang masuk dan keluar di setiap rekening bank dan kas perusahaan.",
+        };
+        break;
+
+      default: // summary
+        let [countMember, income, receivable] = await Promise.all([
+          Member.count({
+            include: { model: Vendor, where: whereVendor, required: true },
+          }),
+          HistoryPayment.sum("totalAmount", {
+            where: {
+              monthYear,
+              status: "SUCCESS",
+              vendorId: { [Op.in]: getBalance.map((v) => v.id) },
+            },
+          }),
+          HistoryPayment.sum("totalAmount", {
+            where: {
+              monthYear,
+              status: { [Op.not]: "SUCCESS" },
+              vendorId: { [Op.in]: getBalance.map((v) => v.id) },
+            },
+          }),
+        ]);
+
+        adviceData = {
+          income: { now: income || 0 },
+          receivable: receivable || 0,
+          totalMember: countMember,
+          balance: getBalance.reduce((sum, h) => sum + (h.balance || 0), 0),
+        };
+    }
+
+    const advice = await AiDashboardService.generateAdvice(
+      adviceData,
+      category || "summary",
+      companyInfo?.name || "ISP",
+    );
+
+    return res.json({ success: true, data: advice });
+  } catch (error) {
+    console.error("Error get AI advice:", error);
+    return res.status(500).json({ success: false, message: error.message });
   }
 };

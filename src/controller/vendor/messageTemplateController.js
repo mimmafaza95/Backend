@@ -1,5 +1,6 @@
 import MessageTemplate from "../../models/MessageTemplate.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
+import AiMessageTemplateService from "../../services/AiMessageTemplateService.js";
 
 // Helper function to get company from request
 const getCompanyFromRequest = async (req) => {
@@ -326,6 +327,34 @@ export const setAsDefault = async (req, res) => {
     });
   } catch (error) {
     console.error("Error setting default template:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// AI Generate template
+export const aiGenerateTemplate = async (req, res) => {
+  try {
+    const company = await getCompanyFromRequest(req);
+    if (!company) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Company tidak ditemukan" });
+    }
+
+    const { prompt, type } = req.body;
+
+    const content = await AiMessageTemplateService.generateTemplate(
+      prompt,
+      type,
+      company.name,
+    );
+
+    return res.json({
+      success: true,
+      data: content,
+    });
+  } catch (error) {
+    console.error("Error AI generating template:", error);
     return res.status(500).json({ success: false, message: error.message });
   }
 };
