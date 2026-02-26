@@ -1581,21 +1581,17 @@ export const createJournalPaymentVoucher = async (historyPayment) => {
       {
         accountNo: "105", // Saldo Wiku
         amountType: "DEBIT",
-        amount:
-          parseFloat(getHistoryPayment.amount)  -
-          parseFloat(getHistoryPayment.gatewayFee) - parseFloat(getHistoryPayment.adminFee),
+        amount: parseFloat(getHistoryPayment.amount) - parseFloat(getHistoryPayment.adminFee || 0),
       },
       {
         accountNo: "303", // Pendapatan Penjualan
         amountType: "CREDIT",
-        amount:
-          parseFloat(getHistoryPayment.totalAmount) -
-          parseFloat(getHistoryPayment.gatewayFee),
+        amount: parseFloat(getHistoryPayment.amount),
       },
       {
         accountNo: "413", // Biaya Admin Pelanggan (Beban Gateway)
         amountType: "DEBIT",
-        amount: Number(getHistoryPayment.adminFee),
+        amount: Number(getHistoryPayment.adminFee || 0),
       },
     ];
 
@@ -1627,11 +1623,15 @@ export const createJournalPaymentVoucher = async (historyPayment) => {
 
     totalDebit = Number(totalDebit.toFixed(2));
     totalCredit = Number(totalCredit.toFixed(2));
-    return {
-      journalDetailPayload,
-      totalDebit,
-      totalCredit,
-    };
+    // return {
+    //   journalDetailPayload,
+    //   totalDebit,
+    //   totalCredit,
+    //   amount : getHistoryPayment.amount,
+    //   adminFee : getHistoryPayment.adminFee,
+    //   gatewayFee : getHistoryPayment.gatewayFee,
+    //   totalAmount : getHistoryPayment.totalAmount,
+    // };
     if (totalDebit !== totalCredit) {
       throw new Error(
         `Jurnal tidak seimbang. Debit=${totalDebit}, Kredit=${totalCredit}`,
