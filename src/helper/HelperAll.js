@@ -15,6 +15,9 @@ import WhatsappModule from "../models/WhatsappModule.js";
 import jsdom from "jsdom";
 import * as Sentry from "@sentry/node";
 import { Op } from "sequelize";
+import HistoryPayment from "../models/HistoryPayment.js";
+import HistoryPaymentDetail from "../models/HistoryPaymentDetail.js";
+import CompanyInformation from "../models/CompanyInformation.js";
 
 dotenv.config();
 
@@ -1273,4 +1276,401 @@ export const handleError = (res, error) => {
     success: false,
     message: error?.message || error.toString(),
   });
+};
+
+export const createJournalPaymentSubs = async (historyPaymentId) => {
+  try {
+    const historyPayment = await HistoryPayment.findOne({
+      where: { id: historyPaymentId },
+      include: [{ model: HistoryPaymentDetail }],
+    });
+    // return historyPayment
+    if (!historyPayment)
+      return { success: false, message: "HistoryPayment tidak ditemukan" };
+
+    const vendor = await Vendor.findByPk(historyPayment.vendorId);
+    if (!vendor) return { success: false, message: "Vendor tidak ditemukan" };
+    const getCompany = await CompanyInformation.findByPk(
+      vendor.companyInformationId,
+    );
+    if (!getCompany)
+      return { success: false, message: "Company tidak ditemukan" };
+
+    const coaSaldo = "105";
+    const coaRevenue = "301";
+    const journalDetails = [];
+
+    // ==========================================
+    // 1. SISI KREDIT (PENDAPATAN & PAJAK)
+    // ==========================================
+
+    // Hitung total dari detail untuk keperluan breakdown
+    let totalPPN = 0;
+    let totalDiskon = 0;
+    historyPayment.history_payment_details?.forEach((item) => {
+      const amt = Math.abs(parseFloat(item.amount || 0));
+      if (item.title?.includes("PPN")) totalPPN += amt;
+      if (item.title?.includes("Diskon")) totalDiskon += amt;
+    });
+
+    // Karena totalAmount adalah angka final (Net), maka Omzet murni adalah:
+    // Omzet = totalAmount - PPN + Diskon
+    let baseRevenue =
+      parseFloat(historyPayment.totalAmount || 0) - totalPPN + totalDiskon;
+
+    // A. Pendapatan Utama (Paket)
+    journalDetails.push({
+      accountNo: coaRevenue,
+      amountType: "CREDIT",
+      amount: Number(baseRevenue.toFixed(2)),
+    });
+
+    // B. Pendapatan Admin Fee (Service Fee dari pelanggan)
+    const custAdminFee = parseFloat(historyPayment.adminFee || 0);
+    if (custAdminFee >= 0) {
+      journalDetails.push({
+        accountNo: coaRevenue,
+        amountType: "CREDIT",
+        amount: custAdminFee,
+      });
+    }
+
+    // C. Breakdown PPN (Kredit) & Diskon (Debit)
+    historyPayment.history_payment_details?.forEach((item) => {
+      const amt = Math.abs(parseFloat(item.amount || 0));
+      if (!amt) return;
+
+      if (item.title?.includes("PPN")) {
+        journalDetails.push({
+          accountNo: "202",
+          amountType: "CREDIT",
+          amount: amt,
+        });
+      }
+
+      if (item.title?.includes("Diskon")) {
+        journalDetails.push({
+          accountNo: "423",
+          amountType: "DEBIT",
+          amount: amt,
+        });
+      }
+
+      // Beban BHP & USO
+      if (item.title?.includes("BHP")) {
+        journalDetails.push(
+          { accountNo: "5101", amountType: "DEBIT", amount: amt },
+          { accountNo: "2102", amountType: "CREDIT", amount: amt },
+        );
+      }
+      if (item.title?.includes("USO")) {
+        journalDetails.push(
+          { accountNo: "5102", amountType: "DEBIT", amount: amt },
+          { accountNo: "2103", amountType: "CREDIT", amount: amt },
+        );
+      }
+    });
+
+    // ==========================================
+    // 2. SISI DEBIT (KAS & BEBAN GATEWAY)
+    // ==========================================
+
+    const realGateFee = parseFloat(historyPayment.gatewayFee || 0);
+    // Net Receive = (totalAmount + adminFee) - gatewayFee
+    const netCash =
+      parseFloat(historyPayment.totalAmount || 0) + custAdminFee - realGateFee;
+
+    journalDetails.push({
+      accountNo: coaSaldo,
+      amountType: "DEBIT",
+      amount: Number(netCash.toFixed(2)),
+    });
+
+    // Split Biaya Gateway vs Subsidi Perusahaan
+    const feePorsiPelanggan = Math.min(custAdminFee, realGateFee);
+    const feePorsiSubsidi = Math.max(0, realGateFee - custAdminFee);
+
+    if (feePorsiPelanggan > 0) {
+      journalDetails.push({
+        accountNo: "413", // Biaya Admin Pelanggan (Beban Gateway)
+        amountType: "DEBIT",
+        amount: Number(feePorsiPelanggan.toFixed(2)),
+      });
+    }
+
+    if (feePorsiSubsidi > 0) {
+      journalDetails.push({
+        accountNo: "414", // Biaya Admin Perusahaan (Subsidi)
+        amountType: "DEBIT",
+        amount: Number(feePorsiSubsidi.toFixed(2)),
+      });
+    }
+
+    // ==========================================
+    // 3. VALIDASI BALANCE & MAPPING COA
+    // ==========================================
+
+    let totalDebit = 0;
+    let totalCredit = 0;
+    journalDetails.forEach((row) => {
+      if (row.amountType === "DEBIT") totalDebit += row.amount;
+      else totalCredit += row.amount;
+    });
+
+    totalDebit = Number(totalDebit.toFixed(2));
+    totalCredit = Number(totalCredit.toFixed(2));
+
+    if (totalDebit !== totalCredit) {
+      throw new Error(
+        `Jurnal tidak seimbang. Debit=${totalDebit}, Kredit=${totalCredit}`,
+      );
+    }
+
+    // Ambil COA IDs
+    const coaNumbers = [...new Set(journalDetails.map((i) => i.accountNo))];
+    const coaList = await ChartOfAccount.findAll({
+      where: { accountNo: { [Op.in]: coaNumbers } },
+    });
+    const coaMap = {};
+    coaList.forEach((c) => (coaMap[c.accountNo] = c));
+
+    for (const row of journalDetails) {
+      if (!coaMap[row.accountNo]) {
+        throw new Error(
+          `Akun COA ${row.accountNo} belum terdaftar di setting vendor ini.`,
+        );
+      }
+    }
+
+    const journalPayload = {
+      number: `CSB-${generateJournalNumber()}`,
+      transactionType: "CSB",
+      transactionTypeName: "Customer Subscription",
+      referenceTable: "history_payment",
+      referenceId: historyPayment.id,
+      invoiceId: historyPayment.invoiceId,
+      usedFor: "in",
+      transDate: DateTime.now()
+        .setZone(getCompany.timeZone)
+        .toFormat("yyyy-MM-dd"),
+      totalDebit,
+      totalCredit,
+      description:
+        historyPayment.name ||
+        historyPayment.description ||
+        "Pembayaran Langganan",
+      vendorId: historyPayment.vendorId,
+    };
+
+    let cekJournal = await JournalVoucher.findOne({
+      where: {
+        referenceTable: "history_payment",
+        referenceId: historyPayment.id,
+      },
+    });
+
+    if (!cekJournal) {
+      cekJournal = await JournalVoucher.create(journalPayload);
+    } else {
+      await JournalVoucher.update(journalPayload, {
+        where: {
+          referenceTable: "history_payment",
+          referenceId: historyPayment.id,
+        },
+      });
+    }
+
+    const detailPayload = journalDetails.map((row) => ({
+      chartOfAccountId: coaMap[row.accountNo]?.id,
+      amountType: row.amountType,
+      debit: row.amountType === "DEBIT" ? row.amount : 0,
+      credit: row.amountType === "CREDIT" ? row.amount : 0,
+      journalVoucherId: cekJournal.id,
+      accountNo: row.accountNo,
+      accountName: coaMap[row.accountNo]?.accountName,
+      accountType: coaMap[row.accountNo]?.accountType,
+    }));
+
+    if (detailPayload.length > 2) {
+      await JournalVoucher.update(
+        {
+          journalVersion: true,
+        },
+        {
+          where: {
+            id: cekJournal.id,
+          },
+        },
+      );
+    }
+
+    if (cekJournal) {
+      await JournalVoucherDetail.destroy({
+        where: {
+          journalVoucherId: cekJournal.id,
+        },
+      });
+    }
+
+    await JournalVoucherDetail.bulkCreate(detailPayload);
+
+    return {
+      success: true,
+      totalDebit,
+      totalCredit,
+      journalPayload,
+      detailPayload,
+    };
+  } catch (error) {
+    console.log(error);
+    return { success: false, message: error.toString() };
+  }
+};
+
+export const createJournalPaymentVoucher = async (historyPayment) => {
+  try {
+    const getHistoryPayment = await HistoryPayment.findByPk(historyPayment);
+    if (!getHistoryPayment) return;
+
+    const vendor = await Vendor.findByPk(getHistoryPayment.vendorId);
+    if (!vendor) return;
+    const getCompany = await CompanyInformation.findByPk(
+      vendor.companyInformationId,
+    );
+    if (!getCompany) return;
+    let payLoadPayment = JSON.parse(getHistoryPayment.payload);
+    const journalPayload = {
+      number: `VO-${generateJournalNumber()}`,
+      transactionType: "VO",
+      transactionTypeName: "Voucher Online",
+      referenceTable: "history_payment",
+      referenceId: getHistoryPayment.id,
+      invoiceId: getHistoryPayment.invoiceId,
+      usedFor: "in",
+      transDate: DateTime.now()
+        .setZone(getCompany.timeZone)
+        .toFormat("yyyy-MM-dd"),
+      totalDebit: getHistoryPayment.amount,
+      totalCredit: getHistoryPayment.amount,
+      description: `Pembelian Voucher ${payLoadPayment?.voucherName}`,
+      vendorId: getHistoryPayment.vendorId,
+    };
+
+    let cekJournal = await JournalVoucher.findOne({
+      where: {
+        referenceTable: "history_payment",
+        referenceId: getHistoryPayment.id,
+      },
+    });
+
+    if (!cekJournal) {
+      cekJournal = await JournalVoucher.create(journalPayload);
+    } else {
+      await JournalVoucher.update(journalPayload, {
+        where: {
+          referenceTable: "history_payment",
+          referenceId: getHistoryPayment.id,
+        },
+      });
+    }
+
+    const journalDetailPayload = [
+      {
+        accountNo: "414", // Saldo Wiku
+        amountType: "DEBIT",
+        amount:
+          parseFloat(getHistoryPayment.amount) -
+          parseFloat(getHistoryPayment.adminFee),
+      },
+      {
+        accountNo: "303", // Pendapatan Penjualan
+        amountType: "CREDIT",
+        amount:
+          parseFloat(getHistoryPayment.totalAmount) -
+          parseFloat(getHistoryPayment.gatewayFee),
+      },
+      {
+        accountNo: "413", // Biaya Admin Pelanggan (Beban Gateway)
+        amountType: "DEBIT",
+        amount: Number(getHistoryPayment.adminFee),
+      },
+    ];
+
+    // return journalDetailPayload
+
+    const coaNumbers = [
+      ...new Set(journalDetailPayload.map((i) => i.accountNo)),
+    ];
+    const coaList = await ChartOfAccount.findAll({
+      where: { accountNo: { [Op.in]: coaNumbers } },
+    });
+    const coaMap = {};
+    coaList.forEach((c) => (coaMap[c.accountNo] = c));
+
+    for (const row of journalDetailPayload) {
+      if (!coaMap[row.accountNo]) {
+        throw new Error(
+          `Akun COA ${row.accountNo} belum terdaftar di setting vendor ini.`,
+        );
+      }
+    }
+
+    let totalDebit = 0;
+    let totalCredit = 0;
+    journalDetailPayload.forEach((row) => {
+      if (row.amountType === "DEBIT") totalDebit += row.amount;
+      else totalCredit += row.amount;
+    });
+
+    totalDebit = Number(totalDebit.toFixed(2));
+    totalCredit = Number(totalCredit.toFixed(2));
+
+    if (totalDebit !== totalCredit) {
+      throw new Error(
+        `Jurnal tidak seimbang. Debit=${totalDebit}, Kredit=${totalCredit}`,
+      );
+    }
+
+    const detailPayload = journalDetailPayload.map((row) => ({
+      chartOfAccountId: coaMap[row.accountNo]?.id,
+      amountType: row.amountType,
+      debit: row.amountType === "DEBIT" ? row.amount : 0,
+      credit: row.amountType === "CREDIT" ? row.amount : 0,
+      journalVoucherId: cekJournal.id,
+      accountNo: row.accountNo,
+      accountName: coaMap[row.accountNo]?.accountName,
+      accountType: coaMap[row.accountNo]?.accountType,
+    }));
+
+    if (detailPayload.length > 2) {
+      await JournalVoucher.update(
+        {
+          journalVersion: true,
+        },
+        {
+          where: {
+            id: cekJournal.id,
+          },
+        },
+      );
+    }
+
+    if (cekJournal) {
+      await JournalVoucherDetail.destroy({
+        where: {
+          journalVoucherId: cekJournal.id,
+        },
+      });
+    }
+
+    await JournalVoucherDetail.bulkCreate(detailPayload);
+
+    return {
+      journalPayload,
+      detailPayload,
+    };
+  } catch (error) {
+    console.log(error);
+    return { success: false, message: error.toString() };
+  }
 };

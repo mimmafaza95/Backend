@@ -239,7 +239,10 @@ export const paymentBilling = async (req, res) => {
           if (selectedChannel && selectedChannel.total_fee) {
             const flat = parseFloat(selectedChannel.total_fee.flat || 0);
             const percent = parseFloat(selectedChannel.total_fee.percent || 0);
-            actualGatewayFee = flat + (history.totalAmount * percent) / 100;
+            actualGatewayFee = Math.ceil(
+              (history.totalAmount + flat) / (1 - percent / 100) -
+                history.totalAmount,
+            );
 
             if (policy === "full") {
               finalAdminFee = actualGatewayFee;

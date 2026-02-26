@@ -199,17 +199,6 @@ export const sendMessage = async (req, res) => {
         },
       });
 
-      await notifyTaskActivity({
-        title: task.title,
-        message: message,
-        taskId: task.id,
-        senderId: getUser.id,
-        receiverIds: listUserId,
-        type: "info",
-        vendorId: req.vendorId,
-        payload: { taskReplay: getTaskMessage },
-      });
-
       let listUserId = getTaskUser.map((item) => item.userId);
       if (!listUserId.find((val) => val == getVendor.userId)) {
         listUserId = listUserId.concat([getVendor.userId]);
@@ -227,6 +216,17 @@ export const sendMessage = async (req, res) => {
             model: TaskUserLike,
           },
         ],
+      });
+
+      await notifyTaskActivity({
+        title: task.title,
+        message: message,
+        taskId: task.id,
+        senderId: getUser.id,
+        receiverIds: listUserId,
+        type: "info",
+        vendorId: req.vendorId,
+        payload: { taskReplay: getTaskMessage },
       });
 
       // Emit to vendor (not member, because member already got response from API)

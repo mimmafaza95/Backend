@@ -27,6 +27,7 @@ import VendorPackage from "../models/VendorPackage.js";
 import CompanyInformation from "../models/CompanyInformation.js";
 import WhatsappClient from "../helper/WhatsapClient.js";
 import VendorRegion from "../models/VendorRegion.js";
+import VendorAppSetting from "../models/VendorAppSetting.js";
 
 dotenv.config();
 
@@ -383,6 +384,10 @@ export const MemberLogin = async (req, res) => {
         },
         include: {
           model: CompanyInformation,
+          include: {
+            model: VendorAppSetting,
+            required: false,
+          },
         },
       });
 
@@ -1019,6 +1024,7 @@ export const refreshTokenData = async (req, res) => {
       // const routerSession = JSON.parse(decryptSession(req.headers['session']));
       dataUser = await CompanyInformation.findOne({
         attributes: [
+          "id",
           "vendorCode",
           "name",
           "email",
@@ -1033,6 +1039,10 @@ export const refreshTokenData = async (req, res) => {
         ],
         where: {
           userId: req.userId,
+        },
+        include: {
+          model: VendorAppSetting,
+          required: false,
         },
         raw: true,
         nest: true,
@@ -1185,6 +1195,10 @@ export const refreshTokenData = async (req, res) => {
         dataUser.dataValues["vendor"] = await CompanyInformation.findOne({
           where: {
             userId: getVendor.userId,
+          },
+          include: {
+            model: VendorAppSetting,
+            required: false,
           },
         });
       }

@@ -5,11 +5,11 @@ import { RouterOSAPI } from "node-routeros";
 import {
   createJournalData,
   decryptData,
-  decryptSession,
+  createJournalPaymentSubs,
   encryptData,
   formatUptime,
-  generateRandomString,
   isolateCustomer,
+  createJournalPaymentVoucher
 } from "../helper/HelperAll.js";
 import { transporter } from "../config/Mailer.js";
 import {
@@ -44,7 +44,6 @@ import WhatsappModule from "../models/WhatsappModule.js";
 import CompanyInformation from "../models/CompanyInformation.js";
 import HistoryPaymentDetail from "../models/HistoryPaymentDetail.js";
 import SocketIo from "../helper/Socket-io.js";
-import { getPaymentBillById } from "../helper/paymentGetway.js";
 import Notification from "../models/Notification.js";
 
 dotenv.config();
@@ -446,7 +445,10 @@ export const receiveNotif = async (req, res) => {
                 gross - parseFloat(cbBody.amount_received),
               );
             }
-            dataUpdate["gatewayFee"] = actualGatewayFee;
+
+            if(getPaymentList.paymentType != 'purchase_voucher'){
+              dataUpdate["gatewayFee"] = actualGatewayFee;
+            }
 
             if (parseDataPayment?.["paymentMethod"]) {
               dataUpdate["paymentMethod"] = parseDataPayment?.["paymentMethod"];
@@ -585,10 +587,7 @@ export const receiveNotif = async (req, res) => {
                   },
                 });
 
-                let balancePlus =
-                  getPaymentList.totalAmount -
-                  getPaymentList.adminFee -
-                  (actualGatewayFee || 0);
+                let balancePlus = getPaymentList.amount - getPaymentList.adminFee;
 
                 const getRekeneing = await Vendor.findOne({
                   where: {
@@ -806,15 +805,9 @@ Selamat menggunakan internet! 😊`;
                       getPaymentList?.["invoiceId"],
                     userId: vendor.userId,
                   });
-
-                  await createJournalData(
-                    getPaymentList,
-                    vendor.id,
-                    "VO",
-                    "105",
-                    "303",
-                    "in",
-                  );
+                  
+                 
+                  await createJournalPaymentVoucher(getPaymentList.id)
 
                   const message = {
                     icon: "success",
@@ -933,14 +926,7 @@ Selamat menggunakan internet! 😊`;
                   );
                 }
 
-                await createJournalData(
-                  getPaymentList,
-                  members.vendorId,
-                  "CSB",
-                  "105",
-                  "301",
-                  "in",
-                );
+                await createJournalPaymentSubs(getPaymentList.id);
 
                 await sendNotifMember({
                   memberId: getPaymentList.memberId,
@@ -1656,12 +1642,6 @@ async function sendNotifMember(req) {
             parseFloat(payload.amount) - parseFloat(historyPayment.amount);
         }
       }
-
-      // Biaya yang ditanggung vendor
-      const vendorCoveredFee = Math.max(
-        0,
-        actualGatewayFee - parseFloat(historyPayment.adminFee || 0),
-      );
 
       // Saldo yang masuk adalah Grand Total (Subtotal + Admin) dikurangi biaya yang ditanggung gateway
       let netIncrement =

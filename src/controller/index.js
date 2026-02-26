@@ -8,9 +8,7 @@ import VendorVoucher from "../models/VendorVoucher.js";
 import dotenv from "dotenv";
 import axios from "axios";
 import HistoryPayment from "../models/HistoryPayment.js";
-import { setExpiresDatePlif } from "../helper/HelperAll.js";
 import { transporter } from "../config/Mailer.js";
-import qs from "qs";
 import { sendNotifUser } from "../helper/WebPush.js";
 import VendorVoucherComment from "../models/VendorVoucherComment.js";
 import CompanyInformation from "../models/CompanyInformation.js";
@@ -21,6 +19,7 @@ import crypto from "crypto";
 import { DateTime } from "luxon";
 import JournalVoucher from "../models/JournalVoucher.js";
 import JournalVoucherDetail from "../models/JournalVoucherDetail.js";
+import VendorAppSetting from "../models/VendorAppSetting.js";
 dotenv.config();
 
 export const testRouterClient = async (req, res) => {
@@ -504,6 +503,9 @@ export const getCompanyInfo = async (req, res) => {
       where: {
         vendorCode: companyCode,
       },
+      include: {
+        model: VendorAppSetting,
+      },
     });
 
     const listUser = await Users.findAll({
@@ -584,21 +586,26 @@ export const getListCompanySubs = async (req, res) => {
   }
 };
 
-
-
 export const getJournalByInvoice = async (req, res) => {
   try {
     const getJournal = await JournalVoucher.findAll({
       where: {
         transactionType: "CSB",
-        referenceTable : 'history_payment'
+        referenceTable: "history_payment",
       },
-      attributes : ['id', 'transactionType', 'referenceTable', 'referenceId', 'createdAt', 'updatedAt'],
-      include : [
+      attributes: [
+        "id",
+        "transactionType",
+        "referenceTable",
+        "referenceId",
+        "createdAt",
+        "updatedAt",
+      ],
+      include: [
         {
-          model : JournalVoucherDetail,
-        }
-      ]
+          model: JournalVoucherDetail,
+        },
+      ],
     });
 
     return res.json({

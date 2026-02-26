@@ -722,8 +722,8 @@ export const taskReplayCreate = async (req, res) => {
     // 2. Always broadcast to internal Vendor Portal activity feed
     SocketIo.emit(`vendor_task_message_${taskManagementId}`, getReplay);
 
-    // 3. Additionally broadcast to Member Portal if linked to a member
-    if (getTask.memberId) {
+    // 3. Additionally broadcast to Member Portal if linked to a member and is a public message
+    if (getTask.memberId && replayType === "message") {
       const eventName = `message_member_${taskManagementId}`;
       console.log(
         `📡 Emitting to member, event: ${eventName}, taskId: ${taskManagementId}`,
@@ -1046,6 +1046,7 @@ export const taskAttachmentUpload = async (req, res) => {
       uploadedBy: userId,
     });
 
+    let fullReplay = null;
     if (taskManagementId && !taskReplayId) {
       const getUser = await Users.findByPk(userId);
       const replay = await TaskReplay.create({
@@ -1053,13 +1054,13 @@ export const taskAttachmentUpload = async (req, res) => {
         name: getUser.name,
         message: `<p>Melampirkan file: <b>${file.name}</b></p>`,
         taskManagementId: taskManagementId,
-        replayType: "message",
+        replayType: "log",
       });
 
       await attachment.update({ taskReplayId: replay.id });
 
       // Fetch the full replay with associations to broadcast
-      const fullReplay = await TaskReplay.findOne({
+      fullReplay = await TaskReplay.findOne({
         where: { id: replay.id },
         include: [
           {

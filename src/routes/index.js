@@ -51,6 +51,8 @@ import * as AiInstructions from "../controller/admin/aiInstructionController.js"
 import Vendor from "../models/Vendor.js";
 import { getJournalByInvoice } from "../controller/index.js";
 import ChartOfAccount from "../models/ChartOfAccount.js";
+import HistoryPayment from "../models/HistoryPayment.js";
+import { createJournalPaymentSubs , createJournalPaymentVoucher } from "../helper/HelperAll.js";
 const router = express.Router();
 
 router.get("/", (req, res) => {
@@ -286,5 +288,26 @@ router.get("/get_device", async (req, res) => {
 });
 
 router.get("/update_journal", getJournalByInvoice);
+
+router.get('/test_journal', async (req, res) => {
+  try {
+    const { invoiceId } = req.query;
+    const getHistoryPayment = await HistoryPayment.findOne({
+      where: {
+        invoiceId: invoiceId,
+      },
+    });
+    const output = await createJournalPaymentVoucher(getHistoryPayment.id);
+    return res.json({
+      success: true,
+      output
+    });
+  } catch (error) {
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+})
 
 export default router;

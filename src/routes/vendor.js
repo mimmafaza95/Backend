@@ -73,6 +73,8 @@ import * as Olt from "../controller/vendor/oltController.js";
 import * as Inventory from "../controller/vendor/inventoryController.js";
 import * as RoleManage from "../controller/vendor/roleController.js";
 import * as Collector from "../controller/vendor/collectorController.js";
+import * as AppBranding from "../controller/vendor/appSettingController.js";
+import * as PwaNotification from "../controller/vendor/pwaNotification.js";
 
 const router = express.Router();
 
@@ -232,6 +234,11 @@ router.get("/settings/preferences", Settings.getUserPreferences);
 router.post("/settings/preferences", Settings.updatePreferences);
 router.get("/bank_account", Settings.getBankAccount);
 
+// App Branding
+router.get("/app_branding/get", AppBranding.getAppSetting);
+router.post("/app_branding/update", AppBranding.updateAppSetting);
+router.post("/app_branding/upload_logo", AppBranding.uploadAppLogo);
+
 // History Payment
 router.get("/history_payment/list", HistoryPayments.getHistoryPayment);
 router.get(
@@ -295,6 +302,12 @@ router.post("/whatsapp_bot/create", WhatsappBot.createBroadcast);
 router.put("/whatsapp_bot/update/:id", WhatsappBot.updateBot);
 router.delete("/whatsapp_bot/delete/:id", WhatsappBot.deleteBot);
 router.get("/whatsapp_bot/send_message/:id", WhatsappBot.sendMessageBot);
+
+// PWA Notification
+router.get("/pwa_notification/list", PwaNotification.getList);
+router.post("/pwa_notification/create", PwaNotification.createBroadcast);
+router.put("/pwa_notification/update/:id", PwaNotification.updateBroadcast);
+router.delete("/pwa_notification/delete/:id", PwaNotification.deleteBroadcast);
 
 router.get("/odp/list", OdpControl.getListODp);
 router.post("/odp/create", OdpControl.createOdp);
