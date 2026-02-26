@@ -594,13 +594,13 @@ export const getJournalByInvoice = async (req, res) => {
     const startOfMonth = now.startOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
     const endOfMonth = now.endOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
    
-    // await JournalVoucher.destroy({
-    //   where: {
-    //     invoiceId: {
-    //       [Op.in]: invoiceList.map((item) => item.invoiceId),
-    //     },
-    //   },
-    // });
+    await JournalVoucher.destroy({
+      where: {
+        invoiceId: {
+          [Op.in]: invoiceList.map((item) => item.invoiceId),
+        },
+      },
+    });
 
     // return res.json(listInv)
     const getInvoice = await HistoryPayment.findAll({
@@ -612,7 +612,7 @@ export const getJournalByInvoice = async (req, res) => {
         },
         "$journal_voucher.id$": { [Op.is]: null },
         paymentType: {
-          [Op.in]: ["purchase_voucher", "purchase_subscription"],
+          [Op.in]: ["purchase_voucher", "payment_subscription"],
         },
       },
       attributes: ["id", "name", "invoiceId", "paymentType", "amount"],
@@ -622,13 +622,13 @@ export const getJournalByInvoice = async (req, res) => {
       },
     });
 
-    // for (let i = 0; i < getInvoice.length; i++) {
-    //   if(getInvoice[i].paymentType == 'purchase_subscription'){
-    //     await createJournalPaymentSubs(getInvoice[i].id, "105");
-    //   }else{
-    //     await createJournalPaymentVoucher(getInvoice[i].id);
-    //   }
-    // }
+    for (let i = 0; i < getInvoice.length; i++) {
+      if(getInvoice[i].paymentType == 'payment_subscription'){
+        await createJournalPaymentSubs(getInvoice[i].id, "105");
+      }else{
+        await createJournalPaymentVoucher(getInvoice[i].id);
+      }
+    }
 
     return res.json({
       success: true,
