@@ -52,7 +52,7 @@ import Vendor from "../models/Vendor.js";
 import { getJournalByInvoice } from "../controller/index.js";
 import ChartOfAccount from "../models/ChartOfAccount.js";
 import HistoryPayment from "../models/HistoryPayment.js";
-import { createJournalPaymentSubs , createJournalPaymentVoucher } from "../helper/HelperAll.js";
+import { createJournalPaymentSubs  } from "../helper/HelperAll.js";
 const router = express.Router();
 
 router.get("/", (req, res) => {

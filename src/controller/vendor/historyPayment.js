@@ -6,7 +6,6 @@ import VendorMikrotik from "../../models/VendorMikrotik.js";
 import { DateTime } from "luxon";
 import {
   createJournalPaymentSubs,
-  createJournalData,
   decryptData,
   generateInvoiceIDCustomer,
   sendNotification,
