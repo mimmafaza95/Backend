@@ -1580,7 +1580,7 @@ export const createJournalPaymentVoucher = async (historyPayment) => {
 
     const journalDetailPayload = [
       {
-        accountNo: "414", // Saldo Wiku
+        accountNo: "105", // Saldo Wiku
         amountType: "DEBIT",
         amount:
           parseFloat(getHistoryPayment.amount) -
