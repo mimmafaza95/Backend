@@ -19,7 +19,10 @@ import crypto from "crypto";
 import { DateTime } from "luxon";
 import JournalVoucher from "../models/JournalVoucher.js";
 import VendorAppSetting from "../models/VendorAppSetting.js";
-import { createJournalPaymentSubs, createJournalPaymentVoucher } from "../helper/HelperAll.js";
+import {
+  createJournalPaymentSubs,
+  createJournalPaymentVoucher,
+} from "../helper/HelperAll.js";
 import invoiceList from "../config/invoice.js";
 
 dotenv.config();
@@ -593,11 +596,13 @@ export const getJournalByInvoice = async (req, res) => {
     const now = DateTime.now();
     const startOfMonth = now.startOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
     const endOfMonth = now.endOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
-   
+
     await JournalVoucher.destroy({
       where: {
         invoiceId: {
-          [Op.in]: invoiceList.map((item) => item.invoiceId),
+          [Op.in]: invoiceList
+            .filter((val) => val.paymentType == "purchase_voucher")
+            .map((item) => item.invoiceId),
         },
       },
     });
@@ -606,13 +611,13 @@ export const getJournalByInvoice = async (req, res) => {
     const getInvoice = await HistoryPayment.findAll({
       where: {
         approveBy: "system",
-        status : "SUCCESS",
+        status: "SUCCESS",
         createdAt: {
           [Op.between]: [startOfMonth, endOfMonth],
         },
         "$journal_voucher.id$": { [Op.is]: null },
         paymentType: {
-          [Op.in]: ["purchase_voucher", "payment_subscription"],
+          [Op.in]: ["purchase_voucher"],
         },
       },
       attributes: ["id", "name", "invoiceId", "paymentType", "amount"],
@@ -623,11 +628,7 @@ export const getJournalByInvoice = async (req, res) => {
     });
 
     for (let i = 0; i < getInvoice.length; i++) {
-      if(getInvoice[i].paymentType == 'payment_subscription'){
-        await createJournalPaymentSubs(getInvoice[i].id, "105");
-      }else{
-        await createJournalPaymentVoucher(getInvoice[i].id);
-      }
+      await createJournalPaymentVoucher(getInvoice[i].id);
     }
 
     return res.json({

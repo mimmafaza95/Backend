@@ -1319,7 +1319,6 @@ export const createJournalPaymentSubs = async (historyPaymentId, coaDebit) => {
       parseFloat(historyPayment.totalAmount || 0) - totalPPN + totalDiskon;
 
     // A. Pendapatan Utama (Paket)
-    
 
     // C. Breakdown PPN (Kredit) & Diskon (Debit)
     historyPayment.history_payment_details?.forEach((item) => {
@@ -1372,7 +1371,7 @@ export const createJournalPaymentSubs = async (historyPaymentId, coaDebit) => {
       amount: Number(netCash.toFixed(2)),
     });
 
-    if(baseRevenue > 0){
+    if (baseRevenue > 0) {
       journalDetails.push({
         accountNo: coaRevenue,
         amountType: "CREDIT",
@@ -1381,7 +1380,7 @@ export const createJournalPaymentSubs = async (historyPaymentId, coaDebit) => {
     }
 
     // B. Pendapatan Admin Fee (Service Fee dari pelanggan)
-    
+
     if (custAdminFee > 0) {
       journalDetails.push({
         accountNo: coaRevenue,
@@ -1535,7 +1534,7 @@ export const createJournalPaymentVoucher = async (historyPayment) => {
   try {
     const getHistoryPayment = await HistoryPayment.findByPk(historyPayment);
     if (!getHistoryPayment) return;
-
+    // return getHistoryPayment
     const vendor = await Vendor.findByPk(getHistoryPayment.vendorId);
     if (!vendor) return;
     const getCompany = await CompanyInformation.findByPk(
@@ -1583,8 +1582,8 @@ export const createJournalPaymentVoucher = async (historyPayment) => {
         accountNo: "105", // Saldo Wiku
         amountType: "DEBIT",
         amount:
-          parseFloat(getHistoryPayment.amount) -
-          parseFloat(getHistoryPayment.adminFee),
+          parseFloat(getHistoryPayment.amount)  -
+          parseFloat(getHistoryPayment.gatewayFee) - parseFloat(getHistoryPayment.adminFee),
       },
       {
         accountNo: "303", // Pendapatan Penjualan
@@ -1628,7 +1627,11 @@ export const createJournalPaymentVoucher = async (historyPayment) => {
 
     totalDebit = Number(totalDebit.toFixed(2));
     totalCredit = Number(totalCredit.toFixed(2));
-
+    return {
+      journalDetailPayload,
+      totalDebit,
+      totalCredit,
+    };
     if (totalDebit !== totalCredit) {
       throw new Error(
         `Jurnal tidak seimbang. Debit=${totalDebit}, Kredit=${totalCredit}`,
