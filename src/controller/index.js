@@ -18,8 +18,8 @@ import UserPermissions from "../models/UserPermissions.js";
 import crypto from "crypto";
 import { DateTime } from "luxon";
 import JournalVoucher from "../models/JournalVoucher.js";
-import JournalVoucherDetail from "../models/JournalVoucherDetail.js";
 import VendorAppSetting from "../models/VendorAppSetting.js";
+import { createJournalPaymentSubs } from "../helper/HelperAll.js";
 dotenv.config();
 
 export const testRouterClient = async (req, res) => {
@@ -588,29 +588,35 @@ export const getListCompanySubs = async (req, res) => {
 
 export const getJournalByInvoice = async (req, res) => {
   try {
-    const getJournal = await JournalVoucher.findAll({
+    const now = DateTime.now();
+    const startOfMonth = now.startOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
+    const endOfMonth = now.endOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
+
+    const getInvoice = await HistoryPayment.findAll({
       where: {
-        transactionType: "CSB",
-        referenceTable: "history_payment",
-      },
-      attributes: [
-        "id",
-        "transactionType",
-        "referenceTable",
-        "referenceId",
-        "createdAt",
-        "updatedAt",
-      ],
-      include: [
-        {
-          model: JournalVoucherDetail,
+        approveBy: "system",
+        createdAt: {
+          [Op.between]: [startOfMonth, endOfMonth],
         },
-      ],
+        "$journal_voucher.id$": { [Op.is]: null },
+        paymentType: {
+          [Op.in]: ["purchase_voucher", "purchase_subscription"],
+        },
+      },
+      attributes: ["id", "name", "invoiceId", "paymentType", "amount"],
+      include: {
+        model: JournalVoucher,
+        required: false,
+      },
     });
+
+    for (let i = 0; i < getInvoice.length; i++) {
+      await createJournalPaymentSubs(getInvoice[i].id, "105");
+    }
 
     return res.json({
       success: true,
-      data: getJournal,
+      data: getInvoice,
     });
   } catch (error) {
     console.log(error);

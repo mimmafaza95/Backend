@@ -59,4 +59,5 @@ Vendor.hasMany(JournalVoucher);
 JournalVoucher.belongsTo(Users, { onDelete: "SET NULL" });
 Users.hasMany(JournalVoucher);
 JournalVoucher.belongsTo(HistoryPayment, { foreignKey: 'referenceId' });
+HistoryPayment.hasOne(JournalVoucher, { foreignKey: 'referenceId' });
 export default JournalVoucher;
