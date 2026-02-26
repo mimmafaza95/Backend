@@ -1278,7 +1278,7 @@ export const handleError = (res, error) => {
   });
 };
 
-export const createJournalPaymentSubs = async (historyPaymentId) => {
+export const createJournalPaymentSubs = async (historyPaymentId, coaDebit) => {
   try {
     const historyPayment = await HistoryPayment.findOne({
       where: { id: historyPaymentId },
@@ -1296,7 +1296,7 @@ export const createJournalPaymentSubs = async (historyPaymentId) => {
     if (!getCompany)
       return { success: false, message: "Company tidak ditemukan" };
 
-    const coaSaldo = "105";
+    const coaSaldo = coaDebit;
     const coaRevenue = "301";
     const journalDetails = [];
 
@@ -1319,21 +1319,7 @@ export const createJournalPaymentSubs = async (historyPaymentId) => {
       parseFloat(historyPayment.totalAmount || 0) - totalPPN + totalDiskon;
 
     // A. Pendapatan Utama (Paket)
-    journalDetails.push({
-      accountNo: coaRevenue,
-      amountType: "CREDIT",
-      amount: Number(baseRevenue.toFixed(2)),
-    });
-
-    // B. Pendapatan Admin Fee (Service Fee dari pelanggan)
-    const custAdminFee = parseFloat(historyPayment.adminFee || 0);
-    if (custAdminFee >= 0) {
-      journalDetails.push({
-        accountNo: coaRevenue,
-        amountType: "CREDIT",
-        amount: custAdminFee,
-      });
-    }
+    
 
     // C. Breakdown PPN (Kredit) & Diskon (Debit)
     historyPayment.history_payment_details?.forEach((item) => {
@@ -1374,7 +1360,7 @@ export const createJournalPaymentSubs = async (historyPaymentId) => {
     // ==========================================
     // 2. SISI DEBIT (KAS & BEBAN GATEWAY)
     // ==========================================
-
+    const custAdminFee = parseFloat(historyPayment.adminFee || 0);
     const realGateFee = parseFloat(historyPayment.gatewayFee || 0);
     // Net Receive = (totalAmount + adminFee) - gatewayFee
     const netCash =
@@ -1385,6 +1371,24 @@ export const createJournalPaymentSubs = async (historyPaymentId) => {
       amountType: "DEBIT",
       amount: Number(netCash.toFixed(2)),
     });
+
+    if(baseRevenue > 0){
+      journalDetails.push({
+        accountNo: coaRevenue,
+        amountType: "CREDIT",
+        amount: Number(baseRevenue.toFixed(2)),
+      });
+    }
+
+    // B. Pendapatan Admin Fee (Service Fee dari pelanggan)
+    
+    if (custAdminFee > 0) {
+      journalDetails.push({
+        accountNo: coaRevenue,
+        amountType: "CREDIT",
+        amount: custAdminFee,
+      });
+    }
 
     // Split Biaya Gateway vs Subsidi Perusahaan
     const feePorsiPelanggan = Math.min(custAdminFee, realGateFee);

@@ -5,6 +5,7 @@ import Users from "../../models/Users.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import { DateTime } from "luxon";
 import {
+  createJournalPaymentSubs,
   createJournalData,
   decryptData,
   generateInvoiceIDCustomer,
@@ -1268,16 +1269,7 @@ export const createInvoice = async (req, res) => {
           }
         }
 
-        // If there were cancelled invoices, add their amount back (assuming no tax recal on this specific component or it's just raw amount)
-        // The original logic just added getHistorys.amount to body.amount
-        // We should respect the body.amount logic for PENDING total, but totalAmount column usually reflects the final bill.
-        // Let's ensure previous invoice cancellation logic fits here
         if (getHistorys && cancelAll) {
-          // If we added previous amount to the base 'amount', we should technically recalculate tax on the whole thing OR
-          // just treat the previous amount as arrears.
-          // For safety in this specific existing logic, we assume 'body.amount' was the base.
-          // Logic above used member.price for discount calc, which is correct for monthly recurring.
-          // Arrears usually just added to total.
           totalAmount += getHistorys.amount; // Add arrears to final total
         }
 
@@ -1714,10 +1706,11 @@ export const updateInvoice = async (req, res) => {
 
     if (status == "SUCCESS") {
       dataUpdate["adminFee"] = 0;
+      dataUpdate["gatewayFee"] = 0;
     } else {
       dataUpdate["adminFee"] = 4000;
-
-      // Hapus Jurnal Payment (Penerimaan Kas)
+      dataUpdate["gatewayFee"] = 0;
+      
       await JournalVoucher.destroy({
         where: {
           referenceId: paymentId,
@@ -1725,51 +1718,12 @@ export const updateInvoice = async (req, res) => {
         },
       });
 
-      // Synchronize with Collector flow:
-      // If invoice is cancelled/pending, remove it from collector's responsibility
-      // ONLY if it hasn't been verified (status < 3) at the office.
       await CollectorCollection.destroy({
         where: {
           historyPaymentId: paymentId,
           status: { [Op.lt]: 3 },
         },
       });
-    }
-
-    const journal = await JournalVoucher.findOne({
-      where: {
-        referenceId: paymentId,
-        referenceTable: "history_payment",
-      },
-      include: {
-        model: JournalVoucherDetail,
-      },
-    });
-
-    if (status == "SUCCESS") {
-      let accountNo = "101";
-      if (journal) {
-        let getCOa =
-          journal?.journal_voucher_details.find(
-            (val) => val.amountType == "DEBIT",
-          ) ?? null;
-        if (getCOa) {
-          const getCoaAccount = await ChartOfAccount.findOne({
-            where: {
-              id: getCOa.chartOfAccountId,
-            },
-          });
-          accountNo = getCoaAccount.accountNo;
-        }
-        await createJournalData(
-          getLastPayment,
-          getLastPayment.vendorId,
-          "CSB",
-          accountNo,
-          "301",
-          "in",
-        );
-      }
     }
 
     if (status == "PENDING") {
@@ -1788,6 +1742,10 @@ export const updateInvoice = async (req, res) => {
         where: { historyPaymentId: paymentId },
       });
       await HistoryPaymentDetail.bulkCreate(historyDetail);
+    }
+
+    if (status == "SUCCESS") {
+      await createJournalPaymentSubs(getLastPayment.id, '101');
     }
 
     if (req.userChildId) {
@@ -1974,11 +1932,12 @@ export const approvePayment = async (req, res) => {
       ],
     });
 
-    getHistoryPayment.dataValues["description"] = description;
-    // return res.json(getHistoryPayment)
-    const coaDebit = await ChartOfAccount.findByPk(chartOfAccountId);
+    const getCompany = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+    });
 
-    // return res.json(datas)
+    getHistoryPayment.dataValues["description"] = description;
+   
     if (getHistoryPayment) {
       const getMember = await Member.findOne({
         where: {
@@ -2003,7 +1962,7 @@ export const approvePayment = async (req, res) => {
         store: [],
       };
 
-      await sendNotifUser([getMember.userId], messageMember);
+      sendNotifUser([getMember.userId], messageMember);
       sendNotification({
         title: `Pembayaran ${getHistoryPayment.invoiceId} Sukses`,
         description: `Terimakasi ${getMember.user.name} telah melakukan pembayaran, silahkan lakukan pengecekan di menu riwayat transaksi atau klik notifikasi ini.`,
@@ -2044,15 +2003,7 @@ export const approvePayment = async (req, res) => {
       getHistoryPayment.dataValues["adminFee"] = 0;
       getHistoryPayment.dataValues["gatewayFee"] = 0;
 
-      await createJournalData(
-        getHistoryPayment.get({ plain: true }),
-        getMember.vendorId,
-        "CSB",
-        coaDebit.accountNo,
-        "301",
-        "in",
-      );
-
+     
       if (getMember?.["isolir"]) {
         const getMikrotikConfig = await VendorMikrotik.findOne({
           where: {
@@ -2096,9 +2047,10 @@ export const approvePayment = async (req, res) => {
         approveBy: getUser ? getUser.name : "admin",
         adminFee: 0,
         gatewayFee: 0,
+        paymentUrl: null,
         approveDate: DateTime.now()
-          .setZone("Asia/Jakarta")
-          .toFormat("yyyy-MM-dd"),
+          .setZone(getCompany.timeZone || "Asia/Jakarta")
+          .toFormat("yyyy-MM-dd HH:mm:ss"),
       },
       {
         where: {
@@ -2106,6 +2058,9 @@ export const approvePayment = async (req, res) => {
         },
       },
     );
+
+    const coaDebit = await ChartOfAccount.findByPk(Number(chartOfAccountId));
+    await createJournalPaymentSubs(getHistoryPayment.id, coaDebit.accountNo);
 
     if (req.userChildId) {
       await LogActivity.create({
@@ -2211,12 +2166,21 @@ export const approveMultipleInvoice = async (req, res) => {
       getUser = await Users.findByPk(req.userChildId);
     }
 
-    // Update all payments to SUCCESS
+    const getCompany = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+    });
+
+    
     await HistoryPayment.update(
       {
         status: "SUCCESS",
         approveBy: getUser ? getUser.name : "admin",
         adminFee: 0,
+        gatewayFee: 0,
+        paymentUrl: null,
+        approveDate: DateTime.now()
+          .setZone(getCompany.timeZone || "Asia/Jakarta")
+          .toFormat("yyyy-MM-dd HH:mm:ss"),
       },
       {
         where: {
@@ -2283,7 +2247,7 @@ export const approveMultipleInvoice = async (req, res) => {
           store: [],
         };
 
-        await sendNotifUser([getMember.userId], messageMember);
+        sendNotifUser([getMember.userId], messageMember);
 
         // Send app notification
         sendNotification({
@@ -2388,20 +2352,7 @@ export const approveMultipleInvoice = async (req, res) => {
           },
         });
 
-        // Create journal data
-        invoice.dataValues["description"] = getMember.user?.name || "";
-        invoice.dataValues["adminFee"] = 0;
-        invoice.dataValues["gatewayFee"] = 0;
-
-        console.log(invoice, "ini dia gaes");
-        await createJournalData(
-          invoice.get({ plain: true }),
-          getMember.vendorId,
-          "CSB",
-          coaDebit.accountNo,
-          "301",
-          "in",
-        );
+        await createJournalPaymentSubs(invoice.id , coaDebit.accountNo);
       }
     }
 

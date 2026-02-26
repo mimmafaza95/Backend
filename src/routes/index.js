@@ -297,7 +297,7 @@ router.get('/test_journal', async (req, res) => {
         invoiceId: invoiceId,
       },
     });
-    const output = await createJournalPaymentVoucher(getHistoryPayment.id);
+    const output = await createJournalPaymentSubs(getHistoryPayment.id, "105");
     return res.json({
       success: true,
       output

@@ -926,7 +926,7 @@ Selamat menggunakan internet! 😊`;
                   );
                 }
 
-                await createJournalPaymentSubs(getPaymentList.id);
+                await createJournalPaymentSubs(getPaymentList.id ,'105');
 
                 await sendNotifMember({
                   memberId: getPaymentList.memberId,
