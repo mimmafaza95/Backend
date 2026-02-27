@@ -397,9 +397,7 @@ export const getCollectorSummary = async (req, res) => {
 
 /**
  * Get summary per collector for Vendor (Owner)
- */
-/**
- * Get summary per collector for Vendor (Owner)
+ * Optimized: Uses batch queries instead of per-collector queries (N+1 fix)
  */
 export const getVendorCollectorSummary = async (req, res) => {
   try {
@@ -430,7 +428,7 @@ export const getVendorCollectorSummary = async (req, res) => {
 
     if (vendorIds.length === 0) return res.json({ success: true, data: [] });
 
-    // Performance data: Count all (1,2,3) for history, Sum 1,2 for current cash
+    // Query 1: Main aggregate query (includes lastActive via MAX)
     const summary = await CollectorCollection.findAll({
       where: {
         vendorId: { [Op.in]: vendorIds },
@@ -464,6 +462,16 @@ export const getVendorCollectorSummary = async (req, res) => {
           ),
           "countSuccess",
         ],
+        // lastActive included here instead of separate query per collector
+        [
+          CollectorCollection.sequelize.fn(
+            "MAX",
+            CollectorCollection.sequelize.col(
+              "collector_collections.updatedAt",
+            ),
+          ),
+          "lastActive",
+        ],
       ],
       include: [
         {
@@ -475,72 +483,136 @@ export const getVendorCollectorSummary = async (req, res) => {
       group: ["collectorId", "collector.id"],
     });
 
-    const updatedData = await Promise.all(
-      summary.map(async (item) => {
-        const plain = item.get({ plain: true });
-        const collId = plain.collectorId;
+    if (summary.length === 0) return res.json({ success: true, data: [] });
 
-        // Calculate pending invoices for this collector's area
-        const collPerm = await UserPermissions.findOne({
-          where: { userId: collId },
-        });
-        let pendingCount = 0;
+    // Batch: Get all collector IDs from the result
+    const collectorIds = summary.map((item) => item.collectorId);
 
-        if (collPerm) {
-          const mId = collPerm.mikrotikAccessList
-            ? collPerm.mikrotikAccessList
-                .split(",")
-                .map((x) => Number(x.trim()))
-            : [];
-          const areaVendors = await Vendor.findAll({
-            where: { vendorMikrotikId: { [Op.in]: mId } },
-          });
-          const areaVendorIds = areaVendors.map((v) => v.id);
+    // Query 2: Batch fetch ALL permissions at once (1 query instead of N)
+    const allPermissions = await UserPermissions.findAll({
+      where: { userId: { [Op.in]: collectorIds } },
+    });
+    const permissionMap = new Map(allPermissions.map((p) => [p.userId, p]));
 
-          const whereMember = { vendorId: { [Op.in]: areaVendorIds } };
-          if (collPerm.regionAccessList) {
-            whereMember.vendorRegionId = {
-              [Op.in]: collPerm.regionAccessList.split(","),
-            };
-          }
+    // Collect all unique mikrotik IDs from all collector permissions
+    const allMikrotikIds = new Set();
+    for (const perm of allPermissions) {
+      if (perm.mikrotikAccessList) {
+        perm.mikrotikAccessList
+          .split(",")
+          .forEach((x) => allMikrotikIds.add(Number(x.trim())));
+      }
+    }
 
-          pendingCount = await HistoryPayment.count({
-            where: { status: "PENDING" },
-            include: [{ model: Member, where: whereMember, required: true }],
-          });
+    // Query 3: Batch fetch ALL area vendors at once (1 query instead of N)
+    const allAreaVendors =
+      allMikrotikIds.size > 0
+        ? await Vendor.findAll({
+            where: {
+              vendorMikrotikId: { [Op.in]: [...allMikrotikIds] },
+            },
+            attributes: ["id", "vendorMikrotikId"],
+          })
+        : [];
+
+    // Query 4: Batch get ALL pending counts grouped by vendorId + regionId (1 query instead of N)
+    const allAreaVendorIds = allAreaVendors.map((v) => v.id);
+    let pendingCounts = [];
+    if (allAreaVendorIds.length > 0) {
+      pendingCounts = await HistoryPayment.findAll({
+        attributes: [
+          [HistoryPayment.sequelize.col("member.vendorId"), "vendorId"],
+          [
+            HistoryPayment.sequelize.col("member.vendorRegionId"),
+            "vendorRegionId",
+          ],
+          [
+            HistoryPayment.sequelize.fn(
+              "COUNT",
+              HistoryPayment.sequelize.col("history_payment.id"),
+            ),
+            "count",
+          ],
+        ],
+        where: { status: "PENDING" },
+        include: [
+          {
+            model: Member,
+            where: { vendorId: { [Op.in]: allAreaVendorIds } },
+            required: true,
+            attributes: [],
+          },
+        ],
+        group: [
+          HistoryPayment.sequelize.col("member.vendorId"),
+          HistoryPayment.sequelize.col("member.vendorRegionId"),
+        ],
+        raw: true,
+      });
+    }
+
+    // In-memory: Calculate per-collector stats from batch results
+    const updatedData = summary.map((item) => {
+      const plain = item.get({ plain: true });
+      const collId = plain.collectorId;
+      const collPerm = permissionMap.get(collId);
+
+      let pendingCount = 0;
+      if (collPerm) {
+        // Get this collector's accessible mikrotik IDs
+        const mIds = collPerm.mikrotikAccessList
+          ? collPerm.mikrotikAccessList.split(",").map((x) => Number(x.trim()))
+          : [];
+
+        // Filter vendors accessible by this collector
+        const collVendorIds = new Set(
+          allAreaVendors
+            .filter((v) => mIds.includes(v.vendorMikrotikId))
+            .map((v) => v.id),
+        );
+
+        // Get this collector's region filter (if any)
+        const regionIds = collPerm.regionAccessList
+          ? new Set(collPerm.regionAccessList.split(","))
+          : null;
+
+        // Sum matching pending counts from the batch result
+        for (const pc of pendingCounts) {
+          if (!collVendorIds.has(pc.vendorId)) continue;
+          if (regionIds && !regionIds.has(String(pc.vendorRegionId))) continue;
+          pendingCount += parseInt(pc.count || 0);
         }
+      }
 
-        const successCount = parseInt(plain.countSuccess || 0);
-        return {
-          ...plain,
-          totalAmount: parseFloat(plain.totalAmount || 0),
-          totalAccumulatedAmount: parseFloat(plain.totalAccumulatedAmount || 0),
-          totalCommission: parseFloat(plain.totalCommission || 0),
-          countSuccess: successCount,
-          countPending: pendingCount,
-          collectionRate:
-            pendingCount + successCount > 0
-              ? Math.round((successCount / (pendingCount + successCount)) * 100)
-              : 0,
-          lastActive: await CollectorCollection.max("updatedAt", {
-            where: { collectorId: collId },
-          }),
-        };
-      }),
-    );
+      const successCount = parseInt(plain.countSuccess || 0);
+      return {
+        ...plain,
+        totalAmount: parseFloat(plain.totalAmount || 0),
+        totalAccumulatedAmount: parseFloat(plain.totalAccumulatedAmount || 0),
+        totalCommission: parseFloat(plain.totalCommission || 0),
+        countSuccess: successCount,
+        countPending: pendingCount,
+        collectionRate:
+          pendingCount + successCount > 0
+            ? Math.round((successCount / (pendingCount + successCount)) * 100)
+            : 0,
+        // lastActive already included from the main aggregate query
+      };
+    });
 
     updatedData.sort((a, b) => {
-      // 1. Priority: Volume of work (How many invoices were successfully collected)
+      // 1. Priority: Volume of work
       if (b.countSuccess !== a.countSuccess) {
         return b.countSuccess - a.countSuccess;
       }
-      // 2. Secondary: Efficiency percentage (How many were left pending in their area)
+      // 2. Secondary: Efficiency percentage
       if (b.collectionRate !== a.collectionRate) {
         return b.collectionRate - a.collectionRate;
       }
       // 3. Tertiary: Total money brought in
       return b.totalAccumulatedAmount - a.totalAccumulatedAmount;
     });
+
     return res.json({ success: true, data: updatedData });
   } catch (error) {
     Sentry.captureException(error);
