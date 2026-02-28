@@ -80,33 +80,24 @@ export const Login = async (req, res) => {
         error: validateError,
       });
     }
+
     cekUser = await Users.findOne({
       where: {
         email: email,
       },
     });
 
-    // return res.json(cekUser)
     if (!cekUser) {
-      const getMember = await Member.findOne({
-        where: {
-          customerCode: email,
-        },
+      return res.status(404).json({
+        success: false,
+        message: "SequelizeValidationError",
+        error: [
+          {
+            message: "Akun tidak di temukan",
+            path: "email",
+          },
+        ],
       });
-      if (!getMember) {
-        return res.status(404).json({
-          success: false,
-          message: "SequelizeValidationError",
-          error: [
-            {
-              message: "Akun tidak di temukan",
-              path: "email",
-            },
-          ],
-        });
-      } else {
-        cekUser = await Users.findByPk(getMember.userId);
-      }
     }
 
     if (select_by === "login") {
@@ -145,7 +136,8 @@ export const Login = async (req, res) => {
         email: cekUser.email,
         role: cekUser.role,
         roleName: cekUser.roleName,
-        vendorId: vendorData?.id || null,
+        companyId: vendorData?.companyInformationId || null,
+        userChildId: cekUser.userId ? cekUser.id : null
       },
       process.env.ACCESS_TOKEN_SECRET,
       tokenOptions,
@@ -305,7 +297,7 @@ export const Login = async (req, res) => {
       redirect: redirect,
       message: "Login berhasil",
       userId: cekUser.id,
-      accessToken: cekUser.accessToken,
+      accessToken: accessToken,
     };
 
     if (cekUser.role == "member") {
@@ -371,13 +363,15 @@ export const MemberLogin = async (req, res) => {
       },
     });
     let vendorCode = "";
+    let memberData = null;
     if (!cekUser) {
       const getMember = await Member.findOne({
         where: {
           customerCode: email,
         },
       });
-
+      memberData = getMember;
+      // return res.json(getMember)
       const getVendor = await Vendor.findOne({
         where: {
           id: getMember.vendorId,
@@ -428,12 +422,6 @@ export const MemberLogin = async (req, res) => {
       tokenOptions.expiresIn = "14d";
     }
 
-    const vendorData = await Vendor.findOne({
-      where: {
-        userId: cekUser.userId || cekUser.id,
-      },
-    });
-
     const accessToken = jwt.sign(
       {
         userId: cekUser.id,
@@ -441,7 +429,8 @@ export const MemberLogin = async (req, res) => {
         email: cekUser.email,
         role: cekUser.role,
         roleName: cekUser.roleName,
-        vendorId: vendorData?.id || null,
+        vendorId: memberData?.vendorId || null,
+        memberId: memberData?.id || null,
       },
       process.env.ACCESS_TOKEN_SECRET,
       tokenOptions,
@@ -478,7 +467,7 @@ export const MemberLogin = async (req, res) => {
       redirect: redirect,
       message: "Login berhasil",
       userId: cekUser.id,
-      accessToken: cekUser.accessToken,
+      accessToken: accessToken,
       vendorCode,
       serviceType: member?.["memberType"],
     };
@@ -1036,6 +1025,7 @@ export const refreshTokenData = async (req, res) => {
           "shopDescription",
           "bannerImage",
           "timeZone",
+          "layoutSettings",
         ],
         where: {
           userId: req.userId,

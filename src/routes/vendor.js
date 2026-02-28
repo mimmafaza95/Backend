@@ -48,6 +48,7 @@ import * as OdpControl from "../controller/vendor/odpController.js";
 import * as Vouchers from "../controller/vendor/voucherController.js";
 import * as Radius from "../controller/vendor/radiusController.js";
 import * as UserManage from "../controller/vendor/permissionController.js";
+import * as SearchController from "../controller/vendor/searchController.js";
 import * as Reseller from "../controller/vendor/voucherReseller.js";
 import * as Journals from "../controller/vendor/journalController.js";
 import * as Reports from "../controller/vendor/reportController.js";
@@ -221,6 +222,7 @@ router.get("/package/all_mapping", Package.getAllMappingProfile);
 // PROFILE
 router.get("/profile", Profile.getProfile);
 router.post("/profile/update", Profile.updateProfileUser);
+router.put("/profile/layout_settings", Profile.updateLayoutSettings);
 router.post("/update", Profile.updateVendor);
 router.post("/update_logo", Profile.updateVendorLogo);
 router.get("/payment_settings/get", Settings.getPaymentSetting);
@@ -552,5 +554,6 @@ router.post("/collector/vendor/verify", Collector.verifyCollection);
 router.post("/collector/vendor/unverify", Collector.unverifyCollection);
 router.get("/collector/history", Collector.getCollectorHistory);
 router.post("/collector/submit_collection", Collector.submitCollection);
+router.get("/global_search", SearchController.globalSearch);
 
 export default router;

@@ -339,3 +339,37 @@ export const updateVendorLogo = async (req, res) => {
     });
   }
 };
+
+export const updateLayoutSettings = async (req, res) => {
+  try {
+    const { layoutSettings } = req.body;
+
+    await CompanyInformation.update(
+      {
+        layoutSettings:
+          typeof layoutSettings === "string"
+            ? layoutSettings
+            : JSON.stringify(layoutSettings),
+      },
+      {
+        where: {
+          userId: req.userId,
+        },
+      },
+    );
+
+    return res.json({
+      success: true,
+      message: "Pengaturan tampilan berhasil diperbarui",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.status(400).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};

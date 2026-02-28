@@ -1709,7 +1709,7 @@ export const updateInvoice = async (req, res) => {
     } else {
       dataUpdate["adminFee"] = 4000;
       dataUpdate["gatewayFee"] = 0;
-      
+
       await JournalVoucher.destroy({
         where: {
           referenceId: paymentId,
@@ -1744,7 +1744,7 @@ export const updateInvoice = async (req, res) => {
     }
 
     if (status == "SUCCESS") {
-      await createJournalPaymentSubs(getLastPayment.id, '101');
+      await createJournalPaymentSubs(getLastPayment.id, "101");
     }
 
     if (req.userChildId) {
@@ -1799,8 +1799,14 @@ export const updateInvoice = async (req, res) => {
 };
 
 export const sendWhatsappCustomer = async (req, res) => {
-  const { whatsappMouleId, formMessage, memberId, name, historyPaymentId } =
-    req.body;
+  const {
+    whatsappMouleId,
+    formMessage,
+    memberId,
+    name,
+    historyPaymentId,
+    imageBase64,
+  } = req.body;
   let isResponse = false;
   try {
     // return res.json(req.body)
@@ -1837,6 +1843,10 @@ export const sendWhatsappCustomer = async (req, res) => {
           message: dataMessage,
         },
       ];
+      // Tambahkan image jika ada
+      if (imageBase64) {
+        target[0].image = imageBase64;
+      }
       await WhatsappClient.sendMessage(target, getWhatsappDevice.token);
       await sendNotifUser([getMember.userId], dataMessage);
     } else {
@@ -1936,7 +1946,7 @@ export const approvePayment = async (req, res) => {
     });
 
     getHistoryPayment.dataValues["description"] = description;
-   
+
     if (getHistoryPayment) {
       const getMember = await Member.findOne({
         where: {
@@ -2002,7 +2012,6 @@ export const approvePayment = async (req, res) => {
       getHistoryPayment.dataValues["adminFee"] = 0;
       getHistoryPayment.dataValues["gatewayFee"] = 0;
 
-     
       if (getMember?.["isolir"]) {
         const getMikrotikConfig = await VendorMikrotik.findOne({
           where: {
@@ -2169,7 +2178,6 @@ export const approveMultipleInvoice = async (req, res) => {
       where: { userId: req.userId },
     });
 
-    
     await HistoryPayment.update(
       {
         status: "SUCCESS",
@@ -2351,7 +2359,7 @@ export const approveMultipleInvoice = async (req, res) => {
           },
         });
 
-        await createJournalPaymentSubs(invoice.id , coaDebit.accountNo);
+        await createJournalPaymentSubs(invoice.id, coaDebit.accountNo);
       }
     }
 

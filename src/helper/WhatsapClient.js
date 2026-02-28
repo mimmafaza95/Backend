@@ -92,10 +92,15 @@ class WhatsappClient {
             },
             data: {
               target: target.map((item) => {
-                return {
+                const mapped = {
                   number: item.number,
                   message: item.message,
                 };
+                // Forward image jika ada
+                if (item.image) {
+                  mapped.image = item.image;
+                }
+                return mapped;
               }),
             },
           };
@@ -114,6 +119,13 @@ class WhatsappClient {
               this.convertToInternationalFormat(item.number),
             );
             myForm.append("message", item.message);
+            // Fonnte: kirim gambar via field 'file' (base64 dengan prefix data URI)
+            if (item.image) {
+              const imageData = item.image.startsWith("data:")
+                ? item.image
+                : `data:image/png;base64,${item.image}`;
+              myForm.append("file", imageData);
+            }
             const options = {
               method: "POST",
               url: `https://api.fonnte.com/send`,
@@ -148,7 +160,7 @@ class WhatsappClient {
         //         },
         //       },
         //     };
-  
+
         //     const response = await axios.request(options);
         //     responseRess.success = response.data?.success || false;
         //     responseRess.message = response.data?.message || "";
