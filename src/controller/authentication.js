@@ -1403,23 +1403,24 @@ export const generateCodeOtp = async (req, res) => {
       nest: true,
     });
 
-    // const transports = transporter(
-    //   process.env.SMTP_HOST,
-    //   process.env.SMTP_USERNAME,
-    //   process.env.SMTP_PASSWORD,
-    //   process.env.SMTP_PORT,
-    //   process.env.SMTP_SECURITY,
-    // );
-    // transports.sendMail({
-    //   from: `Wiku ${process.env.SMTP_USERNAME}`,
-    //   to: cekUsers.email,
-    //   subject: "Verifikasi Akun Anda",
-    //   context: {
-    //     name: cekUsers.name || null,
-    //     otp: codeOTP,
-    //   },
-    //   template: "verify_email",
-    // });
+    const transports = transporter(
+      process.env.SMTP_HOST,
+      process.env.SMTP_USERNAME,
+      process.env.SMTP_PASSWORD,
+      process.env.SMTP_PORT,
+      process.env.SMTP_SECURITY,
+    );
+    transports.sendMail({
+      from: `Wiku ${process.env.FROM_MAIL}`,
+      to: cekUsers.email,
+      subject: "Verifikasi Data",
+      context: {
+        name: cekUsers.name || null,
+        otp: codeOTP,
+      },
+      template: "verify_email",
+    });
+
     if (req.userChildId) {
       const getPermission = await UserPermissions.findOne({
         where: {
