@@ -1397,7 +1397,7 @@ export const generateCodeOtp = async (req, res) => {
 
     const cekUsers = await Users.findOne({
       where: {
-        id: req.userChildId ?? req.userId,
+        id: req.userId,
       },
       raw: true,
       nest: true,
