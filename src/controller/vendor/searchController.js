@@ -153,7 +153,7 @@ export const globalSearch = async (req, res) => {
     // 3. Search Transactions (HistoryPayment)
     const transactions = await HistoryPayment.findAll({
       limit: 5,
-      attributes: ["invoiceId", "name", "totalAmount", "status"],
+      attributes: ["invoiceId", "name", "totalAmount", "status","paymentType"],
       where: {
         vendorId: {
           [Op.in]: vendorList.map((item) => item.id),
@@ -167,11 +167,22 @@ export const globalSearch = async (req, res) => {
     });
 
     transactions.forEach((t) => {
+      let route = `/vendor/history_payment/${t.invoiceId}`
+
+      if (t.paymentType === 'purchase_voucher') {
+        route = `/vendor/voucher/transaction/${t.invoiceId}`
+      }
+      if (t.paymentType === 'generate_voucher_reseller' || t.paymentType === 'purchase_voucher_generate') {
+        route = `/vendor/voucher_reseller/transaction/${t.invoiceId}`
+      }
+      if (t.paymentType === 'withdraw') {
+        route = `/vendor/withdraw/${t.invoiceId}`
+      }
       results.push({
         category: "Transaksi",
         title: t.invoiceId,
         subtitle: `${t.name} • Rp ${t.totalAmount.toLocaleString()} • ${t.status}`,
-        route: `/vendor/history_payment/${t.invoiceId}`,
+        route: route,
         icon: "pi pi-file",
       });
     });
