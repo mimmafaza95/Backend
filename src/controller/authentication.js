@@ -1411,7 +1411,7 @@ export const generateCodeOtp = async (req, res) => {
       process.env.SMTP_SECURITY,
     );
     transports.sendMail({
-      from: `Wiku ${process.env.FROM_MAIL}`,
+      from: `Wiku ID <${process.env.FROM_MAIL}>`,
       to: cekUsers.email,
       subject: "Verifikasi Data",
       context: {
