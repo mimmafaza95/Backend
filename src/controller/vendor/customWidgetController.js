@@ -140,7 +140,7 @@ const AVAILABLE_MODELS = {
       { key: "monthYear", label: "Bulan/Tahun", type: "string" },
       { key: "createdAt", label: "Tanggal", type: "date" },
     ],
-    dateColumns: ["createdAt", "updatedAt"],
+    dateColumns: ["createdAt", "updatedAt", "monthYear"],
     defaultVendorField: "vendorId",
     filterOptions: [
       {
@@ -217,6 +217,13 @@ const AVAILABLE_MODELS = {
   },
 };
 
+// Human-friendly labels for date columns
+const DATE_COLUMN_LABELS = {
+  createdAt: "Tanggal Dibuat",
+  updatedAt: "Tanggal Update",
+  monthYear: "Periode Bulan",
+};
+
 // Get available models for widget creation
 export const getAvailableModels = async (req, res) => {
   try {
@@ -224,7 +231,10 @@ export const getAvailableModels = async (req, res) => {
       id: key,
       label: value.label,
       columns: value.columns,
-      dateColumns: value.dateColumns,
+      dateColumns: value.dateColumns.map((dc) => ({
+        key: dc,
+        label: DATE_COLUMN_LABELS[dc] || dc,
+      })),
       filterOptions: value.filterOptions || [],
     }));
 
@@ -535,6 +545,24 @@ const getDateRangeWithDebug = (filterType) => {
   return range;
 };
 
+// Helper function to get monthYear filter value based on filter type
+// monthYear format is "YYYY-MM" (e.g., "2026-03")
+const getMonthYearFilter = (filterType) => {
+  const now = DateTime.now().setZone("Asia/Jakarta");
+
+  switch (filterType) {
+    case "today":
+    case "this_week":
+    case "this_month":
+      return { exact: now.toFormat("yyyy-MM") };
+    case "this_year":
+      return { like: `${now.year}-%` };
+    case "all":
+    default:
+      return null;
+  }
+};
+
 // Execute widget query and get data
 export const getWidgetData = async (req, res) => {
   try {
@@ -631,11 +659,26 @@ export const getWidgetData = async (req, res) => {
 
     // Add date filter
     if (widget.dateFilterType && widget.dateFilterType !== "all") {
-      const dateRange = getDateRangeWithDebug(widget.dateFilterType);
-      if (dateRange) {
-        whereCondition[widget.dateColumn || "createdAt"] = {
-          [Op.between]: [dateRange.start, dateRange.end],
-        };
+      const dateCol = widget.dateColumn || "createdAt";
+
+      if (dateCol === "monthYear") {
+        // Special handling for monthYear (string format "YYYY-MM")
+        const monthYearFilter = getMonthYearFilter(widget.dateFilterType);
+        if (monthYearFilter) {
+          if (monthYearFilter.exact) {
+            whereCondition.monthYear = monthYearFilter.exact;
+          } else if (monthYearFilter.like) {
+            whereCondition.monthYear = { [Op.like]: monthYearFilter.like };
+          }
+        }
+      } else {
+        // Standard date column filter
+        const dateRange = getDateRangeWithDebug(widget.dateFilterType);
+        if (dateRange) {
+          whereCondition[dateCol] = {
+            [Op.between]: [dateRange.start, dateRange.end],
+          };
+        }
       }
     }
 
@@ -745,7 +788,6 @@ const executeChartWidget = async (
   widget,
   include = [],
 ) => {
-
   const groupByColumn = widget.chartGroupBy || "createdAt";
 
   let groupByExpression;
@@ -753,7 +795,10 @@ const executeChartWidget = async (
 
   // Check if grouping by date
   const modelConfig = AVAILABLE_MODELS[widget.sourceModel];
-  const isDateColumn = modelConfig.dateColumns.includes(groupByColumn);
+  // monthYear is a string column ("YYYY-MM"), not a real date — skip DATE_FORMAT
+  const isDateColumn =
+    modelConfig.dateColumns.includes(groupByColumn) &&
+    groupByColumn !== "monthYear";
 
   if (isDateColumn) {
     // Group by month for date columns
@@ -967,7 +1012,7 @@ export const getAllWidgetsData = async (req, res) => {
       return res.json({
         success: false,
         message: "Anda tidak memiliki akses ke mikrotik manapun",
-        data : []
+        data: [],
       });
     }
 
@@ -1040,11 +1085,26 @@ export const getAllWidgetsData = async (req, res) => {
         }
 
         if (widget.dateFilterType && widget.dateFilterType !== "all") {
-          const dateRange = getDateRangeWithDebug(widget.dateFilterType);
-          if (dateRange) {
-            whereCondition[widget.dateColumn || "createdAt"] = {
-              [Op.between]: [dateRange.start, dateRange.end],
-            };
+          const dateCol = widget.dateColumn || "createdAt";
+
+          if (dateCol === "monthYear") {
+            // Special handling for monthYear (string format "YYYY-MM")
+            const monthYearFilter = getMonthYearFilter(widget.dateFilterType);
+            if (monthYearFilter) {
+              if (monthYearFilter.exact) {
+                whereCondition.monthYear = monthYearFilter.exact;
+              } else if (monthYearFilter.like) {
+                whereCondition.monthYear = { [Op.like]: monthYearFilter.like };
+              }
+            }
+          } else {
+            // Standard date column filter
+            const dateRange = getDateRangeWithDebug(widget.dateFilterType);
+            if (dateRange) {
+              whereCondition[dateCol] = {
+                [Op.between]: [dateRange.start, dateRange.end],
+              };
+            }
           }
         }
 
