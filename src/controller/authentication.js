@@ -137,7 +137,7 @@ export const Login = async (req, res) => {
         role: cekUser.role,
         roleName: cekUser.roleName,
         companyId: vendorData?.companyInformationId || null,
-        userChildId: cekUser.userId ? cekUser.id : null
+        userChildId: cekUser.userId ? cekUser.id : null,
       },
       process.env.ACCESS_TOKEN_SECRET,
       tokenOptions,
@@ -1408,7 +1408,6 @@ export const generateCodeOtp = async (req, res) => {
       process.env.SMTP_USERNAME,
       process.env.SMTP_PASSWORD,
       process.env.SMTP_PORT,
-      process.env.SMTP_SECURITY,
     );
     transports.sendMail({
       from: `Wiku ID <${process.env.FROM_MAIL}>`,
