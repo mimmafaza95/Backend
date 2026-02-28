@@ -6,6 +6,7 @@ import AiInstruction from "../models/AiInstruction.js";
 import SocketIo from "../helper/Socket-io.js";
 import { Op } from "sequelize";
 import dotenv from "dotenv";
+import { AI_INSTRUCTIONS } from "../config/ai_instructions.js";
 
 dotenv.config();
 
@@ -119,16 +120,23 @@ class AiSupportService {
 
       const company = await CompanyInformation.findByPk(ticket.companyId);
 
-      // Ambil instruksi dinamis dari database
+      // Gunakan instruksi utama dari file config
+      let baseInstructions = AI_INSTRUCTIONS;
+
+      // Ambil instruksi tambahan dari database (jika ada)
       const instructionRecord = await AiInstruction.findAll({
         where: { isActive: true },
         order: [["updatedAt", "DESC"]],
       });
 
-      let dynamicInst = instructionRecord
-        ? instructionRecord.map((i) => i.instructions).join(",")
-        : "Anda adalah Asisten Wiku, sistem bantuan untuk Vendor.";
-      const systemPrompt = `${dynamicInst}\n\nSaat ini Anda berbicara dengan perwakilan dari ${company.name}. Jika Anda tidak bisa membantu, arahkan mereka untuk menunggu admin asli masuk.`;
+      if (instructionRecord && instructionRecord.length > 0) {
+        const dynamicInst = instructionRecord
+          .map((i) => i.instructions)
+          .join("\n");
+        baseInstructions += `\n\nINSTRUKSI TAMBAHAN:\n${dynamicInst}`;
+      }
+
+      const systemPrompt = `${baseInstructions}\n\nSaat ini Anda berbicara dengan perwakilan dari ${company.name}. Jika Anda tidak bisa membantu, arahkan mereka untuk menunggu admin asli masuk.`;
 
       const chatHistory = [
         { role: "system", content: systemPrompt },
@@ -141,8 +149,8 @@ class AiSupportService {
       const response = await hf.chatCompletion({
         model: "Qwen/Qwen2.5-7B-Instruct",
         messages: chatHistory,
-        max_tokens: 500,
-        temperature: 0.7,
+        max_tokens: 1000,
+        temperature: 0.5,
       });
 
       const replyText = response.choices[0].message.content;

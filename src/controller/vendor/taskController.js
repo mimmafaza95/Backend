@@ -20,6 +20,7 @@ import {
 import { notifyTaskActivity } from "../../helper/TaskNotification.js";
 import TaskRead from "../../models/TaskRead.js";
 import db from "../../config/database.js";
+import UserPermissions from "../../models/UserPermissions.js";
 
 export const taskGroupList = async (req, res) => {
   try {
@@ -265,6 +266,10 @@ export const taskList = async (req, res) => {
             attributes: ["id", "name", "email", "imageProfile"],
           },
         },
+        {
+          model : TaskRead,
+          required : false
+        }
       ],
       order: [["createdAt", "DESC"]],
     };
@@ -1461,39 +1466,25 @@ export const taskMentionCreate = async (req, res) => {
 export const taskUnreadCount = async (req, res) => {
   try {
     const userId = req["userChildId"] || req["userId"];
-    const vendorId = req.userId;
-
-    await TaskManagement.count({
-      where: {
-        memberId: { [Op.ne]: null },
-      },
-      include: [
-        {
-          model: TaskGroup,
-          where: { vendorId: vendorId },
-          required: true,
-        },
-        {
-          model: TaskRead,
-          where: { userId: userId },
-          required: false,
-        },
-      ],
-      distinct: true,
-      col: "id",
-      // Only count if there's no TaskRead record for this user
-      having: db.literal("COUNT(`task_read`.`id`) = 0"),
-      group: ["task_management.id"],
+    const getPermission = await UserPermissions.findOne({
+      where: { userId: userId },
     });
 
-    // Count returns an array of groups when using group/having in some sequelize versions
-    // Better way: use Op.notIn with a subquery if sequelize version allows,
-    // or just fetch all and filter if count is not huge.
-    // Let's use Op.notIn for better performance.
+    const getVendor = await Vendor.findAll({
+      where: {
+        vendorMikrotikId: String(getPermission.mikrotikAccessList)
+          .split(",")
+          .map(Number),
+      },
+    });
 
+    const vendorIds = getVendor.map((item) => item.id);
+    let whereUser = {}
+    if(req["userChildId"]){
+      whereUser = { userId : req["userChildId"] }
+    }
     const unreadCount = await TaskManagement.count({
       where: {
-        memberId: { [Op.ne]: null },
         id: {
           [Op.notIn]: db.literal(
             `(SELECT taskManagementId FROM task_read WHERE userId = ${userId})`,
@@ -1503,9 +1494,14 @@ export const taskUnreadCount = async (req, res) => {
       include: [
         {
           model: TaskGroup,
-          where: { vendorId: vendorId },
+          where: { vendorId: { [Op.in]: vendorIds } },
           required: true,
         },
+        {
+          model : TaskAsignUser,
+          where : whereUser,
+          required : req["userChildId"] ? true : false
+        }
       ],
     });
 
