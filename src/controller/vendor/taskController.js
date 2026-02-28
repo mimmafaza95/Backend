@@ -306,6 +306,10 @@ export const taskList = async (req, res) => {
                 attributes: ["id", "name", "email", "imageProfile"],
               },
             },
+            {
+              model : TaskRead,
+              required : false
+            }
           ],
         },
       ],
