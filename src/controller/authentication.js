@@ -131,7 +131,7 @@ export const Login = async (req, res) => {
 
     const accessToken = jwt.sign(
       {
-        userId: cekUser.id,
+        userId: cekUser.userId || cekUser.id,
         name: cekUser.name,
         email: cekUser.email,
         role: cekUser.role,
