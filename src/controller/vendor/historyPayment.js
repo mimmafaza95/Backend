@@ -235,13 +235,13 @@ export const getHistoryPayment = async (req, res) => {
     }
 
     if (date) {
-      let totalDate = req.query.date.length;
-      let startDate = DateTime.fromISO(req.query.date[0], {
-        zone: "Asia/Jakarta",
-      }).toFormat("yyyy-MM");
-      let endDate = DateTime.fromISO(req.query.date[totalDate - 1], {
-        zone: "Asia/Jakarta",
-      }).toFormat("yyyy-MM");
+      // Frontend mengirim format YYYY-MM langsung (bukan ISO string)
+      // Ambil nilai pertama dan terakhir dari array (selectionMode="range")
+      const dateArray = Array.isArray(req.query.date)
+        ? req.query.date
+        : [req.query.date];
+      const startDate = dateArray[0]; // format: "YYYY-MM"
+      const endDate = dateArray[dateArray.length - 1]; // format: "YYYY-MM"
       whereCondition["monthYear"] = {
         [Op.gte]: startDate,
         [Op.lte]: endDate,
@@ -700,13 +700,12 @@ export const getHistoryPaymentByMember = async (req, res) => {
     }
 
     if (date) {
-      let totalDate = req.query.date.length;
-      let startDate = DateTime.fromISO(req.query.date[0], {
-        zone: "Asia/Jakarta",
-      }).toFormat("yyyy-MM");
-      let endDate = DateTime.fromISO(req.query.date[totalDate - 1], {
-        zone: "Asia/Jakarta",
-      }).toFormat("yyyy-MM");
+      // Frontend mengirim format YYYY-MM langsung (bukan ISO string)
+      const dateArray = Array.isArray(req.query.date)
+        ? req.query.date
+        : [req.query.date];
+      const startDate = dateArray[0]; // format: "YYYY-MM"
+      const endDate = dateArray[dateArray.length - 1]; // format: "YYYY-MM"
       whereCondition["monthYear"] = {
         [Op.gte]: startDate,
         [Op.lte]: endDate,

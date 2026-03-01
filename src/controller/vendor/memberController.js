@@ -1,3 +1,4 @@
+import { DateTime } from "luxon";
 import Member from "../../models/Member.js";
 import { RouterOSAPI } from "node-routeros";
 import bcrypt from "bcryptjs";
@@ -20,7 +21,6 @@ import VendorOdp from "../../models/vendorOdp.js";
 import * as Sentry from "@sentry/node";
 import Vendor from "../../models/Vendor.js";
 import HistoryPayment from "../../models/HistoryPayment.js";
-import { DateTime } from "luxon";
 import RekeningVendor from "../../models/RekeningVendor.js";
 import AccountList from "../../models/AccountList.js";
 import VendorSubscription from "../../models/VendorSubscription.js";
@@ -74,11 +74,11 @@ const buildOrderClause = (sortKey, sortOrder, defaultBillingDate) => {
         tax_master: TaxMasters,
         discount_master: DiscountMasters,
         vendor_odp: VendorOdp,
+        sales: Users,
       };
 
-      const model = modelMap[association];
-      if (model) {
-        return [[model, column, sortOrder]];
+      if (modelMap[association]) {
+        return [[association, column, sortOrder]];
       }
     }
   }
@@ -266,6 +266,12 @@ export const listMember = async (req, res) => {
           "uptime",
         ],
       },
+      {
+        model: Users,
+        as: "sales",
+        required: false,
+        attributes: ["name"],
+      },
     ];
 
     /* ==============================
@@ -280,6 +286,7 @@ export const listMember = async (req, res) => {
       include,
       order: buildOrderClause(sortKey, sortOrder, billing?.billingDate),
       distinct: true,
+      subQuery: false,
     };
 
     if (field) {
@@ -484,6 +491,12 @@ export const detailMember = async (req, res) => {
           model: VendorOdp,
           required: false,
         },
+        {
+          model: Users,
+          as: "sales",
+          required: false,
+          attributes: ["id", "name"],
+        },
       ],
     });
 
@@ -539,6 +552,10 @@ export const createMember = async (req, res) => {
     installationFee,
     inventoryStockId,
     coaAccountId,
+    registeredDate,
+    installationDate,
+    customerType,
+    salesId,
   } = req.body;
 
   // Start transaction for atomic operations
@@ -847,6 +864,14 @@ export const createMember = async (req, res) => {
       isolirInterval: isolirInterval || 3,
       discountMasterId: discountMasterId ? Number(discountMasterId) : null,
       discountStartDate: discountStartDate || null,
+      registeredDate: registeredDate
+        ? DateTime.fromISO(registeredDate).toFormat("yyyy-MM-dd")
+        : null,
+      installationDate: installationDate
+        ? DateTime.fromISO(installationDate).toFormat("yyyy-MM-dd")
+        : null,
+      customerType: customerType || "personal",
+      salesId: salesId || null,
     };
 
     if (imageHomeFile) {
@@ -1355,6 +1380,10 @@ export const updateMember = async (req, res) => {
     isolirInterval,
     discountMasterId,
     discountStartDate,
+    registeredDate,
+    installationDate,
+    customerType,
+    salesId,
   } = req.body;
 
   const transaction = await db.transaction();
@@ -1566,9 +1595,17 @@ export const updateMember = async (req, res) => {
       taxMasterId: taxMasterId ? Number(taxMasterId) : null,
       billingType: billingType,
       dueDateInterval: dueDateInterval,
-      isolirInterval: isolirInterval,
+      isolirInterval: isolirInterval || 3,
       discountMasterId: discountMasterId ? Number(discountMasterId) : null,
       discountStartDate: discountStartDate || null,
+      registeredDate: registeredDate
+        ? DateTime.fromISO(registeredDate).toFormat("yyyy-MM-dd")
+        : null,
+      installationDate: installationDate
+        ? DateTime.fromISO(installationDate).toFormat("yyyy-MM-dd")
+        : null,
+      customerType: customerType || "personal",
+      salesId: salesId || null,
     };
 
     if (customerCode) {

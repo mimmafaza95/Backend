@@ -1536,7 +1536,7 @@ export const ForgotPasswords = async (req, res) => {
       process.env.SMTP_SECURITY,
     );
     transports.sendMail({
-      from: `Wiku ${process.env.SMTP_USERNAME}`,
+      from: `Wiku ID <${process.env.FROM_MAIL}>`,
       to: cekEmail.email,
       subject: "Ubah Password",
       context: {

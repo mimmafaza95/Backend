@@ -143,11 +143,34 @@ const Member = db.define(
       allowNull: true,
       comment: "Tanggal mulai diskon untuk member ini",
     },
+    registeredDate: {
+      type: DataTypes.DATEONLY,
+      allowNull: true,
+    },
+    installationDate: {
+      type: DataTypes.DATEONLY,
+      allowNull: true,
+    },
+    customerType: {
+      type: DataTypes.STRING,
+      defaultValue: "personal",
+    },
+    salesId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
   },
   {
     freezeTableName: true,
   },
 );
+
+Member.belongsTo(Users, {
+  as: "sales",
+  foreignKey: "salesId",
+  onDelete: "SET NULL",
+});
+Users.hasMany(Member, { as: "salesMembers", foreignKey: "salesId" });
 
 Member.belongsTo(Users, { onDelete: "cascade" });
 Users.hasOne(Member);
