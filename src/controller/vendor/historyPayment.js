@@ -989,7 +989,7 @@ export const getHistoryBalance = async (req, res) => {
 
 export const createInvoice = async (req, res) => {
   let validateData = [];
-  const {
+  let {
     name = "",
     amount = 0,
     memberId = null,
@@ -1304,6 +1304,29 @@ export const createInvoice = async (req, res) => {
           message: "Invoice tersebut sudah ada",
         });
       }
+      let referenceInvoice = null;
+
+      if (cancelAll) {
+        const getInvoiceBefore = await HistoryPayment.findOne({
+          where: {
+            memberId: memberId,
+            monthYear: monthYearBefore,
+          },
+        });
+        referenceInvoice = getInvoiceBefore;
+        if (getInvoiceBefore) {
+          await HistoryPayment.update(
+            {
+              status: "CANCEL",
+            },
+            {
+              where: {
+                id: getInvoiceBefore.id,
+              },
+            },
+          );
+        }
+      }
 
       const invoiceId = await generateInvoiceIDCustomer();
       const create = await HistoryPayment.create({
@@ -1314,17 +1337,22 @@ export const createInvoice = async (req, res) => {
         paymentType: "payment_subscription",
         description: `Tagihan Internet ${name}`,
         name,
-        amount,
-        totalAmount: amount, // Will be updated
+        amount: referenceInvoice
+          ? parseFloat(amount) + parseFloat(referenceInvoice.amount)
+          : parseFloat(amount),
+        totalAmount: referenceInvoice
+          ? parseFloat(amount) + parseFloat(referenceInvoice.amount)
+          : parseFloat(amount), // Will be updated
         memberId,
         adminFee,
         approveBy: null,
         vendorId: Number(getMember.vendorId),
         monthYear: DateTime.fromISO(monthYear).toFormat("yyyy-MM"),
         status: "PENDING",
+        referencePayment: referenceInvoice ? referenceInvoice.id : null,
       });
 
-      let basePrice = parseFloat(amount);
+      let basePrice = parseFloat(create.amount);
       let totalAmount = basePrice;
       let taxAmount = 0;
       let discountAmount = 0;
@@ -1495,6 +1523,191 @@ export const createInvoice = async (req, res) => {
   }
 };
 
+/**
+ * updateInvoiceLast
+ * Dipanggil ketika invoice yang di-cancel (misal Januari) di-edit menjadi SUCCESS.
+ * Jika ada invoice berikutnya (misal Februari) yang me-reference invoice ini
+ * dan masih PENDING, maka amount Februari dikembalikan ke harga aslinya
+ * (dikurangi porsi Januari) dan dihitung ulang diskon + pajak.
+ *
+ * @param {number} id - ID invoice yang sedang di-edit (misal Januari)
+ */
+const updateInvoiceLast = async (id) => {
+  // 1. Cari invoice yang me-reference invoice ini (misal Februari → referencePayment = Januari.id)
+  const getRelationInvoice = await HistoryPayment.findOne({
+    where: {
+      referencePayment: id,
+    },
+  });
+
+  // Jika tidak ada invoice yang me-reference, tidak perlu aksi
+  if (!getRelationInvoice) return;
+
+  // Hanya proses jika invoice referensi masih PENDING
+  if (getRelationInvoice.status !== "PENDING") return;
+
+  // 2. Ambil data invoice yang sedang di-edit (Januari) untuk tahu amount aslinya
+  const getOriginalInvoice = await HistoryPayment.findByPk(id);
+  if (!getOriginalInvoice) return;
+
+  // 3. Hitung amount baru untuk invoice Februari (kurangi porsi Januari)
+  const newAmount =
+    parseFloat(getRelationInvoice.amount) -
+    parseFloat(getOriginalInvoice.amount);
+
+  // Pastikan amount tidak negatif
+  const finalNewAmount = newAmount > 0 ? newAmount : 0;
+  if (finalNewAmount == 0) return;
+
+  // 4. Ambil data member untuk recalculate diskon & pajak
+  const getMember = await Member.findByPk(getRelationInvoice.memberId, {
+    include: [{ model: TaxMasters }, { model: DiscountMasters }],
+  });
+
+  let basePrice = finalNewAmount;
+  let totalAmount = basePrice;
+  let discountAmount = 0;
+  let historyDetail = [];
+  const monthsYears = getRelationInvoice.monthYear; // yyyy-MM
+
+  // 5. Recalculate DISCOUNT untuk invoice Februari
+  let discount = null;
+  let discountStartDate = null;
+
+  if (!getRelationInvoice.skipDiscount && getMember) {
+    if (getMember.discountMasterId && getMember.discount_master) {
+      discount = getMember.discount_master;
+      discountStartDate = DateTime.fromISO(
+        getMember.discountStartDate || "1970-01-01",
+      );
+    } else if (getRelationInvoice.discountMasterId) {
+      discount = await DiscountMasters.findByPk(
+        getRelationInvoice.discountMasterId,
+      );
+      discountStartDate = DateTime.fromISO(monthsYears + "-01");
+    }
+  }
+
+  if (discount) {
+    const invoiceDate = DateTime.fromISO(monthsYears + "-01");
+    let isValid = true;
+
+    if (invoiceDate < discountStartDate.startOf("month")) isValid = false;
+
+    if (isValid) {
+      if (discount.endDate) {
+        const discountEndDate = DateTime.fromISO(discount.endDate);
+        if (invoiceDate > discountEndDate.endOf("month")) isValid = false;
+      }
+      if (discount.durationMonths) {
+        const diff = invoiceDate.diff(discountStartDate, "months").months;
+        if (diff >= discount.durationMonths) isValid = false;
+      }
+    }
+
+    if (isValid && discount.isActive) {
+      let val = 0;
+      if (discount.discountType === "percentage") {
+        val = basePrice * (parseFloat(discount.discountValue) / 100);
+      } else {
+        val = parseFloat(discount.discountValue);
+      }
+      if (val > basePrice) val = basePrice;
+
+      discountAmount = val;
+
+      historyDetail.push({
+        title: `Diskon: ${discount.name}`,
+        amount: -discountAmount,
+        description: discount.description,
+        inclusiveTax: false,
+        showInvoice: true,
+        historyPaymentId: getRelationInvoice.id,
+      });
+    }
+  }
+
+  let priceAfterDiscount = basePrice - discountAmount;
+  if (priceAfterDiscount < 0) priceAfterDiscount = 0;
+  totalAmount = priceAfterDiscount;
+
+  // 6. Recalculate TAX / PPN untuk invoice Februari
+  if (getMember && getMember.taxable) {
+    const getTax = getMember.tax_master;
+    if (getTax) {
+      const harga = priceAfterDiscount;
+      const taxRate = getTax.percentage / 100;
+      let taxAmount = 0;
+
+      if (getMember.inclusiveTax) {
+        const dpp = +(harga / (1 + taxRate)).toFixed(2);
+        taxAmount = +(harga - dpp).toFixed(2);
+        totalAmount = priceAfterDiscount;
+      } else {
+        taxAmount = +(harga * taxRate).toFixed(2);
+        totalAmount = +(priceAfterDiscount + taxAmount).toFixed(2);
+      }
+
+      historyDetail.push({
+        title: getMember.inclusiveTax
+          ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
+          : `PPN (${parseFloat(getTax.percentage)}%)`,
+        amount: taxAmount,
+        description: getTax.description,
+        inclusiveTax: getMember.inclusiveTax,
+        showInvoice: true,
+        historyPaymentId: getRelationInvoice.id,
+      });
+
+      if (getTax.isBhpUso) {
+        const taxBhp = harga * (getTax.bhpPercentage / 100);
+        historyDetail.push({
+          title: "Utang BHP",
+          amount: taxBhp,
+          description: getTax.description,
+          inclusiveTax: false,
+          showInvoice: getTax.showBhpUso,
+          historyPaymentId: getRelationInvoice.id,
+        });
+
+        const taxUso = harga * (getTax.usoPercentage / 100);
+        historyDetail.push({
+          title: "Utang USO",
+          amount: taxUso,
+          description: getTax.description,
+          inclusiveTax: false,
+          showInvoice: getTax.showBhpUso,
+          historyPaymentId: getRelationInvoice.id,
+        });
+      }
+    }
+  }
+
+  // 7. Update invoice Februari di database
+  await HistoryPayment.update(
+    {
+      amount: finalNewAmount,
+      totalAmount: totalAmount,
+      referencePayment: null, // Hapus relasi karena Januari sudah SUCCESS
+      discountMasterId: discount?.id ?? null,
+    },
+    {
+      where: {
+        id: getRelationInvoice.id,
+      },
+    },
+  );
+
+  // 8. Hapus detail lama & buat ulang
+  await HistoryPaymentDetail.destroy({
+    where: { historyPaymentId: getRelationInvoice.id },
+  });
+
+  if (historyDetail.length > 0) {
+    await HistoryPaymentDetail.bulkCreate(historyDetail);
+  }
+};
+
 export const updateInvoice = async (req, res) => {
   let validateData = [];
   const paymentId = req.params.id;
@@ -1532,6 +1745,8 @@ export const updateInvoice = async (req, res) => {
     }
 
     const getLastPayment = await HistoryPayment.findByPk(paymentId);
+
+    // return res.json(getRelationInvoice)
     if (!getLastPayment) {
       return res.status(404).json({
         success: false,
@@ -1706,6 +1921,7 @@ export const updateInvoice = async (req, res) => {
     if (status == "SUCCESS") {
       dataUpdate["adminFee"] = 0;
       dataUpdate["gatewayFee"] = 0;
+      await updateInvoiceLast(getLastPayment.id);
     } else {
       dataUpdate["adminFee"] = 4000;
       dataUpdate["gatewayFee"] = 0;
