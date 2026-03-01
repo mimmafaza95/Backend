@@ -1533,7 +1533,6 @@ export const ForgotPasswords = async (req, res) => {
       process.env.SMTP_USERNAME,
       process.env.SMTP_PASSWORD,
       process.env.SMTP_PORT,
-      process.env.SMTP_SECURITY,
     );
     transports.sendMail({
       from: `Wiku ID <${process.env.FROM_MAIL}>`,
