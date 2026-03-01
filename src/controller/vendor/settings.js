@@ -465,7 +465,7 @@ export const updatePackageVendor = async (req, res) => {
             packageId: getPackageLast.id,
             userId: req.userId,
             startDate: tanggalSekarang.toFormat("yyyy-LL-dd"),
-            endDate: tanggalSekarang.plus({ days: 30 }).toFormat("yyyy-LL-dd"),
+            endDate: tanggalSekarang.toFormat("yyyy-LL-dd"),
             status: "active",
             paymentStatus: "SUCCESS",
             maxCustomer: getPackageLast.maxCustomer,

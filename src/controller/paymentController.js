@@ -1210,32 +1210,15 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
     nest: true,
   });
 
-  let startDate = tanggalSekarang;
-  let currentEndDate = getSubs.endDate
-    ? DateTime.fromISO(getSubs.endDate).setZone("Asia/Jakarta")
-    : null;
-
   // Logic to handle extending subscription if still active and not expired
-  let baseDate =
-    currentEndDate &&
-    currentEndDate > tanggalSekarang &&
-    getSubs.status === "active"
-      ? currentEndDate
-      : tanggalSekarang;
-
-  let tanggalDepan = baseDate.plus({ days: 30 }).toFormat("yyyy-LL-dd");
+  let tanggalDepan = tanggalSekarang.plus({ days: 30 }).toFormat("yyyy-LL-dd");
   if (getPackages?.termine == "tahun") {
-    tanggalDepan = baseDate.plus({ years: 1 }).toFormat("yyyy-LL-dd");
+    tanggalDepan = tanggalSekarang.plus({ years: 1 }).toFormat("yyyy-LL-dd");
   }
 
   if (getPackages) {
     let dataUpdate = {
-      startDate:
-        currentEndDate &&
-        currentEndDate > tanggalSekarang &&
-        getSubs.status === "active"
-          ? getSubs.startDate
-          : tanggalSekarang.toFormat("yyyy-LL-dd"),
+      startDate: tanggalSekarang.toFormat("yyyy-LL-dd"),
       endDate: tanggalDepan,
       status: "active",
       paymentStatus: "SUCCESS",
