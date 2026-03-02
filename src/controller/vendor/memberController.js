@@ -556,6 +556,7 @@ export const createMember = async (req, res) => {
     installationDate,
     customerType,
     salesId,
+    accountPassword,
   } = req.body;
 
   // Start transaction for atomic operations
@@ -709,8 +710,15 @@ export const createMember = async (req, res) => {
 
     if (!password) {
       validateData.push({
-        message: "Password wajib di isi",
+        message: "Password jaringan wajib di isi",
         path: "password",
+      });
+    }
+
+    if (!accountPassword && isNewUser == "true") {
+      validateData.push({
+        message: "Password akun portal wajib di isi",
+        path: "accountPassword",
       });
     }
     // return res.json(validateData)
@@ -754,7 +762,7 @@ export const createMember = async (req, res) => {
     let dataCreate = {
       name: name,
       email: finalEmail,
-      password: await bcrypt.hash(password, salt),
+      password: await bcrypt.hash(accountPassword || password, salt),
       verifiedAt: new Date(),
       role: "member",
     };
@@ -1384,6 +1392,7 @@ export const updateMember = async (req, res) => {
     installationDate,
     customerType,
     salesId,
+    accountPassword,
   } = req.body;
 
   const transaction = await db.transaction();
@@ -1871,9 +1880,9 @@ export const updateMember = async (req, res) => {
       {
         name: name,
         email: email,
-        password: password
-          ? await bcrypt.hash(password, salt)
-          : dataDetail.password,
+        password: accountPassword
+          ? await bcrypt.hash(accountPassword, salt)
+          : undefined,
       },
       {
         where: { id: Number(dataDetail.userId) },
