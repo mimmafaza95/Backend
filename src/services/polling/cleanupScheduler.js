@@ -3,6 +3,7 @@ import { Op } from "sequelize";
 import Notification from "../../models/Notification.js";
 import LogActivity from "../../models/LogActivity.js";
 import MemberAlertLog from "../../models/MemberAlertLog.js";
+import RadiusAuthLog from "../../models/RadiusAuthLog.js";
 
 /**
  * Scheduler to cleanup old notifications and activity logs
@@ -56,6 +57,20 @@ export const startCleanupScheduler = () => {
       });
       console.log(
         `[CRON] Cleanup Alert Logs: Deleted ${deletedAlertLogs} records older than 1 months.`,
+      );
+
+      // 4. Cleanup Radius Auth Logs (Retention: 2 Days)
+      const twoDaysAgo = new Date();
+      twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
+      const deletedRadiusLogs = await RadiusAuthLog.destroy({
+        where: {
+          createdAt: {
+            [Op.lt]: twoDaysAgo,
+          },
+        },
+      });
+      console.log(
+        `[CRON] Cleanup Radius Auth Logs: Deleted ${deletedRadiusLogs} records older than 2 days.`,
       );
     } catch (error) {
       console.error("[CRON] Data Cleanup ERROR:", error);

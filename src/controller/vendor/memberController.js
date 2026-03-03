@@ -708,19 +708,14 @@ export const createMember = async (req, res) => {
       });
     }
 
-    if (!password) {
+    if (!password && memberType != "static") {
       validateData.push({
         message: "Password jaringan wajib di isi",
         path: "password",
       });
     }
 
-    if (!accountPassword && isNewUser == "true") {
-      validateData.push({
-        message: "Password akun portal wajib di isi",
-        path: "accountPassword",
-      });
-    }
+    
     // return res.json(validateData)
     if (validateData.length > 0) {
       await transaction.rollback();

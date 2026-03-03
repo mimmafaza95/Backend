@@ -1060,6 +1060,7 @@ export const refreshTokenData = async (req, res) => {
             "mikrotikAccessList",
             "salaryType",
             "userId",
+            "canSendWa",
           ],
           raw: true,
           nest: true,

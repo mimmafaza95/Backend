@@ -15,6 +15,7 @@ import __dirname from "../config/dirname.js";
 import Member from "../models/Member.js";
 import MemberSession from "../models/MemberSession.js";
 import MemberBandwidthUsage from "../models/MemberBandwidthUsage.js";
+import RadiusAuthLog from "../models/RadiusAuthLog.js";
 
 // Helper function untuk MS-CHAP
 function generateNTResponse(challenge, peerChallenge, username, password) {
@@ -190,6 +191,13 @@ function verifyChap(password, chapPassword, chapChallenge) {
     return false;
   }
 }
+
+// Helper untuk logging auth radius secara non-blocking
+const logRadiusAuth = (data) => {
+  RadiusAuthLog.create(data).catch((err) => {
+    console.error("Error saving RADIUS auth log:", err);
+  });
+};
 
 async function verifyUser(server, msg, rinfo) {
   try {
@@ -419,14 +427,67 @@ async function verifyUser(server, msg, rinfo) {
 
           if (hasActiveMember || hasVoucher) {
             parameters.code = "Access-Accept";
+            logRadiusAuth({
+              username,
+              status: "Accept",
+              nasIp: rinfo.address,
+              vendorId: getRadius.vendorId,
+              callingStationId: packet.attributes["Calling-Station-Id"] || null,
+              authType: vendorAttrs["MS-CHAP2-Response"]
+                ? "MS-CHAPv2"
+                : vendorAttrs["MS-CHAP-Response"]
+                  ? "MS-CHAP"
+                  : packet.attributes["CHAP-Password"]
+                    ? "CHAP"
+                    : "PAP",
+            });
           } else {
             parameters.code = "Access-Reject";
+            logRadiusAuth({
+              username,
+              status: "Reject",
+              reason: "Member is inactive or voucher not found",
+              nasIp: rinfo.address,
+              vendorId: getRadius.vendorId,
+              callingStationId: packet.attributes["Calling-Station-Id"] || null,
+              authType: vendorAttrs["MS-CHAP2-Response"]
+                ? "MS-CHAPv2"
+                : vendorAttrs["MS-CHAP-Response"]
+                  ? "MS-CHAP"
+                  : packet.attributes["CHAP-Password"]
+                    ? "CHAP"
+                    : "PAP",
+            });
           }
         } else {
           parameters.code = "Access-Reject";
+          logRadiusAuth({
+            username,
+            status: "Reject",
+            reason: "Invalid password",
+            nasIp: rinfo.address,
+            vendorId: getRadius.vendorId,
+            callingStationId: packet.attributes["Calling-Station-Id"] || null,
+            authType: vendorAttrs["MS-CHAP2-Response"]
+              ? "MS-CHAPv2"
+              : vendorAttrs["MS-CHAP-Response"]
+                ? "MS-CHAP"
+                : packet.attributes["CHAP-Password"]
+                  ? "CHAP"
+                  : "PAP",
+          });
         }
       } else {
         parameters.code = "Access-Reject";
+        logRadiusAuth({
+          username,
+          status: "Reject",
+          reason: "Username tidak di temukan",
+          nasIp: rinfo.address,
+          vendorId: getRadius.vendorId,
+          callingStationId: packet.attributes["Calling-Station-Id"] || null,
+          authType: packet.attributes["CHAP-Password"] ? "CHAP" : "PAP",
+        });
       }
 
       var response = radius.encode_response(parameters);

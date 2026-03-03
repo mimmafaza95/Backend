@@ -346,6 +346,7 @@ router.get(
 // radius server
 router.get("/radius/get", Radius.getRadius);
 router.post("/radius/save", Radius.saveRadius);
+router.get("/radius/logs", Radius.getRadiusLogs);
 
 // user management
 router.get("/user_management/list", UserManage.permissionList);

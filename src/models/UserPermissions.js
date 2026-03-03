@@ -30,6 +30,10 @@ const UserPermissions = db.define(
       type: DataTypes.FLOAT,
       defaultValue: 0,
     },
+    canSendWa: {
+      type: DataTypes.BOOLEAN,
+      defaultValue: false,
+    },
   },
   {
     freezeTableName: true,

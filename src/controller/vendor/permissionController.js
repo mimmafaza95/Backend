@@ -108,6 +108,7 @@ export const createUser = async (req, res) => {
     whatsappNo,
     salaryType,
     feeAmount,
+    canSendWa,
   } = req.body;
   const salt = await bcrypt.genSalt();
   try {
@@ -239,6 +240,7 @@ export const createUser = async (req, res) => {
       userId: createUser.id,
       salaryType: salaryType || null,
       feeAmount: feeAmount || 0,
+      canSendWa: canSendWa || false,
     });
 
     if (roleName === "Penagih") {
@@ -341,6 +343,7 @@ export const updateUser = async (req, res) => {
     whatsappNo,
     salaryType,
     feeAmount,
+    canSendWa,
   } = req.body;
   const salt = await bcrypt.genSalt();
   try {
@@ -480,6 +483,7 @@ export const updateUser = async (req, res) => {
         userId: userIds,
         salaryType: salaryType !== undefined ? salaryType : undefined,
         feeAmount: feeAmount !== undefined ? feeAmount : undefined,
+        canSendWa: canSendWa !== undefined ? canSendWa : undefined,
       },
       {
         where: {

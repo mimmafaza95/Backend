@@ -14,7 +14,7 @@ import JournalVoucher from "../../models/JournalVoucher.js";
 import JournalVoucherDetail from "../../models/JournalVoucherDetail.js";
 import { DateTime } from "luxon";
 import {
-  createJournalData,
+  createJournalPaymentSubs,
   decryptData,
   sendNotification,
   isolateCustomer,
@@ -23,6 +23,12 @@ import {
 import LogActivity from "../../models/LogActivity.js";
 import { sendNotifUser } from "../../helper/WebPush.js";
 import { RouterOSAPI } from "node-routeros";
+import CompanyInformation from "../../models/CompanyInformation.js";
+import WhatsappModule from "../../models/WhatsappModule.js";
+import { createJobsWhatsappBroadcast } from "../../helper/job/jobWhatsappBot.js";
+import VendorRegion from "../../models/VendorRegion.js";
+import VendorOdp from "../../models/vendorOdp.js";
+import TaxMasters from "../../models/TaxModule.js";
 
 /**
  * Get list of members for collection
@@ -86,11 +92,20 @@ export const getCollectionList = async (req, res) => {
         },
         {
           model: Users,
-          attributes: ["name"],
+          attributes: ["id", "name", "email"],
         },
         {
           model: VendorPackage,
-          attributes: ["name"],
+        },
+        {
+          model: VendorRegion,
+          as: "vendorRegion",
+        },
+        {
+          model: VendorOdp,
+        },
+        {
+          model: TaxMasters,
         },
       ],
       limit: parseInt(pageSize),
@@ -119,13 +134,29 @@ export const getCollectionList = async (req, res) => {
  * Process a collection payment
  */
 export const collectPayment = async (req, res) => {
-  const { memberId, historyPaymentIds, amount, paymentImage } = req.body;
+  const {
+    memberId,
+    historyPaymentIds,
+    amount,
+    paymentImage,
+    isSendWa,
+    whatsappDeviceId,
+    message: customMessage,
+  } = req.body;
+
   const collectorId = req.userChildId;
 
   try {
     // 1. Get member & vendor info
     const member = await Member.findByPk(memberId, {
-      include: [{ model: Vendor }, { model: Users }],
+      include: [
+        { model: Vendor },
+        { model: Users },
+        { model: VendorPackage },
+        { model: VendorRegion, as: "vendorRegion" },
+        { model: VendorOdp },
+        { model: TaxMasters },
+      ],
     });
 
     if (!member)
@@ -155,13 +186,31 @@ export const collectPayment = async (req, res) => {
       },
     });
 
+    let whatsappDevice = null;
+    let getCompany = null;
+
+    if (isSendWa && permission.canSendWa) {
+      if (whatsappDeviceId) {
+        whatsappDevice = await WhatsappModule.findByPk(whatsappDeviceId);
+      } else {
+        whatsappDevice = await WhatsappModule.findOne({
+          where: { userId: req.userId, isActive: true },
+        });
+      }
+      getCompany = await CompanyInformation.findOne({
+        where: { userId: req.userId },
+      });
+    }
+
     const ids = Array.isArray(historyPaymentIds)
       ? historyPaymentIds
       : [historyPaymentIds];
     const processedCollections = [];
 
     for (const hpId of ids) {
-      const invoice = await HistoryPayment.findByPk(hpId);
+      const invoice = await HistoryPayment.findByPk(hpId, {
+        include: [{ model: HistoryPaymentDetail }],
+      });
       if (!invoice) continue;
 
       // Update HistoryPayment status
@@ -178,14 +227,7 @@ export const collectPayment = async (req, res) => {
       });
 
       // Create Journal Data
-      await createJournalData(
-        invoice.get({ plain: true }),
-        member.vendorId,
-        "CSB",
-        getCoaCollector?.accountNo,
-        "301",
-        "in",
-      );
+      await createJournalPaymentSubs(invoice.id, getCoaCollector?.accountNo);
 
       // Record in collector_collections
       const collection = await CollectorCollection.create({
@@ -237,6 +279,111 @@ export const collectPayment = async (req, res) => {
           severity: "success",
           userId: req.userId,
         });
+      }
+
+      // Send WhatsApp message if requested and allowed
+      if (
+        isSendWa &&
+        permission.canSendWa &&
+        member?.whatsappNo &&
+        whatsappDevice &&
+        getCompany
+      ) {
+        try {
+          const message =
+            customMessage ||
+            `Halo *[nama_pelanggan]*,\nPembayaran tagihan untuk Invoice *[invoice_id]* sebesar *[jumlah]* telah kami terima melalui petugas kami *[nama_petugas]*.\n\nTerima kasih atas kerja samanya.\n---\n*[nama_perusahaan]*`;
+
+          const vendorRegion =
+            member.vendorRegion || member.vendor_region || {};
+          const vendorOdp = member.vendorOdp || member.vendor_odp || {};
+          const vendorPackage =
+            member.vendor_package || member.VendorPackage || {};
+   
+          let ppnAmount = 0;
+          let diskonAmount = 0;
+
+          (invoice.history_payment_details || []).forEach((detail) => {
+            const title = detail.title?.toLowerCase() || "";
+            if (title.includes("ppn")) {
+              ppnAmount += Math.abs(detail.amount);
+            }
+            if (title.includes("diskon")) {
+              diskonAmount += Math.abs(detail.amount);
+            }
+          });
+
+          const formatCurrency = (val) =>
+            new Intl.NumberFormat("id-ID", {
+              style: "currency",
+              currency: "IDR",
+              maximumFractionDigits: 0,
+            }).format(val);
+
+          const formatMonthYear = (val) => {
+            if (!val || !val.includes("-")) return val;
+            const [year, month] = val.split("-");
+            const months = [
+              "Januari",
+              "Februari",
+              "Maret",
+              "April",
+              "Mei",
+              "Juni",
+              "Juli",
+              "Agustus",
+              "September",
+              "Oktober",
+              "November",
+              "Desember",
+            ];
+            return `${months[parseInt(month) - 1] || month} ${year}`;
+          };
+
+          const paymentLink = `${process.env.FRONTEND_URL || "https://wiku.id"}/member_payment?code=${invoice.invoiceId}`;
+
+          let formattedMessage = message
+            .replace(/\[nama_pelanggan\]/gi, member.user?.name || "")
+            .replace(/\[id_pelanggan\]/gi, member.customerCode || "")
+            .replace(/\[wilayah\]/gi, vendorRegion.name || "-")
+            .replace(/\[odp\]/gi, vendorOdp.name || "-")
+            .replace(/\[paket\]/gi, vendorPackage.name || "-")
+            .replace(/\[harga_paket\]/gi, formatCurrency(member.price || 0))
+            .replace(/\[company_email\]/gi, getCompany.email || "")
+            .replace(/\[company_whatsapp\]/gi, getCompany.whatsappNo || "")
+            .replace(/\[company_name\]/gi, getCompany.name || "")
+            .replace(/\[nama_perusahaan\]/gi, getCompany.name || "")
+            .replace(/\[nama_petugas\]/gi, approveByName)
+            .replace(/\[username\]/gi, member.username || "-")
+            .replace(/\[password\]/gi, member.password || "-")
+            .replace(/\[ppn\]/gi, formatCurrency(ppnAmount))
+            .replace(/\[diskon\]/gi, formatCurrency(diskonAmount))
+            .replace(/\[jatuh_tempo\]/gi, member.numberOfDaySuspend || "-")
+            .replace(
+              /\[tanggal_tagihan\]/gi,
+              invoice.monthYear
+                ? `${member.billingDate || ""} ${formatMonthYear(invoice.monthYear)}`
+                : "-",
+            )
+            .replace(/\[total\]/gi, formatCurrency(invoice.totalAmount))
+            .replace(/\[jumlah\]/gi, formatCurrency(invoice.totalAmount))
+            .replace(/\[invoice_id\]/gi, invoice.invoiceId || "")
+            .replace(/\[status_pembayaran\]/gi, "Berhasil")
+            .replace(/\[payment_link\]/gi, paymentLink);
+            
+          createJobsWhatsappBroadcast({
+            companyId: getCompany.vendorCode,
+            token: whatsappDevice.token,
+            body: [
+              {
+                number: member.user?.whatsappNo,
+                message: formattedMessage,
+              },
+            ],
+          });
+        } catch (waError) {
+          console.log(`[WA ERROR] Member ${member.id}:`, waError.message);
+        }
       }
     }
 
@@ -879,8 +1026,6 @@ export const verifyCollection = async (req, res) => {
           description: `Beban Komisi Penagihan: ${data.collector.name}`,
         });
       }
-
-      console.log(journalDetails, "ini detail");
 
       await JournalVoucherDetail.bulkCreate(journalDetails);
 
