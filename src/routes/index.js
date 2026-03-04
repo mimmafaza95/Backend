@@ -52,8 +52,56 @@ import Vendor from "../models/Vendor.js";
 import { getJournalByInvoice } from "../controller/index.js";
 import ChartOfAccount from "../models/ChartOfAccount.js";
 import HistoryPayment from "../models/HistoryPayment.js";
-import { createJournalPaymentSubs, createJournalPaymentVoucher  } from "../helper/HelperAll.js";
+import {
+  createJournalPaymentSubs,
+  createJournalPaymentVoucher,
+} from "../helper/HelperAll.js";
+import { createProxyMiddleware } from "http-proxy-middleware";
+
 const router = express.Router();
+
+router.use("/router-proxy", (req, res, next) => {
+  // URL format: /router-proxy/{target_host}/path...
+  // The target_host should include the port if not 80 (e.g., 103.127.136.223:6767)
+  const urlParts = req.path.split("/").filter(Boolean);
+  if (urlParts.length < 1) {
+    return res
+      .status(400)
+      .send("Invalid proxy URL. Format: /router-proxy/{host_and_port}/...");
+  }
+
+  const host = urlParts[0];
+  const target = `http://${host}`;
+
+  return createProxyMiddleware({
+    target,
+    changeOrigin: true,
+    pathRewrite: (path) => {
+      // Since we are mounted at /router-proxy, the path here is /host_and_port/path
+      // We need to remove the first segment
+      return path.replace(`/${host}`, "") || "/";
+    },
+    logger: console,
+    secure: false, // Don't verify SSL certs for routers
+    on: {
+      proxyReq: (proxyReq, req, res) => {
+        // Remove some headers that might cause issues
+        proxyReq.removeHeader("Origin");
+      },
+      proxyRes: (proxyRes, req, res) => {
+        // Remove frame protection headers to allow iframe display
+        delete proxyRes.headers["x-frame-options"];
+        delete proxyRes.headers["content-security-policy"];
+      },
+      error: (err, req, res) => {
+        console.error("Proxy Error:", err);
+        if (!res.headersSent) {
+          res.status(500).send("Gagal terhubung ke router: " + err.message);
+        }
+      },
+    },
+  })(req, res, next);
+});
 
 router.get("/", (req, res) => {
   res.sendStatus(403);
@@ -137,7 +185,7 @@ router.get("/update_coa_penagih", async (req, res) => {
       },
     });
     // return res.json(getUserPenagih)
-    let output = []
+    let output = [];
     for (let i = 0; i < getUserPenagih.length; i++) {
       const element = getUserPenagih[i];
       if (!element.chart_of_account) {
@@ -163,7 +211,7 @@ router.get("/update_coa_penagih", async (req, res) => {
           accountType: "Aset",
           description: `Akun kas penampungan untuk kolektor ${element.name}`,
           userId: element.id,
-        })
+        });
         await ChartOfAccount.create({
           accountNo: nextNo,
           accountName: coaName,
@@ -176,7 +224,7 @@ router.get("/update_coa_penagih", async (req, res) => {
     return res.json({
       success: true,
       data: output,
-    })
+    });
   } catch (error) {
     return res.json({
       success: false,
@@ -289,7 +337,7 @@ router.get("/get_device", async (req, res) => {
 
 router.get("/update_journal", getJournalByInvoice);
 
-router.get('/test_journal', async (req, res) => {
+router.get("/test_journal", async (req, res) => {
   try {
     const { invoiceId } = req.query;
     const getHistoryPayment = await HistoryPayment.findOne({
@@ -300,7 +348,7 @@ router.get('/test_journal', async (req, res) => {
     const output = await createJournalPaymentVoucher(getHistoryPayment.id);
     return res.json({
       success: true,
-      output
+      output,
     });
   } catch (error) {
     return res.json({
@@ -308,6 +356,6 @@ router.get('/test_journal', async (req, res) => {
       message: error.toString(),
     });
   }
-})
+});
 
 export default router;

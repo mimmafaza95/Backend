@@ -61,6 +61,9 @@ export const backupAndUploadToDrive = async () => {
       "member_bandwidth_log",
       "member_bandwidth_log_daily",
       "member_bandwidth_log_monthly",
+      "member_bandwidth_usage",
+      "log_activity",
+      "radius_auth_log"
     ];
 
     console.log(`[Backup] Fetching table list for ${dbName}...`);

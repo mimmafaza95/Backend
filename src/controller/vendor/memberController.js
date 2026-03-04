@@ -550,13 +550,9 @@ export const createMember = async (req, res) => {
     discountStartDate,
     createInvoice,
     installationFee,
-    inventoryStockId,
-    coaAccountId,
-    registeredDate,
-    installationDate,
-    customerType,
     salesId,
     accountPassword,
+    remotePort,
   } = req.body;
 
   // Start transaction for atomic operations
@@ -715,7 +711,6 @@ export const createMember = async (req, res) => {
       });
     }
 
-    
     // return res.json(validateData)
     if (validateData.length > 0) {
       await transaction.rollback();
@@ -875,6 +870,7 @@ export const createMember = async (req, res) => {
         : null,
       customerType: customerType || "personal",
       salesId: salesId || null,
+      remotePort: remotePort || "80",
     };
 
     if (imageHomeFile) {
@@ -1381,13 +1377,9 @@ export const updateMember = async (req, res) => {
     billingType,
     dueDateInterval,
     isolirInterval,
-    discountMasterId,
-    discountStartDate,
-    registeredDate,
-    installationDate,
-    customerType,
     salesId,
     accountPassword,
+    remotePort,
   } = req.body;
 
   const transaction = await db.transaction();
@@ -1610,6 +1602,7 @@ export const updateMember = async (req, res) => {
         : null,
       customerType: customerType || "personal",
       salesId: salesId || null,
+      remotePort: remotePort || "80",
     };
 
     if (customerCode) {
@@ -2446,6 +2439,7 @@ export const remoteRouterMember = async (req, res) => {
         model: Vendor,
         attributes: ["id", "vendorMikrotikId"],
       },
+      attributes: ["id", "username", "remotePort"],
     });
 
     const getMikrotikConfig = await VendorMikrotik.findOne({
@@ -2464,9 +2458,16 @@ export const remoteRouterMember = async (req, res) => {
       });
 
       await clientMikrotik.connect();
-      const getActiveConnect = await clientMikrotik.write("/ppp/active/print", [
+      let getActiveConnect = await clientMikrotik.write("/ppp/active/print", [
         `?name=${getMember.username}`,
       ]);
+
+      if (getActiveConnect.length === 0) {
+        getActiveConnect = await clientMikrotik.write(
+          "/ip/hotspot/active/print",
+          [`?user=${getMember.username}`],
+        );
+      }
 
       if (getActiveConnect.length > 0) {
         let address = getActiveConnect[0]["address"];
@@ -2474,6 +2475,7 @@ export const remoteRouterMember = async (req, res) => {
           clientMikrotik,
           getMikrotikConfig.dstPort,
           address,
+          getMember.remotePort || "80",
         );
         if (getListNat) {
           await clientMikrotik.write("/ip/firewall/nat/set", [
@@ -2481,14 +2483,21 @@ export const remoteRouterMember = async (req, res) => {
             `=to-addresses=${address}`,
           ]);
         }
+        await clientMikrotik.close();
+
+        return res.json({
+          success: true,
+          message: "Nat berhasil di perbarui",
+          address: address,
+        });
+      } else {
+        await clientMikrotik.close();
+        return res.json({
+          success: false,
+          message:
+            "Pelanggan tidak sedang online (Active Connection tidak ditemukan)",
+        });
       }
-
-      await clientMikrotik.close();
-
-      return res.json({
-        success: true,
-        message: "Nat berhasil di perbarui",
-      });
     } else {
       return res.json({
         success: false,
@@ -2507,7 +2516,12 @@ export const remoteRouterMember = async (req, res) => {
   }
 };
 
-export const ensureNatExists = async (clientMikrotik, dstPort, address) => {
+export const ensureNatExists = async (
+  clientMikrotik,
+  dstPort,
+  address,
+  toPort = "80",
+) => {
   try {
     const existing = await clientMikrotik.write("/ip/firewall/nat/print", [
       `?dst-port=${dstPort}`,
@@ -2526,7 +2540,7 @@ export const ensureNatExists = async (clientMikrotik, dstPort, address) => {
       `=protocol=tcp`,
       `=dst-port=${dstPort}`,
       `=to-addresses=${address}`,
-      `=to-ports=80`,
+      `=to-ports=${toPort}`,
     ]);
 
     const existingLast = await clientMikrotik.write("/ip/firewall/nat/print", [

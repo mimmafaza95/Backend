@@ -159,6 +159,11 @@ const Member = db.define(
       type: DataTypes.INTEGER,
       allowNull: true,
     },
+    remotePort: {
+      type: DataTypes.STRING,
+      allowNull: true,
+      defaultValue: "80",
+    },
   },
   {
     freezeTableName: true,
