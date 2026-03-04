@@ -548,12 +548,26 @@ export const createMember = async (req, res) => {
     isolirInterval,
     discountMasterId,
     discountStartDate,
+    registeredDate,
+    installationDate,
+    customerType,
     createInvoice,
     installationFee,
     salesId,
     accountPassword,
     remotePort,
+    inventoryStockId,
+    coaAccountId,
+    inventoryItemId,
   } = req.body;
+
+  // Normalize booleans
+  const toBool = (val) => val === true || val === "true";
+  const isNewUserBool = toBool(isNewUser);
+  const useRadiusBool = toBool(useRadius);
+  const taxableBool = toBool(taxable);
+  const inclusiveTaxBool = toBool(inclusiveTax);
+  const autoSuspendBool = toBool(autoSuspend);
 
   // Start transaction for atomic operations
   const transaction = await db.transaction();
@@ -642,14 +656,14 @@ export const createMember = async (req, res) => {
     if (cekMember) {
       validateData.push({
         message: "Username sudah terdaftar",
-        path: isNewUser == "true" ? "username" : "account",
+        path: isNewUserBool ? "username" : "account",
       });
     }
 
     const cekPermission = await cekPackagesVendors({
       userId: req.userId,
       name: "member_cerate",
-      useRadius: useRadius == "true",
+      useRadius: useRadiusBool,
     });
 
     if (!cekPermission.success) {
@@ -660,7 +674,7 @@ export const createMember = async (req, res) => {
       });
     }
 
-    if (taxable == "true" && !taxMasterId) {
+    if (taxableBool && !taxMasterId) {
       await transaction.rollback();
       return res.json({
         success: false,
@@ -843,9 +857,9 @@ export const createMember = async (req, res) => {
       vendorPackageId: memberType == "static" ? null : vendorPackageId,
       whatsappNo: whatsappNo ?? null,
       isolir: false,
-      useRadius: useRadius == "true",
+      useRadius: useRadiusBool,
       memberType: memberType,
-      autoSuspend: autoSuspend,
+      autoSuspend: autoSuspendBool,
       address: address,
       billingDate: billingDate,
       billingTime: billingTime,
@@ -853,8 +867,8 @@ export const createMember = async (req, res) => {
       nik: nik,
       latitude: latitude,
       longitude: longitude,
-      taxable: taxable == "true",
-      inclusiveTax: inclusiveTax == "true",
+      taxable: taxableBool,
+      inclusiveTax: inclusiveTaxBool,
       taxMasterId: taxMasterId ? Number(taxMasterId) : null,
       billingType: billingType || "fixed",
       dueDateInterval: dueDateInterval || 5,
@@ -1380,8 +1394,27 @@ export const updateMember = async (req, res) => {
     salesId,
     accountPassword,
     discountMasterId,
+    discountStartDate,
+    registeredDate,
+    installationDate,
+    customerType,
     remotePort,
+    hotspotId,
+    inventoryStockId,
+    coaAccountId,
+    inventoryItemId,
+    createInvoice,
+    installationFee,
   } = req.body;
+
+  // Normalize booleans
+  const toBool = (val) => val === true || val === "true";
+  const isNewUserBool = toBool(isNewUser);
+  const useRadiusBool = toBool(useRadius);
+  const taxableBool = toBool(taxable);
+  const inclusiveTaxBool = toBool(inclusiveTax);
+  const autoSuspendBool = toBool(autoSuspend);
+  const moveAccountBool = toBool(moveAccount);
 
   const transaction = await db.transaction();
   let clientMikrotik = null;
@@ -1442,7 +1475,7 @@ export const updateMember = async (req, res) => {
       transaction,
     });
 
-    if (taxable == "true" && !taxMasterId) {
+    if (taxableBool && !taxMasterId) {
       await transaction.rollback();
       return res.json({
         success: false,
@@ -1478,7 +1511,7 @@ export const updateMember = async (req, res) => {
       });
     }
 
-    let hotspotIds = req.body.hotspotId;
+    let hotspotIds = hotspotId;
     clientMikrotik = new RouterOSAPI({
       host: decryptData(getMikrotikConfig.host),
       port: decryptData(getMikrotikConfig.port),
@@ -1488,7 +1521,7 @@ export const updateMember = async (req, res) => {
     });
 
     if (memberType === "hotspot") {
-      if (isNewUser == "false" && !moveAccount && useRadius == "false") {
+      if (!isNewUserBool && !moveAccountBool && !useRadiusBool) {
         isUpdate = true;
         await clientMikrotik.connect();
         const getUserLast = await clientMikrotik.write(
@@ -1506,7 +1539,7 @@ export const updateMember = async (req, res) => {
         }
       }
 
-      if (isNewUser == "true" && useRadius == "false") {
+      if (isNewUserBool && !useRadiusBool) {
         isUpdate = true;
         await clientMikrotik.connect();
         let createUsers = await clientMikrotik.write("/ip/hotspot/user/add", [
@@ -1520,9 +1553,9 @@ export const updateMember = async (req, res) => {
 
     if (memberType === "ppoe") {
       if (
-        isNewUser == "false" &&
-        !moveAccount &&
-        useRadius == "false" &&
+        !isNewUserBool &&
+        !moveAccountBool &&
+        !useRadiusBool &&
         (dataDetail.username != username ||
           dataDetail.password != password ||
           dataDetail.profile != profile)
@@ -1543,7 +1576,7 @@ export const updateMember = async (req, res) => {
         }
       }
 
-      if (isNewUser == "true" && useRadius == "false") {
+      if (isNewUserBool && !useRadiusBool) {
         isUpdate = true;
         await clientMikrotik.connect();
         let createUsers = await clientMikrotik.write("/ppp/secret/add", [
@@ -1577,18 +1610,18 @@ export const updateMember = async (req, res) => {
       whatsappNo: whatsappNo ?? null,
       hotspotId: hotspotIds,
       memberType: memberType,
-      useRadius: useRadius == "true",
+      useRadius: useRadiusBool,
       address: address,
       billingDate: billingDate,
-      autoSuspend: autoSuspend,
+      autoSuspend: autoSuspendBool,
       billingTime: billingTime,
       vendorId: getVendor.id,
       vendorRegionId: vendorRegionId,
       nik: nik,
       latitude: latitude,
       longitude: longitude,
-      taxable: taxable == "true",
-      inclusiveTax: inclusiveTax == "true",
+      taxable: taxableBool,
+      inclusiveTax: inclusiveTaxBool,
       taxMasterId: taxMasterId ? Number(taxMasterId) : null,
       billingType: billingType,
       dueDateInterval: dueDateInterval,
@@ -1702,14 +1735,14 @@ export const updateMember = async (req, res) => {
     let totalAmount = parseFloat(price);
     let taxAmount = 0;
     let historyDetail = [];
-    if (taxable == "true") {
+    if (taxableBool) {
       let harga = parseFloat(price);
       const getTax = await TaxMasters.findByPk(Number(taxMasterId), {
         transaction,
       });
       if (getTax) {
         const taxRate = getTax.percentage / 100;
-        if (inclusiveTax === true || inclusiveTax === "true") {
+        if (inclusiveTaxBool) {
           const dpp = +(harga / (1 + taxRate)).toFixed(2);
           taxAmount = +(harga - dpp).toFixed(2);
           totalAmount = harga;
@@ -1719,13 +1752,12 @@ export const updateMember = async (req, res) => {
         }
 
         historyDetail.push({
-          title:
-            inclusiveTax == "true"
-              ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
-              : `PPN (${parseFloat(getTax.percentage)}%)`,
+          title: inclusiveTaxBool
+            ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
+            : `PPN (${parseFloat(getTax.percentage)}%)`,
           amount: taxAmount,
           description: getTax.description,
-          inclusiveTax: inclusiveTax == "true",
+          inclusiveTax: inclusiveTaxBool,
           showInvoice: true,
         });
 
@@ -1791,7 +1823,7 @@ export const updateMember = async (req, res) => {
       }
     }
 
-    if (useRadius == "true") {
+    if (useRadiusBool) {
       const getsR = await AccountList.findOne({
         where: { memberId: Number(id) },
         transaction,
