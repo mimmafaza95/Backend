@@ -1379,6 +1379,7 @@ export const updateMember = async (req, res) => {
     isolirInterval,
     salesId,
     accountPassword,
+    discountMasterId,
     remotePort,
   } = req.body;
 
