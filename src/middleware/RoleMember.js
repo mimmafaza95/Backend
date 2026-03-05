@@ -14,6 +14,7 @@ export const RoleMember = (req, res, next) => {
       req.role = decoded.role;
       req.memberId = decoded["memberId"] ?? null;
       req.vendorId = decoded["vendorId"] ?? null;
+      if(!req.vendorId || !req.memberId) return res.status(403).json(err);
       next();
     });
   } catch (error) {
