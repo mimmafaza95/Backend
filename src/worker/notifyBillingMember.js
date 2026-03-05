@@ -603,6 +603,7 @@ export const startBillingMember = (companyId) => {
         });
       }
 
+      console.log(dataMessage, "dataMessage");
       if (billingData.isWhatsapp) {
         if (getDevice) {
           let dataMessage = billingData.messageWhatsapp?.toString();
@@ -612,7 +613,6 @@ export const startBillingMember = (companyId) => {
               return replacements[key] || match;
             },
           );
-          console.log(dataMessage, "dataMessage");
           if (
             itemMember.whatsappNo &&
             dataMessage &&
