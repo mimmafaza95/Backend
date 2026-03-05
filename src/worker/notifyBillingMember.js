@@ -603,7 +603,7 @@ export const startBillingMember = (companyId) => {
         });
       }
 
-      console.log(dataMessage, "dataMessage");
+      console.log(dataMessageMobile, "dataMessage");
       if (billingData.isWhatsapp) {
         if (getDevice) {
           let dataMessage = billingData.messageWhatsapp?.toString();
