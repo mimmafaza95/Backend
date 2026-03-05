@@ -425,238 +425,249 @@ export const startBillingMember = (companyId) => {
       // ==========================================
       // CASE 2: Individual Member Notification
       // ==========================================
-      let { itemMember, billingData, billingDate } = job.data;
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-
-      const company = await CompanyInformation.findOne({
-        where: {
-          userId: billingData.userId,
-        },
-      });
-
-      const getDevice = await WhatsappModule.findOne({
-        where: {
-          id: billingData.whatsappModuleId,
-        },
-        raw: true,
-        nest: true,
-      });
-
-      const rawDates = new Set();
-      let refId = itemMember.history_payments[0].referencePayment;
-      rawDates.add(itemMember.history_payments[0].monthYear);
-      for (let i = 0; i < 20 && refId; i++) {
-        const ref = await HistoryPayment.findOne({
-          where: { id: refId },
-          attributes: ["monthYear", "referencePayment", "status"],
-          raw: true,
-          nest: true,
-        });
-        if (!ref || ref.status === "SUCCESS") break;
-        rawDates.add(ref.monthYear);
-        refId = ref.referencePayment;
-      }
-
-      let listTanggal = [...rawDates]
-        .sort()
-        .map((m) =>
-          DateTime.fromISO(m)
-            .setLocale("id")
-            .setZone(company.timeZone)
-            .toFormat("MMMM yyyy"),
-        );
-
-      // Calculate Tax and Total
-      const currentInvoice = itemMember.history_payments[0];
-      let price = parseFloat(itemMember.price || 0);
-      let taxAmount = 0;
-
-      // Base amount from invoice (this includes price + debt from controller)
-      let baseAmount = parseFloat(currentInvoice.amount || price);
-      let totalAmount = parseFloat(currentInvoice.totalAmount || baseAmount);
-
-      // If totalAmount is not yet calculated in DB, calculate it now
-      if (!currentInvoice.totalAmount) {
-        if (itemMember.taxable) {
-          const taxRate = (itemMember.tax_master?.percentage || 0) / 100;
-          if (itemMember.inclusiveTax) {
-            const dpp = +(price / (1 + taxRate)).toFixed(2);
-            taxAmount = +(price - dpp).toFixed(2);
-            // totalAmount stays as baseAmount (since price already includes tax)
-          } else {
-            taxAmount = +(price * taxRate).toFixed(2);
-            totalAmount = +(baseAmount + taxAmount).toFixed(2);
-          }
-        }
-
-        // Add Admin Fee if exists
-        if (currentInvoice.adminFee) {
-          totalAmount += parseFloat(currentInvoice.adminFee);
-        }
-      } else {
-        // If we have totalAmount from DB, we still need taxAmount for the 'ppn' replacement variable
-        if (itemMember.taxable) {
-          const taxRate = (itemMember.tax_master?.percentage || 0) / 100;
-          if (itemMember.inclusiveTax) {
-            const dpp = +(price / (1 + taxRate)).toFixed(2);
-            taxAmount = +(price - dpp).toFixed(2);
-          } else {
-            taxAmount = +(price * taxRate).toFixed(2);
-          }
-        }
-      }
-
-      const billingDay = Number(
-        itemMember.billingDate || billingData.billingDate,
-      );
-      const dueDateInterval =
-        itemMember.dueDateInterval !== undefined &&
-        itemMember.dueDateInterval !== null
-          ? Number(itemMember.dueDateInterval)
-          : 5;
-
-      const billingDateTime = DateTime.now()
-        .setZone(company.timeZone)
-        .set({ day: billingDay });
-      const dueDate = billingDateTime.plus({ days: dueDateInterval });
-
-      let replacements = {
-        nama_pelanggan: itemMember.user?.name || "-",
-        id_pelanggan: itemMember.customerCode || "-",
-        wilayah: itemMember.vendorRegion?.name || "-",
-        odp: itemMember.vendor_odp?.name || "-",
-        paket: itemMember.vendor_package?.name || "-",
-        harga_paket: new Intl.NumberFormat("id-ID", {
-          style: "currency",
-          currency: "IDR",
-          maximumFractionDigits: 0,
-        }).format(price),
-        jumlah_tagihan: new Intl.NumberFormat("id-ID", {
-          style: "currency",
-          currency: "IDR",
-          maximumFractionDigits: 0,
-        }).format(totalAmount),
-        company_email: company.email || "-",
-        company_whatsapp: company.whatsappNo || "-",
-        company_name: company.name || "-",
-        username: itemMember.username || "-",
-        password: itemMember.password || "-",
-        ppn: new Intl.NumberFormat("id-ID", {
-          style: "currency",
-          currency: "IDR",
-          maximumFractionDigits: 0,
-        }).format(taxAmount),
-        total: new Intl.NumberFormat("id-ID", {
-          style: "currency",
-          currency: "IDR",
-          maximumFractionDigits: 0,
-        }).format(totalAmount),
-        jatuh_tempo: dueDate.setLocale("id").toFormat("dd MMMM yyyy"),
-        tanggal_tagihan: listTanggal.join(", "),
-        billing_date: billingDate, // backward compatibility
-        expired_date: dueDate.setLocale("id").toFormat("dd MMMM yyyy"), // backward compatibility
-        payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${currentInvoice.invoiceId}`,
-        contact: company.email,
-      };
-
-      let dataMessageMobile = billingData.messageWhatsapp?.toString();
-      dataMessageMobile = dataMessageMobile.replace(
-        /\[([^\]]+)\]/g,
-        function (match, key) {
-          return replacements[key] || match;
-        },
-      );
-
-     
-      if (billingData.isEmail) {
-        const smtpData = await VendorSmtp.findOne({
+      try {
+        let { itemMember, billingData, billingDate } = job.data;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        
+        const getBilling = await VendorBilling.findOne({
           where: {
-            id: billingData.vendorSmtpId,
+            id: billingData.id,
+          },
+        });
+
+        const company = await CompanyInformation.findOne({
+          where: {
+            userId: getBilling.userId,
+          },
+        });
+  
+        const getDevice = await WhatsappModule.findOne({
+          where: {
+            id: getBilling.whatsappModuleId,
           },
           raw: true,
           nest: true,
         });
-
-        let dataMessageEmail = `${billingData.messageEmail}`;
-        dataMessageEmail = dataMessageEmail.replace(
+  
+        const rawDates = new Set();
+        let refId = itemMember.history_payments[0].referencePayment;
+        rawDates.add(itemMember.history_payments[0].monthYear);
+        for (let i = 0; i < 20 && refId; i++) {
+          const ref = await HistoryPayment.findOne({
+            where: { id: refId },
+            attributes: ["monthYear", "referencePayment", "status"],
+            raw: true,
+            nest: true,
+          });
+          if (!ref || ref.status === "SUCCESS") break;
+          rawDates.add(ref.monthYear);
+          refId = ref.referencePayment;
+        }
+  
+        let listTanggal = [...rawDates]
+          .sort()
+          .map((m) =>
+            DateTime.fromISO(m)
+              .setLocale("id")
+              .setZone(company.timeZone)
+              .toFormat("MMMM yyyy"),
+          );
+  
+        // Calculate Tax and Total
+        const currentInvoice = itemMember.history_payments[0];
+        let price = parseFloat(itemMember.price || 0);
+        let taxAmount = 0;
+  
+        // Base amount from invoice (this includes price + debt from controller)
+        let baseAmount = parseFloat(currentInvoice.amount || price);
+        let totalAmount = parseFloat(currentInvoice.totalAmount || baseAmount);
+  
+        // If totalAmount is not yet calculated in DB, calculate it now
+        if (!currentInvoice.totalAmount) {
+          if (itemMember.taxable) {
+            const taxRate = (itemMember.tax_master?.percentage || 0) / 100;
+            if (itemMember.inclusiveTax) {
+              const dpp = +(price / (1 + taxRate)).toFixed(2);
+              taxAmount = +(price - dpp).toFixed(2);
+              // totalAmount stays as baseAmount (since price already includes tax)
+            } else {
+              taxAmount = +(price * taxRate).toFixed(2);
+              totalAmount = +(baseAmount + taxAmount).toFixed(2);
+            }
+          }
+  
+          // Add Admin Fee if exists
+          if (currentInvoice.adminFee) {
+            totalAmount += parseFloat(currentInvoice.adminFee);
+          }
+        } else {
+          // If we have totalAmount from DB, we still need taxAmount for the 'ppn' replacement variable
+          if (itemMember.taxable) {
+            const taxRate = (itemMember.tax_master?.percentage || 0) / 100;
+            if (itemMember.inclusiveTax) {
+              const dpp = +(price / (1 + taxRate)).toFixed(2);
+              taxAmount = +(price - dpp).toFixed(2);
+            } else {
+              taxAmount = +(price * taxRate).toFixed(2);
+            }
+          }
+        }
+  
+        const billingDay = Number(
+          itemMember.billingDate || getBilling.billingDate,
+        );
+        const dueDateInterval =
+          itemMember.dueDateInterval !== undefined &&
+          itemMember.dueDateInterval !== null
+            ? Number(itemMember.dueDateInterval)
+            : 5;
+  
+        const billingDateTime = DateTime.now()
+          .setZone(company.timeZone)
+          .set({ day: billingDay });
+        const dueDate = billingDateTime.plus({ days: dueDateInterval });
+  
+        let replacements = {
+          nama_pelanggan: itemMember.user?.name || "-",
+          id_pelanggan: itemMember.customerCode || "-",
+          wilayah: itemMember.vendorRegion?.name || "-",
+          odp: itemMember.vendor_odp?.name || "-",
+          paket: itemMember.vendor_package?.name || "-",
+          harga_paket: new Intl.NumberFormat("id-ID", {
+            style: "currency",
+            currency: "IDR",
+            maximumFractionDigits: 0,
+          }).format(price),
+          jumlah_tagihan: new Intl.NumberFormat("id-ID", {
+            style: "currency",
+            currency: "IDR",
+            maximumFractionDigits: 0,
+          }).format(totalAmount),
+          company_email: company.email || "-",
+          company_whatsapp: company.whatsappNo || "-",
+          company_name: company.name || "-",
+          username: itemMember.username || "-",
+          password: itemMember.password || "-",
+          ppn: new Intl.NumberFormat("id-ID", {
+            style: "currency",
+            currency: "IDR",
+            maximumFractionDigits: 0,
+          }).format(taxAmount),
+          total: new Intl.NumberFormat("id-ID", {
+            style: "currency",
+            currency: "IDR",
+            maximumFractionDigits: 0,
+          }).format(totalAmount),
+          jatuh_tempo: dueDate.setLocale("id").toFormat("dd MMMM yyyy"),
+          tanggal_tagihan: listTanggal.join(", "),
+          billing_date: billingDate, // backward compatibility
+          expired_date: dueDate.setLocale("id").toFormat("dd MMMM yyyy"), // backward compatibility
+          payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${currentInvoice.invoiceId}`,
+          contact: company.email,
+        };
+  
+        let dataMessageMobile = getBilling.messageWhatsapp?.toString();
+        dataMessageMobile = dataMessageMobile.replace(
           /\[([^\]]+)\]/g,
           function (match, key) {
             return replacements[key] || match;
           },
         );
-
-        const transports = transporter(
-          smtpData.host,
-          smtpData.email,
-          smtpData.password,
-          smtpData.port,
-        );
-        transports.sendMail({
-          from: `${company.name} <${smtpData.email}>`,
-          to: itemMember.user.email,
-          subject: "Tagihan Pembayaran",
-          context: {
-            vendorLogo: company.vendorLogo ?? `https://wiku.app/img/wiku.png`,
-            content: dataMessageEmail,
-          },
-          template: "reminder_member",
-        });
-      }
-
-      console.log(dataMessageMobile, "dataMessage");
-      if (billingData.isWhatsapp) {
-        if (getDevice) {
-          let dataMessage = billingData.messageWhatsapp?.toString();
-          dataMessage = dataMessage.replace(
+  
+       
+        if (getBilling.isEmail) {
+          const smtpData = await VendorSmtp.findOne({
+            where: {
+              id: billingData.vendorSmtpId,
+            },
+            raw: true,
+            nest: true,
+          });
+  
+          let dataMessageEmail = `${billingData.messageEmail}`;
+          dataMessageEmail = dataMessageEmail.replace(
             /\[([^\]]+)\]/g,
             function (match, key) {
               return replacements[key] || match;
             },
           );
-          if (
-            itemMember.whatsappNo &&
-            dataMessage &&
-            dataMessage != "null" &&
-            dataMessage != null
-          ) {
-            let target = [
-              {
-                number: itemMember.whatsappNo?.toString(),
-                message: dataMessage,
+  
+          const transports = transporter(
+            smtpData.host,
+            smtpData.email,
+            smtpData.password,
+            smtpData.port,
+          );
+          transports.sendMail({
+            from: `${company.name} <${smtpData.email}>`,
+            to: itemMember.user.email,
+            subject: "Tagihan Pembayaran",
+            context: {
+              vendorLogo: company.vendorLogo ?? `https://wiku.app/img/wiku.png`,
+              content: dataMessageEmail,
+            },
+            template: "reminder_member",
+          });
+        }
+  
+        if (getBilling.isWhatsapp) {
+          if (getDevice) {
+            let dataMessage = getBilling.messageWhatsapp?.toString();
+            dataMessage = dataMessage.replace(
+              /\[([^\]]+)\]/g,
+              function (match, key) {
+                return replacements[key] || match;
               },
-            ];
-            await WhatsappClient.sendMessage(target, getDevice.token);
+            );
+            if (
+              itemMember.whatsappNo &&
+              dataMessage &&
+              dataMessage != "null" &&
+              dataMessage != null
+            ) {
+              let target = [
+                {
+                  number: itemMember.whatsappNo?.toString(),
+                  message: dataMessage,
+                },
+              ];
+              await WhatsappClient.sendMessage(target, getDevice.token);
+            }
           }
         }
+  
+         sendNotifUser([itemMember.userId], {
+          type: "notif_billing",
+          title: "Tagihan Masuk",
+          message: dataMessageMobile ?? "Tagihan pembayaran untuk layanan internet Anda telah tersedia.",
+          url:
+            process.env.HOST_FRONTEND +
+            "/member_payment?code=" +
+            itemMember.history_payments[0].invoiceId,
+        });
+  
+        await sendNotification({
+          title: "Tagihan Pembayaran",
+          description:
+            dataMessageMobile ??
+            "Tagihan pembayaran untuk layanan internet Anda telah tersedia.",
+          slug: "payment_subscription",
+          payload: JSON.stringify({
+            invoiceId: itemMember.history_payments[0].invoiceId,
+            amount: itemMember.history_payments[0].amount,
+          }),
+          route:
+            "/member/history_payment/" + itemMember.history_payments[0].invoiceId,
+          userId: itemMember.userId,
+        });
+  
+  
+        return replacements;
+        
+      } catch (error) {
+        console.log(error)
+        throw error
       }
-
-       sendNotifUser([itemMember.userId], {
-        type: "notif_billing",
-        title: "Tagihan Masuk",
-        message: dataMessageMobile ?? "Tagihan pembayaran untuk layanan internet Anda telah tersedia.",
-        url:
-          process.env.HOST_FRONTEND +
-          "/member_payment?code=" +
-          itemMember.history_payments[0].invoiceId,
-      });
-
-      await sendNotification({
-        title: "Tagihan Pembayaran",
-        description:
-          dataMessageMobile ??
-          "Tagihan pembayaran untuk layanan internet Anda telah tersedia.",
-        slug: "payment_subscription",
-        payload: JSON.stringify({
-          invoiceId: itemMember.history_payments[0].invoiceId,
-          amount: itemMember.history_payments[0].amount,
-        }),
-        route:
-          "/member/history_payment/" + itemMember.history_payments[0].invoiceId,
-        userId: itemMember.userId,
-      });
-
-
-      return replacements;
     },
     {
       connection,
