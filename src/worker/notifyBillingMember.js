@@ -434,7 +434,7 @@ export const startBillingMember = (companyId) => {
             id: billingData.id,
           },
         });
-
+        console.log(getBilling,'ini data billing')
         const company = await CompanyInformation.findOne({
           where: {
             userId: getBilling.userId,
