@@ -567,31 +567,7 @@ export const startBillingMember = (companyId) => {
         },
       );
 
-      sendNotifUser([itemMember.userId], {
-        type: "notif_billing",
-        title: "Tagihan Masuk",
-        message: dataMessageMobile ?? "Tagihan pembayaran untuk layanan internet Anda telah tersedia.",
-        url:
-          process.env.HOST_FRONTEND +
-          "/member_payment?code=" +
-          itemMember.history_payments[0].invoiceId,
-      });
-
-      await sendNotification({
-        title: "Tagihan Pembayaran",
-        description:
-          dataMessageMobile ??
-          "Tagihan pembayaran untuk layanan internet Anda telah tersedia.",
-        slug: "payment_subscription",
-        payload: JSON.stringify({
-          invoiceId: itemMember.history_payments[0].invoiceId,
-          amount: itemMember.history_payments[0].amount,
-        }),
-        route:
-          "/member/history_payment/" + itemMember.history_payments[0].invoiceId,
-        userId: itemMember.userId,
-      });
-
+     
       if (billingData.isEmail) {
         const smtpData = await VendorSmtp.findOne({
           where: {
@@ -653,6 +629,32 @@ export const startBillingMember = (companyId) => {
           }
         }
       }
+
+       sendNotifUser([itemMember.userId], {
+        type: "notif_billing",
+        title: "Tagihan Masuk",
+        message: dataMessageMobile ?? "Tagihan pembayaran untuk layanan internet Anda telah tersedia.",
+        url:
+          process.env.HOST_FRONTEND +
+          "/member_payment?code=" +
+          itemMember.history_payments[0].invoiceId,
+      });
+
+      await sendNotification({
+        title: "Tagihan Pembayaran",
+        description:
+          dataMessageMobile ??
+          "Tagihan pembayaran untuk layanan internet Anda telah tersedia.",
+        slug: "payment_subscription",
+        payload: JSON.stringify({
+          invoiceId: itemMember.history_payments[0].invoiceId,
+          amount: itemMember.history_payments[0].amount,
+        }),
+        route:
+          "/member/history_payment/" + itemMember.history_payments[0].invoiceId,
+        userId: itemMember.userId,
+      });
+
 
       return replacements;
     },
