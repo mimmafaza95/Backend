@@ -376,7 +376,7 @@ export const collectPayment = async (req, res) => {
             token: whatsappDevice.token,
             body: [
               {
-                number: member.user?.whatsappNo,
+                number: member?.whatsappNo,
                 message: formattedMessage,
               },
             ],
