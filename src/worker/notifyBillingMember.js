@@ -366,7 +366,7 @@ export const startBillingMember = (companyId) => {
                 }
               }
 
-              if (existingInvoice && existingInvoice.status != "SUCCESS") {
+              if (existingInvoice && existingInvoice.status == "PENDING") {
                 // Trigger Individual Notification Job
                 // Assuming 'starterQueueList' and 'connection' are defined in the scope
                 const targetCompanyCode = company.vendorCode;
@@ -478,7 +478,7 @@ export const startBillingMember = (companyId) => {
         let price = parseFloat(itemMember.price || 0);
         let taxAmount = 0;
 
-        if (currentInvoice.status != "SUCCESS") {
+        if (currentInvoice.status == "PENDING") {
           let baseAmount = parseFloat(currentInvoice.amount || price);
           let totalAmount = parseFloat(
             currentInvoice.totalAmount || baseAmount,
@@ -681,10 +681,12 @@ export const startBillingMember = (companyId) => {
               itemMember.history_payments[0].invoiceId,
             userId: itemMember.userId,
           });
+          return replacements;
         }
-        // Base amount from invoice (this includes price + debt from controller)
 
-        return replacements;
+        return {
+          message: "Invoice not in PENDING status, skipping notification.",
+        };
       } catch (error) {
         console.log(error);
         throw error;
