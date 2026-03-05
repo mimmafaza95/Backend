@@ -66,7 +66,6 @@ export const startBillingMember = (companyId) => {
               },
             },
           });
-          console.log(billing, "ini data billing");
           if (!billing) return;
 
           const company = billing.user.company_information;
@@ -502,16 +501,12 @@ export const startBillingMember = (companyId) => {
             let priceAfterDiscount = baseAmount - discountAmount;
             if (priceAfterDiscount < 0) priceAfterDiscount = 0;
 
-            if (itemMember.taxable) {
-              const taxRate = (itemMember.tax_master?.percentage || 0) / 100;
-              if (itemMember.inclusiveTax) {
-                const dpp = +(priceAfterDiscount / (1 + taxRate)).toFixed(2);
-                taxAmount = +(priceAfterDiscount - dpp).toFixed(2);
-                totalAmount = priceAfterDiscount;
-              } else {
-                taxAmount = +(priceAfterDiscount * taxRate).toFixed(2);
-                totalAmount = +(priceAfterDiscount + taxAmount).toFixed(2);
-              }
+            if (taxDetail) {
+              taxAmount = Math.abs(parseFloat(taxDetail.amount));
+            }
+
+            if (itemMember.taxable && taxDetail && !itemMember.inclusiveTax) {
+              totalAmount = +(priceAfterDiscount + taxAmount).toFixed(2);
             } else {
               totalAmount = priceAfterDiscount;
             }
