@@ -565,11 +565,17 @@ export const deleteMikrotik = async (req, res) => {
       });
     }
 
-    await Vendor.destroy({
-      where: {
-        vendorMikrotikId: getMikrotiks.id,
+    await Vendor.update(
+      {
+        vendorMikrotikId: null,
       },
-    });
+      {
+        where: {
+          vendorMikrotikId: getMikrotiks.id,
+        },
+      },
+    );
+
 
     deleteUserSecret(decryptData(getMikrotiks.host));
 

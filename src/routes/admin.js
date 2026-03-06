@@ -40,6 +40,8 @@ router.get(
 );
 router.get("/payment_method/list", paymentMethods.getPaymentMethodList);
 router.post("/payment_method/create", paymentMethods.createPaymentMethod);
+router.put("/payment_method/update/:id", paymentMethods.updatePaymentMethod);
+router.delete("/payment_method/delete/:id", paymentMethods.deletePaymentMethod);
 
 router.get("/package/list", packageses.getListPackage);
 router.post("/package/create", packageses.createPackage);

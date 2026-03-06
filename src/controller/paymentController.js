@@ -9,7 +9,7 @@ import {
   encryptData,
   formatUptime,
   isolateCustomer,
-  createJournalPaymentVoucher
+  createJournalPaymentVoucher,
 } from "../helper/HelperAll.js";
 import { transporter } from "../config/Mailer.js";
 import {
@@ -445,8 +445,8 @@ export const receiveNotif = async (req, res) => {
                 gross - parseFloat(cbBody.amount_received),
               );
             }
-
-            if(getPaymentList.paymentType != 'purchase_voucher'){
+            let listP = ["purchase_voucher"];
+            if (!listP.includes(getPaymentList.paymentType)) {
               dataUpdate["gatewayFee"] = actualGatewayFee;
             }
 
@@ -568,15 +568,12 @@ export const receiveNotif = async (req, res) => {
 
               if (getPaymentList.paymentType === "purchase_voucher") {
                 let dataUsers = JSON.parse(originalPayload || "{}");
-                // Merge webhook body into dataUsers to retain metadata (voucherId, etc)
-                // while capturing transaction details from the gateway.
                 dataUsers = {
                   ...dataUsers,
                   ...parseDataPayment.body,
                   actualGatewayFee: actualGatewayFee,
                 };
 
-                // Update payload immediately so metadata is preserved even if voucher generation fails
                 await getPaymentList.update({
                   payload: JSON.stringify(dataUsers),
                 });
@@ -587,7 +584,8 @@ export const receiveNotif = async (req, res) => {
                   },
                 });
 
-                let balancePlus = getPaymentList.amount - getPaymentList.adminFee;
+                let balancePlus =
+                  getPaymentList.amount - getPaymentList.adminFee;
 
                 const getRekeneing = await Vendor.findOne({
                   where: {
@@ -805,9 +803,8 @@ Selamat menggunakan internet! 😊`;
                       getPaymentList?.["invoiceId"],
                     userId: vendor.userId,
                   });
-                  
-                 
-                  await createJournalPaymentVoucher(getPaymentList.id)
+
+                  await createJournalPaymentVoucher(getPaymentList.id);
 
                   const message = {
                     icon: "success",
@@ -926,9 +923,9 @@ Selamat menggunakan internet! 😊`;
                   );
                 }
 
-                await createJournalPaymentSubs(getPaymentList.id ,'105');
+                await createJournalPaymentSubs(getPaymentList.id, "105");
 
-                await sendNotifMember({
+                sendNotifMember({
                   memberId: getPaymentList.memberId,
                   historyPayment: getPaymentList,
                 });
@@ -1204,22 +1201,37 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
 
   const getSubs = await VendorSubscription.findOne({
     where: {
-      userId: getPaymentList.user.id,
+      userId: getPaymentList.userId,
+    },
+    include: {
+      model: Package,
     },
     raw: true,
     nest: true,
   });
 
-  // Logic to handle extending subscription if still active and not expired
-  let tanggalDepan = tanggalSekarang.plus({ days: 30 }).toFormat("yyyy-LL-dd");
-  if (getPackages?.termine == "tahun") {
-    tanggalDepan = tanggalSekarang.plus({ years: 1 }).toFormat("yyyy-LL-dd");
+  const duration =
+    getPackages?.termine === "tahun" ? { years: 1 } : { days: 30 };
+
+  const currentEndDate = getSubs.endDate
+    ? DateTime.fromISO(getSubs.endDate).setZone("Asia/Jakarta")
+    : null;
+  const isPaidActive =
+    getSubs.package?.slug !== "free" &&
+    currentEndDate &&
+    currentEndDate > tanggalSekarang;
+
+  let newEndDate;
+  if (isPaidActive) {
+    newEndDate = currentEndDate.plus(duration).toFormat("yyyy-LL-dd");
+  } else {
+    newEndDate = tanggalSekarang.plus(duration).toFormat("yyyy-LL-dd");
   }
 
   if (getPackages) {
     let dataUpdate = {
       startDate: tanggalSekarang.toFormat("yyyy-LL-dd"),
-      endDate: tanggalDepan,
+      endDate: newEndDate,
       status: "active",
       paymentStatus: "SUCCESS",
       maxCustomer: getPackages.maxCustomer,
@@ -1234,7 +1246,7 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
       packageId: payloadData.packageId,
     };
 
-    if (getSubs.packageId != getPackages.id) {
+    if (getSubs && getSubs.packageId != getPackages.id) {
       dataUpdate["price"] = getPackages.price;
     }
 
@@ -1882,7 +1894,7 @@ export const changeMemberActive = async (member) => {
       message: error.toString(),
     };
   }
-}
+};
 
 async function sendNotifyUser(historyPayment) {
   try {
