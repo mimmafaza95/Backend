@@ -145,6 +145,7 @@ export const getHistoryPayment = async (req, res) => {
     amountMin = null,
     amountMax = null,
     excludeType = null,
+    isSettled = null,
   } = req.query;
   try {
     let whereMikrotik = {
@@ -256,6 +257,10 @@ export const getHistoryPayment = async (req, res) => {
       whereCondition["paymentType"] = {
         [Op.not]: excludeType,
       };
+    }
+
+    if (isSettled !== null) {
+      whereCondition["isSettled"] = isSettled === "true" || isSettled === true;
     }
 
     // If a chartOfAccountId filter is provided for payment method

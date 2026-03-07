@@ -42,7 +42,7 @@ export const getBalanceSummary = async (req, res) => {
     // return res.json(whereMikrotik)
     const getBalance = await Vendor.findAll({
       where: whereVendor,
-      attributes: ["balance", "id"],
+      attributes: ["balance", "balance_pending", "id"],
     });
 
     let balanceShow = true;
@@ -158,6 +158,10 @@ export const getBalanceSummary = async (req, res) => {
       data: {
         balanceShow,
         balance: getBalance.reduce((sum, h) => sum + (h.balance || 0), 0),
+        balancePending: getBalance.reduce(
+          (sum, h) => sum + (h.balance_pending || 0),
+          0,
+        ),
         totalMember: countMember,
         income: {
           type: type,
@@ -732,7 +736,7 @@ export const getAiAdvice = async (req, res) => {
 
     const getBalance = await Vendor.findAll({
       where: whereVendor,
-      attributes: ["balance", "id"],
+      attributes: ["balance", "balance_pending", "id"],
     });
 
     const companyInfo = await CompanyInformation.findOne({

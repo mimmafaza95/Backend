@@ -51,6 +51,10 @@ const HistoryPayment = db.define(
     status: {
       type: DataTypes.STRING,
     },
+    isSettled: {
+      type: DataTypes.BOOLEAN,
+      defaultValue: true,
+    },
     description: {
       type: DataTypes.STRING,
     },

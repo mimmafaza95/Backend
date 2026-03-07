@@ -66,6 +66,7 @@ export const getMikrotikConfig = async (req, res) => {
           "vendorMikrotikId",
           "vendorCode",
           "balance",
+          "balance_pending",
         ],
       },
       order: [["createdAt", "DESC"]],
@@ -447,12 +448,12 @@ export const mikrotikConfigUpdate = async (req, res) => {
         user: username,
         password,
       });
-      
+
       await clientMikrotik.connect();
       identity = await clientMikrotik.write("/system/identity/print");
       await clientMikrotik.close();
     }
-    
+
     let payload = {
       name: name || identity[0]?.["name"] || "Mikrotik",
       host: encryptData(host),
@@ -576,7 +577,6 @@ export const deleteMikrotik = async (req, res) => {
       },
     );
 
-
     deleteUserSecret(decryptData(getMikrotiks.host));
 
     const getPermission = await UserPermissions.findOne({
@@ -644,7 +644,11 @@ export const testConnectionMikrotik = async (req, res) => {
       where: { vendorMikrotikId: getMikrotiks.id },
       raw: true,
     });
-    console.log(decryptData(getMikrotiks.port),  Number(decryptData(getMikrotiks.port)),'ini port nya')
+    console.log(
+      decryptData(getMikrotiks.port),
+      Number(decryptData(getMikrotiks.port)),
+      "ini port nya",
+    );
     clientMikrotik = new RouterOSAPI({
       host: decryptData(getMikrotiks.host),
       port: Number(decryptData(getMikrotiks.port)),

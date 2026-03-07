@@ -977,7 +977,6 @@ export const isolateCustomer = async (req) => {
           const updateDisabled = await clientMikrotik.write(urlDisable, [
             `=numbers=${getIp[0][".id"]}`,
           ]);
-          console.log(updateDisabled, "hasil updateDisabled");
         }
 
         break;
@@ -1005,9 +1004,11 @@ export const isolateCustomer = async (req) => {
             uriMikrotik = "/ip/hotspot/user/disable";
           }
 
-          await clientMikrotik.write(uriMikrotik, [
-            `=numbers=${getUserHotspot.length > 0 ? getUserHotspot[0][".id"] : getMember.hotspotId}`,
-          ]);
+          if (getUserHotspot.length > 0) {
+            await clientMikrotik.write(uriMikrotik, [
+              `=numbers=${getUserHotspot.length > 0 ? getUserHotspot[0][".id"] : getMember.hotspotId}`,
+            ]);
+          }
         }
 
         await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -1581,7 +1582,9 @@ export const createJournalPaymentVoucher = async (historyPayment) => {
       {
         accountNo: "105", // Saldo Wiku
         amountType: "DEBIT",
-        amount: parseFloat(getHistoryPayment.amount) - parseFloat(getHistoryPayment.adminFee || 0),
+        amount:
+          parseFloat(getHistoryPayment.amount) -
+          parseFloat(getHistoryPayment.adminFee || 0),
       },
       {
         accountNo: "303", // Pendapatan Penjualan
@@ -1678,6 +1681,79 @@ export const createJournalPaymentVoucher = async (historyPayment) => {
     };
   } catch (error) {
     console.log(error);
+    return { success: false, message: error.toString() };
+  }
+};
+
+export const createSettleJournal = async (historyPaymentId, totalSettle) => {
+  try {
+    const historyPayment = await HistoryPayment.findOne({
+      where: { id: historyPaymentId },
+    });
+    if (!historyPayment)
+      return { success: false, message: "HistoryPayment tidak ditemukan" };
+
+    const vendor = await Vendor.findByPk(historyPayment.vendorId);
+    if (!vendor) return { success: false, message: "Vendor tidak ditemukan" };
+
+    const getCompany = await CompanyInformation.findByPk(
+      vendor.companyInformationId,
+    );
+    if (!getCompany)
+      return { success: false, message: "Company tidak ditemukan" };
+
+    const journal = await JournalVoucher.create({
+      number: `STL-${generateJournalNumber()}`,
+      transactionType: "STL",
+      transactionTypeName: "Settlement Dana",
+      referenceTable: "history_payment",
+      referenceId: historyPayment.id,
+      invoiceId: historyPayment.invoiceId,
+      transDate: DateTime.now()
+        .setZone(getCompany.timeZone || "Asia/Jakarta")
+        .toFormat("yyyy-MM-dd"),
+      totalDebit: totalSettle,
+      totalCredit: totalSettle,
+      description: `Settlement Dana ${historyPayment.invoiceId} dari Pending Balance`,
+      vendorId: vendor.id,
+      journalVersion: true,
+    });
+
+    const journalDetails = [
+      {
+        accountNo: "105", // Saldo Utama
+        amountType: "DEBIT",
+        amount: totalSettle,
+      },
+      {
+        accountNo: "107", // Saldo Tertunda (Gateway)
+        amountType: "CREDIT",
+        amount: totalSettle,
+      },
+    ];
+
+    const coaNumbers = ["105", "107"];
+    const coaList = await ChartOfAccount.findAll({
+      where: { accountNo: { [Op.in]: coaNumbers } },
+    });
+
+    const coaMap = {};
+    coaList.forEach((c) => (coaMap[c.accountNo] = c));
+
+    const finalDetails = journalDetails.map((item) => ({
+      journalVoucherId: journal.id,
+      chartOfAccountId: coaMap[item.accountNo].id,
+      debit: item.amountType === "DEBIT" ? item.amount : 0,
+      credit: item.amountType === "CREDIT" ? item.amount : 0,
+      amountType: item.amountType,
+      description: `Pencairan dana ${historyPayment.invoiceId}`,
+    }));
+
+    await JournalVoucherDetail.bulkCreate(finalDetails);
+
+    return { success: true };
+  } catch (error) {
+    console.error("Error creating settle journal:", error);
     return { success: false, message: error.toString() };
   }
 };

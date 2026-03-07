@@ -39,14 +39,15 @@ export const startWhatsapp = async (req, res) => {
     };
     console.log(options, "ini dia");
     const sendRequest = await axios.request(options);
-    if (sendRequest.data.success) {
+    if (sendRequest.data.success && typeof sendRequest.data.data === "string") {
       const qrCodeImage = await QRCode.toBuffer(sendRequest.data.data);
       res.setHeader("Content-Type", "image/png");
       return res.status(200).send(qrCodeImage);
     } else {
       return res.json({
-        success: false,
-        message: "Gagal terhubung",
+        success: sendRequest.data.success,
+        message: sendRequest.data.message || "Gagal mendapatkan QR Code",
+        status: sendRequest.data.status,
       });
     }
   } catch (error) {
@@ -61,7 +62,7 @@ export const startWhatsapp = async (req, res) => {
 };
 
 export const sendMessage = async (req, res) => {
-  const { memberId, message, whatsappDeviceId , type , invoiceId} = req.body;
+  const { memberId, message, whatsappDeviceId, type, invoiceId } = req.body;
   try {
     const getMember = await Member.findByPk(memberId);
     const getDevice = await WhatsappModule.findByPk(whatsappDeviceId);
@@ -74,24 +75,24 @@ export const sendMessage = async (req, res) => {
         },
       ];
       // return res.json(req.body)
-      
+
       await WhatsappClient.sendMessage(target, getDevice.token);
 
-      let listType = ['billing','more']
-      if(listType.includes(type)){
+      let listType = ["billing", "more"];
+      if (listType.includes(type)) {
         sendNotifUser([getMember.userId], {
-          type : type == 'billing' ? 'notif_billing' : 'broadcast_message',
-          title : type == 'billing' ? 'Tagihan Masuk' : 'Informasi',
-          message : message,
-          url : process.env.HOST_FRONTEND + '/member_payment?code=' + invoiceId,
+          type: type == "billing" ? "notif_billing" : "broadcast_message",
+          title: type == "billing" ? "Tagihan Masuk" : "Informasi",
+          message: message,
+          url: process.env.HOST_FRONTEND + "/member_payment?code=" + invoiceId,
         });
       }
 
       sendNotification({
         userId: getMember.userId,
-        title: type == 'billing' ? 'Tagihan Masuk' : 'Informasi',
+        title: type == "billing" ? "Tagihan Masuk" : "Informasi",
         description: message,
-        slug : type == 'billing' ? 'payment_subscription' : 'broadcast_message',
+        slug: type == "billing" ? "payment_subscription" : "broadcast_message",
         payload: JSON.stringify({
           type: "whatsapp",
           data: {
@@ -99,7 +100,7 @@ export const sendMessage = async (req, res) => {
             message: message,
             whatsappDeviceId: getDevice.id,
           },
-          invoiceId : invoiceId,
+          invoiceId: invoiceId,
         }),
         route: "",
       });
@@ -168,11 +169,11 @@ export const getDeviceList = async (req, res) => {
           },
           {
             userId: req.userId,
-          }
+          },
         ],
-        [Op.not] : {
-          token : 'wiku_agent_ai'
-        }
+        [Op.not]: {
+          token: "wiku_agent_ai",
+        },
       };
     }
 
@@ -369,51 +370,122 @@ export const updateDevice = async (req, res) => {
     let { name, deviceType, token } = req.body;
     const getWa = await WhatsappModule.findByPk(id);
 
-    try {
-      const checkDevice = await axios.request({
-        method: "GET",
-        url: `${process.env.HOST_BACKEND_WHATSAPP}/device_get`,
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: getWa.token,
-        },
+    if (!getWa) {
+      return res.status(404).json({
+        success: false,
+        message: "Device tidak ditemukan",
       });
+    }
 
-      if (deviceType == "wiku") {
+    const oldDeviceType = getWa.deviceType;
+    const oldToken = getWa.token;
+
+    // ====== Handle perpindahan deviceType ======
+
+    if (oldDeviceType === "wiku" && deviceType === "fonnte") {
+      // WIKU → FONNTE: Hapus device lama di whatsapp_api server
+      try {
+        // Logout dulu jika masih connected
+        await axios.request({
+          method: "GET",
+          url: `${process.env.HOST_BACKEND_WHATSAPP}/logout_whatsapp`,
+          headers: { Authorization: oldToken },
+        });
+      } catch (err) {
+        console.log("Logout old wiku device (ignored):", err.message);
+      }
+      try {
+        await axios.request({
+          method: "DELETE",
+          url: `${process.env.HOST_BACKEND_WHATSAPP}/device_delete/${oldToken}`,
+          headers: { "Content-Type": "application/json" },
+        });
+      } catch (err) {
+        console.log("Delete old wiku device (ignored):", err.message);
+      }
+
+      // Untuk fonnte, token wajib diisi dari frontend
+      if (!token) {
+        return res.status(400).json({
+          success: false,
+          message: "Token API wajib diisi untuk device Fonnte",
+        });
+      }
+    } else if (oldDeviceType === "fonnte" && deviceType === "wiku") {
+      // FONNTE → WIKU: Buat device baru di whatsapp_api server
+      token = generateRandomString(20);
+      try {
+        await axios.request({
+          method: "POST",
+          url: `${process.env.HOST_BACKEND_WHATSAPP}/device_create`,
+          headers: { "Content-Type": "application/json" },
+          data: {
+            name,
+            number: getWa.number,
+            token: token,
+          },
+        });
+      } catch (err) {
+        console.error("Failed to create wiku device:", err.message);
+        return res.status(500).json({
+          success: false,
+          message: "Gagal membuat device di server WhatsApp: " + err.message,
+        });
+      }
+    } else if (oldDeviceType === "wiku" && deviceType === "wiku") {
+      // WIKU → WIKU: Update nama di whatsapp_api server
+      // Token tetap pakai yang lama
+      token = oldToken;
+      try {
+        const checkDevice = await axios.request({
+          method: "GET",
+          url: `${process.env.HOST_BACKEND_WHATSAPP}/device_get`,
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: oldToken,
+          },
+        });
+
         if (checkDevice.data?.data) {
-          const options = {
+          await axios.request({
             method: "PUT",
             url: `${process.env.HOST_BACKEND_WHATSAPP}/device_update`,
             headers: {
               "Content-Type": "application/json",
-              Authorization: getWa.token,
+              Authorization: oldToken,
             },
-            data: {
-              name,
-            },
-          };
-          await axios.request(options).then((response) => {
-            console.log(response, "hasil update");
+            data: { name },
           });
         } else {
+          // Device tidak ada di server WA, buat ulang
           token = generateRandomString(20);
-          const options = {
+          await axios.request({
             method: "POST",
             url: `${process.env.HOST_BACKEND_WHATSAPP}/device_create`,
-            headers: {
-              "Content-Type": "application/json",
-            },
+            headers: { "Content-Type": "application/json" },
             data: {
               name,
               number: getWa.number,
               token: token,
             },
-          };
-          await axios.request(options);
+          });
         }
+      } catch (err) {
+        console.error("Failed to sync wiku device:", err.message);
+        // Tetap lanjutkan update lokal dengan token lama
+        token = oldToken;
       }
-    } catch (error) {
-      console.log(error);
+    } else if (oldDeviceType === "fonnte" && deviceType === "fonnte") {
+      // FONNTE → FONNTE: Tidak perlu sinkronisasi ke whatsapp_api
+      // Pastikan token tidak kosong
+      if (!token) {
+        token = oldToken;
+      }
+    }
+
+    // Pastikan token tidak pernah null/undefined
+    if (!token) {
+      token = oldToken;
     }
 
     await WhatsappModule.update(
@@ -421,7 +493,7 @@ export const updateDevice = async (req, res) => {
         name: name,
         userId: req.userId,
         token,
-        status: deviceType == "fonnte" ? 1 : 0,
+        status: deviceType === "fonnte" ? 1 : 0,
         deviceType,
       },
       {

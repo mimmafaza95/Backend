@@ -161,9 +161,16 @@ export const startBillingMember = (companyId) => {
                   where: { userId: billing.userId },
                 });
 
-                let adminFee = 4000;
-                if (getRekening) {
-                  adminFee = getRekening.customerAdminFee ?? 4000;
+                let initialAdminFee = 4000;
+                const feePolicy = getRekening?.feePolicy || "full";
+                const customerAdminFee = parseFloat(
+                  getRekening?.customerAdminFee || 0,
+                );
+
+                if (feePolicy === "free" || feePolicy === "subsidi") {
+                  initialAdminFee = 0;
+                } else {
+                  initialAdminFee = customerAdminFee || 4000;
                 }
 
                 const [createInvoice, created] =
@@ -177,7 +184,7 @@ export const startBillingMember = (companyId) => {
                       amount: itemMember.price,
                       title: `Tagihan bulan ${billMonth.toLocaleString({ month: "long", year: "numeric" })}`,
                       status: "PENDING",
-                      adminFee,
+                      adminFee: initialAdminFee,
                       paymentType: "payment_subscription",
                       name: itemMember.user.name,
                       description: "Tagihan Internet " + itemMember.user.name,

@@ -7,6 +7,7 @@ import fs from "fs/promises";
 import {
   generateInvoiceID,
   generateInvoiceIDCustomer,
+  createSettleJournal,
 } from "../helper/HelperAll.js";
 
 import Users from "../models/Users.js";
@@ -26,6 +27,7 @@ import CompanyInformation from "../models/CompanyInformation.js";
 import { backupAndUploadToDrive } from "../helper/dbBackupDrive.js";
 import { changeMemberActive } from "./paymentController.js";
 import JournalVoucher from "../models/JournalVoucher.js";
+import db from "../config/database.js";
 
 // di jalankan 1 kali sehari setiap jam 1 malam
 export const scheduleVendorSubscription = async (req, res) => {
@@ -1047,5 +1049,83 @@ export const toSuccessPayment = async (req, res) => {
       success: false,
       message: error.toString(),
     });
+  }
+};
+
+export const runSettlePayment = async () => {
+  try {
+    const settlementDays = 1;
+    const settlementDate = DateTime.now()
+      .minus({ days: settlementDays })
+      .toJSDate();
+
+    const pendingPayments = await HistoryPayment.findAll({
+      where: {
+        isSettled: false,
+        updateBy: "system",
+        status: "SUCCESS",
+        updatedAt: { [Op.lte]: settlementDate },
+      },
+      include: [
+        {
+          model: Member,
+          include: { model: Vendor },
+        },
+      ],
+    });
+
+    let settledCount = 0;
+    for (const payment of pendingPayments) {
+      const vendor = payment.member?.vendor;
+      if (!vendor) continue;
+
+      // Hitung nominal bersih yang akan ditransfer ke saldo utama
+      let netIncrement = 0;
+      const payload =
+        typeof payment.payload === "string"
+          ? JSON.parse(payment.payload || "{}")
+          : payment.payload;
+
+      if (payload && payload.amount_received) {
+        netIncrement = parseFloat(payload.amount_received);
+      } else if (payload && (payload.fee_amount || payload.fee)) {
+        const gross = parseFloat(
+          payload.amount || payload.gross_amount || payment.totalAmount || 0,
+        );
+        const fee = parseFloat(payload.fee_amount || payload.fee);
+        netIncrement = gross - fee;
+      } else {
+        netIncrement =
+          parseFloat(payment.totalAmount || 0) +
+          parseFloat(payment.adminFee || 0) -
+          parseFloat(payment.gatewayFee || 0);
+      }
+
+      await db.transaction(async (t) => {
+        // Pindah dari tertunda ke utama
+        await Vendor.increment("balance", {
+          by: netIncrement,
+          where: { id: vendor.id },
+          transaction: t,
+        });
+        await Vendor.decrement("balance_pending", {
+          by: netIncrement,
+          where: { id: vendor.id },
+          transaction: t,
+        });
+        // Tandai sudah diproses
+        await payment.update({ isSettled: true }, { transaction: t });
+
+        // Buat Jurnal Settlement (Pindah dari 107 ke 105)
+        await createSettleJournal(payment.id, netIncrement);
+
+        settledCount++;
+      });
+    }
+    return settledCount;
+  } catch (error) {
+    console.error("[CRON] Settle Payment ERROR:", error);
+    Sentry.captureException(error);
+    throw error;
   }
 };

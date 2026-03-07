@@ -39,7 +39,7 @@ export const getBilling = async (req, res) => {
         attributes: ["id", "customerCode"],
         include: {
           model: Vendor,
-          attributes: ["id", "name", "vendorLogo", "email"],
+          attributes: ["id", "name", "vendorLogo", "email", "userId"],
         },
       },
       order: [["createdAt", "DESC"]],
@@ -49,13 +49,51 @@ export const getBilling = async (req, res) => {
       where: {
         id: Number(req.memberId),
       },
-      attributes: ["memberType"],
+      attributes: ["memberType", "vendorId"],
     });
+
+    const getRekening = await RekeningVendor.findOne({
+      where: {
+        userId: billings?.member?.vendor?.userId || 0,
+      },
+    });
+
+    if (billings && billings.status === "PENDING") {
+      const policy = getRekening?.feePolicy || "full";
+      const cap = parseFloat(getRekening?.customerAdminFee || 0);
+      const gFee = parseFloat(billings.gatewayFee || 0);
+
+      let realAdminFee = 0;
+      if (policy === "free") {
+        realAdminFee = 0;
+      } else if (policy === "subsidi") {
+        // Jika sudah ada link pembayaran, hitung selisihnya
+        // Jika belum ada link, anggap 0 (Preview)
+        realAdminFee = billings.paymentUrl ? Math.max(0, gFee - cap) : 0;
+      } else {
+        // Full: Ambil yang ada di DB (atau gFee jika sudah ada)
+        realAdminFee = billings.paymentUrl ? gFee || billings.adminFee : cap;
+      }
+
+      billings.setDataValue("adminFee", realAdminFee);
+      billings.setDataValue(
+        "payableAmount",
+        parseFloat(billings.totalAmount || 0) + realAdminFee,
+      );
+    } else if (billings) {
+      billings.setDataValue(
+        "payableAmount",
+        parseFloat(billings.totalAmount || 0) +
+          parseFloat(billings.adminFee || 0),
+      );
+    }
 
     return res.json({
       success: true,
       data: billings,
       memberType: getMember?.memberType,
+      policy: getRekening?.feePolicy || "full",
+      customerAdminFee: getRekening?.customerAdminFee || 0,
     });
   } catch (error) {
     console.log(error);
@@ -247,7 +285,8 @@ export const paymentBilling = async (req, res) => {
             if (policy === "full") {
               finalAdminFee = actualGatewayFee;
             } else if (policy === "subsidi") {
-              finalAdminFee = Math.min(actualGatewayFee, adminFeeCap);
+              // Subsidi: Biaya Gateway dikurangi nilai subsidi (adminFeeCap)
+              finalAdminFee = Math.max(0, actualGatewayFee - adminFeeCap);
             }
           }
         }
@@ -256,12 +295,14 @@ export const paymentBilling = async (req, res) => {
       }
     }
 
+    const currentTotalAmount = Math.round(
+      parseFloat(history.totalAmount || 0) + parseFloat(finalAdminFee || 0),
+    );
+
     const parmas = {
       vendor: vendor,
       members: history.member,
-      amount: Math.round(
-        parseFloat(history.totalAmount || 0) + parseFloat(finalAdminFee || 0),
-      ),
+      amount: currentTotalAmount,
       akhirBulan: akhirBulan - Number(tglSekarang),
       history: history,
       paymentMethod,
@@ -283,8 +324,11 @@ export const paymentBilling = async (req, res) => {
 
       // Cek apakah metode yang diminta sama dengan yang sedang aktif DAN nominalnya cocok
       const isSameMethod = paymentMethod === history.paymentMethod;
-      const isAmountMatch =
-        history.totalAmount === history.amount + finalAdminFee;
+
+      // Ambil nominal dari payload gateway sebelumnya (untuk reuse link pembayaran lama jika cocok)
+      // Note: tripay payload has 'amount', midtrans 'gross_amount', xendit 'amount'
+      const oldAmount = parseFloat(payload.amount || payload.gross_amount || 0);
+      const isAmountMatch = currentTotalAmount === oldAmount;
 
       // Jika metode sama dan nominal cocok, kembalikan data yang ada (Reuse)
       if (history.paymentUrl && isSameMethod && isAmountMatch) {
@@ -588,9 +632,14 @@ export const createInvoice = async (req, res) => {
       },
     });
 
-    let adminFee = 4000;
-    if (getRekening) {
-      adminFee = getRekening.customerAdminFee ?? 4000;
+    let initialAdminFee = 4000;
+    const feePolicy = getRekening?.feePolicy || "full";
+    const customerAdminFee = parseFloat(getRekening?.customerAdminFee || 0);
+
+    if (feePolicy === "free" || feePolicy === "subsidi") {
+      initialAdminFee = 0;
+    } else {
+      initialAdminFee = customerAdminFee || 4000;
     }
 
     // Use current month
@@ -614,7 +663,7 @@ export const createInvoice = async (req, res) => {
     }
 
     // Calculate Tax and Total Amount first
-    let totalAmount = parseFloat(getMember.price);
+    let totalAmountBase = parseFloat(getMember.price);
     let taxAmount = 0;
     let historyDetail = [];
 
@@ -626,10 +675,10 @@ export const createInvoice = async (req, res) => {
         if (getMember.inclusiveTax) {
           const dpp = +(harga / (1 + taxRate)).toFixed(2);
           taxAmount = +(harga - dpp).toFixed(2);
-          totalAmount = harga;
+          totalAmountBase = harga;
         } else {
           taxAmount = +(harga * taxRate).toFixed(2);
-          totalAmount = +(harga + taxAmount).toFixed(2);
+          totalAmountBase = +(harga + taxAmount).toFixed(2);
         }
 
         historyDetail.push({
@@ -669,10 +718,10 @@ export const createInvoice = async (req, res) => {
       description: `Tagihan Internet ${getMember.user.name}`,
       name: getMember.user.name,
       amount: parseFloat(getMember.price || 0), // harga dasar
-      totalAmount: totalAmount, // harga hasil kalkulasi (pajak/diskon)
+      totalAmount: totalAmountBase, // harga hasil kalkulasi (pajak/diskon)
       memberId: getMember.id,
       vendorId: Number(getMember.vendorId),
-      adminFee,
+      adminFee: initialAdminFee,
       monthYear: monthYearDb,
       status: "PENDING",
     };

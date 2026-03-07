@@ -450,6 +450,8 @@ export const receiveNotif = async (req, res) => {
               dataUpdate["gatewayFee"] = actualGatewayFee;
             }
 
+            dataUpdate["isSettled"] = false;
+
             if (parseDataPayment?.["paymentMethod"]) {
               dataUpdate["paymentMethod"] = parseDataPayment?.["paymentMethod"];
             }
@@ -595,18 +597,12 @@ export const receiveNotif = async (req, res) => {
                   nest: true,
                 });
 
-                await Vendor.update(
-                  {
-                    balance:
-                      parseFloat(getRekeneing.balance) +
-                      parseFloat(balancePlus),
+                await Vendor.increment("balance_pending", {
+                  by: balancePlus,
+                  where: {
+                    id: vendor.id,
                   },
-                  {
-                    where: {
-                      id: vendor.id,
-                    },
-                  },
-                );
+                });
 
                 const username = generateVoucherReseller(
                   voucher.voucherLength,
@@ -923,7 +919,7 @@ Selamat menggunakan internet! 😊`;
                   );
                 }
 
-                await createJournalPaymentSubs(getPaymentList.id, "105");
+                await createJournalPaymentSubs(getPaymentList.id, "107");
 
                 sendNotifMember({
                   memberId: getPaymentList.memberId,
@@ -1468,13 +1464,11 @@ export const checkPaymentStatus = async (req, res) => {
       );
     }
 
-    // Paksa adminFee jadi 0 jika kebijakan fee adalah 'free' (ditanggung perusahaan)
-    if (rekening.feePolicy === "free") {
-      history.setDataValue("adminFee", 0);
-      history.setDataValue("amount", history.totalAmount);
-      // Juga update di level objek utama jika diperlukan
-      history.adminFee = 0;
-      history.amount = history.totalAmount;
+    // Logika preview adminFee (Biaya yang dibayar pelanggan) sebelum metode dipilih
+    if (!history.paymentUrl) {
+      if (rekening.feePolicy === "free" || rekening.feePolicy === "subsidi") {
+        history.setDataValue("adminFee", 0);
+      }
     }
 
     return res.json({
@@ -1484,7 +1478,11 @@ export const checkPaymentStatus = async (req, res) => {
         rekening.vendorPaymentType === "default",
       isFlip: rekening.vendorPaymentType === "flip",
       paymentUrl: history.paymentUrl,
-      vendor: getCompany,
+      vendor: {
+        ...getCompany.get({ plain: true }),
+        feePolicy: rekening.feePolicy,
+        customerAdminFee: rekening.customerAdminFee,
+      },
       payment: history,
     });
   } catch (error) {
@@ -1675,11 +1673,13 @@ async function sendNotifMember(req) {
         }
       }
 
-      await Vendor.increment("balance", {
+      await Vendor.increment("balance_pending", {
         by: netIncrement,
         where: { id: vendor.id },
         transaction: t,
       });
+
+      await historyPayment.update({ isSettled: false }, { transaction: t });
     }
 
     await LogActivity.create(
@@ -1913,17 +1913,12 @@ async function sendNotifyUser(historyPayment) {
         },
       });
 
-      await Vendor.update(
-        {
-          balance:
-            parseFloat(getVendor.balance) + parseFloat(historyPayment.amount),
+      await Vendor.increment("balance_pending", {
+        by: parseFloat(historyPayment.amount),
+        where: {
+          id: getVendor.id,
         },
-        {
-          where: {
-            id: getVendor.id,
-          },
-        },
-      );
+      });
 
       const message = {
         icon: "success",
