@@ -71,5 +71,7 @@ InventoryStock.belongsTo(Member, {
   foreignKey: "memberId",
   onDelete: "SET NULL",
 });
-
+Member.hasOne(InventoryStock, {
+  foreignKey: "memberId",
+});
 export default InventoryStock;
