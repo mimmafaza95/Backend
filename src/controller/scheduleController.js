@@ -1065,6 +1065,7 @@ export const runSettlePayment = async () => {
         updateBy: "system",
         status: "SUCCESS",
         approveDate: { [Op.lte]: settlementDate },
+        paymentType : 'payment_subscription'
       },
       include: [
         {
