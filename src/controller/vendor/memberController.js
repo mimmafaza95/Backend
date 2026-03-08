@@ -272,6 +272,11 @@ export const listMember = async (req, res) => {
         required: false,
         attributes: ["name"],
       },
+      {
+        model: InventoryStock,
+        include: [{ model: InventoryItem }],
+        required: false,
+      },
     ];
 
     /* ==============================
@@ -1684,6 +1689,190 @@ export const updateMember = async (req, res) => {
       },
       transaction,
     });
+
+    // -----------------------------------------------------------------
+    // INVENTORY & JOURNAL INTEGRATION (UPDATE)
+    // -----------------------------------------------------------------
+    const company = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+      attributes: ["id", "timeZone"],
+      transaction,
+    });
+
+    if (company) {
+      // 1. Handle Device Deployment (If stock changed)
+      const currentStock = await InventoryStock.findOne({
+        where: { memberId: Number(id) },
+        transaction,
+      });
+
+      const newStockId = inventoryStockId ? Number(inventoryStockId) : null;
+
+      if (newStockId && (!currentStock || currentStock.id !== newStockId)) {
+        // CASE: Equipment replaced or new one added
+        if (currentStock) {
+          await currentStock.update(
+            { status: "ready", memberId: null },
+            { transaction },
+          );
+        }
+
+        const newStock = await InventoryStock.findByPk(newStockId, {
+          include: [{ model: InventoryItem }],
+          transaction,
+        });
+
+        if (newStock && newStock.status === "ready") {
+          const totalValue = parseFloat(newStock.buyPrice || 0) * 1;
+          await newStock.update(
+            { status: "deployed", memberId: Number(id) },
+            { transaction },
+          );
+
+          // Find HPP Account (5-1000) and Inventory Account
+          const hppAccount = await ChartOfAccount.findOne({
+            where: { accountNo: "5-1000" },
+            transaction,
+          });
+          const invAccountId = newStock.inventory_item?.coaId;
+          let journalVoucherId = null;
+
+          if (hppAccount && invAccountId && totalValue > 0) {
+            const journalNumber = `JV-${generateJournalNumber()}`;
+            const journal = await JournalVoucher.create(
+              {
+                number: journalNumber,
+                totalDebit: totalValue,
+                totalCredit: totalValue,
+                referenceTable: "inventory_mutations",
+                usedFor: "out",
+                transactionType: "JV",
+                transactionTypeName: "Journal Voucher",
+                description: `Penggantian Alat: ${newStock.inventory_item?.name} - Pelanggan: ${name}`,
+                transDate: DateTime.now()
+                  .setZone(company.timeZone)
+                  .toFormat("yyyy-MM-dd"),
+                vendorId: getVendor.id,
+                userId: req.userId,
+              },
+              { transaction },
+            );
+            journalVoucherId = journal.id;
+
+            await JournalVoucherDetail.create(
+              {
+                journalVoucherId: journal.id,
+                chartOfAccountId: hppAccount.id,
+                amountType: "DEBIT",
+                debit: totalValue,
+                credit: 0,
+                description: `Beban HPP: ${newStock.inventory_item?.name}`,
+              },
+              { transaction },
+            );
+
+            await JournalVoucherDetail.create(
+              {
+                journalVoucherId: journal.id,
+                chartOfAccountId: invAccountId,
+                amountType: "CREDIT",
+                debit: 0,
+                credit: totalValue,
+                description: `Pengurangan Stok: ${newStock.inventory_item?.name}`,
+              },
+              { transaction },
+            );
+          }
+
+          // Record mutation log
+          await InventoryMutation.create(
+            {
+              companyId: company.id,
+              itemId: newStock.itemId,
+              stockId: newStock.id,
+              type: "deploy",
+              description: `Penggantian alat ke pelanggan: ${name} (${dataUpdated.customerCode || dataDetail.customerCode})`,
+              quantity: 1,
+              totalCost: totalValue,
+              journalVoucherId,
+            },
+            { transaction },
+          );
+        }
+      } else if (!newStockId && currentStock) {
+        // CASE: Equipment removed
+        await currentStock.update(
+          { status: "ready", memberId: null },
+          { transaction },
+        );
+      }
+
+      // 2. Handle Installation Fee (Income) if entered during update
+      if (parseFloat(installationFee) > 0 && coaAccountId) {
+        // Find Installation Income Account (usually starts with 4-1000)
+        const incomeAccount =
+          (await ChartOfAccount.findOne({
+            where: {
+              accountNo: { [Op.like]: "4-%" },
+              accountName: { [Op.like]: "%Pendapatan Pasang%" },
+            },
+            transaction,
+          })) ||
+          (await ChartOfAccount.findOne({
+            where: { accountNo: "4-1000" },
+            transaction,
+          }));
+
+        if (incomeAccount) {
+          const totalFee = parseFloat(installationFee);
+          const journalNumber = `JV-FEE-${generateJournalNumber()}`;
+          const journal = await JournalVoucher.create(
+            {
+              number: journalNumber,
+              totalDebit: totalFee,
+              totalCredit: totalFee,
+              referenceTable: "member",
+              usedFor: "in",
+              transactionType: "JV",
+              transactionTypeName: "Journal Voucher",
+              description: `Biaya Pasang/Update: ${name}`,
+              transDate: DateTime.now()
+                .setZone(company.timeZone)
+                .toFormat("yyyy-MM-dd"),
+              vendorId: getVendor.id,
+              userId: req.userId,
+            },
+            { transaction },
+          );
+
+          // Debit: Bank/Cash Account
+          await JournalVoucherDetail.create(
+            {
+              journalVoucherId: journal.id,
+              chartOfAccountId: Number(coaAccountId),
+              amountType: "DEBIT",
+              debit: totalFee,
+              credit: 0,
+              description: `Penerimaan Biaya Pasang: ${name}`,
+            },
+            { transaction },
+          );
+
+          // Credit: Installation Income
+          await JournalVoucherDetail.create(
+            {
+              journalVoucherId: journal.id,
+              chartOfAccountId: incomeAccount.id,
+              amountType: "CREDIT",
+              debit: 0,
+              credit: totalFee,
+              description: `Pendapatan Pasang: ${name}`,
+            },
+            { transaction },
+          );
+        }
+      }
+    }
 
     // Handle ODP recount logic
     const oldOdpId = dataDetail.vendorOdpId;
