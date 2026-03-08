@@ -903,6 +903,8 @@ export const createMember = async (req, res) => {
       customerType: customerType || "personal",
       salesId: salesId || null,
       remotePort: remotePort || "80",
+      installationFee: installationFee || 0,
+      coaAccountId: coaAccountId || null,
     };
 
     if (imageHomeFile) {
@@ -1010,9 +1012,21 @@ export const createMember = async (req, res) => {
         { transaction },
       );
 
-      let totalAmount = parseFloat(price);
+      let totalAmount = parseFloat(price) + (parseFloat(installationFee) || 0);
       let taxAmount = 0;
       let historyDetail = [];
+
+      if (parseFloat(installationFee) > 0) {
+        historyDetail.push({
+          title: "Biaya Pasang / Aktivasi",
+          amount: parseFloat(installationFee),
+          description: "Biaya pemasangan awal",
+          inclusiveTax: false,
+          historyPaymentId: createPayment.id,
+          showInvoice: true,
+        });
+      }
+
       if (taxable == "true") {
         let harga = parseFloat(price);
         const getTax = await TaxMasters.findByPk(Number(taxMasterId));
@@ -1655,6 +1669,8 @@ export const updateMember = async (req, res) => {
       customerType: customerType || "personal",
       salesId: salesId || null,
       remotePort: remotePort || "80",
+      installationFee: installationFee || 0,
+      coaAccountId: coaAccountId || null,
     };
 
     if (customerCode) {

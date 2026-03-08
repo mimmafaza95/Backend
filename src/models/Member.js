@@ -164,6 +164,14 @@ const Member = db.define(
       allowNull: true,
       defaultValue: "80",
     },
+    installationFee: {
+      type: DataTypes.DECIMAL(15, 2),
+      defaultValue: 0,
+    },
+    coaAccountId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
   },
   {
     freezeTableName: true,

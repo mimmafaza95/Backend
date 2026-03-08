@@ -405,18 +405,23 @@ export const stockIn = async (req, res) => {
 export const getAvailableStocks = async (req, res) => {
   try {
     const { itemId } = req.params;
+    const { memberId } = req.query;
+    const { Op } = Sequelize;
+
     const company = await CompanyInformation.findOne({
       where: { userId: req.userId },
       attributes: ["id"],
     });
 
-    // Cari stok yang ada di Company (Gudang Pusat) dan belum dipegang teknisi (ownerId null)
+    // Cari stok yang ready OR stok yang sedang dipakai oleh pelanggan ini
     const stocks = await InventoryStock.findAll({
       where: {
         companyId: company.id,
         itemId,
-        ownerId: null, // Artinya masih di Gudang Pusat
-        status: "ready",
+        [Op.or]: [
+          { status: "ready", ownerId: null },
+          memberId ? { memberId: Number(memberId) } : null,
+        ].filter(Boolean),
       },
       attributes: ["id", "serialNumber", "macAddress", "condition", "status"],
     });
