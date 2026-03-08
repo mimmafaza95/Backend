@@ -497,12 +497,25 @@ export const detailMember = async (req, res) => {
           required: false,
           attributes: ["id", "name"],
         },
+        {
+          model: InventoryStock,
+          include: [{ model: InventoryItem }],
+          required: false,
+        },
       ],
     });
 
+    const data = detail ? detail.get({ plain: true }) : null;
+    if (data && data.inventory_stocks && data.inventory_stocks.length > 0) {
+      const currentStock = data.inventory_stocks[0];
+      data.inventoryStockId = currentStock.id;
+      data.inventoryItemId = currentStock.itemId;
+      data.inventoryItem = currentStock.inventory_item;
+    }
+
     return res.json({
       success: true,
-      data: detail,
+      data: data,
     });
   } catch (error) {
     Sentry.captureException(

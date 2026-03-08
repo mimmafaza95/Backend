@@ -1133,6 +1133,10 @@ export const refreshTokenData = async (req, res) => {
           redirect = "register_step_two";
         }
       }
+
+      if (dataUser) {
+        dataUser["isMainAccount"] = !req.userChildId;
+      }
     }
 
     if (req.role == "admin") {
