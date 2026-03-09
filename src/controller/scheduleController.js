@@ -1063,7 +1063,7 @@ export const runSettlePayment = async () => {
     const pendingPayments = await HistoryPayment.findAll({
       where: {
         isSettled: false,
-        updateBy: "system",
+        approveBy: "system",
         status: "SUCCESS",
         approveDate: { [Op.lt]: settlementDate },
         paymentType: "payment_subscription",

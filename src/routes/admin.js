@@ -22,8 +22,24 @@ import * as Support from "../controller/admin/supportController.js";
 import * as VpnController from "../controller/admin/vpnController.js";
 import * as FirewallController from "../controller/admin/firewallController.js";
 import * as SnmpOid from "../controller/admin/snmpOidController.js";
+import { runSettlePayment } from "../controller/scheduleController.js";
 
 const router = express.Router();
+
+router.get("/manual_settle", async (req, res) => {
+  try {
+    const settledCount = await runSettlePayment();
+    res.json({
+      success: true,
+      message: `Manual settle processed ${settledCount} transactions.`,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
 
 // Dashboard Analytics Routes
 router.get("/dashboard_summary", dashboards.summaryCard);

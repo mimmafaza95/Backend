@@ -1703,8 +1703,8 @@ export const createSettleJournal = async (historyPaymentId, totalSettle) => {
       return { success: false, message: "Company tidak ditemukan" };
 
     const journal = await JournalVoucher.create({
-      number: `STL-${generateJournalNumber()}`,
-      transactionType: "STL",
+      number: `CR-${generateJournalNumber()}`,
+      transactionType: "CR",
       transactionTypeName: "Settlement Dana",
       referenceTable: "history_payment",
       referenceId: historyPayment.id,
