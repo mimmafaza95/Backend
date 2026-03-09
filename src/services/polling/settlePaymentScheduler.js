@@ -6,7 +6,7 @@ import { runSettlePayment } from "../../controller/scheduleController.js";
  * Runs every day at 02:00 AM
  */
 export const startSettlePaymentScheduler = () => {
-  cron.schedule("0 2 * * *", async () => {
+  cron.schedule("0 14 * * *", async () => {
     console.log("[CRON] Start Settle Payment Process");
     try {
       const settledCount = await runSettlePayment();
