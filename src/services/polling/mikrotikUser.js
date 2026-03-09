@@ -156,7 +156,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
         const interfaceStats = cleanResponse(
           await client.write("/interface/print", ["=stats="]),
         );
-
+        console.log(pppActive.map((item) => item["name"]).length, "ini dia");
         await updateDataMember({
           listUsername: pppActive.map((item) => item["name"]),
           vendorId,

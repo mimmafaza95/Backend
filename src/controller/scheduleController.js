@@ -1056,7 +1056,8 @@ export const runSettlePayment = async () => {
   try {
     const settlementDays = 1;
     const settlementDate = DateTime.now()
-      .minus({ days: settlementDays })
+      .setZone("Asia/Jakarta")
+      .startOf("day")
       .toJSDate();
 
     const pendingPayments = await HistoryPayment.findAll({
@@ -1064,8 +1065,8 @@ export const runSettlePayment = async () => {
         isSettled: false,
         updateBy: "system",
         status: "SUCCESS",
-        approveDate: { [Op.lte]: settlementDate },
-        paymentType : 'payment_subscription'
+        approveDate: { [Op.lt]: settlementDate },
+        paymentType: "payment_subscription",
       },
       include: [
         {
