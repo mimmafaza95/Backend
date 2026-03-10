@@ -478,9 +478,14 @@ export const startBillingMember = (companyId) => {
               .setZone(company.timeZone)
               .toFormat("MMMM yyyy"),
           );
-
+        
+        const getInvoice = await HistoryPayment.findOne({
+          where: {
+            id : itemMember.history_payments[0].id,
+          },
+        });
         // Calculate Tax and Total
-        const currentInvoice = itemMember.history_payments[0];
+        const currentInvoice = getInvoice.get({ plain: true });
         let price = parseFloat(itemMember.price || 0);
         let taxAmount = 0;
 
