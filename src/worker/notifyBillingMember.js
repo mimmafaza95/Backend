@@ -481,7 +481,8 @@ export const startBillingMember = (companyId) => {
         
         const getInvoice = await HistoryPayment.findOne({
           where: {
-            id : itemMember.history_payments[0].id,
+            memberId : itemMember.id,
+            monthYear : DateTime.now().toFormat("yyyy-MM"),
           },
         });
         // Calculate Tax and Total
