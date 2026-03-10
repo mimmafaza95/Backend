@@ -521,7 +521,7 @@ async function checkMemberDuedateWithSuspend(data) {
       return false;
     }
 
-    if (billingData.isWhatsapp) {
+    if (billingData.isWhatsapp && billingData.messageWhatsapp) {
       const getWhatsappModule = await WhatsappModule.findByPk(
         billingData.whatsappModuleId,
       );
@@ -535,7 +535,7 @@ async function checkMemberDuedateWithSuspend(data) {
         },
       ];
 
-      if (target[0].message) {
+      if (target[0].message && target[0].message != 'null') {
         await createJobsWhatsappSuspend({
           companyId: company.vendorCode,
           token: getWhatsappModule.token,
@@ -613,7 +613,7 @@ async function checkMemberDuedate(data) {
         },
       ];
 
-      if (target[0].message) {
+      if (target[0].message && target[0].message != 'null') {
         await createJobsWhatsappSuspend({
           companyId: company.vendorCode,
           token: getWhatsappModule.token,
