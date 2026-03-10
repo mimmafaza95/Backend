@@ -617,7 +617,7 @@ export const updatePackageVendor = async (req, res) => {
             from: `Wiku ID <${process.env.FROM_MAIL}>`,
             to: getVendor.user.email,
             subject: "Menunggu Pembayaran Paket Anda",
-            cc: "adeabdurahman7@gmail.com",
+            bcc: "adeabdurahman7@gmail.com",
             context: {
               title: `${paymentTitle} ${getPackage.name}`,
               text: `Terima kasih telah memilih layanan kami! Kami ingin mengingatkan Anda bahwa paket yang Anda pilih masih menunggu pembayaran.`,

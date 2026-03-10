@@ -20,7 +20,6 @@ import { DateTime } from "luxon";
 import JournalVoucher from "../models/JournalVoucher.js";
 import VendorAppSetting from "../models/VendorAppSetting.js";
 import {
-  createJournalPaymentSubs,
   createJournalPaymentVoucher,
 } from "../helper/HelperAll.js";
 import invoiceList from "../config/invoice.js";

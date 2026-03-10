@@ -134,7 +134,13 @@ export const updateProfileUser = async (req, res) => {
 
 export const updateVendor = async (req, res) => {
   try {
-    const { name, whatsappNo, address, email, timeZone } = req.body;
+    const {
+      name,
+      whatsappNo,
+      address,
+      email,
+      timeZone,
+    } = req.body;
     await CompanyInformation.build({
       name,
       email,
@@ -182,7 +188,6 @@ export const updateVendor = async (req, res) => {
       raw: true,
       nest: true,
     });
-
     if (!getBilling) {
       await VendorBilling.create({
         billingDate: "15",
@@ -246,6 +251,25 @@ Salam hangat,
 *${name}*`,
         numberOfDaySuspend: 1,
         isWhatsapp: false,
+        messageWhatsappDueDate:
+`Halo [nama_pelanggan],
+
+Kami ingin mengingatkan bahwa hari ini adalah batas akhir (jatuh tempo) pembayaran tagihan internet Anda. Berikut rincian tagihan Anda:
+
+📅 Tanggal Jatuh Tempo: [expired_date]
+💻 Kode Pelanggan: [id_pelanggan]
+💵 Jumlah Tagihan: [jumlah_tagihan]
+
+Agar layanan internet tetap dapat dinikmati tanpa kendala, mohon segera selesaikan pembayaran sebelum pukul 23:59 WIB. Anda dapat membayar melalui link di bawah ini:
+
+💳 Link Pembayaran: [payment_link]
+
+Jika Anda telah melakukan pembayaran, silakan abaikan pesan ini. Untuk bantuan lebih lanjut, hubungi kami di: [contact].
+
+Terima kasih atas perhatiannya! 🙏
+
+Salam hangat,
+*${name}*`,
         userId: req.userId,
       });
     }
