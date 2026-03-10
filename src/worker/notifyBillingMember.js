@@ -490,7 +490,7 @@ export const startBillingMember = (companyId) => {
         let price = parseFloat(itemMember.price || 0);
         let taxAmount = 0;
 
-        if (currentInvoice.status == "PENDING") {
+        if (currentInvoice && currentInvoice.status == "PENDING") {
           let baseAmount = parseFloat(currentInvoice.amount || price);
           let totalAmount = parseFloat(
             currentInvoice.totalAmount || baseAmount,
