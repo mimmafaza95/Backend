@@ -1076,6 +1076,8 @@ export const runSettlePayment = async () => {
       ],
     });
 
+    console.log(pendingPayments,'ini gaes')
+
     let settledCount = 0;
     for (const payment of pendingPayments) {
       const vendor = payment.member?.vendor;
