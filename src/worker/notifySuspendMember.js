@@ -689,7 +689,7 @@ async function checkMemberSuspend(data) {
         },
       ];
 
-      if (target[0].message) {
+      if (target[0].message && target[0].message != 'null') {
         await createJobsWhatsappSuspend({
           companyId: company.vendorCode,
           token: getWhatsappModule.token,
