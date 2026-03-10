@@ -15,6 +15,7 @@ export const RoleReseller = (req, res, next) => {
       req.userId = decoded.userId;
       req.role = decoded.role;
       req.vendorId = decoded["vendorId"] ?? null;
+      req.userChildId = decoded["userChildId"] ?? null;
       next();
     });
   } catch (error) {

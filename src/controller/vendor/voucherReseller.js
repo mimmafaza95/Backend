@@ -47,7 +47,7 @@ export const voucherGroupList = async (req, res) => {
         },
         {
           model: Users,
-          required : false,
+          required: false,
           as: "user",
           attributes: ["id", "name", "email"],
         },
@@ -202,7 +202,7 @@ export const generateVoucher = async (req, res) => {
       voucherDescription,
       resellerPrice: resellerPrice || 0,
       lockMacAddress,
-      status: "PENDING",
+      status: "SUCCESS", // Directly success for vendor-initiated
       limitUptime: formatUptime(limitUptime),
       statusGenerate: 0,
       voucherLength,
@@ -215,70 +215,18 @@ export const generateVoucher = async (req, res) => {
       vendorId: getVendor.id,
     });
 
-    if (getUser) {
-      const { paymentMethod: reqPaymentMethod = "gateway" } = req.body;
-      let adminFee = 0;
-      let paymentStatus = "PENDING";
-      let voucherStatus = "PENDING";
-
-      if (reqPaymentMethod === "balance") {
-        adminFee = Number(totalPrice) * (6 / 100);
-        // Check Vendor Balance
-        if (getVendor.balance < adminFee) {
-          return res.json({
-            success: false,
-            message:
-              "Saldo Vendor tidak mencukupi untuk membayar biaya admin (Minimal: " +
-              adminFee +
-              ")",
-          });
-        }
-
-        // Deduct balance
-        await Vendor.update(
-          { balance: Number(getVendor.balance) - adminFee },
-          { where: { id: getVendor.id } },
-        );
-        paymentStatus = "SUCCESS";
-        voucherStatus = "SUCCESS";
-      } else {
-        // Default to gateway (Tripay)
-        adminFee = 750 + Number(totalPrice) * (6 / 100);
-      }
-
-      const invoiceId = `TICKET-${ticketCode}`;
-      const generatePayment = await HistoryPayment.create({
-        invoiceId: invoiceId,
-        title: "Voucher Reseller",
-        name: getUser.name,
-        status: paymentStatus,
-        paymentType: "generate_voucher_reseller",
-        paymentMethod: reqPaymentMethod === "balance" ? "SALDO" : "TRIPAY",
-        approveBy: reqPaymentMethod === "balance" ? "system" : null,
-        amount: totalPrice,
-        totalAmount: Number(totalPrice) + adminFee,
-        adminFee: adminFee,
-        referenceId: create.id,
-        userId: getUser ? getUser.id : req.userId,
-        vendorId: getVendor.id,
-      });
-
-      if (reqPaymentMethod === "balance") {
-        await createJournalData(
-          generatePayment,
-          getVendor.id,
-          "VR",
-          "105",
-          "303",
-          "in",
-        );
-        await VoucherGenerator.update(
-          { status: "SUCCESS" },
-          { where: { id: create.id } },
-        );
-      } else {
-        await generatePaymentTripay(generatePayment, getUser);
-      }
+    if (!useRadius) {
+      // Trigger save to Mikrotik for non-radius
+      const mockRes = {
+        json: (data) => console.log("Mikrotik sync result:", data),
+      };
+      saveToMikrotik(
+        {
+          params: { id: create.id },
+          query: { fromType: "backend" },
+        },
+        mockRes,
+      );
     }
 
     res.json({
@@ -421,7 +369,7 @@ export const deleteVoucher = async (req, res) => {
   try {
     const getVoucher = await AccountList.findOne({
       where: {
-        id: voucerdId,
+        voucherGeneratorId: voucerdId,
       },
     });
 
@@ -639,7 +587,6 @@ export const deleteVoucherGroup = async (req, res) => {
     await VoucherGenerator.destroy({
       where: {
         id: voucherId,
-        userId: req.userId,
       },
     });
 
@@ -1271,4 +1218,90 @@ export const generatePaymentFlip = async (history, getUser) => {
     });
 
   return output;
+};
+export const approveVoucher = async (req, res) => {
+  const { id } = req.params;
+  try {
+    const voucherGroup = await VoucherGenerator.findOne({
+      where: {
+        id: id,
+      },
+      include: [
+        {
+          model: Vendor,
+          where: {
+            userId: req.userId,
+          },
+        },
+        {
+          model: Users,
+          as: "reseller",
+        },
+      ],
+    });
+
+    if (!voucherGroup) {
+      return res.status(404).json({
+        success: false,
+        message: "Data voucher tidak ditemukan atau Anda tidak memiliki akses.",
+      });
+    }
+
+    if (voucherGroup.status === "SUCCESS") {
+      return res.status(400).json({
+        success: false,
+        message: "Voucher sudah disetujui sebelumnya.",
+      });
+    }
+
+    // Update status to SUCCESS
+    await voucherGroup.update({
+      status: "SUCCESS",
+    });
+
+    // Create History record for tracking the approval (Even if amount is 0/offline)
+    const ticketCode = voucherGroup.ticketCode;
+    const invoiceId = `TICKET-${ticketCode}`;
+
+    await HistoryPayment.create({
+      invoiceId: invoiceId,
+      title: "Voucher Reseller (Approved)",
+      name: voucherGroup.reseller?.name || "Reseller",
+      status: "SUCCESS",
+      paymentType: "generate_voucher_reseller",
+      paymentMethod: "OFFLINE",
+      approveBy: "vendor",
+      amount: voucherGroup.totalPrice,
+      totalAmount: voucherGroup.totalPrice,
+      adminFee: 0,
+      referenceId: voucherGroup.id,
+      userId: voucherGroup.resellerId,
+      vendorId: voucherGroup.vendorId,
+    });
+
+    // Trigger save to Mikrotik
+    // Mocking response object for saveToMikrotik
+    const mockRes = {
+      json: (data) => console.log("Mikrotik sync background result:", data),
+    };
+    saveToMikrotik(
+      {
+        params: { id: voucherGroup.id },
+        query: { fromType: "backend" },
+      },
+      mockRes,
+    );
+
+    return res.json({
+      success: true,
+      message: "Voucher berhasil disetujui dan sedang diproses ke Mikrotik",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
 };

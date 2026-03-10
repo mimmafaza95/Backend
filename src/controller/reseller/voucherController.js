@@ -12,14 +12,12 @@ import {
 } from "../../helper/HelperAll.js";
 import UserPermissions from "../../models/UserPermissions.js";
 import Vendor from "../../models/Vendor.js";
+import CompanyInformation from "../../models/CompanyInformation.js";
 import AccountList from "../../models/AccountList.js";
 import qs from "qs";
 import crypto from "crypto";
 import { DateTime } from "luxon";
-import BalanceReseller from "../../models/BalanceReseller.js";
 import VendorPackage from "../../models/VendorPackage.js";
-import { createJournalData } from "../../helper/HelperAll.js";
-import { saveToMikrotik } from "../vendor/voucherReseller.js";
 
 dotenv.config();
 
@@ -41,6 +39,16 @@ export const voucherGroupList = async (req, res) => {
           model: Users,
           as: "user",
           attributes: ["id", "name", "email"],
+        },
+        {
+          model: Vendor,
+          attributes: ["id", "name", "vendorLogo"],
+          include: [
+            {
+              model: CompanyInformation,
+              attributes: ["id", "name", "vendorLogo"],
+            },
+          ],
         },
       ],
       order: [["createdAt", "DESC"]],
@@ -113,6 +121,18 @@ export const voucherListData = async (req, res) => {
         where: {
           id: generatorId,
         },
+        include: [
+          {
+            model: Vendor,
+            attributes: ["id", "name", "vendorLogo"],
+            include: [
+              {
+                model: CompanyInformation,
+                attributes: ["id", "name", "vendorLogo"],
+              },
+            ],
+          },
+        ],
       });
 
       // return res.json(getGroup)
@@ -265,12 +285,11 @@ export const generateVoucher = async (req, res) => {
       });
     }
 
-    // return res.json(mikrotikList)
     const ticketCode = generateRandomNumber();
     const create = await VoucherGenerator.create({
       ticketCode: ticketCode,
-      userId: getUser.userId,
-      resellerId: req.userId,
+      userId: req.userId,
+      resellerId: req.userChildId,
       combination,
       voucherAmount,
       profile,
@@ -278,7 +297,7 @@ export const generateVoucher = async (req, res) => {
       voucherDescription,
       resellerPrice,
       lockMacAddress,
-      status: "PENDING",
+      status: "WAITING_APPROVAL", // New status for request-only flow
       statusGenerate: 0,
       voucherLength,
       price: price,
@@ -302,7 +321,8 @@ export const generateVoucher = async (req, res) => {
     });
 
     let listIdVendor = getVendorData.map((item) => item.id);
-    // Generate all voucher data first
+
+    // Generate all voucher data first (Pre-generate but not in Mikrotik yet)
     let accounts = [];
     for (let i = 0; i < voucherAmount; i++) {
       let accountData = {
@@ -324,96 +344,19 @@ export const generateVoucher = async (req, res) => {
           Number(combination),
           prefixName,
         );
+      } else {
+        accountData["password"] = accountData["username"];
       }
       accounts.push(accountData);
     }
-    // Bulk insert for better performance
+
     if (accounts.length > 0) {
       await AccountList.bulkCreate(accounts);
     }
 
-    if (getUser) {
-      let adminFee = 750 + Number(totalPrice) * (6 / 100);
-      let paymentStatus = "PENDING";
-      let voucherStatus = "PENDING";
-      let approveBy = null;
-
-      if (paymentMethod === "balance") {
-        adminFee = Number(totalPrice) * (6 / 100); // 6% without flat fee for balance
-        const totalAmountReseller = Number(totalPrice) + adminFee;
-        const resellerBalance = await BalanceReseller.findOne({
-          where: { userId: req.userId, vendorId: req.vendorId },
-        });
-
-        if (!resellerBalance || resellerBalance.balance < totalAmountReseller) {
-          return res.status(400).json({
-            success: false,
-            message:
-              "Saldo Reseller tidak mencukupi (Tersedia: " +
-              (resellerBalance?.balance || 0) +
-              ")",
-          });
-        }
-
-        // Deduct Balance from Reseller
-        await resellerBalance.update({
-          balance: Number(resellerBalance.balance) - totalAmountReseller,
-        });
-
-        // Increase Vendor Balance
-        const vendor = await Vendor.findByPk(req.vendorId);
-        await vendor.update({
-          balance: Number(vendor.balance) + Number(totalPrice),
-        });
-
-        paymentStatus = "SUCCESS";
-        voucherStatus = "SUCCESS";
-        approveBy = "system";
-      }
-
-      const invoiceId = `TICKET-${ticketCode}`;
-      const generatePayment = await HistoryPayment.create({
-        invoiceId: invoiceId,
-        title: "Generate Voucher",
-        name: getUser.name,
-        status: paymentStatus,
-        paymentType: "generate_voucher_reseller",
-        paymentMethod: paymentMethod === "balance" ? "SALDO" : "TRIPAY",
-        approveBy: approveBy,
-        amount: totalPrice,
-        totalAmount: Number(totalPrice) + adminFee,
-        adminFee: adminFee,
-        referenceId: create.id,
-        userId: req.userId,
-        vendorId: req.vendorId,
-      });
-
-      if (paymentMethod === "balance") {
-        // Create Journal for Reseller Balance Deduction
-        await createJournalData(
-          generatePayment,
-          req.vendorId,
-          "VR",
-          "105", // Akun Saldo / Kas
-          "303", // Akun Pendapatan Voucher
-          "in",
-        );
-
-        await VoucherGenerator.update(
-          { status: "SUCCESS" },
-          { where: { id: create.id } },
-        );
-
-        if (!useRadius) {
-          saveToMikrotik({
-            params: { id: create.id },
-            query: { fromType: "backend" },
-          });
-        }
-      } else {
-        await generatePaymentTripay(generatePayment, getUser);
-      }
-    }
+    // Since it's a request, we can optionally create a HistoryPayment as a "REQUEST" record
+    // but the user said "no payment method needed at all".
+    // For now, let's keep it simple by just returning success.
 
     res.json({
       success: true,

@@ -4,6 +4,7 @@ import * as VoucherController from "../controller/reseller/voucherController.js"
 import * as ProfileController from "../controller/reseller/ProfileController.js";
 import * as DashoardController from "../controller/reseller/dashboardController.js";
 import * as PdfController from "../controller/reseller/pdfController.js";
+import * as VoucherTemplates from "../controller/vendor/voucherTemplateController.js";
 const router = express.Router();
 
 router.post("/dashboard/summary", DashoardController.summaryDashboard);
@@ -21,15 +22,13 @@ router.get("/buy_voucher/voucher_list/:id", VoucherController.voucherListData);
 router.post("/buy_voucher/create", VoucherController.generateVoucher);
 router.delete("/buy_voucher/delete/:id", VoucherController.deleteVoucherGroup);
 router.get("/voucher_package/list", VoucherPackage.getPackageList);
+router.get("/voucher_template/list", VoucherTemplates.templateList);
 router.get("/buy_voucher/transaction", VoucherController.VoucherTransaction);
 router.get(
   "/buy_voucher/transaction/:invoiceId",
   VoucherController.detailInvoice,
 );
 router.post("/buy_voucher/generate_payment", VoucherController.createPayment);
-router.post("/buy_voucher/top_up", VoucherController.topUpBalance);
-router.get("/topup/history", VoucherController.topUpHistory);
-router.post("/topup/re-pay", VoucherController.rePayTopUp);
 
 router.post("/setting/update_profile", ProfileController.updateProfile);
 router.post("/setting/update_password", ProfileController.updatePassword);

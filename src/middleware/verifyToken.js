@@ -9,13 +9,11 @@ export const verifyToken = (req, res, next) => {
     jwt.verify(token, process.env.ACCESS_TOKEN_SECRET, (err, decoded) => {
       if (err) {
         if (err.name === "TokenExpiredError") {
-          return res
-            .status(403)
-            .json({
-              success: false,
-              message: "Token telah kadaluarsa",
-              expired: true,
-            });
+          return res.status(403).json({
+            success: false,
+            message: "Token telah kadaluarsa",
+            expired: true,
+          });
         }
         return res
           .status(403)
@@ -28,6 +26,7 @@ export const verifyToken = (req, res, next) => {
       req.regionAccessList = decoded.regionAccessList ?? null;
       req.memberId = decoded["memberId"] ?? null;
       req.userChildId = decoded["userChildId"] ?? null;
+      req.vendorId = decoded["vendorId"] ?? null;
       next();
     });
   } catch (error) {

@@ -365,6 +365,7 @@ router.delete("/role/delete/:id", RoleManage.deleteRole);
 // voucher reseller
 router.get("/voucher_reseller/list", Reseller.voucherGroupList);
 router.post("/voucher_reseller/create", Reseller.generateVoucher);
+router.post("/voucher_reseller/approve/:id", Reseller.approveVoucher);
 router.delete("/voucher_reseller/delete/:id", Reseller.deleteVoucherGroup);
 router.put("/voucher_reseller/update/:id", Reseller.generateVoucher);
 router.get("/voucher_reseller/account_list/:id", Reseller.voucherListData);

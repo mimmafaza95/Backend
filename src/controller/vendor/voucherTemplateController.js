@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/node";
 import VoucherTemplate from "../../models/VoucherTemplate.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
+import Vendor from "../../models/Vendor.js";
 import { Op } from "sequelize";
 
 /**
@@ -15,10 +16,19 @@ export const templateList = async (req, res) => {
       isPassword = null,
     } = req.query;
 
-    // Get company information for current user
-    const company = await CompanyInformation.findOne({
-      where: { userId: req.userId },
-    });
+    let companyId = null;
+
+    if (req.role === "reseller") {
+      const vendor = await Vendor.findOne({
+        where: { id: req.vendorId },
+      });
+      companyId = vendor?.companyInformationId;
+    } else {
+      const company = await CompanyInformation.findOne({
+        where: { userId: req.userId },
+      });
+      companyId = company?.id;
+    }
 
     let whereCondition = {
       isActive: true,
@@ -30,9 +40,9 @@ export const templateList = async (req, res) => {
       { companyInformationId: null }, // Templates without company
     ];
 
-    // Only add company-specific condition if company.id exists
-    if (company?.id) {
-      orConditions.push({ companyInformationId: company.id });
+    // Only add company-specific condition if companyId exists
+    if (companyId) {
+      orConditions.push({ companyInformationId: companyId });
     }
 
     whereCondition[Op.or] = orConditions;
@@ -109,7 +119,7 @@ export const templateCreate = async (req, res) => {
     const { name, htmlTemplate, thumbnail, sortOrder, isPassword, colors } =
       req.body;
 
-      console.log(req.body,'ini data colors')
+    console.log(req.body, "ini data colors");
     // Get company information for current user
     const company = await CompanyInformation.findOne({
       where: { userId: req.userId },
@@ -219,7 +229,7 @@ export const templateUpdate = async (req, res) => {
       },
       {
         where: { id },
-      }
+      },
     );
 
     const updatedTemplate = await VoucherTemplate.findByPk(id);

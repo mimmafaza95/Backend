@@ -87,6 +87,8 @@ export const Login = async (req, res) => {
       },
     });
 
+    // return res.json(cekUser);
+
     if (!cekUser) {
       return res.status(404).json({
         success: false,
@@ -129,16 +131,45 @@ export const Login = async (req, res) => {
       tokenOptions.expiresIn = "14d";
     }
 
+    let vendorid = null;
+    if (cekUser.role == "reseller") {
+      const getPermission = await UserPermissions.findOne({
+        where: {
+          userId: cekUser.id,
+        },
+        raw: true,
+        nest: true,
+      });
+
+      if (getPermission) {
+        const getVendor = await Vendor.findOne({
+          where: {
+            vendorMikrotikId: Number(getPermission.mikrotikAccessList),
+          },
+        });
+        if (getVendor) {
+          vendorid = getVendor.id;
+        }
+      }
+    }
+
+    let saveToken = {
+      userId: cekUser.userId || cekUser.id,
+      name: cekUser.name,
+      email: cekUser.email,
+      role: cekUser.role,
+      roleName: cekUser.roleName,
+      companyId: vendorData?.companyInformationId || null,
+      vendorId: vendorid,
+      userChildId: cekUser.userId ? cekUser.id : null,
+    };
+    
+    if(cekUser.role == 'reseller'){
+      saveToken.userId = cekUser.id;
+    }
+
     const accessToken = jwt.sign(
-      {
-        userId: cekUser.userId || cekUser.id,
-        name: cekUser.name,
-        email: cekUser.email,
-        role: cekUser.role,
-        roleName: cekUser.roleName,
-        companyId: vendorData?.companyInformationId || null,
-        userChildId: cekUser.userId ? cekUser.id : null,
-      },
+      saveToken,
       process.env.ACCESS_TOKEN_SECRET,
       tokenOptions,
     );
@@ -276,7 +307,8 @@ export const Login = async (req, res) => {
             userId: cekUser.id,
           },
         });
-        if (getPermission) {
+        // return res.json(getPermission)
+        if (getPermission && getPermission.whatsappNo) {
           await WhatsappClient.sendMessage(
             [
               {
