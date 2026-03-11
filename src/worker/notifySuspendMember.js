@@ -102,7 +102,6 @@ export const startSuspendMember = (companyId) => {
               { model: VendorOdp, required: false },
               { model: VendorPackage, required: false },
             ],
-            limit: subs?.maxCustomer || 500,
           });
 
           for (let i = 0; i < getAllVendor.length; i++) {
