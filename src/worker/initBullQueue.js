@@ -1,5 +1,6 @@
 import Redis from "ioredis";
-
+import dotenv from "dotenv";
+dotenv.config();
 import { startBillingMember } from "./notifyBillingMember.js";
 import { startSuspendMember } from "./notifySuspendMember.js";
 import { startWhatsappQueue } from "./whatsappBroadcast.js";
@@ -9,26 +10,25 @@ import { getSuspendMemberQueue } from "../helper/job/JobsSuspendMember.js";
 import { getWhatsappQueue } from "../helper/job/jobWhatsappBot.js";
 
 const redis = new Redis({
-  host: "127.0.0.1",
-  port: 6379,
+  host: process.env.REDIS_HOST || "127.0.0.1",
+  port: process.env.REDIS_PORT || 6379,
 });
 
 redis.on("error", (error) => {
-  console.error("Redis error", error);
+  console.log("Redis error", error);
 });
 
 // ---------- SCAN HELPER ----------
 const scanKeys = async (pattern) => {
   let cursor = "0";
   let keys = [];
-
   do {
     const [nextCursor, result] = await redis.scan(
       cursor,
       "MATCH",
       pattern,
       "COUNT",
-      100,
+      1000, // Tingkatkan count untuk kecepatan lebih baik pada remote Redis
     );
     cursor = nextCursor;
     keys.push(...result);
@@ -71,70 +71,70 @@ const extractQueueInfo = (key) => {
 
 // ---------- MAIN INIT ----------
 export const initActiveQueuesFromRedis = async () => {
-  // BullMQ uses different key patterns than Bull
-  // BullMQ stores queue data in: bull:{queueName}:waiting, bull:{queueName}:active, etc.
-  const patterns = [
-    "bull:billingQueue-*:wait",
-    "bull:billingQueue-*:active",
-    "bull:billingQueue-*:delayed",
-    "bull:billingQueue-*:waiting",
-    "bull:billingQueue:*:wait",
-    "bull:billingQueue:*:active",
-    "bull:billingQueue:*:delayed",
-    "bull:billingQueue:*:waiting",
-
-    "bull:SuspendMember-*:wait",
-    "bull:SuspendMember-*:active",
-    "bull:SuspendMember-*:delayed",
-    "bull:SuspendMember-*:waiting",
-    "bull:SuspendMember:*:wait",
-    "bull:SuspendMember:*:active",
-    "bull:SuspendMember:*:delayed",
-    "bull:SuspendMember:*:waiting",
-
-    "bull:whatsappListQueue-*:wait",
-    "bull:whatsappListQueue-*:active",
-    "bull:whatsappListQueue-*:delayed",
-    "bull:whatsappListQueue-*:waiting",
-    "bull:whatsappListQueue:*:wait",
-    "bull:whatsappListQueue:*:active",
-    "bull:whatsappListQueue:*:delayed",
-    "bull:whatsappListQueue:*:waiting",
-  ];
+  console.log("🔍 Scanning Redis for active bull-mq queues...");
+  
+  // Ambil semua key yang diawali 'bull:' dalam satu kali scan agar jauh lebih cepat (O(N) vs 24*O(N))
+  const allKeys = await scanKeys("bull:*");
+  console.log(`    Found ${allKeys.length} bull keys in total`);
 
   const handled = new Set();
+  const interestingPatterns = [
+    /bull:billingQueue-([^:]+):/,
+    /bull:billingQueue:([^:]+):/,
+    /bull:SuspendMember-([^:]+):/,
+    /bull:SuspendMember:([^:]+):/,
+    /bull:whatsappListQueue-([^:]+):/,
+    /bull:whatsappListQueue:([^:]+):/
+  ];
 
-  for (const pattern of patterns) {
-    const keys = await scanKeys(pattern);
+  for (const key of allKeys) {
+    let match = null;
+    let type = null;
 
-    for (const key of keys) {
-      const info = extractQueueInfo(key);
-      if (!info) continue;
-
-      const { queueType, companyId } = info;
-
-      // Skip if companyId is a state keyword
-      if (
-        [
-          "wait",
-          "active",
-          "delayed",
-          "waiting",
-          "completed",
-          "failed",
-        ].includes(companyId)
-      ) {
-        continue;
+    for (const pattern of interestingPatterns) {
+      const m = key.match(pattern);
+      if (m) {
+        match = m[1]; // companyId
+        if (pattern.source.includes("billingQueue")) type = "billingQueue";
+        else if (pattern.source.includes("SuspendMember")) type = "SuspendMember";
+        else if (pattern.source.includes("whatsappListQueue")) type = "whatsappListQueue";
+        break;
       }
+    }
 
-      const uniqueKey = `${queueType}:${companyId}`;
+    if (!match) continue;
 
-      // cegah double init
-      if (handled.has(uniqueKey)) continue;
-      handled.add(uniqueKey);
+    const companyId = match;
+    const queueType = type;
 
-      console.log(`🔥 Restore worker → ${queueType} | companyId: ${companyId}`);
+    // Skip if companyId is a state keyword
+    if (
+      [
+        "wait",
+        "active",
+        "delayed",
+        "waiting",
+        "completed",
+        "failed",
+        "meta",
+        "id",
+        "stalled",
+        "limit",
+        "priority"
+      ].includes(companyId)
+    ) {
+      continue;
+    }
 
+    const uniqueKey = `${queueType}:${companyId}`;
+
+    // cegah double init
+    if (handled.has(uniqueKey)) continue;
+    handled.add(uniqueKey);
+
+    console.log(`🔥 Restore worker → ${queueType} | companyId: ${companyId}`);
+
+    try {
       switch (queueType) {
         case "billingQueue":
           getBillingQueue(companyId);
@@ -155,6 +155,8 @@ export const initActiveQueuesFromRedis = async () => {
           console.warn("⚠️ Unknown queue type:", queueType);
           break;
       }
+    } catch (err) {
+      console.log(`❌ Error restoring worker ${uniqueKey}:`, err.message);
     }
   }
 

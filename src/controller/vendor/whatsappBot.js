@@ -360,18 +360,18 @@ export const getQueueStatus = async (req, res) => {
             data: job.data,
             processedOn: job.processedOn,
             timestamp: job.timestamp,
-          })),
+          })).filter((job) => !job.data?.type?.includes('TRIGGER')),
           waiting: waitingJobs.map((job) => ({
             id: job.id,
             data: job.data,
             timestamp: job.timestamp,
-          })),
+          })).filter((job) => !job.data?.type?.includes('TRIGGER')),
           completed: completedJobs.map((job) => ({
             id: job.id,
             data: job.data,
             finishedOn: job.finishedOn,
             processedOn: job.processedOn,
-          })),
+          })).filter((job) => !job.data.type?.includes('TRIGGER')),
           failed: failedJobs.map((job) => ({
             id: job.id,
             data: job.data,
@@ -379,14 +379,14 @@ export const getQueueStatus = async (req, res) => {
             finishedOn: job.finishedOn,
             processedOn: job.processedOn,
             timestamp: job.timestamp,
-          })),
+          })).filter((job) => !job.data?.type?.includes('TRIGGER')),
           delayed: delayedJobs.map((job) => ({
             id: job.id,
             data: job.data,
             delay: job.delay,
             processedOn: job.timestamp,
             timestamp: job.timestamp,
-          })),
+          })).filter((job) => !job.data?.type?.includes('TRIGGER')),
         },
       },
     });
@@ -408,13 +408,15 @@ export const getAllQueuesStatus = async (req, res) => {
     });
 
     const vendorCode = getCompany.vendorCode;
-    const companyId = getCompany.id;
     const allQueues = getAllQueues();
 
-    // Filter queues that contain this vendor's code or numerical ID
-    const companyQueues = allQueues.filter(
-      (q) => q.name.includes(vendorCode),
-    );
+    // Filter queues that contain this vendor's code strictly
+    const companyQueues = allQueues.filter((q) => {
+      const parts = q.name.split("-");
+      return parts.includes(vendorCode);
+    });
+
+    console.log(companyQueues,'companyQueues')
 
     const statusList = await Promise.all(
       companyQueues.map(async (queue) => {
