@@ -35,6 +35,14 @@ const BroadcastBot = db.define('broadcast_bot', {
       }
     }
   },
+  filterBy: {
+    type: DataTypes.STRING,
+    defaultValue: 'wilayah'
+  },
+  monthYear: {
+    type: DataTypes.STRING,
+    allowNull: true
+  },
 }, {
   freezeTableName: true,
 })

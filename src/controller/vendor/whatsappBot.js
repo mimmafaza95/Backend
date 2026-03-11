@@ -19,6 +19,15 @@ import VendorPackage from "../../models/VendorPackage.js";
 import TaxMasters from "../../models/TaxModule.js";
 import VendorBilling from "../../models/VendorBilling.js";
 import { DateTime } from "luxon";
+import HistoryPayment from "../../models/HistoryPayment.js";
+
+const toYearMonth = (d) => {
+  if (!d) return null;
+  const date = new Date(d);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+};
 
 export const getListBot = async (req, res) => {
   try {
@@ -75,6 +84,8 @@ export const createBroadcast = async (req, res) => {
       targetAll,
       whatsappModuleId,
       autoSend,
+      filterBy,
+      monthYear
     } = req.body;
 
     const getCompany = await CompanyInformation.findOne({
@@ -88,6 +99,8 @@ export const createBroadcast = async (req, res) => {
       targetAll,
       whatsappModuleId,
       companyInformationId: getCompany.id,
+      filterBy,
+      monthYear: monthYear ? toYearMonth(monthYear) : null
     };
 
     const getDevice = await WhatsappModule.findOne({
@@ -177,6 +190,8 @@ export const updateBot = async (req, res) => {
     targetAll,
     whatsappModuleId,
     autoSend,
+    filterBy,
+    monthYear
   } = req.body;
   try {
     let bodyCreate = {
@@ -185,6 +200,8 @@ export const updateBot = async (req, res) => {
       targetAll,
       whatsappModuleId,
       vendorId: req.vendorId,
+      filterBy,
+      monthYear: monthYear ? toYearMonth(monthYear) : null
     };
 
     const getDevice = await WhatsappModule.findOne({
@@ -687,7 +704,12 @@ export const sendMessageBot = async (req, res) => {
             model: TaxMasters,
             required: false,
           },
+          {
+            model: HistoryPayment,
+            required: false,
+          },
         ],
+        order: [[HistoryPayment, 'createdAt', 'DESC']]
       });
 
       console.log(
@@ -752,6 +774,12 @@ export const sendMessageBot = async (req, res) => {
             }).format(totalAmount),
             jatuh_tempo: jatuhTempo || "-",
             tanggal_tagihan: billingDate || "-",
+            jumlah_tagihan: Intl.NumberFormat("id-ID", {
+              style: "currency",
+              currency: "IDR",
+            }).format(item.history_payments?.[0]?.totalAmount || totalAmount),
+            contact: getCompany?.whatsappNo || "-",
+            payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${item.history_payments?.[0]?.invoiceId}`,
           };
           // paksa jadi string kosong jika null / undefined
           let dataMessage = String(getBot?.message ?? "");
@@ -776,6 +804,7 @@ export const sendMessageBot = async (req, res) => {
             body: [target[i]],
             broadcastId: getBot.id,
             broadcastTitle: getBot.title,
+            invoiceId: item.history_payments?.[0]?.id ?? null
           });
         }
 
