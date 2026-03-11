@@ -1071,16 +1071,21 @@ export const runSettlePayment = async () => {
       include: [
         {
           model: Member,
-          include: { model: Vendor },
+          include: {
+            model: Vendor,
+            include: { model: CompanyInformation },
+          },
         },
       ],
     });
 
-    console.log(pendingPayments,'ini gaes')
+    // console.log(pendingPayments, "ini gaes");
 
     let settledCount = 0;
     for (const payment of pendingPayments) {
       const vendor = payment.member?.vendor;
+      const company = vendor?.company_information;
+
       if (!vendor) continue;
 
       // Hitung nominal bersih yang akan ditransfer ke saldo utama
@@ -1121,7 +1126,12 @@ export const runSettlePayment = async () => {
         await payment.update({ isSettled: true }, { transaction: t });
 
         // Buat Jurnal Settlement (Pindah dari 107 ke 105)
-        await createSettleJournal(payment.id, netIncrement);
+        await createSettleJournal(payment.id, netIncrement, {
+          transaction: t,
+          payment,
+          vendor,
+          company,
+        });
 
         settledCount++;
       });

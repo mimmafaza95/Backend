@@ -1685,39 +1685,50 @@ export const createJournalPaymentVoucher = async (historyPayment) => {
   }
 };
 
-export const createSettleJournal = async (historyPaymentId, totalSettle) => {
+export const createSettleJournal = async (
+  historyPaymentId,
+  totalSettle,
+  options = {},
+) => {
+  const { transaction, payment, vendor, company } = options;
   try {
-    const historyPayment = await HistoryPayment.findOne({
-      where: { id: historyPaymentId },
-    });
-    if (!historyPayment)
+    const hp =
+      payment ||
+      (await HistoryPayment.findByPk(historyPaymentId, { transaction }));
+    if (!hp)
       return { success: false, message: "HistoryPayment tidak ditemukan" };
 
-    const vendor = await Vendor.findByPk(historyPayment.vendorId);
-    if (!vendor) return { success: false, message: "Vendor tidak ditemukan" };
+    const vdr = vendor || (await Vendor.findByPk(hp.vendorId, { transaction }));
+    if (!vdr) return { success: false, message: "Vendor tidak ditemukan" };
 
-    const getCompany = await CompanyInformation.findByPk(
-      vendor.companyInformationId,
-    );
+    const getCompany =
+      company ||
+      (await CompanyInformation.findByPk(vdr.companyInformationId, {
+        transaction,
+      }));
+
     if (!getCompany)
       return { success: false, message: "Company tidak ditemukan" };
 
-    const journal = await JournalVoucher.create({
-      number: `STL-${generateJournalNumber()}`,
-      transactionType: "STL",
-      transactionTypeName: "Settlement Dana",
-      referenceTable: "history_payment",
-      referenceId: historyPayment.id,
-      invoiceId: historyPayment.invoiceId,
-      transDate: DateTime.now()
-        .setZone(getCompany.timeZone || "Asia/Jakarta")
-        .toFormat("yyyy-MM-dd"),
-      totalDebit: totalSettle,
-      totalCredit: totalSettle,
-      description: `Settlement Dana ${historyPayment.invoiceId} dari Pending Balance`,
-      vendorId: vendor.id,
-      journalVersion: true,
-    });
+    const journal = await JournalVoucher.create(
+      {
+        number: `STL-${generateJournalNumber()}`,
+        transactionType: "STL",
+        transactionTypeName: "Settlement Dana",
+        referenceTable: "history_payment",
+        referenceId: hp.id,
+        invoiceId: hp.invoiceId,
+        transDate: DateTime.now()
+          .setZone(getCompany.timeZone || "Asia/Jakarta")
+          .toFormat("yyyy-MM-dd"),
+        totalDebit: totalSettle,
+        totalCredit: totalSettle,
+        description: `Settlement Dana ${hp.invoiceId} dari Pending Balance`,
+        vendorId: vdr.id,
+        journalVersion: true,
+      },
+      { transaction },
+    );
 
     const journalDetails = [
       {
@@ -1735,6 +1746,7 @@ export const createSettleJournal = async (historyPaymentId, totalSettle) => {
     const coaNumbers = ["105", "107"];
     const coaList = await ChartOfAccount.findAll({
       where: { accountNo: { [Op.in]: coaNumbers } },
+      transaction,
     });
 
     const coaMap = {};
@@ -1746,10 +1758,10 @@ export const createSettleJournal = async (historyPaymentId, totalSettle) => {
       debit: item.amountType === "DEBIT" ? item.amount : 0,
       credit: item.amountType === "CREDIT" ? item.amount : 0,
       amountType: item.amountType,
-      description: `Pencairan dana ${historyPayment.invoiceId}`,
+      description: `Pencairan dana ${hp.invoiceId}`,
     }));
 
-    await JournalVoucherDetail.bulkCreate(finalDetails);
+    await JournalVoucherDetail.bulkCreate(finalDetails, { transaction });
 
     return { success: true };
   } catch (error) {
