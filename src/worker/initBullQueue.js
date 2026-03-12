@@ -22,7 +22,11 @@ redis.on("error", (error) => {
 const scanKeys = async (pattern) => {
   let cursor = "0";
   let keys = [];
+  
   do {
+    // Menambahkan logging cursor di sini (sesuai kebutuhan user dan aman secara scope)
+    console.log(`    ... Scanning with cursor ${cursor}`);
+    
     const [nextCursor, result] = await redis.scan(
       cursor,
       "MATCH",
