@@ -789,8 +789,8 @@ export const createMember = async (req, res) => {
       role: "member",
     };
 
-    if (isNewUser == "true" && useRadius == "false") {
-      if (vendorPackageId) {
+    if (isNewUser == "true" && useRadius == "false" && memberType != 'static') {
+      if (vendorPackageId ) {
         const getPackages = await VendorPackage.findByPk(
           Number(vendorPackageId),
         );
