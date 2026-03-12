@@ -416,7 +416,7 @@ export const getAllQueuesStatus = async (req, res) => {
       return parts.includes(vendorCode);
     });
 
-    console.log(companyQueues,'companyQueues')
+    // console.log(companyQueues,'companyQueues')
 
     const statusList = await Promise.all(
       companyQueues.map(async (queue) => {

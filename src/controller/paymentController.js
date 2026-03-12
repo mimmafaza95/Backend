@@ -589,15 +589,8 @@ export const receiveNotif = async (req, res) => {
                 let balancePlus =
                   getPaymentList.amount - getPaymentList.adminFee;
 
-                const getRekeneing = await Vendor.findOne({
-                  where: {
-                    id: vendor.id,
-                  },
-                  raw: true,
-                  nest: true,
-                });
 
-                await Vendor.increment("balance_pending", {
+                await Vendor.increment("balance", {
                   by: balancePlus,
                   where: {
                     id: vendor.id,
@@ -1913,7 +1906,7 @@ async function sendNotifyUser(historyPayment) {
         },
       });
 
-      await Vendor.increment("balance_pending", {
+      await Vendor.increment("balance", {
         by: parseFloat(historyPayment.amount),
         where: {
           id: getVendor.id,

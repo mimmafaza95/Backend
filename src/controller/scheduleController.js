@@ -1054,7 +1054,6 @@ export const toSuccessPayment = async (req, res) => {
 
 export const runSettlePayment = async () => {
   try {
-    const settlementDays = 1;
     const settlementDate = DateTime.now()
       .setZone("Asia/Jakarta")
       .startOf("day")
@@ -1066,48 +1065,58 @@ export const runSettlePayment = async () => {
         approveBy: "system",
         status: "SUCCESS",
         approveDate: { [Op.lt]: settlementDate },
-        paymentType: "payment_subscription",
+        paymentType: {
+          [Op.in]: ["payment_subscription"],
+        },
       },
       include: [
         {
-          model: Member,
+          model: Vendor,
           include: {
-            model: Vendor,
-            include: { model: CompanyInformation },
+            model: CompanyInformation,
           },
         },
       ],
     });
 
+    console.log(pendingPayments,'ini dia gaes')
+
+    // return pendingPayments.length
+
     // console.log(pendingPayments, "ini gaes");
 
     let settledCount = 0;
     for (const payment of pendingPayments) {
-      const vendor = payment.member?.vendor;
+      const vendor = payment?.vendor;
       const company = vendor?.company_information;
 
       if (!vendor) continue;
 
       // Hitung nominal bersih yang akan ditransfer ke saldo utama
-      let netIncrement = 0;
-      const payload =
-        typeof payment.payload === "string"
-          ? JSON.parse(payment.payload || "{}")
-          : payment.payload;
+      let netIncrement =
+        parseFloat(payment.totalAmount || 0) +
+        parseFloat(payment.adminFee || 0) -
+        parseFloat(payment.gatewayFee || 0);
 
-      if (payload && payload.amount_received) {
-        netIncrement = parseFloat(payload.amount_received);
-      } else if (payload && (payload.fee_amount || payload.fee)) {
-        const gross = parseFloat(
-          payload.amount || payload.gross_amount || payment.totalAmount || 0,
-        );
-        const fee = parseFloat(payload.fee_amount || payload.fee);
-        netIncrement = gross - fee;
-      } else {
-        netIncrement =
-          parseFloat(payment.totalAmount || 0) +
-          parseFloat(payment.adminFee || 0) -
-          parseFloat(payment.gatewayFee || 0);
+      // KOREKSI DENGAN DATA ASLI GATEWAY (Mencari angka bersih/net)
+      if (payment.payload) {
+        const payload =
+          typeof payment.payload === "string"
+            ? JSON.parse(payment.payload)
+            : payment.payload;
+
+        // 1. Tripay: amount_received
+        if (payload && payload.amount_received) {
+          netIncrement = parseFloat(payload.amount_received);
+        }
+        // 2. Xendit / Midtrans Fallback:
+        else if (payload && (payload.fee_amount || payload.fee)) {
+          const gross = parseFloat(
+            payload.amount || payload.gross_amount || payment.totalAmount || 0,
+          );
+          const fee = parseFloat(payload.fee_amount || payload.fee);
+          netIncrement = gross - fee;
+        }
       }
 
       await db.transaction(async (t) => {
@@ -1117,11 +1126,17 @@ export const runSettlePayment = async () => {
           where: { id: vendor.id },
           transaction: t,
         });
-        await Vendor.decrement("balance_pending", {
-          by: netIncrement,
-          where: { id: vendor.id },
-          transaction: t,
-        });
+        await Vendor.update(
+          {
+            balance_pending: Sequelize.literal(
+              `GREATEST(0, balance_pending - ${netIncrement})`,
+            ),
+          },
+          {
+            where: { id: vendor.id },
+            transaction: t,
+          },
+        );
         // Tandai sudah diproses
         await payment.update({ isSettled: true }, { transaction: t });
 
