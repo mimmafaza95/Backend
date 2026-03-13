@@ -445,10 +445,6 @@ export const receiveNotif = async (req, res) => {
                 gross - parseFloat(cbBody.amount_received),
               );
             }
-            let listP = ["purchase_voucher"];
-            if (!listP.includes(getPaymentList.paymentType)) {
-              dataUpdate["gatewayFee"] = actualGatewayFee;
-            }
 
             dataUpdate["isSettled"] = false;
 
@@ -588,7 +584,6 @@ export const receiveNotif = async (req, res) => {
 
                 let balancePlus =
                   getPaymentList.amount - getPaymentList.adminFee;
-
 
                 await Vendor.increment("balance", {
                   by: balancePlus,
@@ -1750,12 +1745,28 @@ async function sendNotifMember(req) {
 
     // ========== EMAIL ==========
     const vendorBillings = await VendorBilling.findOne({
-      where: { vendorId: vendor.id },
+      where: { userId: vendor.userId },
       raw: true,
       nest: true,
     });
 
     if (!vendorBillings) return { success: true };
+    if (historyPayment.isPaymentWa && vendorBillings.whatsappModuleId) {
+      const getModule = await WhatsappModule.findOne({
+        where: { id: vendorBillings.whatsappModuleId },
+        raw: true,
+      });
+      let messageWa  = `Terima kasih pembayaran telah di terima dengan invoice ${historyPayment.invoiceId}.`
+      let target = [
+        {
+          number: member.whatsappNo,
+          message: messageWa,
+        },
+      ];
+      if(member.whatsappNo){
+        await WhatsappClient.sendMessage(target, getModule.token);
+      }
+    }
 
     const smtpData = await VendorSmtp.findOne({
       where: { id: vendorBillings.vendorSmtpId },

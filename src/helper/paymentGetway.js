@@ -221,6 +221,32 @@ export const getFlipBankList = async (vendor) => {
   }
 };
 
+export const getTripayChannels = async (apiKey = null) => {
+  try {
+    const key = apiKey || process.env.API_KEY_TRIPAY;
+    const channelUrl = process.env.NODE_ENV === "development"
+      ? "https://tripay.co.id/api-sandbox/merchant/payment-channel"
+      : "https://tripay.co.id/api/merchant/payment-channel";
+
+    const response = await axios.get(channelUrl, {
+      headers: { Authorization: `Bearer ${key}` },
+      timeout: 5000,
+    });
+
+    if (response.data.success) {
+      // Filter only active channels
+      return {
+        success: true,
+        data: response.data.data.filter(c => c.active)
+      };
+    }
+    return { success: false, message: response.data.message };
+  } catch (error) {
+    console.error("Error fetching Tripay channels:", error.message);
+    return { success: false, message: error.message };
+  }
+};
+
 export const setPaymentDefault = async (req) => {
   try {
     const { members, akhirBulan, amount, history, paymentMethod } = req;

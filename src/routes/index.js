@@ -5,6 +5,7 @@ import routerAdmin from "./admin.js";
 import VoucherRoute from "./voucher.js";
 import ResellerRoute from "./reseller.js";
 import Auth from "./auth.js";
+import routerWa from "./whatsapp.js";
 import * as SmtpVendor from "../controller/vendor/smtpController.js";
 import { verifyToken } from "../middleware/verifyToken.js";
 import { RoleVendor } from "../middleware/RoleVendor.js";
@@ -62,6 +63,8 @@ const router = express.Router();
 router.get("/", (req, res) => {
   res.sendStatus(403);
 });
+
+router.use("/wa", routerWa);
 
 router.use(VoucherRoute);
 // Auth

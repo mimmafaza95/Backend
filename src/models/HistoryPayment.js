@@ -100,6 +100,10 @@ const HistoryPayment = db.define(
         key: "id",
       },
     },
+    isPaymentWa : {
+      type: DataTypes.BOOLEAN,
+      defaultValue: false,
+    }
   },
   {
     freezeTableName: true,

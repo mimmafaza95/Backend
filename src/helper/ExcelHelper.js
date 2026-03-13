@@ -308,11 +308,13 @@ export async function validateExcelRow(row, rowIndex, options = {}) {
   }
 
   // 7. Validasi profile
-  if (!row.profile || row.profile.toString().trim() === "") {
-    errors.push({
-      field: "profile",
-      message: "Profile wajib diisi",
-    });
+  if(row.memberType != 'static'){
+    if (!row.profile || row.profile.toString().trim() === "") {
+      errors.push({
+        field: "profile",
+        message: "Profile wajib diisi",
+      });
+    }
   }
 
   // 8. Validasi price (jika diisi)
@@ -416,7 +418,7 @@ export async function getVendorPackageIdByProfile(
       ],
     });
 
-    if (!mappingProfile) {
+    if (!mappingProfile && memberType != 'static') {
       return {
         success: false,
         message: `Profile "${profileName}" tidak ditemukan untuk server ini`,

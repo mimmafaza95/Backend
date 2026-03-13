@@ -86,7 +86,19 @@ export const updatePaymentSetting = async (req, res) => {
       feePolicy,
       paymentMethodSelected,
       transactionPin,
+      isWaPaymentActive,
     } = req.body;
+
+    // Cek paket user untuk fitur WhatsApp Payment
+    const userSub = await VendorSubscription.findOne({
+      where: { userId },
+      include: Package,
+    });
+
+    const isEnterprise = userSub?.package?.slug?.toLowerCase() === "enterprise";
+    if (!isEnterprise) {
+      isWaPaymentActive = false; // Force false jika bukan enterprise
+    }
 
     let datacreate = {
       bank: bank.value,
@@ -103,6 +115,7 @@ export const updatePaymentSetting = async (req, res) => {
       paymentMethodSelected: paymentMethodSelected
         ? JSON.stringify(paymentMethodSelected)
         : null,
+      isWaPaymentActive: isWaPaymentActive,
     };
 
     if (transactionPin) {
