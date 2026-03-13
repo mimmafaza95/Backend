@@ -81,6 +81,7 @@ export const checkBillingByCode = async (req, res) => {
     const sessionId = req.query.sessionId;
 
     // 1. Cek Paket Vendor berdasarkan sessionId (Token Device)
+    let userId = null
     if (sessionId) {
       const waDevice = await WhatsappModule.findOne({
         where: { 
@@ -98,9 +99,12 @@ export const checkBillingByCode = async (req, res) => {
         },
       });
 
+      
       if (!waDevice || !waDevice.user) {
         return res.json({ success: false, message: "Device tidak valid" });
       }
+      
+      userId = waDevice.userId
 
       const packageSlug = waDevice.user.vendor_subcription?.package?.slug || "";
       if (packageSlug.toLowerCase() !== "enterprise") {
@@ -126,7 +130,7 @@ export const checkBillingByCode = async (req, res) => {
       ],
     });
 
-    if (!member) {
+    if (!member && userId != member.vendor.userId) {
       return res.json({
         success: false,
         message: "ID Pelanggan tidak ditemukan",
