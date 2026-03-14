@@ -215,19 +215,7 @@ export const generateVoucher = async (req, res) => {
       vendorId: getVendor.id,
     });
 
-    if (!useRadius) {
-      // Trigger save to Mikrotik for non-radius
-      const mockRes = {
-        json: (data) => console.log("Mikrotik sync result:", data),
-      };
-      saveToMikrotik(
-        {
-          params: { id: create.id },
-          query: { fromType: "backend" },
-        },
-        mockRes,
-      );
-    }
+
 
     res.json({
       success: true,
