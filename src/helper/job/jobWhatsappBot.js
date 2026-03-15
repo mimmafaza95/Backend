@@ -41,7 +41,7 @@ export const createJobsWhatsappBroadcast = async (body) => {
     startWhatsappQueue(companyId);
 
     const randomDelay = Math.floor(
-      Math.random() * (120000 - 60000) + 60000, // 1–2 menit
+      Math.random() * (180000 - 120000) + 120000, // 2–3 menit
     );
 
     await whatsappQueue.add("whatsapp-broadcast", body, {
