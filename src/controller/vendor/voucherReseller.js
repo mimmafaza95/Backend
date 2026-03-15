@@ -329,10 +329,18 @@ export const voucherListData = async (req, res) => {
 
       list = await AccountList.findAndCountAll(whereCondition);
 
+      const usedCount = await AccountList.count({
+        where: {
+          voucherGeneratorId: Number(generatorId[0]),
+          status: { [Op.in]: [1, "1"] },
+        },
+      });
+
       return res.json({
         success: true,
         data: list,
         group: getGroup,
+        usedCount: usedCount,
       });
     } else {
       return res.json({
