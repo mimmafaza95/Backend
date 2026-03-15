@@ -43,7 +43,7 @@ export const createJobsBilling = async (body) => {
     const isTrigger = body.type && body.type.startsWith("TRIGGER_");
     const randomDelay = isTrigger
       ? 0
-      : Math.floor(Math.random() * (120000 - 60000) + 60000);
+      : Math.floor(Math.random() * (180000 - 120000) + 120000);
 
     await billingQueue.add("billing-notification", body, {
       delay: randomDelay,
