@@ -323,7 +323,7 @@ class WhatsappClient {
         let hasHistory = false;
         if (getDevice?.id) {
           const checkHistory = await WhatsappHistory.findOne({
-            where: { to: item.number }
+            where: { to: item.number.startsWith("0") ? "62" + item.number.slice(1).replace(/\D/g, "") : item.number.replace(/\D/g, "") }
           });
           if (checkHistory) hasHistory = true;
         }
