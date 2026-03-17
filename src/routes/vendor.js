@@ -441,6 +441,7 @@ router.post("/report/profit_loss", Reports.getProfitLoss);
 router.post("/report/cash_flow", Reports.getCashFlow);
 router.post("/report/cash_bank_mutation", Reports.getCashBankMutation);
 router.post("/report/balance_sheet", Reports.getBalanceSheet);
+router.post("/report/collector_recap", Reports.getCollectorRecap);
 router.get("/buffer_logo", Settings.getBufferLogo);
 
 router.get("/tax/list", TaxController.getTaxList);

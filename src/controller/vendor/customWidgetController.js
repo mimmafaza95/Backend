@@ -10,6 +10,7 @@ import TaskManagement from "../../models/TaskManagement.js";
 import TaskGroup from "../../models/TaskGroup.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import UserPermissions from "../../models/UserPermissions.js";
+import CollectorCollection from "../../models/CollectorCollection.js";
 
 // Helper function to get vendor IDs based on user permissions
 const getVendorIdsByPermission = async (req, mikrotikId = null) => {
@@ -214,6 +215,39 @@ const AVAILABLE_MODELS = {
       field: "vendorId",
       relationName: "task_group",
     },
+  },
+  collector_collection: {
+    model: CollectorCollection,
+    label: "Penagihan Kolektor",
+    columns: [
+      { key: "id", label: "ID", type: "number" },
+      { key: "amount", label: "Jumlah", type: "number", aggregatable: true },
+      {
+        key: "status",
+        label: "Status Penagihan",
+        type: "number",
+        options: [
+          { value: 1, label: "Tertagih", color: "#f59e0b" },
+          { value: 2, label: "Sudah Setor", color: "#3b82f6" },
+          { value: 3, label: "Setoran Diterima", color: "#10b981" },
+        ],
+      },
+      { key: "createdAt", label: "Tanggal Penagihan", type: "date" },
+    ],
+    dateColumns: ["createdAt"],
+    defaultVendorField: "vendorId",
+    filterOptions: [
+      {
+        key: "status",
+        label: "Status Penagihan",
+        type: "select",
+        options: [
+          { value: 1, label: "Tertagih" },
+          { value: 2, label: "Sudah Setor" },
+          { value: 3, label: "Setoran Diterima" },
+        ],
+      },
+    ],
   },
 };
 

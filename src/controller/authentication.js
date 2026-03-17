@@ -1068,7 +1068,7 @@ export const refreshTokenData = async (req, res) => {
         where: {
           id: req.userChildId ?? req.userId,
         },
-        attributes: ["name", "email", "role", "roleName", "imageProfile", "id"],
+        attributes: ["name", "email", "role", "roleName", "imageProfile", "id", "preferences"],
         raw: true,
         nest: true,
       });
@@ -1172,7 +1172,7 @@ export const refreshTokenData = async (req, res) => {
         where: {
           id: req.userId,
         },
-        attributes: ["id", "name", "email", "role", "imageProfile"],
+        attributes: ["id", "name", "email", "role", "imageProfile", "preferences"],
       });
     }
 
@@ -1181,7 +1181,7 @@ export const refreshTokenData = async (req, res) => {
         where: {
           id: req.userId,
         },
-        attributes: ["id", "name", "email", "role", "imageProfile"],
+        attributes: ["id", "name", "email", "role", "imageProfile", "preferences"],
       });
       const getMember = await Member.findOne({
         where: {
@@ -1232,7 +1232,7 @@ export const refreshTokenData = async (req, res) => {
         where: {
           id: req.userId,
         },
-        attributes: ["id", "name", "email", "role", "imageProfile", "userId"],
+        attributes: ["id", "name", "email", "role", "imageProfile", "userId", "preferences"],
       });
 
       dataUser.dataValues["permission"] = await UserPermissions.findOne({

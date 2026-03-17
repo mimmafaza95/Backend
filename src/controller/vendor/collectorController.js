@@ -587,14 +587,27 @@ export const getVendorCollectorSummary = async (req, res) => {
       vendorIds = vendors.map((v) => v.id);
     }
 
+    const { startDate, endDate } = req.query;
+
     if (vendorIds.length === 0) return res.json({ success: true, data: [] });
+
+    const where = {
+      vendorId: { [Op.in]: vendorIds },
+      status: { [Op.in]: [1, 2, 3] },
+    };
+
+    if (startDate && endDate) {
+      where.createdAt = {
+        [Op.between]: [
+          DateTime.fromISO(startDate).startOf("day").toJSDate(),
+          DateTime.fromISO(endDate).endOf("day").toJSDate(),
+        ],
+      };
+    }
 
     // Query 1: Main aggregate query (includes lastActive via MAX)
     const summary = await CollectorCollection.findAll({
-      where: {
-        vendorId: { [Op.in]: vendorIds },
-        status: { [Op.in]: [1, 2, 3] },
-      },
+      where,
       attributes: [
         "collectorId",
         [
@@ -815,11 +828,23 @@ export const getVendorSummary = async (req, res) => {
     if (vendorIds.length === 0)
       return res.json({ success: true, data: { totalInField: 0 } });
 
+    const { startDate, endDate } = req.query;
+    const where = {
+      vendorId: { [Op.in]: vendorIds },
+      status: { [Op.in]: [1, 2] },
+    };
+
+    if (startDate && endDate) {
+      where.createdAt = {
+        [Op.between]: [
+          DateTime.fromISO(startDate).startOf("day").toJSDate(),
+          DateTime.fromISO(endDate).endOf("day").toJSDate(),
+        ],
+      };
+    }
+
     const totalAmount = await CollectorCollection.sum("amount", {
-      where: {
-        vendorId: { [Op.in]: vendorIds },
-        status: { [Op.in]: [1, 2] },
-      },
+      where,
     });
 
     return res.json({

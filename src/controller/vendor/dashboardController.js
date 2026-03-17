@@ -25,6 +25,7 @@ import InventoryStock from "../../models/InventoryStock.js";
 import InventoryMutation from "../../models/InventoryMutation.js";
 import VendorRegion from "../../models/VendorRegion.js";
 import FinanceService from "../../services/FinanceService.js";
+import CollectorCollection from "../../models/CollectorCollection.js";
 
 export const getBalanceSummary = async (req, res) => {
   try {
@@ -118,7 +119,7 @@ export const getBalanceSummary = async (req, res) => {
       },
     };
 
-    let [voucherSales, countVoucherSales, lastMonthIncome] = await Promise.all([
+    let [voucherSales, countVoucherSales, lastMonthIncome, totalInField] = await Promise.all([
       HistoryPayment.findOne({
         attributes: [
           [
@@ -137,6 +138,14 @@ export const getBalanceSummary = async (req, res) => {
           vendorId: {
             [Op.in]: getBalance.map((item) => item.id),
           },
+        },
+      }),
+      CollectorCollection.sum("amount", {
+        where: {
+          vendorId: {
+            [Op.in]: getBalance.map((item) => item.id),
+          },
+          status: { [Op.ne]: 3 }, // Not Verified
         },
       }),
     ]);
@@ -173,6 +182,7 @@ export const getBalanceSummary = async (req, res) => {
         countReceivable: countReceivable || 0,
         voucherSales: voucherSales?.["totalSales"] || 0,
         countVoucherSales: countVoucherSales || 0,
+        totalInField: totalInField,
       },
     });
   } catch (error) {
