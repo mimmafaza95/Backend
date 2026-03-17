@@ -168,7 +168,7 @@ class WhatsappClient {
             let hasHistory = false;
             if (getDevice.id) {
               const checkHistory = await WhatsappHistory.findOne({
-                where: { to: item.number }
+                where: { to: item.number.startsWith("0") ? "62" + item.number.slice(1).replace(/\D/g, "") : item.number.replace(/\D/g, "") }
               });
               if (checkHistory) hasHistory = true;
             }
@@ -267,7 +267,7 @@ class WhatsappClient {
                 const savedMessage = await WhatsappHistory.create({
                   whatsapp_module_id: getDevice.id,
                   from: getDevice.number,
-                  to: item.number,
+                  to: item.number.startsWith("0") ? "62" + item.number.slice(1).replace(/\D/g, "") : item.number.replace(/\D/g, ""),
                   message: item.message,
                   messageId: response.data.messages[0].id,
                   type: item.template ? 'template' : 'text',
