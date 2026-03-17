@@ -163,8 +163,8 @@ export const Login = async (req, res) => {
       vendorId: vendorid,
       userChildId: cekUser.userId ? cekUser.id : null,
     };
-    
-    if(cekUser.role == 'reseller'){
+
+    if (cekUser.role == "reseller") {
       saveToken.userId = cekUser.id;
     }
 
@@ -291,15 +291,13 @@ export const Login = async (req, res) => {
 
       if (!cekUser.userId) {
         if (getCompany && getCompany.whatsappNo) {
-          await WhatsappClient.sendMessage(
-            [
-              {
-                number: getCompany.whatsappNo,
-                message: `Halo *${cekUser.name}*, Kode OTP verifikasi anda adalah *${codeOTP}*. Jangan berikan kode ini kepada siapapun.`,
-              },
-            ],
-            "wiku_admin_devices",
-          );
+          let target = [
+            {
+              number: getCompany.whatsappNo,
+              message: `Halo *${cekUser.name}*, Kode OTP verifikasi anda adalah *${codeOTP}*. Jangan berikan kode ini kepada siapapun.`,
+            },
+          ];
+          await WhatsappClient.sendDirectOfficialAdminMessage(target);
         }
       } else {
         const getPermission = await UserPermissions.findOne({
@@ -309,15 +307,13 @@ export const Login = async (req, res) => {
         });
         // return res.json(getPermission)
         if (getPermission && getPermission.whatsappNo) {
-          await WhatsappClient.sendMessage(
-            [
-              {
-                number: getPermission.whatsappNo,
-                message: `Halo *${cekUser.name}*, Kode OTP verifikasi anda adalah *${codeOTP}*. Jangan berikan kode ini kepada siapapun.`,
-              },
-            ],
-            "wiku_admin_devices",
-          );
+          let target = [
+            {
+              number: getPermission.whatsappNo,
+              message: `Halo *${cekUser.name}*, Kode OTP verifikasi anda adalah *${codeOTP}*. Jangan berikan kode ini kepada siapapun.`,
+            },
+          ];
+          await WhatsappClient.sendDirectOfficialAdminMessage(target);
         }
       }
 
@@ -670,15 +666,13 @@ export const Register = async (req, res) => {
       );
 
       if (whatsappNo) {
-        await WhatsappClient.sendMessage(
-          [
-            {
-              number: whatsappNo,
-              message: `Halo *${userCreate.name}*, Kode OTP verifikasi anda adalah *${codeOTP}*. Jangan berikan kode ini kepada siapapun.`,
-            },
-          ],
-          "wiku_admin_devices",
-        );
+        let target = [
+          {
+            number: whatsappNo,
+            message: `Halo *${userCreate.name}*, Kode OTP verifikasi anda adalah *${codeOTP}*. Jangan berikan kode ini kepada siapapun.`,
+          },
+        ];
+        await WhatsappClient.sendDirectOfficialAdminMessage(target);
       }
 
       await Users.update(
@@ -772,6 +766,7 @@ export const Register = async (req, res) => {
         },
       });
     }
+    
     Sentry.captureException(
       error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
@@ -1456,44 +1451,6 @@ export const generateCodeOtp = async (req, res) => {
       },
       template: "verify_email",
     });
-
-    // if (req.userChildId) {
-    //   const getPermission = await UserPermissions.findOne({
-    //     where: {
-    //       userId: cekUsers.id,
-    //     },
-    //   });
-
-    //   if (getPermission && getPermission.whatsappNo) {
-    //     await WhatsappClient.sendMessage(
-    //       [
-    //         {
-    //           number: getPermission.whatsappNo,
-    //           message: `Halo *${cekUsers.name}*, Kode OTP verifikasi anda adalah *${codeOTP}*. Jangan berikan kode ini kepada siapapun.`,
-    //         },
-    //       ],
-    //       "wiku_admin_devices",
-    //     );
-    //   }
-    // } else {
-    //   const getCompany = await CompanyInformation.findOne({
-    //     where: {
-    //       userId: cekUsers.id,
-    //     },
-    //   });
-
-    //   if (getCompany && getCompany.whatsappNo) {
-    //     await WhatsappClient.sendMessage(
-    //       [
-    //         {
-    //           number: getCompany.whatsappNo,
-    //           message: `Halo *${cekUsers.name}*, Kode OTP verifikasi anda adalah *${codeOTP}*. Jangan berikan kode ini kepada siapapun.`,
-    //         },
-    //       ],
-    //       "wiku_admin_devices",
-    //     );
-    //   }
-    // }
 
     await Users.update(
       {

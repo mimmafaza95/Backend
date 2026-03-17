@@ -40,7 +40,7 @@ export const sendWABroadcast = async (req, res) => {
 
   try {
     const getDevice = await WhatsappModule.findOne({
-      where: { token: "wiku_admin_devices" },
+      where: { token: process.env.ACCESS_TOKEN_WA },
     });
 
     if (!getDevice) {
@@ -89,7 +89,7 @@ export const sendWABroadcast = async (req, res) => {
     }
 
     if (targets.length > 0) {
-      await WhatsappClient.sendMessage(targets, "wiku_admin_devices");
+      await WhatsappClient.sendMessage(targets, process.env.ACCESS_TOKEN_WA);
     }
 
     return res.json({

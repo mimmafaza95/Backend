@@ -100,6 +100,7 @@ router.post(
   "/whatsapp/send_message_follow_up",
   WaController.sendMessageFollowUp,
 );
+router.get("/whatsapp/history", WaController.getWhatsappHistory);
 
 router.get("/history_payment/withdraw/list", Paymets.requesetWithdraw);
 router.put("/history_payment/withdraw/approve/:id", Paymets.approveRequest);

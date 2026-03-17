@@ -53,7 +53,7 @@ export const startFollowUpScheduler = () => {
         // Kirim via WhatsappClient menggunakan device admin
         await WhatsappClient.sendMessage(
           [{ number: companyInformation.whatsappNo, message: message }],
-          "wiku_admin_devices",
+          process.env.ACCESS_TOKEN_WA,
         );
 
         console.log(

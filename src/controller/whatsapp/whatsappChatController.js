@@ -117,9 +117,17 @@ export const sendMessage = async (req, res) => {
         const device = await WhatsappModule.findByPk(deviceId);
         if (!device) return res.status(404).json({ success: false, message: "Device not found" });
 
-        const result = await WhatsappClient.sendMessage([
-            { number: to, message: message }
-        ], device.token);
+        let result;
+        // Jika device adalah official admin (userId null), gunakan function khusus
+        if (device.deviceType === 'official' && device.userId === null) {
+            result = await WhatsappClient.sendDirectOfficialAdminMessage([
+                { number: to, message: message }
+            ]);
+        } else {
+            result = await WhatsappClient.sendMessage([
+                { number: to, message: message }
+            ], device.token);
+        }
 
         if (result.success) {
             res.json({ success: true, message: "Pesan terkirim" });

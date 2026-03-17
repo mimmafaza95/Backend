@@ -7,6 +7,7 @@ import QRCode from "qrcode";
 import WhatsappClient from "../../helper/WhatsapClient.js";
 import axios from "axios";
 import { Op, Sequelize } from "sequelize";
+import WhatsappHistory from "../../models/WhatsappHistory.js";
 
 export const getStatusDevice = async (req, res) => {
   try {
@@ -141,7 +142,7 @@ export const startWhatsapp = async (req, res) => {
     const { token } = req.query;
     const getDevice = await WhatsappModule.findOne({
       where: {
-        token: token || "wiku_admin_devices",
+        token: token || process.env.ACCESS_TOKEN_WA,
       },
     });
     if (!getDevice) {
@@ -186,7 +187,7 @@ export const stopWhatsapp = async (req, res) => {
     const { token } = req.query;
     const getDevice = await WhatsappModule.findOne({
       where: {
-        token: token || "wiku_admin_devices",
+        token: token || process.env.ACCESS_TOKEN_WA,
       },
     });
     if (!getDevice) {
@@ -347,6 +348,53 @@ export const testSendWhatsapp = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: `Terjadi kesalahan sistem: ${error.message}`,
+    });
+  }
+};
+
+export const getWhatsappHistory = async (req, res) => {
+  try {
+    const { page = 1, pageSize = 10, search = "", status = "" } = req.query;
+    const offset = (page - 1) * pageSize;
+
+    let whereCondition = {};
+    if (search) {
+      whereCondition = {
+        [Op.or]: [
+          { from: { [Op.like]: `%${search}%` } },
+          { to: { [Op.like]: `%${search}%` } },
+          { message: { [Op.like]: `%${search}%` } },
+        ],
+      };
+    }
+
+    if (status) {
+      whereCondition.status = status;
+    }
+
+    const { count, rows } = await WhatsappHistory.findAndCountAll({
+      where: whereCondition,
+      include: [
+        {
+          model: WhatsappModule,
+          attributes: ['name', 'number', 'deviceType']
+        },
+      ],
+      order: [["createdAt", "DESC"]],
+      limit: parseInt(pageSize),
+      offset: parseInt(offset),
+    });
+
+    return res.json({
+      success: true,
+      data: rows,
+      total: count,
+    });
+  } catch (error) {
+    Sentry.captureException(error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
     });
   }
 };

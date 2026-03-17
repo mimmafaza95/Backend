@@ -86,10 +86,12 @@ class WhatsappClient {
           include: { model: CompanyInformation }
         }
       });
+
       let responseRess = {
         success: false,
         message: "Device not found",
       };
+
       if (getDevice) {
         if (getDevice.deviceType == "wiku") {
           const options = {
@@ -155,8 +157,8 @@ class WhatsappClient {
           const HARGA_PER_PESAN = 400;
 
           for (const item of target) {
-            // Check Saldo before each message
-            if (companyInfo && parseFloat(companyInfo.wa_balance) < HARGA_PER_PESAN) {
+            // Check Saldo ONLY for non-admin official
+            if (getDevice.token !== process.env.ACCESS_TOKEN_WA && companyInfo && parseFloat(companyInfo.wa_balance) < HARGA_PER_PESAN) {
               return { success: false, message: `Saldo WhatsApp tidak mencukupi. Sisa saldo: Rp ${companyInfo.wa_balance}. Harga per pesan: Rp ${HARGA_PER_PESAN}. Silakan Top-Up.` };
             }
 
@@ -216,8 +218,8 @@ class WhatsappClient {
               responseRess.success = true;
               responseRess.message = "Message sent successfully";
 
-              // Potong Saldo & Catat History
-              if (companyInfo) {
+              // Potong Saldo & Catat History (Skip if Admin Official)
+              if (getDevice.token !== process.env.ACCESS_TOKEN_WA && companyInfo) {
                 const currentBalance = parseFloat(companyInfo.wa_balance);
                 companyInfo.wa_balance = currentBalance - HARGA_PER_PESAN;
                 await companyInfo.save();
@@ -230,23 +232,25 @@ class WhatsappClient {
                 });
               }
 
-              // Save outgoing message to history
-              const savedMessage = await WhatsappHistory.create({
-                whatsapp_module_id: getDevice.id,
-                from: getDevice.number,
-                to: item.number,
-                message: item.message,
-                messageId: response.data.messages[0].id,
-                type: item.template ? 'template' : 'text',
-                isIncoming: false,
-                status: 'sent',
-                rawResponse: JSON.stringify(response.data)
-              });
+              // Save outgoing message to history (Only if device has an ID)
+              if (getDevice.id) {
+                const savedMessage = await WhatsappHistory.create({
+                  whatsapp_module_id: getDevice.id,
+                  from: getDevice.number,
+                  to: item.number,
+                  message: item.message,
+                  messageId: response.data.messages[0].id,
+                  type: item.template ? 'template' : 'text',
+                  isIncoming: false,
+                  status: 'sent',
+                  rawResponse: JSON.stringify(response.data)
+                });
 
-              // Emit socket event
-              const vendorCode = getDevice?.user?.company_information?.vendorCode;
-              const eventName = vendorCode ? `whatsapp:new-message:${vendorCode}` : "whatsapp:new-message";
-              SocketManager.emit(eventName, savedMessage);
+                // Emit socket event
+                const vendorCode = getDevice?.user?.company_information?.vendorCode;
+                const eventName = vendorCode ? `whatsapp:new-message:${vendorCode}` : "whatsapp:new-message";
+                SocketManager.emit(eventName, savedMessage);
+              }
             } else {
               responseRess.success = false;
               responseRess.message = response.data?.error?.message || "Failed to send message";
@@ -263,6 +267,90 @@ class WhatsappClient {
       if (error.response?.data) {
         console.error("Response Detail:", JSON.stringify(error.response.data));
       }
+      return { success: false, message: errorMsg };
+    }
+  }
+
+  // Khusus pesan Admin Official tanpa validasi saldo
+  static async sendDirectOfficialAdminMessage(target) {
+    try {
+      const token = process.env.ACCESS_TOKEN_WA;
+      const phoneId = process.env.PHONE_NUMBER_ID;
+
+      const getDevice = await WhatsappModule.findOne({
+        where : {
+          token : token,
+          userId : null
+        }
+      })
+      console.log(getDevice,'ini dapat')
+      let responseRess = { success: false, message: "Kredensial tidak ditemukan" };
+      if (!token || !phoneId) return responseRess;
+
+      for (const item of target) {
+        let messageData;
+        if (item.template) {
+          messageData = {
+            type: "template",
+            template: {
+              name: item.template.name,
+              language: item.template.language,
+              components: item.template.components || []
+            }
+          };
+        } else {
+          messageData = {
+            type: "template",
+            template: {
+              name: process.env.WA_OFFICIAL_TEMPLATE_NAME || "penagihan",
+              language: { code: "id" },
+              components: [
+                {
+                  type: "body",
+                  parameters: [{ type: "text", text: item.message.replace(/\n/g, " ").replace(/\t/g, " ").replace(/\s{2,}/g, " ") }]
+                }
+              ]
+            }
+          };
+        }
+
+        const options = {
+          method: "POST",
+          url: `https://graph.facebook.com/v20.0/${phoneId}/messages`,
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          data: {
+            messaging_product: "whatsapp",
+            recipient_type: "individual",
+            to: item.number.startsWith("0") ? "62" + item.number.slice(1).replace(/\D/g, "") : item.number.replace(/\D/g, ""),
+            ...messageData
+          },
+        };
+
+        const response = await axios.request(options);
+        if (response.data?.messages) {
+          responseRess.success = true;
+          responseRess.message = "Message sent successfully";
+
+          // Tetap catat history jika ada deviceId
+          if (getDevice?.id) {
+            const savedMessage = await WhatsappHistory.create({
+              whatsapp_module_id: getDevice.id,
+              from: "OFFICIAL",
+              to: item.number,
+              message: item.message,
+              messageId: response.data.messages[0].id,
+              type: item.template ? 'template' : 'text',
+              isIncoming: false,
+              status: 'sent',
+              rawResponse: JSON.stringify(response.data)
+            });
+            SocketManager.emit("whatsapp:new-message", savedMessage);
+          }
+        }
+      }
+      return responseRess;
+    } catch (error) {
+      const errorMsg = error.response?.data?.error?.message || error.message;
       return { success: false, message: errorMsg };
     }
   }

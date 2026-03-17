@@ -23,6 +23,7 @@ import { startFollowUpScheduler } from "./services/polling/followUpScheduler.js"
 import { startDbBackupScheduler } from "./services/polling/dbBackupScheduler.js";
 import { startCleanupScheduler } from "./services/polling/cleanupScheduler.js";
 import { startSettlePaymentScheduler } from "./services/polling/settlePaymentScheduler.js";
+import { syncOfficialWhatsapp } from "./helper/WhatsappSync.js";
 
 import basicAuthMiddleware from "./middleware/Queue.js";
 
@@ -89,6 +90,7 @@ try {
 }
 
 startRadiusServer();
+syncOfficialWhatsapp();
 // startAccountingRadius();
 
 app.use(compression());

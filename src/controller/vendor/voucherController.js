@@ -590,7 +590,7 @@ Selamat menggunakan internet! 😊`;
               message: messageWa,
             },
           ];
-          await WhatsappClient.sendMessage(target, "wiku_admin_devices");
+          await WhatsappClient.sendMessage(target, process.env.ACCESS_TOKEN_WA);
 
           const transports = transporter(
             process.env.SMTP_HOST,
