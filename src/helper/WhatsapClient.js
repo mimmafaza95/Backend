@@ -187,7 +187,7 @@ class WhatsappClient {
                       parameters: [
                         {
                           type: "text",
-                          text: item.message.replace(/\n/g, " ").replace(/\t/g, " ").replace(/\s{2,}/g, " ")
+                          text: item.message.replace(/\t/g, " ").replace(/\s{2,}/g, " ")
                         }
                       ]
                     }
@@ -307,7 +307,7 @@ class WhatsappClient {
               components: [
                 {
                   type: "body",
-                  parameters: [{ type: "text", text: item.message.replace(/\n/g, " ").replace(/\t/g, " ").replace(/\s{2,}/g, " ") }]
+                  parameters: [{ type: "text", text: item.message.replace(/\t/g, " ").replace(/\s{2,}/g, " ") }]
                 }
               ]
             }
