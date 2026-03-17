@@ -80,6 +80,8 @@ router.post("/vendor/bulk_extend", Vendors.bulkExtendSubscription);
 router.delete("/vendor/cleanup_vpn", Vendors.cleanupVpnAccess);
 router.delete("/vendor/cleanup_user", Vendors.cleanupUsers);
 router.delete("/vendor/delete/:id", Vendors.deleteUser);
+router.get("/vendor/impersonate/:id", Vendors.impersonateVendor);
+
 
 router.get("/coa/list", Coas.listCoa);
 router.post("/coa/create", Coas.createCoa);

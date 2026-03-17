@@ -17,6 +17,8 @@ import VendorMikrotik from "../../models/VendorMikrotik.js";
 import { parseChapSecrets, writeChapSecrets } from "./vpnController.js";
 import { decryptData } from "../../helper/HelperAll.js";
 const hashids = new Hashids("wikuHash", 6);
+import jwt from "jsonwebtoken";
+
 
 export const listVendor = async (req, res) => {
   try {
@@ -1142,5 +1144,82 @@ export const cleanupUsers = async (req, res) => {
       success: false,
       message: error.toString(),
     });
+  }
+};
+
+/**
+ * Impersonate vendor for admin
+ */
+export const impersonateVendor = async (req, res) => {
+  try {
+    const userId = req.params.id;
+    
+    const user = await Users.findOne({
+      where: { id: userId },
+      include: [
+        { model: CompanyInformation }
+      ]
+    });
+
+    if (!user) {
+      return res.json({ success: false, message: "User tidak ditemukan" });
+    }
+
+    const vendorData = await Vendor.findOne({
+      where: { userId: user.id }
+    });
+
+    let vendorid = null;
+    if (user.role == "reseller") {
+        const getPermission = await UserPermissions.findOne({
+          where: {
+            userId: user.id,
+          },
+        });
+  
+        if (getPermission) {
+          const getVendor = await Vendor.findOne({
+            where: {
+              vendorMikrotikId: Number(getPermission.mikrotikAccessList),
+            },
+          });
+          if (getVendor) {
+            vendorid = getVendor.id;
+          }
+        }
+    }
+
+    const payload = {
+      userId: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      roleName: user.roleName,
+      companyId: user.company_information?.id || null,
+      vendorId: vendorid || vendorData?.id || null,
+    };
+
+    const tokenOptions = { expiresIn: "1h" }; // Short lived token for impersonation
+    const accessToken = jwt.sign(payload, process.env.ACCESS_TOKEN_SECRET, tokenOptions);
+
+    // Update user's accessToken in DB as well to keep it consistent with the app flow
+    await Users.update({ accessToken }, { where: { id: user.id } });
+
+    let redirect = "member_dashboard";
+    if (user.role === 'vendor') {
+        redirect = "vendor_dashboard";
+    } else if (user.role === 'reseller') {
+        redirect = "reseller_dashboard";
+    }
+
+    return res.json({
+      success: true,
+      accessToken,
+      userId: user.id,
+      redirect: redirect
+    });
+  } catch (error) {
+    console.error(error);
+    return res.json({ success: false, message: error.toString() });
   }
 };
