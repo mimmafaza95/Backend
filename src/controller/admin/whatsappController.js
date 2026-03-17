@@ -60,7 +60,7 @@ export const getStatusDevice = async (req, res) => {
 
 export const createDevice = async (req, res) => {
   try {
-    const { name, number, token, deviceType = "wiku" } = req.body;
+    const { name, number, token, deviceType = "wiku", phoneNumberId, wabaId } = req.body;
 
     const exist = await WhatsappModule.findOne({ where: { token } });
     if (exist) {
@@ -74,16 +74,21 @@ export const createDevice = async (req, res) => {
       name,
       number,
       token,
-      status: 0,
+      status: deviceType === 'official' || deviceType === 'fonnte' ? 1 : 0,
       deviceType: deviceType,
+      phoneNumberId,
+      wabaId,
+      clientId: deviceType === 'official' || deviceType === 'fonnte' ? token : null
     });
 
-    // Jalankan di whatsapp_api juga
-    await axios.post(`${process.env.HOST_BACKEND_WHATSAPP}/device_create`, {
-      name,
-      number,
-      token,
-    });
+    // Jalankan di whatsapp_api hanya untuk device non-official/non-api
+    if (deviceType === 'wiku') {
+      await axios.post(`${process.env.HOST_BACKEND_WHATSAPP}/device_create`, {
+        name,
+        number,
+        token,
+      });
+    }
 
     return res.json({
       success: true,
@@ -211,30 +216,44 @@ export const stopWhatsapp = async (req, res) => {
 };
 
 export const sendMessage = async (req, res) => {
-  const { userList, message } = req.body;
+  const { userList, message, template } = req.body;
   try {
+    // Cari device admin yang sedang aktif (status 1)
     const getDevice = await WhatsappModule.findOne({
       where: {
-        token: "wiku_admin_devices",
+        userId: null,
+        status: 1
       },
+      order: [
+        [Sequelize.literal("CASE WHEN deviceType = 'official' THEN 1 ELSE 2 END"), 'ASC']
+      ]
     });
 
-    if (getDevice.status == 1) {
+    if (getDevice) {
       let target = userList.map((item) => {
         return {
           number: item,
           message: message,
+          template: template || (getDevice.deviceType === 'official' ? {
+            name: "hello_world",
+            language: { code: "en_US" }
+          } : null)
         };
       });
-      await WhatsappClient.sendMessage(target, "wiku_admin_devices");
+      await WhatsappClient.sendMessage(target, getDevice.token);
+      return res.json({
+        success: true,
+        message: "Pesan berhasil di kirim",
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: "Tidak ada device admin yang aktif",
+      });
     }
-    return res.json({
-      success: true,
-      message: "Pesan berhasil di kirim",
-    });
   } catch (error) {
     Sentry.captureException(error);
-    console.error("Error initializing WhatsApp client:", error);
+    console.error("Error sending admin message:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -243,27 +262,91 @@ export const sendMessage = async (req, res) => {
 };
 
 export const sendMessageFollowUp = async (req, res) => {
-  const { whatsappNo, message } = req.body;
+  const { whatsappNo, message, template } = req.body;
   try {
-    let target = [
-      {
-        number: whatsappNo,
-        message: message,
+    const getDevice = await WhatsappModule.findOne({
+      where: {
+        userId: null,
+        status: 1
       },
-    ];
-
-    await WhatsappClient.sendMessage(target, "wiku_admin_devices");
-
-    return res.json({
-      success: true,
-      message: "Pesan berhasil di kirim",
+      order: [
+        [Sequelize.literal("CASE WHEN deviceType = 'official' THEN 1 ELSE 2 END"), 'ASC']
+      ]
     });
+
+    if (getDevice) {
+      let target = [
+        {
+          number: whatsappNo,
+          message: message,
+          template: template
+        },
+      ];
+
+      await WhatsappClient.sendMessage(target, getDevice.token);
+
+      return res.json({
+        success: true,
+        message: "Pesan berhasil di kirim",
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: "Tidak ada device admin yang aktif",
+      });
+    }
   } catch (error) {
     Sentry.captureException(error);
-    console.error("Error initializing WhatsApp client:", error);
+    console.error("Error sending follow up message:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
+    });
+  }
+};
+
+export const testSendWhatsapp = async (req, res) => {
+  const { id } = req.params;
+  const { targetNumber } = req.body;
+
+  try {
+    const device = await WhatsappModule.findByPk(id);
+
+    if (!device) {
+      return res.status(404).json({
+        success: false,
+        message: "Device WhatsApp tidak ditemukan",
+      });
+    }
+
+    const isOfficial = device.deviceType === 'official';
+    const target = [
+      {
+        number: targetNumber.toString(),
+        message:
+          "*Wiku Admin Test Message*\n\nHalo, ini adalah pesan percobaan untuk memastikan koneksi WhatsApp Admin di Wiku sudah aktif.\n\n✅ Koneksi Berhasil!",
+        template: null
+      },
+    ];
+
+    const response = await WhatsappClient.sendMessage(target, device.token);
+
+    if (response.success) {
+      return res.json({
+        success: true,
+        message: "Pesan percobaan berhasil dikirim!",
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: `Gagal mengirim pesan: ${response.message || "Pastikan device terhubung"}`,
+      });
+    }
+  } catch (error) {
+    console.error("WhatsApp Test Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: `Terjadi kesalahan sistem: ${error.message}`,
     });
   }
 };

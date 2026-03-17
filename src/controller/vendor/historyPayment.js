@@ -2510,16 +2510,29 @@ export const approveMultipleInvoice = async (req, res) => {
                 }).format(invoice.totalAmount),
               );
 
-            createJobsWhatsappBroadcast({
-              companyId: companyInfo.vendorCode,
-              token: whatsappDevice.token,
-              body: [
+            if (whatsappDevice.deviceType === 'official') {
+              // Kirim langsung (Official API) agar pelanggan segera menerima notifikasi
+              WhatsappClient.sendMessage([
                 {
                   number: getMember.whatsappNo,
                   message: formattedMessage,
                 },
-              ],
-            });
+              ], whatsappDevice.token).catch(err => {
+                console.error(`[OFFICIAL PAYMENT NOTIF ERROR] Member ${getMember.id}:`, err.message);
+              });
+            } else {
+              // Scanner tetap gunakan queue job dengan delay
+              createJobsWhatsappBroadcast({
+                companyId: companyInfo.vendorCode,
+                token: whatsappDevice.token,
+                body: [
+                  {
+                    number: getMember.whatsappNo,
+                    message: formattedMessage,
+                  },
+                ],
+              });
+            }
           } catch (waError) {
             console.log(`[WA ERROR] Member ${getMember.id}:`, waError.message);
           }

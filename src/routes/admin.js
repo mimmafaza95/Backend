@@ -93,6 +93,10 @@ router.get("/whatsapp/start/:id", WaController.startWhatsapp);
 router.get("/whatsapp/stop", WaController.stopWhatsapp);
 router.post("/whatsapp/send_message", WaController.sendMessage);
 router.post(
+  "/whatsapp/test/:id",
+  WaController.testSendWhatsapp,
+);
+router.post(
   "/whatsapp/send_message_follow_up",
   WaController.sendMessageFollowUp,
 );

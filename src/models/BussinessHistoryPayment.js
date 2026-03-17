@@ -3,18 +3,17 @@ import { DataTypes } from "sequelize";
 import VendorSubscription from "./VendorSubscription.js";
 import Users from "./Users.js";
 
-
 const BussinessHistoryPayment = db.define('bussiness_history_payment', {
-    title : {
-        type : DataTypes.STRING,
-        allowNull: true 
+    title: {
+        type: DataTypes.STRING,
+        allowNull: true
     },
-    invoiceId : {
-        type : DataTypes.STRING,
+    invoiceId: {
+        type: DataTypes.STRING,
         allowNull: true
     },
     amount: {
-        type: DataTypes.INTEGER, 
+        type: DataTypes.INTEGER,
         allowNull: false,
         defaultValue: 0
     },
@@ -38,14 +37,22 @@ const BussinessHistoryPayment = db.define('bussiness_history_payment', {
         type: DataTypes.STRING,
         defaultValue: 'PENDING'
     },
-},{
+    paymentMethod: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
+    vendorSubcriptionId: {
+        type: DataTypes.INTEGER,
+        allowNull: true
+    },
+}, {
     freezeTableName: true
-})
+});
 
 BussinessHistoryPayment.belongsTo(VendorSubscription, { onDelete: 'CASCADE' });
 VendorSubscription.hasMany(BussinessHistoryPayment);
 
-BussinessHistoryPayment.belongsTo(Users, { onDelete: 'CASCADE' })
+BussinessHistoryPayment.belongsTo(Users, { onDelete: 'CASCADE' });
 Users.hasOne(BussinessHistoryPayment);
-export default BussinessHistoryPayment;
 
+export default BussinessHistoryPayment;

@@ -1,6 +1,11 @@
 import WhatsappModule from "../models/WhatsappModule.js";
 import * as Sentry from "@sentry/node";
+import WhatsappHistory from "../models/WhatsappHistory.js";
 import axios from "axios";
+import SocketManager from "./Socket-io.js";
+import CompanyInformation from "../models/CompanyInformation.js";
+import Users from "../models/Users.js";
+import WhatsappBalanceHistory from "../models/WhatsappBalanceHistory.js";
 import dotenv from "dotenv";
 dotenv.config();
 
@@ -76,6 +81,10 @@ class WhatsappClient {
         where: {
           token: sessionId,
         },
+        include: {
+          model: Users,
+          include: { model: CompanyInformation }
+        }
       });
       let responseRess = {
         success: false,
@@ -141,39 +150,120 @@ class WhatsappClient {
           }
         }
 
-        // if(getDevice.deviceType == 'api'){
-        //   for (let i = 0; i < target.length; i++) {
-        //     const element = target[i];
-        //     const options = {
-        //       method: "POST",
-        //       url: `https://graph.facebook.com/v22.0/${getDevice.phoneNumberId}/messages`,
-        //       headers: {
-        //         "Content-Type": "application/json",
-        //         Authorization: `Bearer ${getDevice.token}`,
-        //       },
-        //       data: {
-        //         messaging_product: "whatsapp",
-        //         to: target[0].number,
-        //         type: "text",
-        //         text: {
-        //           body: target[0].message,
-        //         },
-        //       },
-        //     };
+        if (getDevice.deviceType == "official") {
+          const companyInfo = getDevice.user?.company_information;
+          const HARGA_PER_PESAN = 400;
 
-        //     const response = await axios.request(options);
-        //     responseRess.success = response.data?.success || false;
-        //     responseRess.message = response.data?.message || "";
+          for (const item of target) {
+            // Check Saldo before each message
+            if (companyInfo && parseFloat(companyInfo.wa_balance) < HARGA_PER_PESAN) {
+              return { success: false, message: `Saldo WhatsApp tidak mencukupi. Sisa saldo: Rp ${companyInfo.wa_balance}. Harga per pesan: Rp ${HARGA_PER_PESAN}. Silakan Top-Up.` };
+            }
 
-        //   }
-        // }
+            let messageData;
+            
+            if (item.template) {
+              // Jika template sudah disediakan secara manual
+              messageData = {
+                type: "template",
+                template: {
+                  name: item.template.name,
+                  language: item.template.language,
+                  components: item.template.components || []
+                }
+              };
+            } else {
+              // Jika pesan teks biasa, bungkus di template default (agar masuk ke nomor baru)
+              messageData = {
+                type: "template",
+                template: {
+                  name: process.env.WA_OFFICIAL_TEMPLATE_NAME || "penagihan",
+                  language: { code: "id" }, // Asumsi bahasa Indonesia
+                  components: [
+                    {
+                      type: "body",
+                      parameters: [
+                        {
+                          type: "text",
+                          text: item.message.replace(/\n/g, " ").replace(/\t/g, " ").replace(/\s{2,}/g, " ")
+                        }
+                      ]
+                    }
+                  ]
+                }
+              };
+            }
+
+            const options = {
+              method: "POST",
+              url: `https://graph.facebook.com/v20.0/${getDevice.phoneNumberId}/messages`,
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${getDevice.token}`,
+              },
+              data: {
+                messaging_product: "whatsapp",
+                recipient_type: "individual",
+                to: item.number.startsWith("0") 
+                  ? "62" + item.number.slice(1).replace(/\D/g, "")
+                  : item.number.replace(/\D/g, ""),
+                ...messageData
+              },
+            };
+
+            const response = await axios.request(options);
+            if (response.data?.messages) {
+              responseRess.success = true;
+              responseRess.message = "Message sent successfully";
+
+              // Potong Saldo & Catat History
+              if (companyInfo) {
+                const currentBalance = parseFloat(companyInfo.wa_balance);
+                companyInfo.wa_balance = currentBalance - HARGA_PER_PESAN;
+                await companyInfo.save();
+                
+                await WhatsappBalanceHistory.create({
+                  company_information_id: companyInfo.id,
+                  amount: HARGA_PER_PESAN,
+                  type: "debit",
+                  description: `Kirim pesan ke ${item.number}`
+                });
+              }
+
+              // Save outgoing message to history
+              const savedMessage = await WhatsappHistory.create({
+                whatsapp_module_id: getDevice.id,
+                from: getDevice.number,
+                to: item.number,
+                message: item.message,
+                messageId: response.data.messages[0].id,
+                type: item.template ? 'template' : 'text',
+                isIncoming: false,
+                status: 'sent',
+                rawResponse: JSON.stringify(response.data)
+              });
+
+              // Emit socket event
+              const vendorCode = getDevice?.user?.company_information?.vendorCode;
+              const eventName = vendorCode ? `whatsapp:new-message:${vendorCode}` : "whatsapp:new-message";
+              SocketManager.emit(eventName, savedMessage);
+            } else {
+              responseRess.success = false;
+              responseRess.message = response.data?.error?.message || "Failed to send message";
+            }
+          }
+        }
       }
 
       return responseRess;
     } catch (error) {
       // Log atau tangani error
-      console.error("Gagal mengirim pesan:", error.message);
-      return { success: false, message: error.message };
+      const errorMsg = error.response?.data?.error?.message || error.message;
+      console.error("Gagal mengirim pesan:", errorMsg);
+      if (error.response?.data) {
+        console.error("Response Detail:", JSON.stringify(error.response.data));
+      }
+      return { success: false, message: errorMsg };
     }
   }
 

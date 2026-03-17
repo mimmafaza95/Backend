@@ -259,7 +259,7 @@ function generateRandomString(length) {
 
 export const addDeviceWa = async (req, res) => {
   try {
-    let { name, number, deviceType, token } = req.body;
+    let { name, number, deviceType, token, phoneNumberId, wabaId } = req.body;
     let clientId = generateRandomString(20);
 
     const cekPermission = await cekPackagesVendors({
@@ -274,7 +274,7 @@ export const addDeviceWa = async (req, res) => {
       });
     }
 
-    if (deviceType == "fonnte") {
+    if (deviceType == "fonnte" || deviceType == "official") {
       clientId = token;
     }
 
@@ -303,6 +303,8 @@ export const addDeviceWa = async (req, res) => {
         number,
         token: clientId.trim(),
         deviceType,
+        phoneNumberId,
+        wabaId,
         status: deviceType == "wiku" ? 0 : 1,
         userId: req.userId,
       };
@@ -367,7 +369,7 @@ export const addDeviceWa = async (req, res) => {
 export const updateDevice = async (req, res) => {
   try {
     const id = req.params.id;
-    let { name, deviceType, token } = req.body;
+    let { name, deviceType, token, phoneNumberId, wabaId } = req.body;
     const getWa = await WhatsappModule.findByPk(id);
 
     if (!getWa) {
@@ -493,7 +495,9 @@ export const updateDevice = async (req, res) => {
         name: name,
         userId: req.userId,
         token,
-        status: deviceType === "fonnte" ? 1 : 0,
+        phoneNumberId,
+        wabaId,
+        status: deviceType === "wiku" ? 0 : 1,
         deviceType,
       },
       {
@@ -652,11 +656,13 @@ export const testSendWhatsapp = async (req, res) => {
       });
     }
 
+    const isOfficial = device.deviceType === 'official';
     const target = [
       {
         number: targetNumber.toString(),
         message:
           "*Wiku Test Message*\n\nHalo, ini adalah pesan percobaan untuk memastikan koneksi WhatsApp Anda di Wiku sudah aktif dan berjalan dengan baik. \n\n✅ Koneksi Berhasil!",
+        template: null
       },
     ];
 

@@ -623,8 +623,7 @@ export const getDiagram = async (req, res) => {
     const getDeivceExpiredPromise = WhatsappModule.count({
       where: {
         userId: req.userId,
-        deviceType: "wiku",
-        status: 0,
+        status: 1,
       },
     });
 

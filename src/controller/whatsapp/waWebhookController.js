@@ -1,0 +1,205 @@
+import WhatsappModule from "../../models/WhatsappModule.js";
+import Member from "../../models/Member.js";
+import WhatsappClient from "../../helper/WhatsapClient.js";
+import * as Sentry from "@sentry/node";
+import WhatsappHistory from "../../models/WhatsappHistory.js";
+import SocketManager from "../../helper/Socket-io.js";
+import CompanyInformation from "../../models/CompanyInformation.js";
+import Users from "../../models/Users.js";
+
+export const verifyWebhook = async (req, res) => {
+  console.log("Incoming Webhook Verification Request:", req.query);
+  const verify_token = process.env.WA_WEBHOOK_VERIFY_TOKEN || "wiku_webhook_token";
+  const mode = req.query["hub.mode"];
+  const token = req.query["hub.verify_token"];
+  const challenge = req.query["hub.challenge"];
+
+  if (mode && token) {
+    if (mode === "subscribe" && token === verify_token) {
+      console.log("WEBHOOK_VERIFIED");
+      return res.status(200).send(challenge);
+    } else {
+      console.log("WEBHOOK_VERIFICATION_FAILED: Token mismatch");
+      return res.sendStatus(403);
+    }
+  }
+  
+  console.log("WEBHOOK_VERIFICATION_FAILED: Missing mode or token");
+  return res.sendStatus(400);
+};
+
+export const receiveWebhook = async (req, res) => {
+  try {
+    const body = req.body;
+    console.log("Incoming Webhook Payload:", JSON.stringify(body, null, 2));
+
+    if (body.object) {
+      if (
+        body.entry &&
+        body.entry[0].changes &&
+        body.entry[0].changes[0] &&
+        body.entry[0].changes[0].value.messages &&
+        body.entry[0].changes[0].value.messages[0]
+      ) {
+        const message = body.entry[0].changes[0].value.messages[0];
+        const from = message.from; // User's number
+        const textContent = message.text?.body || "";
+        const text = textContent.toUpperCase();
+        const phoneNumberId = body.entry[0].changes[0].value.metadata.phone_number_id;
+        const displayPhoneNumber = body.entry[0].changes[0].value.metadata.display_phone_number;
+
+        // Find device in our DB
+        const getDevice = await WhatsappModule.findOne({
+          where: { phoneNumberId: phoneNumberId },
+          include: {
+            model: Users,
+            include: { model: CompanyInformation }
+          }
+        });
+
+        if (getDevice) {
+            // Save incoming message to history
+            const savedMessage = await WhatsappHistory.create({
+                whatsapp_module_id: getDevice.id,
+                from: from,
+                to: displayPhoneNumber || getDevice.number,
+                message: textContent,
+                messageId: message.id,
+                type: message.type || 'text',
+                isIncoming: true,
+                status: 'read'
+            });
+
+            // Emit socket event for real-time dashboard
+            const vendorCode = getDevice?.user?.company_information?.vendorCode;
+            const eventName = vendorCode ? `whatsapp:new-message:${vendorCode}` : "whatsapp:new-message";
+            SocketManager.emit(eventName, savedMessage);
+
+            if (text.includes("JOIN") || text.includes("DAFTAR")) {
+                // Search member by number
+                // Number from Meta usually starts with 62...
+                const formattedNumber = from.startsWith("62") ? "0" + from.slice(2) : from;
+                
+                const getMember = await Member.findOne({
+                    where: { whatsappNo: formattedNumber }
+                });
+
+                let replyMessage = "";
+                if (getMember) {
+                    replyMessage = `Halo ${getMember.username}, nomor Anda sudah terhubung dengan Wiku! Terima kasih sudah mendaftar.`;
+                } else {
+                    replyMessage = "Halo, nomor Anda belum terdaftar di sistem kami. Silakan hubungi admin atau daftar melalui website kami.";
+                }
+
+                // Send reply
+                await WhatsappClient.sendMessage(
+                    [{ number: from, message: replyMessage }],
+                    getDevice.token
+                );
+            }
+        }
+      }
+
+      // Handle Status Updates (sent, delivered, read)
+      if (
+        body.entry &&
+        body.entry[0].changes &&
+        body.entry[0].changes[0] &&
+        body.entry[0].changes[0].value.statuses &&
+        body.entry[0].changes[0].value.statuses[0]
+      ) {
+        const statusObj = body.entry[0].changes[0].value.statuses[0];
+        const status = statusObj.status; // sent, delivered, read
+        const messageId = statusObj.id;
+
+        const getHistory = await WhatsappHistory.findOne({
+          where: { messageId: messageId },
+          include: {
+            model: WhatsappModule,
+            include: {
+              model: Users,
+              include: { model: CompanyInformation }
+            }
+          }
+        });
+
+        if (getHistory) {
+          await getHistory.update({ status: status });
+
+          // Emit status update via socket
+          const vendorCode = getHistory.whatsapp_module?.user?.company_information?.vendorCode;
+          const eventName = vendorCode ? `whatsapp:status-update:${vendorCode}` : "whatsapp:status-update";
+          
+          SocketManager.emit(eventName, {
+            messageId: messageId,
+            status: status,
+            contactNumber: getHistory.to
+          });
+        }
+      }
+      res.sendStatus(200);
+    } else {
+      res.sendStatus(404);
+    }
+  } catch (error) {
+    console.error("Webhook Error:", error);
+    Sentry.captureException(error);
+    res.sendStatus(500);
+  }
+};
+
+export const handleFacebookCallback = async (req, res) => {
+  try {
+    const { accessToken, deviceId } = req.body;
+    const axios = (await import("axios")).default;
+
+    // 1. Ambil detail WABA dari token user
+    const debugToken = await axios.get(`https://graph.facebook.com/v20.0/debug_token`, {
+      params: {
+        input_token: accessToken,
+        access_token: `${process.env.FB_APP_ID}|${process.env.FB_APP_SECRET}`
+      }
+    });
+
+    // 2. Ambil WABA ID dan Phone ID yang dibagikan ke App kita
+    const wabaResponse = await axios.get(`https://graph.facebook.com/v20.0/me/whatsapp_business_accounts`, {
+      headers: { Authorization: `Bearer ${accessToken}` }
+    });
+
+    if (wabaResponse.data.data && wabaResponse.data.data.length > 0) {
+      const wabaId = wabaResponse.data.data[0].id;
+      
+      // 3. Ambil Phone Number ID yang terhubung ke WABA tersebut
+      const phoneResponse = await axios.get(`https://graph.facebook.com/v20.0/${wabaId}/phone_numbers`, {
+        headers: { Authorization: `Bearer ${accessToken}` }
+      });
+
+      const phoneData = phoneResponse.data.data[0];
+      const phoneNumberId = phoneData.id;
+      const phoneNumber = phoneData.display_phone_number;
+
+      // 4. Update data ke database
+      await WhatsappModule.update({
+        token: accessToken, // Idealnya ditukar ke Long Lived Token di sini
+        wabaId,
+        phoneNumberId,
+        number: phoneNumber,
+        status: 1
+      }, {
+        where: { id: deviceId }
+      });
+
+      return res.json({
+        success: true,
+        message: "Berhasil menghubungkan WhatsApp Resmi!",
+        data: { wabaId, phoneNumberId, phoneNumber }
+      });
+    }
+
+    res.status(400).json({ success: false, message: "Tidak ada akun WABA ditemukan" });
+
+  } catch (error) {
+    console.error("FB Callback Error:", error.response?.data || error);
+    res.status(500).json({ success: false, message: error.toString() });
+  }
+};

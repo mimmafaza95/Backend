@@ -65,7 +65,7 @@ setBullBoardSetter(setQueues);
 startPollingMikrotik();
 startDailyBandwidthScheduler();
 startMonthlyBandwidthScheduler();
-startDbBackupScheduler();
+// startDbBackupScheduler();
 startCleanupScheduler();
 startFollowUpScheduler();
 startSettlePaymentScheduler();
@@ -107,7 +107,7 @@ const allowedOrigins = [
   "ionic://localhost",
   "chrome-extension://dmhljjnonlhapikmelaefohecogokhio",
   "http://localhost:8080",
-  "https://bxv5z95w-8080.asse.devtunnels.ms",
+  "https://bxv5z95w-5173.asse.devtunnels.ms",
 ];
 
 app.use(

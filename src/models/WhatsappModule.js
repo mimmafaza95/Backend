@@ -15,7 +15,7 @@ const WhatsappModule = db.define('whatsapp_module', {
     type: DataTypes.STRING,
     unique: {
       args: true,
-      msg: 'Email sudah terdaftar!'
+      msg: 'Nomor sudah terdaftar!'
     },
     validate: {
       notEmpty: {
@@ -27,15 +27,23 @@ const WhatsappModule = db.define('whatsapp_module', {
     type: DataTypes.BOOLEAN
   },
   token: {
-    type: DataTypes.STRING,
+    type: DataTypes.TEXT,
     validate: {
       notEmpty: {
         msg: 'Token device wajib di isi'
       }
     }
   },
+  phoneNumberId: {
+    type: DataTypes.STRING,
+    allowNull: true
+  },
+  wabaId: {
+    type: DataTypes.STRING,
+    allowNull: true
+  },
   deviceType: {
-    type: DataTypes.ENUM('wiku', 'fonnte'),
+    type: DataTypes.ENUM('wiku', 'fonnte', 'official'),
     validate: {
       notEmpty: {
         msg: 'Tipe device wajib di isi'

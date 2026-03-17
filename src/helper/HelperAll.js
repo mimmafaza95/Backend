@@ -349,6 +349,10 @@ export const parsePaymentId = (from, body) => {
     if (invoiceId.includes("INV-PCG")) {
       outputType = "payment_package";
     }
+
+    if (invoiceId.includes("INV-WA")) {
+      outputType = "whatsapp_topup";
+    }
   }
 
   if (!from) {

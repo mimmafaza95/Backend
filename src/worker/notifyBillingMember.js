@@ -68,6 +68,9 @@ export const startBillingMember = (companyId) => {
           });
           if (!billing) return;
 
+          const getDevice = await WhatsappModule.findByPk(billing.whatsappModuleId);
+          const isOfficial = getDevice && getDevice.deviceType === 'official';
+
           const company = billing.user.company_information;
           const timeZone = company.timeZone || "Asia/Jakarta";
           const tanggalSekarang = DateTime.now().setZone(timeZone);
@@ -392,8 +395,7 @@ export const startBillingMember = (companyId) => {
 
                 // Jeda 1 menit per member + random 0-2 menit (Total 1-3 menit stagger per member)
                 // Ini sangat aman untuk menghindari ban WhatsApp
-                const staggeredDelay =
-                  mbr * 60000 + Math.floor(Math.random() * 120000);
+                const staggeredDelay = isOfficial ? 0 : (mbr * 120000 + Math.floor(Math.random() * 180000));
 
                 await queue.add(
                   "billing-notification",

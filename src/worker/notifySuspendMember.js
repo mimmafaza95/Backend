@@ -8,6 +8,7 @@ import {
   paramsLogins,
   sendNotification,
 } from "../helper/HelperAll.js";
+import WhatsappClient from "../helper/WhatsapClient.js";
 import Member from "../models/Member.js";
 import HistoryPayment from "../models/HistoryPayment.js";
 import VendorMikrotik from "../models/VendorMikrotik.js";
@@ -535,12 +536,16 @@ async function checkMemberDuedateWithSuspend(data) {
       ];
 
       if (target[0].message && target[0].message != 'null') {
-        await createJobsWhatsappSuspend({
-          companyId: company.vendorCode,
-          token: getWhatsappModule.token,
-          body: target,
-          invoiceId: getInvoice.id,
-        });
+        if (getWhatsappModule.deviceType === 'official') {
+          await WhatsappClient.sendMessage(target, getWhatsappModule.token);
+        } else {
+          await createJobsWhatsappSuspend({
+            companyId: company.vendorCode,
+            token: getWhatsappModule.token,
+            body: target,
+            invoiceId: getInvoice.id,
+          });
+        }
 
         sendNotifUser([memberData.userId], {
           type: "notif_billing",
@@ -613,14 +618,18 @@ async function checkMemberDuedate(data) {
       ];
 
       if (target[0].message && target[0].message != 'null') {
-        await createJobsWhatsappSuspend({
-          companyId: company.vendorCode,
-          token: getWhatsappModule.token,
-          body: target,
-          broadcastId: billingData.id,
-          broadcastTitle: "Reminder Jatuh Tempo",
-          invoiceId: getInvoice.id,
-        });
+        if (getWhatsappModule.deviceType === 'official') {
+          await WhatsappClient.sendMessage(target, getWhatsappModule.token);
+        } else {
+          await createJobsWhatsappSuspend({
+            companyId: company.vendorCode,
+            token: getWhatsappModule.token,
+            body: target,
+            broadcastId: billingData.id,
+            broadcastTitle: "Reminder Jatuh Tempo",
+            invoiceId: getInvoice.id,
+          });
+        }
 
         sendNotifUser([memberData.userId], {
           type: "notif_billing",
@@ -689,14 +698,18 @@ async function checkMemberSuspend(data) {
       ];
 
       if (target[0].message && target[0].message != 'null') {
-        await createJobsWhatsappSuspend({
-          companyId: company.vendorCode,
-          token: getWhatsappModule.token,
-          body: target,
-          broadcastId: billingData.id,
-          broadcastTitle: "Notifikasi Isolir",
-          invoiceId: getInvoice.id,
-        });
+        if (getWhatsappModule.deviceType === 'official') {
+          await WhatsappClient.sendMessage(target, getWhatsappModule.token);
+        } else {
+          await createJobsWhatsappSuspend({
+            companyId: company.vendorCode,
+            token: getWhatsappModule.token,
+            body: target,
+            broadcastId: billingData.id,
+            broadcastTitle: "Notifikasi Isolir",
+            invoiceId: getInvoice.id,
+          });
+        }
 
         sendNotifUser([memberData.userId], {
           type: "notif_billing",

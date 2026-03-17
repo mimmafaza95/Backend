@@ -29,6 +29,7 @@ import { createJobsWhatsappBroadcast } from "../../helper/job/jobWhatsappBot.js"
 import VendorRegion from "../../models/VendorRegion.js";
 import VendorOdp from "../../models/vendorOdp.js";
 import TaxMasters from "../../models/TaxModule.js";
+import WhatsappClient from "../../helper/WhatsapClient.js";
 
 /**
  * Get list of members for collection
@@ -371,16 +372,29 @@ export const collectPayment = async (req, res) => {
             .replace(/\[status_pembayaran\]/gi, "Berhasil")
             .replace(/\[payment_link\]/gi, paymentLink);
             
-          createJobsWhatsappBroadcast({
-            companyId: getCompany.vendorCode,
-            token: whatsappDevice.token,
-            body: [
+          if (whatsappDevice.deviceType === 'official') {
+            // Official API: Immediate send
+            WhatsappClient.sendMessage([
               {
                 number: member?.whatsappNo,
                 message: formattedMessage,
               },
-            ],
-          });
+            ], whatsappDevice.token).catch(err => {
+              console.error(`[OFFICIAL COLLECTOR NOTIF ERROR] Member ${member.id}:`, err.message);
+            });
+          } else {
+            // Scanner: Use job queue with safety delays
+            createJobsWhatsappBroadcast({
+              companyId: getCompany.vendorCode,
+              token: whatsappDevice.token,
+              body: [
+                {
+                  number: member?.whatsappNo,
+                  message: formattedMessage,
+                },
+              ],
+            });
+          }
         } catch (waError) {
           console.log(`[WA ERROR] Member ${member.id}:`, waError.message);
         }

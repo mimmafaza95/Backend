@@ -1068,6 +1068,8 @@ export const setPaymentTripayBusiness = async (req) => {
           paymentUrl: response.data.data.checkout_url,
           payload: JSON.stringify({
             ...JSON.parse(history.payload || "{}"),
+            originalAmount: parseFloat(baseAmount),
+            gatewayFee: parseFloat(gatewayFee),
             tripay: response.data.data,
           }),
           paymentMethod: paymentMethod,

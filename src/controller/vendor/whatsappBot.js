@@ -1,11 +1,11 @@
 import BroadcastBot from "../../models/BroadcastBot.js";
+import WhatsappClient from "../../helper/WhatsapClient.js";
 import * as Sentry from "@sentry/node";
 import Member from "../../models/Member.js";
 import { Op } from "sequelize";
 import WhatsappModule from "../../models/WhatsappModule.js";
 import LogActivity from "../../models/LogActivity.js";
 import Users from "../../models/Users.js";
-
 import {
   createJobsWhatsappBroadcast,
   getWhatsappQueue,
@@ -799,16 +799,24 @@ export const sendMessageBot = async (req, res) => {
       console.log(target, "ini target");
 
       if (getModule.status == 1) {
-        for (let i = 0; i < target.length; i++) {
-          let companyCode = `${getCompany.vendorCode}-${getBot.id}`;
-          await createJobsWhatsappBroadcast({
-            companyId: companyCode,
-            token: getModule.token,
-            body: [target[i]],
-            broadcastId: getBot.id,
-            broadcastTitle: getBot.title,
-            invoiceId: target[i].invoiceId
+        if (getModule.deviceType === 'official') {
+          // Official API: Send directly in background (it's fast and doesn't need human-like delays)
+          WhatsappClient.sendMessage(target, getModule.token).catch(err => {
+            console.error(`[OFFICIAL BROADCAST ERROR] Bot ID: ${getBot.id}`, err);
           });
+        } else {
+          // Scanner/Fonnte: Use job queue with delays to prevent anti-spam bans
+          for (let i = 0; i < target.length; i++) {
+            let companyCode = `${getCompany.vendorCode}-${getBot.id}`;
+            await createJobsWhatsappBroadcast({
+              companyId: companyCode,
+              token: getModule.token,
+              body: [target[i]],
+              broadcastId: getBot.id,
+              broadcastTitle: getBot.title,
+              invoiceId: target[i].invoiceId
+            });
+          }
         }
 
         if (fromType === "backend") {

@@ -15,7 +15,8 @@ export const getBusinessPaymentList = async(req, res) => {
         } = req.query
 
         let whereCondition = {
-            userId: req.userId
+            userId: req.userId,
+            paymentType: { [Op.ne]: 'whatsapp_topup' }
         }
 
         if (search) {
