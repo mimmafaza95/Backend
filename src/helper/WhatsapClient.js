@@ -403,7 +403,7 @@ class WhatsappClient {
             const savedMessage = await WhatsappHistory.create({
               whatsapp_module_id: getDevice.id,
               from: "OFFICIAL",
-              to: item.number,
+              to: item.number.startsWith("0") ? "62" + item.number.slice(1).replace(/\D/g, "") : item.number.replace(/\D/g, ""),
               message: item.message,
               messageId: response.data.messages[0].id,
               type: item.template ? 'template' : 'text',
