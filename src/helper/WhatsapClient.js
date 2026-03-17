@@ -164,50 +164,61 @@ class WhatsappClient {
 
             let messageData;
             
-            if (item.template) {
-              // Jika template sudah disediakan secara manual
+            // 1. Cek riwayat kirim
+            let hasHistory = false;
+            if (getDevice.id) {
+              const checkHistory = await WhatsappHistory.findOne({
+                where: { to: item.number }
+              });
+              if (checkHistory) hasHistory = true;
+            }
+
+            if (hasHistory) {
+              // 2. Jika ada riwayat, kirim pesan teks biasa
               messageData = {
-                type: "template",
-                template: {
-                  name: item.template.name,
-                  language: item.template.language,
-                  components: item.template.components || []
-                }
+                type: "text",
+                text: { body: item.message, preview_url: true }
               };
             } else {
-              // Cek apakah pernah kirim ke nomor ini sebelumnya
-              let hasHistory = false;
-              if (getDevice.id) {
-                const checkHistory = await WhatsappHistory.findOne({
-                  where: {
-                    to: item.number
-                  }
-                });
-                if (checkHistory) hasHistory = true;
-              }
-
-              if (hasHistory) {
-                // Jika pernah kirim, gunakan tipe text (bebas newline/tab)
-                messageData = {
-                  type: "text",
-                  text: { body: item.message, preview_url: true }
-                };
+              // 3. Jika pesan pertama, gunakan template
+              if (item.template) {
+                if (typeof item.template === 'string') {
+                  // Jika template dikirim sebagai Nama (string)
+                  messageData = {
+                    type: "template",
+                    template: {
+                      name: item.template,
+                      language: { code: "id" },
+                      components: [
+                        {
+                          type: "body",
+                          parameters: [{ type: "text", text: item.message.replace(/[\n\r\t]/g, " ").replace(/\s{2,}/g, " ").trim() }]
+                        }
+                      ]
+                    }
+                  };
+                } else {
+                  // Jika template dikirim sebagai Object lengkap
+                  messageData = {
+                    type: "template",
+                    template: {
+                      name: item.template.name,
+                      language: item.template.language || { code: "id" },
+                      components: item.template.components || []
+                    }
+                  };
+                }
               } else {
-                // Jika pesan pertama, bungkus di template default (agar masuk ke nomor baru)
+                // Template default jika tidak ada input template
                 messageData = {
                   type: "template",
                   template: {
                     name: process.env.WA_OFFICIAL_TEMPLATE_NAME || "penagihan",
-                    language: { code: "id" }, 
+                    language: { code: "id" },
                     components: [
                       {
                         type: "body",
-                        parameters: [
-                          {
-                            type: "text",
-                            text: item.message.replace(/[\n\r\t]/g, " ").replace(/\s{2,}/g, " ").trim()
-                          }
-                        ]
+                        parameters: [{ type: "text", text: item.message.replace(/[\n\r\t]/g, " ").replace(/\s{2,}/g, " ").trim() }]
                       }
                     ]
                   }
@@ -308,35 +319,52 @@ class WhatsappClient {
 
       for (const item of target) {
         let messageData;
-        if (item.template) {
+        // 1. Cek riwayat kirim
+        let hasHistory = false;
+        if (getDevice?.id) {
+          const checkHistory = await WhatsappHistory.findOne({
+            where: { to: item.number }
+          });
+          if (checkHistory) hasHistory = true;
+        }
+
+        if (hasHistory) {
+          // 2. Jika ada riwayat, kirim pesan teks biasa
           messageData = {
-            type: "template",
-            template: {
-              name: item.template.name,
-              language: item.template.language,
-              components: item.template.components || []
-            }
+            type: "text",
+            text: { body: item.message, preview_url: true }
           };
         } else {
-          // Cek apakah pernah kirim ke nomor ini sebelumnya
-          let hasHistory = false;
-          if (getDevice?.id) {
-            const checkHistory = await WhatsappHistory.findOne({
-              where: {
-                to: item.number
-              }
-            });
-            if (checkHistory) hasHistory = true;
-          }
-
-          if (hasHistory) {
-            // Jika pernah kirim, gunakan tipe text
-            messageData = {
-              type: "text",
-              text: { body: item.message, preview_url: true }
-            };
+          // 3. Jika pesan pertama, gunakan template
+          if (item.template) {
+            if (typeof item.template === 'string') {
+              // Jika template berupa string (nama template)
+              messageData = {
+                type: "template",
+                template: {
+                  name: item.template,
+                  language: { code: "id" },
+                  components: [
+                    {
+                      type: "body",
+                      parameters: [{ type: "text", text: item.message.replace(/[\n\r\t]/g, " ").replace(/\s{2,}/g, " ").trim() }]
+                    }
+                  ]
+                }
+              };
+            } else {
+              // Jika template berupa object
+              messageData = {
+                type: "template",
+                template: {
+                  name: item.template.name,
+                  language: item.template.language || { code: "id" },
+                  components: item.template.components || []
+                }
+              };
+            }
           } else {
-            // Jika pesan pertama ke nomor ini
+            // Template default
             messageData = {
               type: "template",
               template: {
