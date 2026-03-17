@@ -803,8 +803,10 @@ Selamat menggunakan internet! 😊`;
                           vendor.whatsappModuleId,
                         );
                         if (getdevice?.["status"] == 1) {
-                          isCustom = true;
                           tokenDevices = getdevice.token;
+                        }
+                        if(getdevice.token != 'wiku_admin_devices'){
+                          isCustom = true;
                         }
                       }
                     }
