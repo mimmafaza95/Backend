@@ -10,10 +10,8 @@ import FinanceService from "../../services/FinanceService.js";
 export const getProfitLoss = async (req, res) => {
   const { startDate, endDate, vendorId, resellerId } = req.body;
   try {
-    const start = DateTime.fromISO(startDate)
-      .startOf("month")
-      .toFormat("yyyy-MM-dd");
-    const end = DateTime.fromISO(endDate).endOf("month").toFormat("yyyy-MM-dd");
+    const start = DateTime.fromISO(startDate).toISODate();
+    const end = DateTime.fromISO(endDate).toISODate();
 
     // return res.json({start,end})
     const { outputAll, hasData } = await FinanceService.getProfitLossData(
@@ -50,8 +48,8 @@ export const getCashFlow = async (req, res) => {
   const { startDate, endDate, vendorId } = req.body;
 
   try {
-    const start = DateTime.fromISO(startDate).startOf("month").toISODate();
-    const end = DateTime.fromISO(endDate).endOf("month").toISODate();
+    const start = DateTime.fromISO(startDate).toISODate();
+    const end = DateTime.fromISO(endDate).toISODate();
 
     const { hasData, summary, detail } = await FinanceService.getCashFlowData(
       start,
@@ -160,10 +158,8 @@ export const getBalanceSheet = async (req, res) => {
   const { startDate, endDate, vendorId } = req.body;
 
   try {
-    const start = DateTime.fromISO(startDate)
-      .startOf("month")
-      .toFormat("yyyy-MM-dd");
-    const end = DateTime.fromISO(endDate).endOf("month").toFormat("yyyy-MM-dd");
+    const start = DateTime.fromISO(startDate).toISODate();
+    const end = DateTime.fromISO(endDate).toISODate();
 
     const { hasData, assets, liabilities, equity, summary } =
       await FinanceService.getBalanceSheetData(start, end, vendorId);
@@ -258,8 +254,8 @@ export const getCashBankMutation = async (req, res) => {
 
   try {
     // Mengikuti pola fungsi lain: force ke awal & akhir bulan dari tanggal yang dikirim
-    const start = DateTime.fromISO(startDate).startOf("month").toISODate();
-    const end = DateTime.fromISO(endDate).endOf("month").toISODate();
+    const start = DateTime.fromISO(startDate).toISODate();
+    const end = DateTime.fromISO(endDate).toISODate();
 
     const whereVendor = vendorId ? { vendorId: { [Op.in]: vendorId } } : {};
 

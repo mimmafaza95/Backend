@@ -150,18 +150,28 @@ export const receiveWebhook = async (req, res) => {
 
 export const handleFacebookCallback = async (req, res) => {
   try {
-    const { accessToken, deviceId } = req.body;
+    const { accessToken: tokenManual, code, deviceId } = req.body;
     const axios = (await import("axios")).default;
 
-    // 1. Ambil detail WABA dari token user
-    const debugToken = await axios.get(`https://graph.facebook.com/v20.0/debug_token`, {
-      params: {
-        input_token: accessToken,
-        access_token: `${process.env.FB_APP_ID}|${process.env.FB_APP_SECRET}`
-      }
-    });
+    let accessToken = tokenManual || code;
 
-    // 2. Ambil WABA ID dan Phone ID yang dibagikan ke App kita
+    // 1. Jika menerima 'code' (dari response_type: code), tukar dulu menjadi access_token
+    if (code) {
+      const exchangeResponse = await axios.get(`https://graph.facebook.com/v20.0/oauth/access_token`, {
+        params: {
+          client_id: process.env.FB_APP_ID,
+          client_secret: process.env.FB_APP_SECRET,
+          code: code
+        }
+      });
+      accessToken = exchangeResponse.data.access_token;
+    }
+
+    if (!accessToken) {
+        return res.status(400).json({ success: false, message: "Akses token atau kode tidak valid" });
+    }
+
+    // 2. Ambil detail WABA dari token user
     const wabaResponse = await axios.get(`https://graph.facebook.com/v20.0/me/whatsapp_business_accounts`, {
       headers: { Authorization: `Bearer ${accessToken}` }
     });
@@ -174,32 +184,49 @@ export const handleFacebookCallback = async (req, res) => {
         headers: { Authorization: `Bearer ${accessToken}` }
       });
 
+      if (!phoneResponse.data.data || phoneResponse.data.data.length === 0) {
+        return res.status(400).json({ success: false, message: "Tidak ada nomor WhatsApp ditemukan di akun WABA ini" });
+      }
+
       const phoneData = phoneResponse.data.data[0];
       const phoneNumberId = phoneData.id;
       const phoneNumber = phoneData.display_phone_number;
 
-      // 4. Update data ke database
-      await WhatsappModule.update({
-        token: accessToken, // Idealnya ditukar ke Long Lived Token di sini
+      // 4. Update data ke database (gunakan ID device jika ada)
+      const updateData = {
+        token: accessToken,
         wabaId,
         phoneNumberId,
         number: phoneNumber,
         status: 1
-      }, {
-        where: { id: deviceId }
-      });
+      };
+
+      if (deviceId) {
+        await WhatsappModule.update(updateData, { where: { id: deviceId } });
+      }
 
       return res.json({
         success: true,
         message: "Berhasil menghubungkan WhatsApp Resmi!",
-        data: { wabaId, phoneNumberId, phoneNumber }
+        data: { wabaId, phoneNumberId, phoneNumber, accessToken }
       });
     }
 
-    res.status(400).json({ success: false, message: "Tidak ada akun WABA ditemukan" });
+    res.status(400).json({ success: false, message: "Tidak ada akun WABA ditemukan. Pastikan Anda sudah membuat akun WABA di Facebook." });
 
   } catch (error) {
-    console.error("FB Callback Error:", error.response?.data || error);
-    res.status(500).json({ success: false, message: error.toString() });
+    const errorData = error.response?.data || error;
+    console.error("FB Callback Error:", errorData);
+    
+    let message = "Terjadi kesalahan saat sinkronisasi dengan Facebook";
+    if (errorData.error?.message) {
+      message = `Facebook Error: ${errorData.error.message}`;
+    }
+
+    res.status(500).json({ 
+      success: false, 
+      message,
+      detail: errorData
+    });
   }
 };
