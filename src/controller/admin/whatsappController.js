@@ -269,7 +269,7 @@ export const sendMessageFollowUp = async (req, res) => {
       {
         number: whatsappNo,
         message: message,
-        template: template
+        template: 'penagihan'
       },
     ];
 

@@ -175,25 +175,44 @@ class WhatsappClient {
                 }
               };
             } else {
-              // Jika pesan teks biasa, bungkus di template default (agar masuk ke nomor baru)
-              messageData = {
-                type: "template",
-                template: {
-                  name: process.env.WA_OFFICIAL_TEMPLATE_NAME || "penagihan",
-                  language: { code: "id" }, // Asumsi bahasa Indonesia
-                  components: [
-                    {
-                      type: "body",
-                      parameters: [
-                        {
-                          type: "text",
-                          text: item.message.replace(/\t/g, " ").replace(/\s{2,}/g, " ")
-                        }
-                      ]
-                    }
-                  ]
-                }
-              };
+              // Cek apakah pernah kirim ke nomor ini sebelumnya
+              let hasHistory = false;
+              if (getDevice.id) {
+                const checkHistory = await WhatsappHistory.findOne({
+                  where: {
+                    to: item.number
+                  }
+                });
+                if (checkHistory) hasHistory = true;
+              }
+
+              if (hasHistory) {
+                // Jika pernah kirim, gunakan tipe text (bebas newline/tab)
+                messageData = {
+                  type: "text",
+                  text: { body: item.message, preview_url: true }
+                };
+              } else {
+                // Jika pesan pertama, bungkus di template default (agar masuk ke nomor baru)
+                messageData = {
+                  type: "template",
+                  template: {
+                    name: process.env.WA_OFFICIAL_TEMPLATE_NAME || "penagihan",
+                    language: { code: "id" }, 
+                    components: [
+                      {
+                        type: "body",
+                        parameters: [
+                          {
+                            type: "text",
+                            text: item.message.replace(/[\n\r\t]/g, " ").replace(/\s{2,}/g, " ").trim()
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                };
+              }
             }
 
             const options = {
@@ -283,7 +302,7 @@ class WhatsappClient {
           userId : null
         }
       })
-      console.log(getDevice,'ini dapat')
+      
       let responseRess = { success: false, message: "Kredensial tidak ditemukan" };
       if (!token || !phoneId) return responseRess;
 
@@ -299,19 +318,39 @@ class WhatsappClient {
             }
           };
         } else {
-          messageData = {
-            type: "template",
-            template: {
-              name: process.env.WA_OFFICIAL_TEMPLATE_NAME || "penagihan",
-              language: { code: "id" },
-              components: [
-                {
-                  type: "body",
-                  parameters: [{ type: "text", text: item.message.replace(/\t/g, " ").replace(/\s{2,}/g, " ") }]
-                }
-              ]
-            }
-          };
+          // Cek apakah pernah kirim ke nomor ini sebelumnya
+          let hasHistory = false;
+          if (getDevice?.id) {
+            const checkHistory = await WhatsappHistory.findOne({
+              where: {
+                to: item.number
+              }
+            });
+            if (checkHistory) hasHistory = true;
+          }
+
+          if (hasHistory) {
+            // Jika pernah kirim, gunakan tipe text
+            messageData = {
+              type: "text",
+              text: { body: item.message, preview_url: true }
+            };
+          } else {
+            // Jika pesan pertama ke nomor ini
+            messageData = {
+              type: "template",
+              template: {
+                name: process.env.WA_OFFICIAL_TEMPLATE_NAME || "penagihan",
+                language: { code: "id" },
+                components: [
+                  {
+                    type: "body",
+                    parameters: [{ type: "text", text: item.message.replace(/[\n\r\t]/g, " ").replace(/\s{2,}/g, " ").trim() }]
+                  }
+                ]
+              }
+            };
+          }
         }
 
         const options = {
@@ -351,6 +390,10 @@ class WhatsappClient {
       return responseRess;
     } catch (error) {
       const errorMsg = error.response?.data?.error?.message || error.message;
+      console.error("Gagal mengirim pesan (Admin):", errorMsg);
+      if (error.response?.data) {
+        console.error("Response Detail (Admin):", JSON.stringify(error.response.data));
+      }
       return { success: false, message: errorMsg };
     }
   }
