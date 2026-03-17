@@ -265,37 +265,20 @@ export const sendMessage = async (req, res) => {
 export const sendMessageFollowUp = async (req, res) => {
   const { whatsappNo, message, template } = req.body;
   try {
-    const getDevice = await WhatsappModule.findOne({
-      where: {
-        userId: null,
-        status: 1
+    let target = [
+      {
+        number: whatsappNo,
+        message: message,
+        template: template
       },
-      order: [
-        [Sequelize.literal("CASE WHEN deviceType = 'official' THEN 1 ELSE 2 END"), 'ASC']
-      ]
+    ];
+
+    await WhatsappClient.sendDirectOfficialAdminMessage(target);
+
+    return res.json({
+      success: true,
+      message: "Pesan berhasil di kirim",
     });
-
-    if (getDevice) {
-      let target = [
-        {
-          number: whatsappNo,
-          message: message,
-          template: template
-        },
-      ];
-
-      await WhatsappClient.sendMessage(target, getDevice.token);
-
-      return res.json({
-        success: true,
-        message: "Pesan berhasil di kirim",
-      });
-    } else {
-      return res.status(400).json({
-        success: false,
-        message: "Tidak ada device admin yang aktif",
-      });
-    }
   } catch (error) {
     Sentry.captureException(error);
     console.error("Error sending follow up message:", error);
