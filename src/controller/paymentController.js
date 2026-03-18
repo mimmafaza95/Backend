@@ -527,7 +527,11 @@ export const receiveNotif = async (req, res) => {
               );
             }
 
-            dataUpdate["isSettled"] = false;
+            if(getPaymentList.paymentType == 'payment_subscription'){
+              dataUpdate["isSettled"] = false;
+            }else{
+              dataUpdate["isSettled"] = true;
+            }
 
             if (parseDataPayment?.["paymentMethod"]) {
               dataUpdate["paymentMethod"] = parseDataPayment?.["paymentMethod"];
