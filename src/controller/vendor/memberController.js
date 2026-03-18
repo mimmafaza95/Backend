@@ -16,6 +16,7 @@ import {
   isolateCustomer,
   deleteUserMikrotik,
   generateJournalNumber,
+  paramsLogins,
 } from "../../helper/HelperAll.js";
 import VendorOdp from "../../models/vendorOdp.js";
 import * as Sentry from "@sentry/node";
@@ -3208,4 +3209,227 @@ export const uploadExcelMember = async (req, res) => {
       error: error.message,
     });
   }
+};
+
+export const bulkIsolatePreview = async (req, res) => {
+  try {
+    const { monthYear } = req.query; // format: 'YYYY-MM'
+    if (!monthYear) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Periode (monthYear) wajib di isi." });
+    }
+
+    // Gunakan startOf('day') agar perbandingan hanya pada tanggal, bukan jam
+    const [yearStr, monthStr] = monthYear.split("-");
+    const year = parseInt(yearStr);
+    const month = parseInt(monthStr);
+
+    if (isNaN(year) || isNaN(month)) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Format Periode (YYYY-MM) tidak valid." });
+    }
+
+    // Gunakan startOf('day') agar perbandingan hanya pada tanggal, bukan jam
+    const today = DateTime.now().setZone("Asia/Jakarta").startOf("day");
+
+    // 1. Permission-based filtering for Member
+    const memberWhere = {
+      autoSuspend: true,
+      isolir: false,
+      status: 1, // Aktif
+    };
+
+    // Region Access Control for Sub-Users
+    if (req.userChildId && req.regionAccessList) {
+      memberWhere.vendorRegionId = { [Op.in]: req.regionAccessList.split(",") };
+    }
+
+    // 2. Cari invoice yang pending/failed untuk periode ini
+    const invoices = await HistoryPayment.findAll({
+      where: {
+        monthYear: monthYear,
+        status: { [Op.in]: ["PENDING", "FAILED"] },
+        paymentType: "payment_subscription",
+      },
+      include: [
+        {
+          model: Member,
+          where: memberWhere,
+          include: [
+            {
+              model: Users,
+              as: "user",
+              attributes: ["name", "email"],
+            },
+            {
+              model: Vendor,
+              required: true,
+              where: {
+                userId: req.userId,
+              },
+              include: [{ model: VendorMikrotik }],
+            },
+            {
+              model: VendorPackage,
+              attributes: ["name"],
+            },
+          ],
+        },
+      ],
+    });
+
+    const candidates = [];
+
+    for (const inv of invoices) {
+      const member = inv.member;
+      if (!member) continue;
+
+      const billingDay = Number(member.billingDate);
+      const totalInterval = (Number(member.dueDateInterval) || 0) + (Number(member.isolirInterval) || 0);
+
+      // Buat tanggal tagihan
+      const [year, month] = monthYear.split("-").map(Number);
+      let billingDateObj = DateTime.fromObject({ year, month, day: billingDay }, { zone: "Asia/Jakarta" });
+
+      // Jika tanggal tidak valid (misal 31 Februari), mundur ke hari terakhir bulan tersebut
+      if (!billingDateObj.isValid) {
+        billingDateObj = DateTime.fromObject({ year, month }, { zone: "Asia/Jakarta" }).endOf("month");
+      }
+
+      const isolateDate = billingDateObj.plus({ days: totalInterval }).startOf("day");
+
+      // Perbaikan logika: Gunakan < today agar pelanggan baru dianggap "waktunya isolir" 
+      // jika tanggal limit sudah LEWAT sepenuhnya (H+1).
+      // Contoh: Limit tanggal 19, maka di tanggal 19 (hari ini) mereka belum muncul.
+      // Mereka baru muncul di list isolir pada tanggal 20.
+      if (isolateDate < today) {
+        candidates.push({
+          id: member.id,
+          name: member.user.name,
+          username: member.username,
+          customerCode: member.customerCode,
+          packageName: member.vendor_package?.name || "-",
+          billingDate: member.billingDate,
+          dueDateInterval: member.dueDateInterval,
+          isolirInterval: member.isolirInterval,
+          isolateDate: isolateDate.toFormat("yyyy-MM-dd"),
+          amount: inv.amount,
+          invoiceId: inv.invoiceId,
+        });
+      }
+    }
+
+    return res.json({
+      success: true,
+      data: candidates,
+    });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const bulkIsolateExecute = async (req, res) => {
+  const { memberIds } = req.body;
+  if (!memberIds || !Array.isArray(memberIds)) {
+    return res.status(400).json({ success: false, message: "Parameter memberIds (array) wajib di isi." });
+  }
+
+  let successCount = 0;
+  let failedCount = 0;
+  const errors = [];
+  const clientMikrotikMap = new Map();
+
+  try {
+    // 1. Ambil semua data member yang terpilih
+    const memberWhere = { id: { [Op.in]: memberIds } };
+    if (req.userChildId && req.regionAccessList) {
+      memberWhere.vendorRegionId = { [Op.in]: req.regionAccessList.split(",") };
+    }
+
+    const members = await Member.findAll({
+      where: memberWhere,
+      include: [
+        { model: Users, as: "user" },
+        {
+          model: Vendor,
+          required: true,
+          where: { userId: req.userId },
+          attributes: ["vendorMikrotikId"],
+        },
+      ],
+    });
+
+    if (members.length === 0) {
+      return res.status(404).json({ success: false, message: "Tidak ada pelanggan valid yang ditemukan." });
+    }
+
+    // 2. Koneksi ke semua Mikrotik yang dibutuhkan
+    const uniqueMikrotikIds = [...new Set(members.map(m => m.vendor.vendorMikrotikId))];
+    for (const mikrotikId of uniqueMikrotikIds) {
+      if (!mikrotikId) continue;
+      try {
+        const getMikrotikConfig = await VendorMikrotik.findOne({
+          where: { id: mikrotikId },
+          raw: true,
+          nest: true,
+        });
+
+        if (getMikrotikConfig) {
+          const clientMikrotik = new RouterOSAPI(paramsLogins(getMikrotikConfig));
+          await clientMikrotik.connect();
+          clientMikrotikMap.set(mikrotikId, clientMikrotik);
+        }
+      } catch (err) {
+        console.error(`Gagal konek Mikrotik ${mikrotikId}:`, err);
+      }
+    }
+
+    // 3. Proses Isolir untuk setiap member
+    for (const member of members) {
+      try {
+        const mikrotikId = member.vendor.vendorMikrotikId;
+        const client = clientMikrotikMap.get(mikrotikId);
+
+        if (client) {
+          await isolateCustomer({
+            clientMikrotik: client,
+            getMember: member,
+            connectionType: member.memberType,
+            isolir: true,
+            isDisabled: false,
+          });
+
+          await Member.update({ isolir: true }, { where: { id: member.id } });
+          successCount++;
+        } else {
+          failedCount++;
+          errors.push({ id: member.id, name: member.user?.name, message: "Koneksi Mikrotik tidak tersedia." });
+        }
+      } catch (err) {
+        console.error(`Error isolating member ${member.id}:`, err);
+        failedCount++;
+        errors.push({ id: member.id, name: member.user?.name, message: err.toString() });
+      }
+    }
+
+  } catch (error) {
+    console.error("Bulk Isolate Execution Error:", error);
+    return res.status(500).json({ success: false, message: "Terjadi kesalahan sistem." });
+  } finally {
+    // 4. Tutup semua koneksi
+    for (const [id, client] of clientMikrotikMap.entries()) {
+      if (client) {
+        try { client.close(); } catch (e) {}
+      }
+    }
+  }
+
+  return res.json({
+    success: true,
+    message: `Selesai: ${successCount} berhasil, ${failedCount} gagal.`,
+    data: { successCount, failedCount, errors },
+  });
 };
