@@ -790,8 +790,8 @@ export const createMember = async (req, res) => {
       role: "member",
     };
 
-    if (isNewUser == "true" && useRadius == "false" && memberType != 'static') {
-      if (vendorPackageId ) {
+    if (isNewUser == "true" && useRadius == "false" && memberType != "static") {
+      if (vendorPackageId) {
         const getPackages = await VendorPackage.findByPk(
           Number(vendorPackageId),
         );
@@ -3225,10 +3225,17 @@ export const bulkIsolatePreview = async (req, res) => {
     const year = parseInt(yearStr);
     const month = parseInt(monthStr);
 
+    const getVendorBilling = await VendorBilling.findOne({
+      where: {
+        userId: req.userId,
+      },
+    });
+
     if (isNaN(year) || isNaN(month)) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Format Periode (YYYY-MM) tidak valid." });
+      return res.status(400).json({
+        success: false,
+        message: "Format Periode (YYYY-MM) tidak valid.",
+      });
     }
 
     // Gunakan startOf('day') agar perbandingan hanya pada tanggal, bukan jam
@@ -3286,24 +3293,21 @@ export const bulkIsolatePreview = async (req, res) => {
       const member = inv.member;
       if (!member) continue;
 
-      const billingDay = Number(member.billingDate);
-      const totalInterval = (Number(member.dueDateInterval) || 0) + (Number(member.isolirInterval) || 0);
-
+      const billingDay = Number(member.billingDate) || Number(getVendorBilling.billingDate);
+      const totalInterval =
+        (Number(member.dueDateInterval) || 0) +
+        (Number(member.isolirInterval) || 0);
       // Buat tanggal tagihan
       const [year, month] = monthYear.split("-").map(Number);
-      let billingDateObj = DateTime.fromObject({ year, month, day: billingDay }, { zone: "Asia/Jakarta" });
+      let billingDateObj = DateTime.fromObject(
+        { year, month, day: billingDay },
+        { zone: "Asia/Jakarta" },
+      );
 
-      // Jika tanggal tidak valid (misal 31 Februari), mundur ke hari terakhir bulan tersebut
-      if (!billingDateObj.isValid) {
-        billingDateObj = DateTime.fromObject({ year, month }, { zone: "Asia/Jakarta" }).endOf("month");
-      }
+      const isolateDate = billingDateObj
+        .plus({ days: totalInterval })
+        .startOf("day");
 
-      const isolateDate = billingDateObj.plus({ days: totalInterval }).startOf("day");
-
-      // Perbaikan logika: Gunakan < today agar pelanggan baru dianggap "waktunya isolir" 
-      // jika tanggal limit sudah LEWAT sepenuhnya (H+1).
-      // Contoh: Limit tanggal 19, maka di tanggal 19 (hari ini) mereka belum muncul.
-      // Mereka baru muncul di list isolir pada tanggal 20.
       if (isolateDate < today) {
         candidates.push({
           id: member.id,
@@ -3334,7 +3338,10 @@ export const bulkIsolatePreview = async (req, res) => {
 export const bulkIsolateExecute = async (req, res) => {
   const { memberIds } = req.body;
   if (!memberIds || !Array.isArray(memberIds)) {
-    return res.status(400).json({ success: false, message: "Parameter memberIds (array) wajib di isi." });
+    return res.status(400).json({
+      success: false,
+      message: "Parameter memberIds (array) wajib di isi.",
+    });
   }
 
   let successCount = 0;
@@ -3363,11 +3370,16 @@ export const bulkIsolateExecute = async (req, res) => {
     });
 
     if (members.length === 0) {
-      return res.status(404).json({ success: false, message: "Tidak ada pelanggan valid yang ditemukan." });
+      return res.status(404).json({
+        success: false,
+        message: "Tidak ada pelanggan valid yang ditemukan.",
+      });
     }
 
     // 2. Koneksi ke semua Mikrotik yang dibutuhkan
-    const uniqueMikrotikIds = [...new Set(members.map(m => m.vendor.vendorMikrotikId))];
+    const uniqueMikrotikIds = [
+      ...new Set(members.map((m) => m.vendor.vendorMikrotikId)),
+    ];
     for (const mikrotikId of uniqueMikrotikIds) {
       if (!mikrotikId) continue;
       try {
@@ -3378,7 +3390,9 @@ export const bulkIsolateExecute = async (req, res) => {
         });
 
         if (getMikrotikConfig) {
-          const clientMikrotik = new RouterOSAPI(paramsLogins(getMikrotikConfig));
+          const clientMikrotik = new RouterOSAPI(
+            paramsLogins(getMikrotikConfig),
+          );
           await clientMikrotik.connect();
           clientMikrotikMap.set(mikrotikId, clientMikrotik);
         }
@@ -3406,23 +3420,34 @@ export const bulkIsolateExecute = async (req, res) => {
           successCount++;
         } else {
           failedCount++;
-          errors.push({ id: member.id, name: member.user?.name, message: "Koneksi Mikrotik tidak tersedia." });
+          errors.push({
+            id: member.id,
+            name: member.user?.name,
+            message: "Koneksi Mikrotik tidak tersedia.",
+          });
         }
       } catch (err) {
         console.error(`Error isolating member ${member.id}:`, err);
         failedCount++;
-        errors.push({ id: member.id, name: member.user?.name, message: err.toString() });
+        errors.push({
+          id: member.id,
+          name: member.user?.name,
+          message: err.toString(),
+        });
       }
     }
-
   } catch (error) {
     console.error("Bulk Isolate Execution Error:", error);
-    return res.status(500).json({ success: false, message: "Terjadi kesalahan sistem." });
+    return res
+      .status(500)
+      .json({ success: false, message: "Terjadi kesalahan sistem." });
   } finally {
     // 4. Tutup semua koneksi
     for (const [id, client] of clientMikrotikMap.entries()) {
       if (client) {
-        try { client.close(); } catch (e) {}
+        try {
+          client.close();
+        } catch (e) {}
       }
     }
   }
