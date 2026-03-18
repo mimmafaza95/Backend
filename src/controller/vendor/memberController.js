@@ -3308,7 +3308,7 @@ export const bulkIsolatePreview = async (req, res) => {
         .plus({ days: totalInterval })
         .startOf("day");
 
-      if (isolateDate < today) {
+      if (isolateDate <= today) {
         candidates.push({
           id: member.id,
           name: member.user.name,
