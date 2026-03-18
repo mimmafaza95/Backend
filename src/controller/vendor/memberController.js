@@ -3320,6 +3320,7 @@ export const bulkIsolatePreview = async (req, res) => {
           isolirInterval: member.isolirInterval,
           isolateDate: isolateDate.toFormat("yyyy-MM-dd"),
           amount: inv.amount,
+          totalAmount: inv.totalAmount,
           invoiceId: inv.invoiceId,
         });
       }
