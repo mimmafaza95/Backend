@@ -26,7 +26,21 @@ export const sendNotifUser = async (userId, message) => {
                 const subscription = getFcm[i].fcm
                 await new Promise(resolve => setTimeout(resolve, 1000))
                 try {
-                    if (getFcm[i].type == 'web') {
+                    // Handle cases where message is a string or an object
+                    let title = "Notifikasi";
+                    let body = "Pesan baru";
+                    let payload = { url: "" };
+
+                    if (typeof message === "object" && message !== null) {
+                        title = message.title ?? "Notifikasi";
+                        body = message.message ?? "Pesan baru";
+                        payload.url = message.url ?? "";
+                        payload.type = message.type ?? "notif";
+                    } else if (typeof message === "string") {
+                        body = message;
+                    }
+
+                    if (getFcm[i].type == "web") {
                         await webpush.sendNotification(JSON.parse(subscription), JSON.stringify(message), {
                             TTL: 60,
                             headers: {
@@ -35,17 +49,28 @@ export const sendNotifUser = async (userId, message) => {
                         })
                     }
 
-                    if (getFcm[i].type == 'android' || getFcm[i].type == 'ios') {
-                        await sendPushNotification(subscription, message?.title ?? 'Notifikasi', message?.message ?? 'Pesan baru')
+                    if (getFcm[i].type == "android" || getFcm[i].type == "ios") {
+                        let fcmToken = subscription;
+                        try {
+                            // If the token was stored as an object {"token":"..."}, parse it
+                            const parsed = JSON.parse(subscription);
+                            if (parsed && parsed.token) {
+                                fcmToken = parsed.token;
+                            }
+                        } catch (e) {
+                            // Already raw string or null
+                        }
+                        await sendPushNotification(fcmToken, title, body, payload)
                     }
 
-                } catch (error) {
-                    await UserSubscribtion.destroy({
-                        where: {
-                            id: getFcm[i].id
-                        }
-                    })
-                }
+                    } catch (error) {
+                        console.error(`❌ Gagal mengirim notifikasi ke ID ${getFcm[i].id}:`, error.message);
+                        await UserSubscribtion.destroy({
+                            where: {
+                                id: getFcm[i].id
+                            }
+                        })
+                    }
             }
         }
 

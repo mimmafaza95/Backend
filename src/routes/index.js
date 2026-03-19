@@ -239,41 +239,44 @@ router.get("/update_data_permission", async (req, res) => {
 router.post("/user_subscribe", async (req, res) => {
   try {
     const { subscription, userId, type } = req.body;
-    const getFcm = await UserSubscribtion.findOne({
+    
+    // Normalize format
+    const fcmRaw = typeof subscription === "string" 
+      ? subscription 
+      : JSON.stringify(subscription);
+
+    // 1. Find if THIS token already exists (regardless of user)
+    const existingToken = await UserSubscribtion.findOne({
       where: {
-        fcm: JSON.stringify(subscription),
+        fcm: fcmRaw,
         type,
       },
     });
 
     if (userId) {
-      if (!getFcm) {
+      if (!existingToken) {
+        // Create new
         await UserSubscribtion.create({
           userId: Number(userId),
-          fcm:
-            typeof subscription == "string"
-              ? subscription
-              : JSON.stringify(subscription),
+          fcm: fcmRaw,
           fcmAuth: subscription?.["keys"]?.["auth"] || null,
           type,
         });
       } else {
+        // Update existing to THIS user
         await UserSubscribtion.update(
           {
             userId: Number(userId),
-            fcm:
-              typeof subscription == "string"
-                ? subscription
-                : JSON.stringify(subscription),
             fcmAuth: subscription?.["keys"]?.["auth"] || null,
-            type,
           },
-          { where: { id: getFcm.id } },
+          { where: { id: existingToken.id } }
         );
       }
     }
+    
     res.status(201).json({
       success: true,
+      message: "Token berhasil disinkronkan"
     });
   } catch (error) {
     return res.json({
