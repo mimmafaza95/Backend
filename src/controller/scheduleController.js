@@ -284,7 +284,7 @@ export const reminderVendor = async (req, res) => {
               .digest("hex");
 
             const payload = {
-              method: "QRIS2",
+              method: "QRIS",
               merchant_ref: merchantRef,
               amount: finalAmount,
               customer_name: getSubscript[i].user.name,
