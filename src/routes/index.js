@@ -268,6 +268,7 @@ router.post("/user_subscribe", async (req, res) => {
           {
             userId: Number(userId),
             fcmAuth: subscription?.["keys"]?.["auth"] || null,
+            fcm : fcmRaw,
           },
           { where: { id: existingToken.id } }
         );
