@@ -339,18 +339,23 @@ export const receiveNotif = async (req, res) => {
             let companyId = null;
             let originalAmount = null;
             try {
-              const rawPayload = typeof getPaymentList.payload === 'string'
-                ? JSON.parse(getPaymentList.payload)
-                : getPaymentList.payload;
+              const rawPayload =
+                typeof getPaymentList.payload === "string"
+                  ? JSON.parse(getPaymentList.payload)
+                  : getPaymentList.payload;
               companyId = rawPayload?.companyId || null;
               // originalAmount = base amount sebelum biaya admin Tripay
               originalAmount = rawPayload?.originalAmount || null;
-            } catch (e) { /* ignore */ }
+            } catch (e) {
+              /* ignore */
+            }
 
             // Fallback: cari lewat user
             const companyInfo = companyId
               ? await CompanyInformation.findByPk(companyId)
-              : await CompanyInformation.findOne({ where: { userId: getPaymentList.userId } });
+              : await CompanyInformation.findOne({
+                  where: { userId: getPaymentList.userId },
+                });
 
             if (companyInfo) {
               // Gunakan originalAmount (base), bukan amount (termasuk fee Tripay)
@@ -359,57 +364,71 @@ export const receiveNotif = async (req, res) => {
                 : parseFloat(getPaymentList.amount);
 
               // Tambahkan saldo wa_balance
-              await CompanyInformation.increment('wa_balance', {
+              await CompanyInformation.increment("wa_balance", {
                 by: topUpAmount,
-                where: { id: companyInfo.id }
+                where: { id: companyInfo.id },
               });
 
-              const newBalance = parseFloat(companyInfo.wa_balance || 0) + topUpAmount;
+              const newBalance =
+                parseFloat(companyInfo.wa_balance || 0) + topUpAmount;
 
               // Catat ke WhatsappBalanceHistory
               await WhatsappBalanceHistory.create({
                 company_information_id: companyInfo.id,
-                type: 'credit',
+                type: "credit",
                 amount: topUpAmount,
-                description: `Top Up via ${parseDataPayment.paymentMethod || 'QRIS'} - ${getPaymentList.invoiceId}`,
+                description: `Top Up via ${parseDataPayment.paymentMethod || "QRIS"} - ${getPaymentList.invoiceId}`,
               });
 
               // Kirim notifikasi real-time via Socket.IO
               const eventData = {
                 balance: newBalance,
                 amount: topUpAmount,
-                message: `Top up WhatsApp saldo berhasil Rp ${topUpAmount.toLocaleString('id-ID')}!`,
+                message: `Top up WhatsApp saldo berhasil Rp ${topUpAmount.toLocaleString("id-ID")}!`,
               };
-              SocketIo.sendToUser(getPaymentList.userId, `wa_topup_success_${getPaymentList.userId}`, eventData);
+              SocketIo.sendToUser(
+                getPaymentList.userId,
+                `wa_topup_success_${getPaymentList.userId}`,
+                eventData,
+              );
 
               // Buat notifikasi in-app
               const newNotif = await Notification.create({
-                title: 'Top Up Saldo WhatsApp Berhasil',
-                description: `Saldo WhatsApp Anda berhasil ditambahkan sebesar Rp ${topUpAmount.toLocaleString('id-ID')}. Saldo sekarang: Rp ${newBalance.toLocaleString('id-ID')}.`,
+                title: "Top Up Saldo WhatsApp Berhasil",
+                description: `Saldo WhatsApp Anda berhasil ditambahkan sebesar Rp ${topUpAmount.toLocaleString("id-ID")}. Saldo sekarang: Rp ${newBalance.toLocaleString("id-ID")}.`,
                 userId: getPaymentList.userId,
-                slug: 'wa-topup-success',
+                slug: "wa-topup-success",
                 payload: JSON.stringify({
                   amount: topUpAmount,
                   newBalance: newBalance,
                   invoiceId: getPaymentList.invoiceId,
                 }),
-                route: '/vendor/whatsapp_device',
+                route: "/vendor/whatsapp_device",
               });
 
-              SocketIo.sendToUser(getPaymentList.userId, 'notification:new', newNotif);
+              SocketIo.sendToUser(
+                getPaymentList.userId,
+                "notification:new",
+                newNotif,
+              );
 
               await LogActivity.create({
-                title: 'Top Up Saldo WhatsApp Berhasil',
-                method: 'SYSTEM',
-                payload: JSON.stringify({ invoiceId: getPaymentList.invoiceId, amount: topUpAmount }),
-                icon: 'pi pi-wallet',
-                severity: 'success',
-                message: `Top up WA saldo Rp ${topUpAmount.toLocaleString('id-ID')} berhasil`,
-                action: 'wa_topup',
+                title: "Top Up Saldo WhatsApp Berhasil",
+                method: "SYSTEM",
+                payload: JSON.stringify({
+                  invoiceId: getPaymentList.invoiceId,
+                  amount: topUpAmount,
+                }),
+                icon: "pi pi-wallet",
+                severity: "success",
+                message: `Top up WA saldo Rp ${topUpAmount.toLocaleString("id-ID")} berhasil`,
+                action: "wa_topup",
                 userId: getPaymentList.userId,
               });
 
-              console.log(`✅ WhatsApp top-up success | userId: ${getPaymentList.userId} | amount: ${topUpAmount} | newBalance: ${newBalance}`);
+              console.log(
+                `✅ WhatsApp top-up success | userId: ${getPaymentList.userId} | amount: ${topUpAmount} | newBalance: ${newBalance}`,
+              );
             }
           }
         }
@@ -527,9 +546,9 @@ export const receiveNotif = async (req, res) => {
               );
             }
 
-            if(getPaymentList.paymentType == 'payment_subscription'){
+            if (getPaymentList.paymentType == "payment_subscription") {
               dataUpdate["isSettled"] = false;
-            }else{
+            } else {
               dataUpdate["isSettled"] = true;
             }
 
@@ -796,7 +815,7 @@ Selamat menggunakan internet! 😊`;
                   });
 
                   let tokenDevices = process.env.ACCESS_TOKEN_WA;
-                  let isCustom = false
+                  let isCustom = false;
                   if (getSubs?.["package"]) {
                     if (getSubs?.["package"]?.["slug"] == "free") {
                       const watermark = "\n\n_Sent via wiku.app_";
@@ -809,7 +828,7 @@ Selamat menggunakan internet! 😊`;
                         if (getdevice?.["status"] == 1) {
                           tokenDevices = getdevice.token;
                         }
-                        if(getdevice.token != 'wiku_admin_devices'){
+                        if (getdevice.token != "wiku_admin_devices") {
                           isCustom = true;
                         }
                       }
@@ -823,12 +842,12 @@ Selamat menggunakan internet! 😊`;
                     },
                   ];
 
-                  if(!isCustom){
+                  if (!isCustom) {
                     await WhatsappClient.sendDirectOfficialAdminMessage(target);
-                  }else{
+                  } else {
                     await WhatsappClient.sendMessage(target, tokenDevices);
                   }
-                  
+
                   try {
                     const transports = transporter(
                       process.env.SMTP_HOST,
@@ -1404,8 +1423,7 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
 
   transports.sendMail({
     from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
-    bcc:
-      process.env.NODE_ENV == "development" ? "" : "adeabdurahman7@gmail.com",
+    bcc: process.env.NODE_ENV == "development" ? "" : "noreplay@wiku.app",
     to: getPaymentList.user.email,
     subject: `${getPaymentList.title} ${getPackages.name} Berhasil`,
     context: {
@@ -1850,14 +1868,14 @@ async function sendNotifMember(req) {
         where: { id: vendorBillings.whatsappModuleId },
         raw: true,
       });
-      let messageWa  = `Terima kasih pembayaran telah di terima dengan invoice ${historyPayment.invoiceId}.`
+      let messageWa = `Terima kasih pembayaran telah di terima dengan invoice ${historyPayment.invoiceId}.`;
       let target = [
         {
           number: member.whatsappNo,
           message: messageWa,
         },
       ];
-      if(member.whatsappNo){
+      if (member.whatsappNo) {
         await WhatsappClient.sendMessage(target, getModule.token);
       }
     }

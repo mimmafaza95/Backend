@@ -766,7 +766,7 @@ export const Register = async (req, res) => {
         },
       });
     }
-    
+
     Sentry.captureException(
       error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
@@ -1068,7 +1068,15 @@ export const refreshTokenData = async (req, res) => {
         where: {
           id: req.userChildId ?? req.userId,
         },
-        attributes: ["name", "email", "role", "roleName", "imageProfile", "id", "preferences"],
+        attributes: [
+          "name",
+          "email",
+          "role",
+          "roleName",
+          "imageProfile",
+          "id",
+          "preferences",
+        ],
         raw: true,
         nest: true,
       });
@@ -1172,7 +1180,14 @@ export const refreshTokenData = async (req, res) => {
         where: {
           id: req.userId,
         },
-        attributes: ["id", "name", "email", "role", "imageProfile", "preferences"],
+        attributes: [
+          "id",
+          "name",
+          "email",
+          "role",
+          "imageProfile",
+          "preferences",
+        ],
       });
     }
 
@@ -1181,7 +1196,14 @@ export const refreshTokenData = async (req, res) => {
         where: {
           id: req.userId,
         },
-        attributes: ["id", "name", "email", "role", "imageProfile", "preferences"],
+        attributes: [
+          "id",
+          "name",
+          "email",
+          "role",
+          "imageProfile",
+          "preferences",
+        ],
       });
       const getMember = await Member.findOne({
         where: {
@@ -1232,7 +1254,15 @@ export const refreshTokenData = async (req, res) => {
         where: {
           id: req.userId,
         },
-        attributes: ["id", "name", "email", "role", "imageProfile", "userId", "preferences"],
+        attributes: [
+          "id",
+          "name",
+          "email",
+          "role",
+          "imageProfile",
+          "userId",
+          "preferences",
+        ],
       });
 
       dataUser.dataValues["permission"] = await UserPermissions.findOne({
@@ -1538,7 +1568,7 @@ export const ForgotPasswords = async (req, res) => {
         name: cekEmail.name,
         verifyUrl: `${process.env.HOST_FRONTEND}/reset_password?resetToken=${resetToken}`,
         textFooter:
-          "Jika Anda tidak meminta pengaturan ulang kata sandi ini, harap segera menghubungi adeabdurahman7@gmail.com",
+          "Jika Anda tidak meminta pengaturan ulang kata sandi ini, harap segera menghubungi noreplay@wiku.app",
       },
       template: "forgot_password",
     });
