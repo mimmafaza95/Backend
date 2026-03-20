@@ -22,7 +22,6 @@ import VendorAppSetting from "../models/VendorAppSetting.js";
 import {
   createJournalPaymentVoucher,
 } from "../helper/HelperAll.js";
-import invoiceList from "../config/invoice.js";
 
 dotenv.config();
 
@@ -599,7 +598,7 @@ export const getJournalByInvoice = async (req, res) => {
     await JournalVoucher.destroy({
       where: {
         invoiceId: {
-          [Op.in]: invoiceList
+          [Op.in]: []
             .filter((val) => val.paymentType == "purchase_voucher")
             .map((item) => item.invoiceId),
         },
