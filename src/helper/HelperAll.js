@@ -1376,21 +1376,13 @@ export const createJournalPaymentSubs = async (historyPaymentId, coaDebit) => {
       amount: Number(netCash.toFixed(2)),
     });
 
+    const totalRevenue = Number((Number(baseRevenue.toFixed(2)) + (custAdminFee || 0)).toFixed(2));
+
     if (baseRevenue > 0) {
       journalDetails.push({
         accountNo: coaRevenue,
         amountType: "CREDIT",
-        amount: Number(baseRevenue.toFixed(2)),
-      });
-    }
-
-    // B. Pendapatan Admin Fee (Service Fee dari pelanggan)
-
-    if (custAdminFee > 0) {
-      journalDetails.push({
-        accountNo: coaRevenue,
-        amountType: "CREDIT",
-        amount: custAdminFee,
+        amount: totalRevenue,
       });
     }
 

@@ -69,22 +69,10 @@ export const getCashFlow = async (req, res) => {
     const { saldoAwal, operasiNet, investasiNet, pendanaanNet, saldoAkhir } =
       summary;
 
-    const operasiMasuk = detail.operasiMasuk.map((d) => ({
-      ...d,
-      accountName: d.name,
-    }));
-    const operasiKeluar = detail.operasiKeluar.map((d) => ({
-      ...d,
-      accountName: d.name,
-    }));
-    const investasi = detail.investasi.map((d) => ({
-      ...d,
-      accountName: d.name,
-    }));
-    const pendanaan = detail.pendanaan.map((d) => ({
-      ...d,
-      accountName: d.name,
-    }));
+    const operasiMasuk = detail.operasiMasuk;
+    const operasiKeluar = detail.operasiKeluar;
+    const investasi = detail.investasi;
+    const pendanaan = detail.pendanaan;
 
     /**
      * 5️⃣ OUTPUT FINAL
@@ -175,7 +163,7 @@ export const getBalanceSheet = async (req, res) => {
 
     const result = [];
     // ASET
-    result.push({ groupHeader: "ASET", isTotal: false, isBold: true });
+    result.push({ accountName: "ASET", isTotal: false, isBold: true, isHeader: true });
     result.push(...assets);
     result.push({
       accountName: "TOTAL ASET",
@@ -185,7 +173,7 @@ export const getBalanceSheet = async (req, res) => {
     });
 
     // KEWAJIBAN
-    result.push({ groupHeader: "KEWAJIBAN", isTotal: false, isBold: true });
+    result.push({ accountName: "KEWAJIBAN", isTotal: false, isBold: true, isHeader: true });
     result.push(...liabilities);
     result.push({
       accountName: "TOTAL KEWAJIBAN",
@@ -195,7 +183,7 @@ export const getBalanceSheet = async (req, res) => {
     });
 
     // EKUITAS
-    result.push({ groupHeader: "EKUITAS", isTotal: false, isBold: true });
+    result.push({ accountName: "EKUITAS", isTotal: false, isBold: true, isHeader: true });
     result.push(...equity);
     result.push({
       accountName: "Laba Ditahan Sebelumnya",

@@ -79,6 +79,8 @@ class FinanceService {
         accountName: groupObj[i],
         amount: "",
         isTotal: false,
+        isBold: true,
+        isHeader: true,
       });
 
       let subTotal = 0;
@@ -126,6 +128,7 @@ class FinanceService {
         accountName: `Total ${groupObj[i]}`,
         amount: subTotal,
         isTotal: true,
+        isBold: true,
       });
     }
 
@@ -134,6 +137,7 @@ class FinanceService {
       accountName: `Laba/Rugi Bersih`,
       amount: TotalLaba,
       isTotal: true,
+      isBold: true,
     });
 
     return {
@@ -326,20 +330,20 @@ class FinanceService {
         arusKasBersih: operasiNet + investasiNet + pendanaanNet,
       },
       detail: {
-        operasiMasuk: Object.entries(operasiMasukMap).map(([name, data]) => ({
-          name,
+        operasiMasuk: Object.entries(operasiMasukMap).map(([accountName, data]) => ({
+          accountName,
           amount: data.amount,
         })),
-        operasiKeluar: Object.entries(operasiKeluarMap).map(([name, data]) => ({
-          name,
+        operasiKeluar: Object.entries(operasiKeluarMap).map(([accountName, data]) => ({
+          accountName,
           amount: data.amount,
         })),
-        investasi: Object.entries(investasiMap).map(([name, data]) => ({
-          name,
+        investasi: Object.entries(investasiMap).map(([accountName, data]) => ({
+          accountName,
           amount: data.amount,
         })),
-        pendanaan: Object.entries(pendanaanMap).map(([name, data]) => ({
-          name,
+        pendanaan: Object.entries(pendanaanMap).map(([accountName, data]) => ({
+          accountName,
           amount: data.amount,
         })),
       },
