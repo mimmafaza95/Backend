@@ -10,10 +10,7 @@ import WhatsappClient from "../../helper/WhatsapClient.js";
 import VendorSubscription from "../../models/VendorSubscription.js";
 import Package from "../../models/Package.js";
 import { transporter } from "../../config/Mailer.js";
-import {
-  deleteFileFromFirebase,
-  uploadFileFireBase,
-} from "../../config/FireBaseStorage.js";
+import { uploadToGallery, deleteFromGallery } from "../../helper/GalleryHelper.js";
 import VendorVoucherComment from "../../models/VendorVoucherComment.js";
 import VoucherGenerator from "../../models/VoucherGenerator.js";
 import AccountList from "../../models/AccountList.js";
@@ -709,13 +706,8 @@ export const shopUpdate = async (req, res) => {
     const imageFile = req.files?.["file"];
     const vendorLogoFile = req.files?.["vendorLogoFile"];
 
-    if (
-      getVendor.bannerImage &&
-      getVendor.bannerImage.includes("storage.googleapis.com") &&
-      imageFile
-    ) {
-      let files = getVendor.bannerImage.split("/")[5];
-      await deleteFileFromFirebase(`banner/${files.split("?")[0]}`);
+    if (getVendor.bannerImage && imageFile) {
+      await deleteFromGallery(getVendor.bannerImage);
     }
 
     let dataUpdate = {
@@ -727,19 +719,14 @@ export const shopUpdate = async (req, res) => {
     };
 
     if (vendorLogoFile) {
-      if (
-        getVendor.vendorLogo &&
-        getVendor.vendorLogo.includes("storage.googleapis.com")
-      ) {
-        let files = getVendor.vendorLogo.split("/")[5];
-        console.log(files);
-        await deleteFileFromFirebase(`vendor/${files.split("?")[0]}`);
+      if (getVendor.vendorLogo) {
+        await deleteFromGallery(getVendor.vendorLogo);
       }
       let mimesLogo = vendorLogoFile.mimetype.split("/")[1];
-      const timesLogo = new Date().getTime();
-      const uploadsLogo = await uploadFileFireBase(
+      const uploadsLogo = await uploadToGallery(
         vendorLogoFile.tempFilePath,
-        `vendor/${timesLogo}.${mimesLogo}`,
+        vendorLogoFile.name,
+        vendorLogoFile.mimetype,
       );
       if (uploadsLogo.success) {
         dataUpdate["vendorLogo"] = uploadsLogo.url;
@@ -747,24 +734,18 @@ export const shopUpdate = async (req, res) => {
     }
 
     if (imageFile) {
-      let mimes = imageFile.mimetype.split("/")[1];
-      const times = new Date().getTime();
-      const uploads = await uploadFileFireBase(
+      const uploads = await uploadToGallery(
         imageFile.tempFilePath,
-        `banner/${times}.${mimes}`,
+        imageFile.name,
+        imageFile.mimetype,
       );
       if (uploads.success) {
         dataUpdate["bannerImage"] = uploads.url;
       }
     } else {
-      if (
-        getVendor.bannerImage &&
-        getVendor.bannerImage.includes("storage.googleapis.com") &&
-        req.body.bannerImage == ""
-      ) {
+      if (getVendor.bannerImage && req.body.bannerImage == "") {
         dataUpdate["bannerImage"] = null;
-        let files = getVendor.bannerImage.split("/")[5];
-        await deleteFileFromFirebase(`banner/${files.split("?")[0]}`);
+        await deleteFromGallery(getVendor.bannerImage);
       }
     }
 

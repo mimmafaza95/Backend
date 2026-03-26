@@ -13,10 +13,7 @@ import SocketIo from "../../helper/Socket-io.js";
 import TaskAttachments from "../../models/TaskAttacments.js";
 import TaskMention from "../../models/TaskMention.js";
 import TaskChecklist from "../../models/TaskChecklist.js";
-import {
-  uploadFileFireBase,
-  deleteFileFromFirebase,
-} from "../../config/FireBaseStorage.js";
+import { uploadToGallery, deleteFromGallery } from "../../helper/GalleryHelper.js";
 import { notifyTaskActivity } from "../../helper/TaskNotification.js";
 import TaskRead from "../../models/TaskRead.js";
 import db from "../../config/database.js";
@@ -1028,13 +1025,7 @@ export const taskAttachmentUpload = async (req, res) => {
     }
 
     const file = req.files.file;
-    const timestamp = DateTime.now().toFormat("yyyyMMddHHmmss");
-    const fileExtension = file.name.split(".").pop();
-    const fileName = `task-attachments/${timestamp}-${Math.random()
-      .toString(36)
-      .substring(7)}.${fileExtension}`;
-
-    const uploadResult = await uploadFileFireBase(file.tempFilePath, fileName);
+    const uploadResult = await uploadToGallery(file.tempFilePath, file.name, file.mimetype);
 
     if (!uploadResult.success) {
       return res.status(400).json({
@@ -1205,9 +1196,9 @@ export const taskAttachmentDelete = async (req, res) => {
       });
     }
 
-    // Delete from Firebase
-    if (attachment.filePath) {
-      await deleteFileFromFirebase(attachment.filePath);
+    // Delete from Gallery
+    if (attachment.fileUrl) {
+      await deleteFromGallery(attachment.fileUrl);
     }
 
     await TaskAttachments.destroy({ where: { id } });

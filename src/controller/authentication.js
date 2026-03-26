@@ -16,10 +16,7 @@ import VendorSubscription from "../models/VendorSubscription.js";
 import Package from "../models/Package.js";
 import * as Sentry from "@sentry/node";
 import { OAuth2Client } from "google-auth-library";
-import {
-  deleteFileFromFirebase,
-  uploadFileFireBase,
-} from "../config/FireBaseStorage.js";
+import { uploadToGallery, deleteFromGallery } from "../helper/GalleryHelper.js";
 import RekeningVendor from "../models/RekeningVendor.js";
 import UserPermissions from "../models/UserPermissions.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
@@ -834,20 +831,15 @@ export const updateImageProfile = async (req, res) => {
       nest: true,
     });
     // return res.json(cekImage)
-    if (
-      cekImage.imageProfile &&
-      cekImage.imageProfile.includes("firebasestorage")
-    ) {
-      let files = cekImage.imageProfile.split("/")[5];
-      await deleteFileFromFirebase(`profile/${files.split("?")[0]}`);
+    if (cekImage.imageProfile) {
+      await deleteFromGallery(cekImage.imageProfile);
     }
 
     const imageProfile = req.files.imageProfile;
-    const times = new Date().getTime();
-    let mimes = imageProfile.mimetype.split("/")[1];
-    const uploads = await uploadFileFireBase(
+    const uploads = await uploadToGallery(
       imageProfile.tempFilePath,
-      `profile/${times}.${mimes}`,
+      imageProfile.name,
+      imageProfile.mimetype,
     );
     if (uploads.success) {
       await Users.update(

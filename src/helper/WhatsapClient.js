@@ -7,6 +7,7 @@ import CompanyInformation from "../models/CompanyInformation.js";
 import Users from "../models/Users.js";
 import WhatsappBalanceHistory from "../models/WhatsappBalanceHistory.js";
 import dotenv from "dotenv";
+import { Op } from "sequelize";
 dotenv.config();
 
 class WhatsappClient {
@@ -83,8 +84,8 @@ class WhatsappClient {
         },
         include: {
           model: Users,
-          include: { model: CompanyInformation }
-        }
+          include: { model: CompanyInformation },
+        },
       });
 
       let responseRess = {
@@ -158,17 +159,28 @@ class WhatsappClient {
 
           for (const item of target) {
             // Check Saldo ONLY for non-admin official
-            if (getDevice.token !== process.env.ACCESS_TOKEN_WA && companyInfo && parseFloat(companyInfo.wa_balance) < HARGA_PER_PESAN) {
-              return { success: false, message: `Saldo WhatsApp tidak mencukupi. Sisa saldo: Rp ${companyInfo.wa_balance}. Harga per pesan: Rp ${HARGA_PER_PESAN}. Silakan Top-Up.` };
+            if (
+              getDevice.token !== process.env.ACCESS_TOKEN_WA &&
+              companyInfo &&
+              parseFloat(companyInfo.wa_balance) < HARGA_PER_PESAN
+            ) {
+              return {
+                success: false,
+                message: `Saldo WhatsApp tidak mencukupi. Sisa saldo: Rp ${companyInfo.wa_balance}. Harga per pesan: Rp ${HARGA_PER_PESAN}. Silakan Top-Up.`,
+              };
             }
 
             let messageData;
-            
+
             // 1. Cek riwayat kirim
             let hasHistory = false;
             if (getDevice.id) {
               const checkHistory = await WhatsappHistory.findOne({
-                where: { to: item.number.startsWith("0") ? "62" + item.number.slice(1).replace(/\D/g, "") : item.number.replace(/\D/g, "") }
+                where: {
+                  to: item.number.startsWith("0")
+                    ? "62" + item.number.slice(1).replace(/\D/g, "")
+                    : item.number.replace(/\D/g, ""),
+                },
               });
               if (checkHistory) hasHistory = true;
             }
@@ -177,51 +189,52 @@ class WhatsappClient {
               // 2. Jika ada riwayat, kirim pesan teks biasa
               messageData = {
                 type: "text",
-                text: { body: item.message, preview_url: true }
+                text: { body: item.message, preview_url: true },
               };
             } else {
-              // 3. Jika pesan pertama, gunakan template
-              if (item.template) {
-                if (typeof item.template === 'string') {
-                  // Jika template dikirim sebagai Nama (string)
-                  messageData = {
-                    type: "template",
-                    template: {
-                      name: item.template,
-                      language: { code: "id" },
-                      components: [
-                        {
-                          type: "body",
-                          parameters: [{ type: "text", text: item.message.replace(/[\n\r\t]/g, " ").replace(/\s{2,}/g, " ").trim() }]
-                        }
-                      ]
-                    }
-                  };
-                } else {
-                  // Jika template dikirim sebagai Object lengkap
-                  messageData = {
-                    type: "template",
-                    template: {
-                      name: item.template.name,
-                      language: item.template.language || { code: "id" },
-                      components: item.template.components || []
-                    }
-                  };
-                }
-              } else {
-                // Template default jika tidak ada input template
+              // 3. Jika pesan pertama, gunakan template Official Universal
+              try {
+                const company = await CompanyInformation.findOne({
+                  where: { userId: getDevice.userId },
+                });
+                
+                // We use one universal template per vendor to ensure no Meta rejection on dynamic updates
+                const sanitizedCode = company?.vendorCode ? company.vendorCode.toLowerCase().replace(/[^a-z0-9_]/g, '_') : 'default';
+                const templateName = `notifikasi_official_${sanitizedCode}`;
+
+                const companyName = company?.name || 'Layanan Internet';
+                const messageContent = item.message.trim().slice(0, 1024);
+
+                // Meta Official with 2 parameters: {{1}} for Header/Title, {{2}} for Body
+                const components = [
+                  {
+                    type: "header",
+                    parameters: [{ type: "text", text: companyName.slice(0, 60) }],
+                  },
+                  {
+                    type: "body",
+                    parameters: [{ type: "text", text: messageContent }],
+                  },
+                ];
+
+                messageData = {
+                  type: "template",
+                  template: {
+                    name: templateName,
+                    language: { code: "id" },
+                    components: components,
+                  },
+                };
+              } catch (err) {
+                console.error("Gagal mendapat info company untuk WhatsApp Official:", err.message);
+                // Fallback sederhana
                 messageData = {
                   type: "template",
                   template: {
                     name: process.env.WA_OFFICIAL_TEMPLATE_NAME || "penagihan",
                     language: { code: "id" },
-                    components: [
-                      {
-                        type: "body",
-                        parameters: [{ type: "text", text: item.message.replace(/[\n\r\t]/g, " ").replace(/\s{2,}/g, " ").trim() }]
-                      }
-                    ]
-                  }
+                    components: [{ type: "body", parameters: [{ type: "text", text: item.message.trim().slice(0, 1024) }] }],
+                  },
                 };
               }
             }
@@ -236,10 +249,10 @@ class WhatsappClient {
               data: {
                 messaging_product: "whatsapp",
                 recipient_type: "individual",
-                to: item.number.startsWith("0") 
+                to: item.number.startsWith("0")
                   ? "62" + item.number.slice(1).replace(/\D/g, "")
                   : item.number.replace(/\D/g, ""),
-                ...messageData
+                ...messageData,
               },
             };
 
@@ -249,16 +262,19 @@ class WhatsappClient {
               responseRess.message = "Message sent successfully";
 
               // Potong Saldo & Catat History (Skip if Admin Official)
-              if (getDevice.token !== process.env.ACCESS_TOKEN_WA && companyInfo) {
+              if (
+                getDevice.token !== process.env.ACCESS_TOKEN_WA &&
+                companyInfo
+              ) {
                 const currentBalance = parseFloat(companyInfo.wa_balance);
                 companyInfo.wa_balance = currentBalance - HARGA_PER_PESAN;
                 await companyInfo.save();
-                
+
                 await WhatsappBalanceHistory.create({
                   company_information_id: companyInfo.id,
                   amount: HARGA_PER_PESAN,
                   type: "debit",
-                  description: `Kirim pesan ke ${item.number}`
+                  description: `Kirim pesan ke ${item.number}`,
                 });
               }
 
@@ -267,23 +283,29 @@ class WhatsappClient {
                 const savedMessage = await WhatsappHistory.create({
                   whatsapp_module_id: getDevice.id,
                   from: getDevice.number,
-                  to: item.number.startsWith("0") ? "62" + item.number.slice(1).replace(/\D/g, "") : item.number.replace(/\D/g, ""),
+                  to: item.number.startsWith("0")
+                    ? "62" + item.number.slice(1).replace(/\D/g, "")
+                    : item.number.replace(/\D/g, ""),
                   message: item.message,
                   messageId: response.data.messages[0].id,
-                  type: item.template ? 'template' : 'text',
+                  type: item.template ? "template" : "text",
                   isIncoming: false,
-                  status: 'sent',
-                  rawResponse: JSON.stringify(response.data)
+                  status: "sent",
+                  rawResponse: JSON.stringify(response.data),
                 });
 
                 // Emit socket event
-                const vendorCode = getDevice?.user?.company_information?.vendorCode;
-                const eventName = vendorCode ? `whatsapp:new-message:${vendorCode}` : "whatsapp:new-message";
+                const vendorCode =
+                  getDevice?.user?.company_information?.vendorCode;
+                const eventName = vendorCode
+                  ? `whatsapp:new-message:${vendorCode}`
+                  : "whatsapp:new-message";
                 SocketManager.emit(eventName, savedMessage);
               }
             } else {
               responseRess.success = false;
-              responseRess.message = response.data?.error?.message || "Failed to send message";
+              responseRess.message =
+                response.data?.error?.message || "Failed to send message";
             }
           }
         }
@@ -308,92 +330,84 @@ class WhatsappClient {
       const phoneId = process.env.PHONE_NUMBER_ID;
 
       const getDevice = await WhatsappModule.findOne({
-        where : {
-          token : token,
-          userId : null
-        }
-      })
-      
-      let responseRess = { success: false, message: "Kredensial tidak ditemukan" };
+        where: {
+          token: token,
+          userId: null,
+        },
+      });
+
+      let responseRess = {
+        success: false,
+        message: "Kredensial tidak ditemukan",
+      };
       if (!token || !phoneId) return responseRess;
 
       for (const item of target) {
         let messageData;
-        // 1. Cek riwayat kirim
-        let hasHistory = false;
-        if (getDevice?.id) {
-          const checkHistory = await WhatsappHistory.findOne({
-            where: { to: item.number.startsWith("0") ? "62" + item.number.slice(1).replace(/\D/g, "") : item.number.replace(/\D/g, "") }
-          });
-          if (checkHistory) hasHistory = true;
-        }
 
-        if (hasHistory) {
-          // 2. Jika ada riwayat, kirim pesan teks biasa
-          messageData = {
-            type: "text",
-            text: { body: item.message, preview_url: true }
-          };
-        } else {
-          // 3. Jika pesan pertama, gunakan template
-          if (item.template) {
-            if (typeof item.template === 'string') {
-              // Jika template berupa string (nama template)
-              messageData = {
-                type: "template",
-                template: {
-                  name: item.template,
-                  language: { code: "id" },
-                  components: [
-                    {
-                      type: "body",
-                      parameters: [{ type: "text", text: item.message.replace(/[\n\r\t]/g, " ").replace(/\s{2,}/g, " ").trim() }]
-                    }
-                  ]
-                }
-              };
-            } else {
-              // Jika template berupa object
-              messageData = {
-                type: "template",
-                template: {
-                  name: item.template.name,
-                  language: item.template.language || { code: "id" },
-                  components: item.template.components || []
-                }
-              };
-            }
-          } else {
-            // Template default
+        if (item.template) {
+          if (typeof item.template === "string") {
+            // Jika template berupa string (nama template)
             messageData = {
               type: "template",
               template: {
-                name: process.env.WA_OFFICIAL_TEMPLATE_NAME || "penagihan",
+                name: item.template,
                 language: { code: "id" },
                 components: [
                   {
                     type: "body",
-                    parameters: [{ type: "text", text: item.message.replace(/[\n\r\t]/g, " ").replace(/\s{2,}/g, " ").trim() }]
-                  }
-                ]
-              }
+                    parameters: [{ type: "text", text: item.message}],
+                  },
+                ],
+              },
+            };
+          } else {
+            // Jika template berupa object
+            messageData = {
+              type: "template",
+              template: {
+                name: item.template.name,
+                language: item.template.language || { code: "id" },
+                components: item.template.components || [],
+              },
             };
           }
+        } else {
+          // Template default
+          messageData = {
+            type: "template",
+            template: {
+              name: process.env.WA_OFFICIAL_TEMPLATE_NAME || "penagihan",
+              language: { code: "id" },
+              components: [
+                {
+                  type: "body",
+                  parameters: [{ type: "text", text: item.message }],
+                },
+              ],
+            },
+          };
         }
-
+        console.log(item.message,'ini pesan')
         const options = {
           method: "POST",
           url: `https://graph.facebook.com/v20.0/${phoneId}/messages`,
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
           data: {
             messaging_product: "whatsapp",
             recipient_type: "individual",
-            to: item.number.startsWith("0") ? "62" + item.number.slice(1).replace(/\D/g, "") : item.number.replace(/\D/g, ""),
-            ...messageData
+            to: item.number.startsWith("0")
+              ? "62" + item.number.slice(1).replace(/\D/g, "")
+              : item.number.replace(/\D/g, ""),
+            ...messageData,
           },
         };
 
         const response = await axios.request(options);
+        console.log(response.data, "ini response");
         if (response.data?.messages) {
           responseRess.success = true;
           responseRess.message = "Message sent successfully";
@@ -403,24 +417,30 @@ class WhatsappClient {
             const savedMessage = await WhatsappHistory.create({
               whatsapp_module_id: getDevice.id,
               from: "OFFICIAL",
-              to: item.number.startsWith("0") ? "62" + item.number.slice(1).replace(/\D/g, "") : item.number.replace(/\D/g, ""),
+              to: item.number.startsWith("0")
+                ? "62" + item.number.slice(1).replace(/\D/g, "")
+                : item.number.replace(/\D/g, ""),
               message: item.message,
               messageId: response.data.messages[0].id,
-              type: item.template ? 'template' : 'text',
+              type: item.template ? "template" : "text",
               isIncoming: false,
-              status: 'sent',
-              rawResponse: JSON.stringify(response.data)
+              status: "sent",
+              rawResponse: JSON.stringify(response.data),
             });
             SocketManager.emit("whatsapp:new-message", savedMessage);
           }
         }
       }
+      
       return responseRess;
     } catch (error) {
       const errorMsg = error.response?.data?.error?.message || error.message;
       console.error("Gagal mengirim pesan (Admin):", errorMsg);
       if (error.response?.data) {
-        console.error("Response Detail (Admin):", JSON.stringify(error.response.data));
+        console.error(
+          "Response Detail (Admin):",
+          JSON.stringify(error.response.data),
+        );
       }
       return { success: false, message: errorMsg };
     }
@@ -432,6 +452,93 @@ class WhatsappClient {
       return "62" + number.slice(1) + "@c.us"; // Format untuk whatsapp-web.js
     }
     return number + "@c.us";
+  }
+
+  /**
+   * Register or Update a template on Meta (WABA)
+   * @param {string} sessionId - Device Token
+   * @param {Object} templateData - { name, category, language, body }
+   */
+  static async registerTemplate(
+    sessionId,
+    { category = "UTILITY", language = "id", body, type },
+  ) {
+    try {
+      const getDevice = await WhatsappModule.findOne({
+        where: {
+          token: sessionId,
+          deviceType: "official",
+          userId: {
+            [Op.not]: null,
+          },
+        },
+      });
+      const getCompany = await CompanyInformation.findOne({
+        where : {
+          userId : getDevice.userId
+        }
+      })
+      console.log(getDevice, "getDevice");
+      if (!getDevice || !getDevice.wabaId) {
+        throw new Error("Device official tidak ditemukan atau WABA ID kosong");
+      }
+
+      // Custom name based on vendor (Universal Template)
+      const sanitizedVendorCode = getCompany.vendorCode.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      const templateName = `notifikasi_official_${sanitizedVendorCode}`;
+
+      // Truly Universal Template Body to avoid Meta rejection and 'Words Ratio' errors.
+      // We use Header {{1}} for branding and Body {{2}} for the actual full content.
+      const metaHeader = `{{1}}`;
+      const metaBody = `{{2}}\n\nInformasi ini dikirimkan otomatis oleh sistem billing.`;
+
+      const options = {
+        method: "POST",
+        url: `https://graph.facebook.com/v20.0/${getDevice.wabaId}/message_templates`,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${getDevice.token}`,
+        },
+        data: {
+          name : templateName,
+          category: "UTILITY",
+          language,
+          components: [
+            {
+              type: "HEADER",
+              format: "TEXT",
+              text: metaHeader,
+            },
+            {
+              type: "BODY",
+              text: metaBody,
+            },
+          ],
+        },
+      };
+
+      try {
+        console.log(options, "Registering Universal Template");
+        const response = await axios.request(options);
+        return { success: true, data: response.data };
+      } catch (error) {
+        // If content already exists, it's actually a SUCCESS because the structure is universal
+        if (error.response?.data?.error?.error_subcode === 2388024) {
+          return { success: true, message: "Template Universal sudah siap digunakan." };
+        }
+        
+        if (error.response?.data) {
+          console.log(error.response.data);
+        } else {
+          console.log(error);
+        }
+        const errorMsg = error.response?.data?.error?.message || error.message;
+        return { success: false, message: errorMsg };
+      }
+    } catch (error) {
+      console.log(error);
+      return { success: false, message: error.message };
+    }
   }
 }
 

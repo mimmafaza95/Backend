@@ -814,7 +814,7 @@ Selamat menggunakan internet! 😊`;
                     nest: true,
                   });
 
-                  let tokenDevices = process.env.ACCESS_TOKEN_WA;
+                  let tokenDevices = "wiku_admin_devices";
                   let isCustom = false;
                   if (getSubs?.["package"]) {
                     if (getSubs?.["package"]?.["slug"] == "free") {
@@ -828,9 +828,9 @@ Selamat menggunakan internet! 😊`;
                         if (getdevice?.["status"] == 1) {
                           tokenDevices = getdevice.token;
                         }
-                        if (getdevice.token != "wiku_admin_devices") {
-                          isCustom = true;
-                        }
+                        // if (getdevice.token != "wiku_admin_devices") {
+                        //   isCustom = true;
+                        // }
                       }
                     }
                   }

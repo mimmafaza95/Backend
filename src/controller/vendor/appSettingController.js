@@ -1,9 +1,6 @@
 import VendorAppSetting from "../../models/VendorAppSetting.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
-import {
-  uploadFileFireBase,
-  deleteFileFromFirebase,
-} from "../../config/FireBaseStorage.js";
+import { uploadToGallery, deleteFromGallery } from "../../helper/GalleryHelper.js";
 import * as Sentry from "@sentry/node";
 
 export const getAppSetting = async (req, res) => {
@@ -122,25 +119,11 @@ export const uploadAppLogo = async (req, res) => {
     });
 
     if (appSetting && appSetting.appLogo) {
-      try {
-        // Hapus logo lama dari Firebase jika ada
-        const oldLogoUrl = appSetting.appLogo;
-        if (oldLogoUrl.includes("storage.googleapis.com")) {
-          const parts = oldLogoUrl.split("/");
-          const filenameWithQuery = parts[parts.length - 1];
-          const filename = filenameWithQuery.split("?")[0];
-          await deleteFileFromFirebase(`app_branding/${filename}`);
-        }
-      } catch (e) {
-        console.warn("Gagal menghapus logo lama:", e);
-      }
+      await deleteFromGallery(appSetting.appLogo);
     }
 
     const appLogo = req.files.appLogo;
-    const extension = appLogo.mimetype.split("/")[1] || "png";
-    const fileName = `app_branding/logo-${companyInfo.id}-${new Date().getTime()}.${extension}`;
-
-    const upload = await uploadFileFireBase(appLogo.tempFilePath, fileName);
+    const upload = await uploadToGallery(appLogo.tempFilePath, appLogo.name, appLogo.mimetype);
 
     if (upload.success) {
       if (appSetting) {

@@ -7,10 +7,7 @@ import dotenv from "dotenv";
 import * as Sentry from "@sentry/node";
 import VendorSubscription from "../../models/VendorSubscription.js";
 import VendorBilling from "../../models/VendorBilling.js";
-import {
-  deleteFileFromFirebase,
-  uploadFileFireBase,
-} from "../../config/FireBaseStorage.js";
+import { uploadToGallery, deleteFromGallery } from "../../helper/GalleryHelper.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import { generateCodeCustomer } from "../../helper/HelperAll.js";
 import UserPermissions from "../../models/UserPermissions.js";
@@ -326,14 +323,13 @@ export const updateVendorLogo = async (req, res) => {
     });
     // return res.json(cekImage)
     if (cekImage && cekImage.vendorLogo) {
-      let files = cekImage.vendorLogo.split("/")[5];
-      await deleteFileFromFirebase(`profile/${files.split("?")[0]}`);
+      await deleteFromGallery(cekImage.vendorLogo);
     }
     const vendorLogo = req.files.vendorLogo;
-    const imageNames = `profile/vendor_logo-${new Date().getTime()}.${vendorLogo.mimetype.split("/")[1]}`;
-    const uploads = await uploadFileFireBase(
+    const uploads = await uploadToGallery(
       vendorLogo.tempFilePath,
-      imageNames,
+      vendorLogo.name,
+      vendorLogo.mimetype,
     );
     if (uploads.success) {
       await CompanyInformation.update(

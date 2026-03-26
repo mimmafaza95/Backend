@@ -4,10 +4,7 @@ import * as Sentry from "@sentry/node";
 import Member from "../../models/Member.js";
 import Users from "../../models/Users.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
-import {
-  deleteFileFromFirebase,
-  uploadFileFireBase,
-} from "../../config/FireBaseStorage.js";
+import { uploadToGallery, deleteFromGallery } from "../../helper/GalleryHelper.js";
 import UserPermissions from "../../models/UserPermissions.js";
 import db from "../../config/database.js";
 
@@ -156,11 +153,9 @@ export const createOdp = async (req, res) => {
     };
 
     if (imageOdpFile) {
-      const times = new Date().getTime();
-      let mimes = imageOdpFile.mimetype.split("/")[1];
-      const uploads = await uploadFileFireBase(
+      const uploads = await uploadToGallery(
         imageOdpFile.tempFilePath,
-        `image-odp/${times}.${mimes}`,
+        imageOdpFile.name,
       );
       if (uploads.success) {
         dataCreate["imageOdp"] = uploads.url;
@@ -291,16 +286,14 @@ export const updateOdp = async (req, res) => {
     };
 
     if (imageOdpFile) {
-      if (getOdp.imageOdp && getOdp.imageOdp.includes("firebasestorage")) {
-        let files = getOdp.imageOdp.split("/")[5];
-        await deleteFileFromFirebase(`image-odp/${files.split("?")[0]}`);
+      if (getOdp.imageOdp) {
+        await deleteFromGallery(getOdp.imageOdp);
       }
 
-      const times = new Date().getTime();
-      let mimes = imageOdpFile.mimetype.split("/")[1];
-      const uploads = await uploadFileFireBase(
+      const uploads = await uploadToGallery(
         imageOdpFile.tempFilePath,
-        `image-odp/${times}.${mimes}`,
+        imageOdpFile.name,
+        imageOdpFile.mimetype,
       );
       if (uploads.success) {
         dataUdate["imageOdp"] = uploads.url;

@@ -136,8 +136,6 @@ export const initActiveQueuesFromRedis = async () => {
     if (handled.has(uniqueKey)) continue;
     handled.add(uniqueKey);
 
-    console.log(`🔥 Restore worker → ${queueType} | companyId: ${companyId}`);
-
     try {
       switch (queueType) {
         case "billingQueue":

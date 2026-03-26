@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/node";
 import VendorBilling from "../../models/VendorBilling.js";
 import VendorSmtp from "../../models/VendorSmtp.js";
 import WhatsappModule from "../../models/WhatsappModule.js";
+import WhatsappClient from "../../helper/WhatsapClient.js";
 
 export const billingList = async (req, res) => {
   try {
@@ -128,6 +129,7 @@ export const updateBilling = async (req, res) => {
       numberOfDaySuspend,
       isWhatsapp,
       vendorSmtpId,
+      whatsappModuleId,
       messageWhatsappIsolir,
       messageWhatsappDueDate,
     } = req.body;
@@ -220,3 +222,4 @@ export const deleteBilling = async (req, res) => {
     });
   }
 };
+

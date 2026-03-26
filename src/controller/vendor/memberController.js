@@ -27,10 +27,7 @@ import AccountList from "../../models/AccountList.js";
 import VendorSubscription from "../../models/VendorSubscription.js";
 import Package from "../../models/Package.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
-import {
-  deleteFileFromFirebase,
-  uploadFileFireBase,
-} from "../../config/FireBaseStorage.js";
+import { uploadToGallery, deleteFromGallery } from "../../helper/GalleryHelper.js";
 import MemberAttachment from "../../models/MemberAttachment.js";
 import VendorRegion from "../../models/VendorRegion.js";
 import VendorBilling from "../../models/VendorBilling.js";
@@ -243,7 +240,7 @@ export const listMember = async (req, res) => {
         model: Users,
         as: "user",
         required: true,
-        attributes: ["name", "email"], // Hapus imageProfile karena datanya sangat besar (Base64)
+        attributes: ["name", "email","imageProfile"], // Hapus imageProfile karena datanya sangat besar (Base64)
       },
       {
         model: VendorPackage,
@@ -909,11 +906,9 @@ export const createMember = async (req, res) => {
     };
 
     if (imageHomeFile) {
-      const times = new Date().getTime();
-      let mimes = imageHomeFile.mimetype.split("/")[1];
-      const uploads = await uploadFileFireBase(
+      const uploads = await uploadToGallery(
         imageHomeFile.tempFilePath,
-        `image-home/${times}.${mimes}`,
+        imageHomeFile.name,
       );
       if (uploads.success) {
         dataCreateMember["imageHome"] = uploads.url;
@@ -936,11 +931,9 @@ export const createMember = async (req, res) => {
     for (let i = 0; i < documentList.length; i++) {
       const element = documentList[i];
       if (element) {
-        const times = new Date().getTime();
-        let mimes = element.mimetype.split("/")[1];
-        const uploadFiles = await uploadFileFireBase(
+        const uploadFiles = await uploadToGallery(
           element.tempFilePath,
-          `member-attachment/${times}.${mimes}`,
+          element.name,
         );
         if (uploadFiles.success) {
           await MemberAttachment.create(
@@ -1681,19 +1674,13 @@ export const updateMember = async (req, res) => {
     }
 
     if (imageHomeFile) {
-      if (
-        dataDetail.imageHome &&
-        dataDetail.imageHome.includes("firebasestorage")
-      ) {
-        let files = dataDetail.imageHome.split("/")[5];
-        await deleteFileFromFirebase(`image-home/${files.split("?")[0]}`);
+      if (dataDetail.imageHome) {
+        await deleteFromGallery(dataDetail.imageHome);
       }
-
-      const times = new Date().getTime();
-      let mimes = imageHomeFile.mimetype.split("/")[1];
-      const uploads = await uploadFileFireBase(
+      const uploads = await uploadToGallery(
         imageHomeFile.tempFilePath,
-        `image-home/${times}.${mimes}`,
+        imageHomeFile.name,
+        imageHomeFile.mimetype,
       );
       if (uploads.success) {
         dataUpdated["imageHome"] = uploads.url;
@@ -2011,6 +1998,8 @@ export const updateMember = async (req, res) => {
     for (const item of getAttach) {
       let findItem = documentListData.find((val) => val.id == item.id);
       if (!findItem) {
+        await deleteFromGallery(item.imagePath);
+
         await MemberAttachment.destroy({
           where: { id: item.id },
           transaction,
@@ -2021,11 +2010,10 @@ export const updateMember = async (req, res) => {
     for (let i = 0; i < documentList.length; i++) {
       const element = documentList[i];
       if (element) {
-        const times = new Date().getTime();
-        let mimes = element.mimetype.split("/")[1];
-        const uploadFiles = await uploadFileFireBase(
+        const uploadFiles = await uploadToGallery(
           element.tempFilePath,
-          `member-attachment/${times}.${mimes}`,
+          element.name,
+          element.mimetype,
         );
         if (uploadFiles.success) {
           await MemberAttachment.create(
@@ -2034,7 +2022,7 @@ export const updateMember = async (req, res) => {
               imagePath: uploadFiles.url,
               fileName: element.name,
               fileSize: documentListData[i].fileSize,
-              previewDocumentType: mimes,
+              previewDocumentType: element.mimetype.split("/")[1],
             },
             { transaction },
           );

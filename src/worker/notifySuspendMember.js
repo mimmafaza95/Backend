@@ -277,6 +277,7 @@ export const startSuspendMember = (companyId) => {
                     .toFormat("dd MMMM yyyy"),
                   payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${getInvoice.invoiceId}`,
                   contact: company.email,
+                  company_vendor_code: company.vendorCode,
                 };
 
                 if (getInvoice.history_payment_details.length > 0) {
@@ -532,6 +533,12 @@ async function checkMemberDuedateWithSuspend(data) {
             billingData.autoSuspend && memberData.autoSuspend
               ? messageWhatsappIsolir
               : messageWhatsappDueDate,
+          originalMessage:
+            billingData.autoSuspend && memberData.autoSuspend
+              ? billingData.messageWhatsappIsolir
+              : billingData.messageWhatsappDueDate,
+          replacements: replacements,
+          type: billingData.autoSuspend && memberData.autoSuspend ? "isolir" : "duedate",
         },
       ];
 
@@ -614,6 +621,9 @@ async function checkMemberDuedate(data) {
         {
           number: memberData.whatsappNo,
           message: messageWhatsappDueDate,
+          originalMessage: billingData.messageWhatsappDueDate,
+          replacements: replacements,
+          type: "duedate",
         },
       ];
 
@@ -694,6 +704,9 @@ async function checkMemberSuspend(data) {
         {
           number: memberData.whatsappNo,
           message: messageWhatsappIsolir,
+          originalMessage: billingData.messageWhatsappIsolir,
+          replacements: replacements,
+          type: "isolir",
         },
       ];
 
