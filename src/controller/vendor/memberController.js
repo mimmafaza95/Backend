@@ -27,7 +27,10 @@ import AccountList from "../../models/AccountList.js";
 import VendorSubscription from "../../models/VendorSubscription.js";
 import Package from "../../models/Package.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
-import { uploadToGallery, deleteFromGallery } from "../../helper/GalleryHelper.js";
+import {
+  uploadToGallery,
+  deleteFromGallery,
+} from "../../helper/GalleryHelper.js";
 import MemberAttachment from "../../models/MemberAttachment.js";
 import VendorRegion from "../../models/VendorRegion.js";
 import VendorBilling from "../../models/VendorBilling.js";
@@ -54,6 +57,7 @@ import {
   checkDuplicateEmail,
   parseBoolean,
 } from "../../helper/ExcelHelper.js";
+import UserPermissions from "../../models/UserPermissions.js";
 
 dotenv.config();
 
@@ -165,18 +169,23 @@ export const listMember = async (req, res) => {
       };
     }
 
-    if (vendorRegionId != '' && vendorRegionId != null) {
+    if (vendorRegionId != "" && vendorRegionId != null) {
       baseWhere.vendorRegionId = {
         [Op.in]: vendorRegionId.toString().split(","),
       };
     }
 
+    const getPermission = await UserPermissions.findOne({
+      where: {
+        userId: req.userChildId || req.userId,
+      },
+      raw: true,
+      nest: true,
+    });
+
     // Region Access Control for Sub-Users
-    if (
-      req.userChildId &&
-      req.regionAccessList
-    ) {
-      const allowedRegions = req.regionAccessList.split(",").map(Number);
+    if (req.userChildId && req.roleName != "Full Admin") {
+      const allowedRegions = getPermission?.regionAccessList.split(",").map(Number) || [];
       if (baseWhere?.vendorRegionId) {
         const currentRegions = vendorRegionId.toString().split(",");
         const intersectedRegions = currentRegions.filter((id) =>
@@ -239,7 +248,7 @@ export const listMember = async (req, res) => {
         model: Users,
         as: "user",
         required: true,
-        attributes: ["name", "email","imageProfile"], // Hapus imageProfile karena datanya sangat besar (Base64)
+        attributes: ["name", "email", "imageProfile"], // Hapus imageProfile karena datanya sangat besar (Base64)
       },
       {
         model: VendorPackage,
@@ -3280,7 +3289,8 @@ export const bulkIsolatePreview = async (req, res) => {
       const member = inv.member;
       if (!member) continue;
 
-      const billingDay = Number(member.billingDate) || Number(getVendorBilling.billingDate);
+      const billingDay =
+        Number(member.billingDate) || Number(getVendorBilling.billingDate);
       const totalInterval =
         (Number(member.dueDateInterval) || 0) +
         (Number(member.isolirInterval) || 0);
