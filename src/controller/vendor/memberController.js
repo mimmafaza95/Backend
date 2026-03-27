@@ -133,7 +133,7 @@ export const listMember = async (req, res) => {
       sortKey = "createdAt",
       sortOrder = "DESC",
       isOdp,
-      vendorPackageId,
+      vendorPackageId = null,
       vendorRegionId,
       isConnected,
       status,
@@ -165,7 +165,7 @@ export const listMember = async (req, res) => {
       };
     }
 
-    if (vendorRegionId) {
+    if (vendorRegionId != '' && vendorRegionId != null) {
       baseWhere.vendorRegionId = {
         [Op.in]: vendorRegionId.toString().split(","),
       };
@@ -177,7 +177,7 @@ export const listMember = async (req, res) => {
       req.regionAccessList
     ) {
       const allowedRegions = req.regionAccessList.split(",");
-      if (baseWhere.vendorRegionId) {
+      if (baseWhere?.vendorRegionId) {
         const currentRegions = vendorRegionId.toString().split(",");
         const intersectedRegions = currentRegions.filter((id) =>
           allowedRegions.includes(id),
