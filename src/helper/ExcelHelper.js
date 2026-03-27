@@ -66,9 +66,38 @@ export function isValidEmail(email) {
  */
 export function isValidPhoneNumber(phone) {
   if (!phone) return false;
+  // Normalize dulu sebelum validasi
+  const normalized = normalizePhoneNumber(phone);
   // Hanya angka, bisa dimulai dengan +, minimal 10 digit
   const phoneRegex = /^\+?[0-9]{10,15}$/;
-  return phoneRegex.test(phone.toString().replace(/\s/g, ""));
+  return phoneRegex.test(normalized.toString().replace(/\s/g, ""));
+}
+
+/**
+ * Normalize nomor telepon Indonesia
+ * - +62xxx → 0xxx
+ * - 62xxx  → 0xxx
+ * - 8xxx   → 08xxx
+ * - 08xxx  → 08xxx (tetap)
+ */
+export function normalizePhoneNumber(phone) {
+  if (!phone) return "";
+  let cleaned = phone.toString().replace(/[\s\-]/g, "");
+
+  // +62 di depan → ganti jadi 0
+  if (cleaned.startsWith("+62")) {
+    cleaned = "0" + cleaned.slice(3);
+  }
+  // 62 di depan (tanpa +), pastikan diikuti 8 agar tidak salah deteksi
+  else if (cleaned.startsWith("62") && cleaned.length >= 11 && cleaned[2] === "8") {
+    cleaned = "0" + cleaned.slice(2);
+  }
+  // Dimulai 8 tanpa 0 di depan
+  else if (/^8[0-9]{8,13}$/.test(cleaned)) {
+    cleaned = "0" + cleaned;
+  }
+
+  return cleaned;
 }
 
 /**
@@ -162,6 +191,12 @@ export function transformExcelData(data) {
         transformedRow[trimmedLabel] = row[label];
       }
     });
+
+    // Normalize nomor WhatsApp (fix leading zero hilang dari Excel)
+    if (transformedRow.whatsappNo) {
+      transformedRow.whatsappNo = normalizePhoneNumber(transformedRow.whatsappNo);
+    }
+
     return transformedRow;
   });
 }

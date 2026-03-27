@@ -185,7 +185,7 @@ export const listMember = async (req, res) => {
 
     // Region Access Control for Sub-Users
     if (req.userChildId && req.roleName != "Full Admin") {
-      const allowedRegions = getPermission?.regionAccessList.split(",").map(Number) || [];
+      const allowedRegions = String(getPermission?.regionAccessList).split(",").map(Number) || [];
       if (baseWhere?.vendorRegionId) {
         const currentRegions = vendorRegionId.toString().split(",");
         const intersectedRegions = currentRegions.filter((id) =>
@@ -367,7 +367,7 @@ export const listMember = async (req, res) => {
       req.userChildId &&
       req.roleName !== "Full Admin"
     ) {
-      const allowedRegions = getPermission.regionAccessList.split(",").map(Number);
+      const allowedRegions = String(getPermission.regionAccessList).split(",").map(Number);
       if (vendorRegionId) {
         const currentRegions = vendorRegionId.toString().split(",");
         const intersectedRegions = currentRegions.filter((id) =>
