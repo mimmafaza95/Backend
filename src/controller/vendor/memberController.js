@@ -365,10 +365,9 @@ export const listMember = async (req, res) => {
     // Apply Region Access Control + User Selected Region Filter
     if (
       req.userChildId &&
-      req.roleName !== "Full Admin" &&
-      req.regionAccessList
+      req.roleName !== "Full Admin"
     ) {
-      const allowedRegions = req.regionAccessList.split(",");
+      const allowedRegions = getPermission.regionAccessList.split(",").map(Number);
       if (vendorRegionId) {
         const currentRegions = vendorRegionId.toString().split(",");
         const intersectedRegions = currentRegions.filter((id) =>
