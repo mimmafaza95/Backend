@@ -815,7 +815,6 @@ Selamat menggunakan internet! 😊`;
                   });
 
                   let tokenDevices = "wiku_admin_devices";
-                  let isCustom = false;
                   if (getSubs?.["package"]) {
                     if (getSubs?.["package"]?.["slug"] == "free") {
                       const watermark = "\n\n_Sent via wiku.app_";
@@ -828,9 +827,6 @@ Selamat menggunakan internet! 😊`;
                         if (getdevice?.["status"] == 1) {
                           tokenDevices = getdevice.token;
                         }
-                        // if (getdevice.token != "wiku_admin_devices") {
-                        //   isCustom = true;
-                        // }
                       }
                     }
                   }
@@ -842,11 +838,7 @@ Selamat menggunakan internet! 😊`;
                     },
                   ];
 
-                  if (!isCustom) {
-                    await WhatsappClient.sendDirectOfficialAdminMessage(target);
-                  } else {
-                    await WhatsappClient.sendMessage(target, tokenDevices);
-                  }
+                  await WhatsappClient.sendMessage(target, tokenDevices);
 
                   try {
                     const transports = transporter(
