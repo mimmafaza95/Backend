@@ -488,7 +488,7 @@ export const mappingRouterAcs = async (req, res) => {
         },
       });
 
-      let memberName = getMember.user?.["name"];
+      let memberName = getMember?.user?.["name"];
 
       let getAcsOld = await DeviceAcs.findOne({
         where: {
