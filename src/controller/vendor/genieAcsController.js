@@ -808,7 +808,7 @@ export const saveConfig = async (req, res) => {
 
         getByUsername = await Promise.race([
           acsModule.getDevices(),
-          timeout(15000),
+          timeout(24000),
         ]);
       } catch (error) {
         return res.status(400).json({
