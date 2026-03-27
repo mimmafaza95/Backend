@@ -817,7 +817,7 @@ export const saveConfig = async (req, res) => {
         });
       }
     }
-    return res.json(getByUsername)
+    // return res.json(getByUsername)
     const getCompany = await CompanyInformation.findOne({
       where: {
         userId: req.userId,
