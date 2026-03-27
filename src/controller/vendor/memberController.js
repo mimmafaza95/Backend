@@ -176,7 +176,7 @@ export const listMember = async (req, res) => {
       req.userChildId &&
       req.regionAccessList
     ) {
-      const allowedRegions = req.regionAccessList.split(",");
+      const allowedRegions = req.regionAccessList.split(",").map(Number);
       if (baseWhere?.vendorRegionId) {
         const currentRegions = vendorRegionId.toString().split(",");
         const intersectedRegions = currentRegions.filter((id) =>
