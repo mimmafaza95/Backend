@@ -808,7 +808,7 @@ export const saveConfig = async (req, res) => {
 
         getByUsername = await Promise.race([
           acsModule.getDevices(),
-          timeout(24000),
+          timeout(100000),
         ]);
       } catch (error) {
         return res.status(400).json({
@@ -817,7 +817,7 @@ export const saveConfig = async (req, res) => {
         });
       }
     }
-
+    return res.json(getByUsername)
     const getCompany = await CompanyInformation.findOne({
       where: {
         userId: req.userId,
