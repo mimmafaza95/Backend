@@ -174,7 +174,6 @@ export const listMember = async (req, res) => {
     // Region Access Control for Sub-Users
     if (
       req.userChildId &&
-      req.roleName !== "Full Admin" &&
       req.regionAccessList
     ) {
       const allowedRegions = req.regionAccessList.split(",");

@@ -83,6 +83,7 @@ class WhatsappClient {
           token: sessionId,
         },
         include: {
+          required : false,
           model: Users,
           include: { model: CompanyInformation },
         },
@@ -388,7 +389,6 @@ class WhatsappClient {
             },
           };
         }
-        console.log(item.message,'ini pesan')
         const options = {
           method: "POST",
           url: `https://graph.facebook.com/v20.0/${phoneId}/messages`,
