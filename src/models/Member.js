@@ -172,6 +172,11 @@ const Member = db.define(
       type: DataTypes.INTEGER,
       allowNull: true,
     },
+    odpPort: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      comment: "Nomor port pada ODP",
+    },
   },
   {
     freezeTableName: true,

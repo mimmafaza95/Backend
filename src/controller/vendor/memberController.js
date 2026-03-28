@@ -582,6 +582,7 @@ export const createMember = async (req, res) => {
     inventoryStockId,
     coaAccountId,
     inventoryItemId,
+    odpPort,
   } = req.body;
 
   // Normalize booleans
@@ -635,11 +636,35 @@ export const createMember = async (req, res) => {
         });
       }
 
-      if (ODP.portUsed >= ODP.totalPort) {
+      if (ODP.portUsed >= ODP.totalPort && !odpPort) {
         validateData.push({
           message: "Port ODP sudah penuh",
           path: "vendorOdpId",
         });
+      }
+
+      if (odpPort) {
+        if (odpPort < 1 || odpPort > ODP.totalPort) {
+          validateData.push({
+            message: `Nomor port harus antara 1 sampai ${ODP.totalPort}`,
+            path: "odpPort",
+          });
+        }
+
+        const existingPortMember = await Member.findOne({
+          where: {
+            vendorOdpId: vendorOdpId,
+            odpPort: odpPort,
+          },
+          transaction,
+        });
+
+        if (existingPortMember) {
+          validateData.push({
+            message: `Port ${odpPort} sudah digunakan oleh ${existingPortMember.username}`,
+            path: "odpPort",
+          });
+        }
       }
     }
 
@@ -876,7 +901,8 @@ export const createMember = async (req, res) => {
       password: password,
       profile: profile,
       price: price,
-      vendorOdpId: vendorOdpId == "" ? null : vendorOdpId,
+      vendorOdpId: !vendorOdpId ? null : vendorOdpId,
+      odpPort: !vendorOdpId ? null : odpPort,
       vendorPackageId: memberType == "static" ? null : vendorPackageId,
       whatsappNo: whatsappNo ?? null,
       isolir: false,
@@ -1438,6 +1464,7 @@ export const updateMember = async (req, res) => {
     inventoryItemId,
     createInvoice,
     installationFee,
+    odpPort,
   } = req.body;
 
   // Normalize booleans
@@ -1513,6 +1540,48 @@ export const updateMember = async (req, res) => {
       return res.json({
         success: false,
         message: "Tipe Pajak wajib di isi",
+      });
+    }
+
+    if (vendorOdpId) {
+      const ODP = await VendorOdp.findByPk(vendorOdpId, { transaction });
+      if (ODP) {
+        if (odpPort) {
+          if (odpPort < 1 || odpPort > ODP.totalPort) {
+            validateData.push({
+              message: `Nomor port harus antara 1 sampai ${ODP.totalPort}`,
+              path: "odpPort",
+            });
+          }
+
+          const existingPortMember = await Member.findOne({
+            where: {
+              vendorOdpId: vendorOdpId,
+              odpPort: odpPort,
+              id: { [Op.not]: dataDetail.id },
+            },
+            include: [{
+              model: Users
+            }],
+            transaction: transaction,
+          });
+
+          if (existingPortMember) {
+            validateData.push({
+              message: `Port ${odpPort} sudah digunakan oleh ${existingPortMember?.user.name}`,
+              path: "odpPort",
+            });
+          }
+        }
+      }
+    }
+
+    if (validateData.length > 0) {
+      await transaction.rollback();
+      return res.status(400).json({
+        success: false,
+        message: "SequelizeValidationError",
+        error: validateData,
       });
     }
 
@@ -1638,7 +1707,8 @@ export const updateMember = async (req, res) => {
       password: password,
       profile: profile,
       price: price,
-      vendorOdpId: vendorOdpId === "" ? null : vendorOdpId,
+      vendorOdpId: !vendorOdpId ? null : vendorOdpId,
+      odpPort: !vendorOdpId ? null : odpPort,
       vendorPackageId: vendorPackageId,
       whatsappNo: whatsappNo ?? null,
       hotspotId: hotspotIds,
@@ -3454,4 +3524,178 @@ export const bulkIsolateExecute = async (req, res) => {
     message: `Selesai: ${successCount} berhasil, ${failedCount} gagal.`,
     data: { successCount, failedCount, errors },
   });
+};
+
+export const updateMemberPort = async (req, res) => {
+  try {
+    const customerCode = req.params.id;
+    const { odpPort } = req.body;
+
+    const member = await Member.findOne({
+      where: { customerCode: customerCode },
+    });
+
+    if (!member) {
+      return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
+    }
+
+    // Validation if port is provided
+    if (odpPort && member.vendorOdpId) {
+      const ODP = await VendorOdp.findByPk(member.vendorOdpId);
+      if (ODP) {
+        if (odpPort < 1 || odpPort > ODP.totalPort) {
+          return res.status(400).json({ success: false, message: `Nomor port harus antara 1 sampai ${ODP.totalPort}` });
+        }
+
+        const existingPortMember = await Member.findOne({
+          where: {
+            vendorOdpId: member.vendorOdpId,
+            odpPort: odpPort,
+            id: { [Op.not]: member.id },
+          },
+        });
+
+        if (existingPortMember) {
+          return res.status(400).json({ 
+            success: false, 
+            message: `Port ${odpPort} sudah digunakan oleh pelanggan lain` 
+          });
+        }
+      }
+    }
+
+    await member.update({ odpPort: odpPort || null });
+
+    return res.json({
+      success: true,
+      message: "Port berhasil diperbarui",
+    });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ success: false, message: error.toString() });
+  }
+};
+
+export const bulkUpdatePort = async (req, res) => {
+  const t = await db.transaction();
+  try {
+    const { updates } = req.body; // updates: [{ customerCode: '...', odpPort: 12 }, ...]
+
+    if (!updates || !Array.isArray(updates)) {
+      await t.rollback();
+      return res.status(400).json({ success: false, message: "Data update tidak valid atau kosong" });
+    }
+
+    for (const update of updates) {
+      const { customerCode, odpPort } = update;
+      const member = await Member.findOne({ where: { customerCode }, transaction: t });
+      
+      if (!member) continue;
+
+      // Validation
+      if (odpPort && member.vendorOdpId) {
+        const ODP = await VendorOdp.findByPk(member.vendorOdpId, { transaction: t });
+        if (ODP) {
+          if (odpPort < 1 || odpPort > ODP.totalPort) {
+            throw new Error(`Pelanggan ${customerCode}: Port ${odpPort} di luar kapasitas ODP ${ODP.name}`);
+          }
+
+          const existingPort = await Member.findOne({
+            where: {
+              vendorOdpId: member.vendorOdpId,
+              odpPort: odpPort,
+              id: { [Op.not]: member.id }
+            },
+            transaction: t
+          });
+
+          if (existingPort) {
+            throw new Error(`Pelanggan ${customerCode}: Port ${odpPort} sudah digunakan oleh pelanggan lain`);
+          }
+        }
+      }
+
+      await member.update({ odpPort: odpPort || null }, { transaction: t });
+    }
+
+    await t.commit();
+    return res.json({ success: true, message: "Semua port berhasil diperbarui" });
+  } catch (error) {
+    await t.rollback();
+    console.error(error);
+    return res.status(400).json({ success: false, message: error.message || error.toString() });
+  }
+};
+
+export const listUnassignedMember = async (req, res) => {
+  try {
+    const getCompany = await CompanyInformation.findOne({
+      where: { userId: req.userId }
+    });
+
+    if (!getCompany) {
+      return res.json({ success: true, data: [] });
+    }
+
+    const getAllVendor = await Vendor.findAll({
+      where: { companyInformationId: getCompany.id },
+      attributes: ['id']
+    });
+
+    const vendorIds = getAllVendor.map(item => item.id);
+
+    const list = await Member.findAll({
+      where: {
+        [Op.or]: [
+          { vendorOdpId: null },
+          { vendorOdpId: 0 },
+          { vendorOdpId: "" }
+        ],
+        vendorId: { [Op.in]: vendorIds }
+      },
+      include: [{ model: Users, attributes: ["name"] }],
+      attributes: ["id", "customerCode", "username"]
+    });
+
+    return res.json({ success: true, data: list });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ success: false, message: error.toString() });
+  }
+};
+
+export const assignMemberToOdp = async (req, res) => {
+  try {
+    const { customerCode, vendorOdpId, odpPort } = req.body;
+
+    const member = await Member.findOne({ where: { customerCode } });
+    if (!member) return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
+
+    // Handle Unassign (hapus mapping)
+    if (!vendorOdpId) {
+      await member.update({ vendorOdpId: null, odpPort: null });
+      return res.json({ success: true, message: "Mapping pelanggan berhasil dihapus" });
+    }
+
+    const ODP = await VendorOdp.findByPk(vendorOdpId);
+    if (!ODP) return res.status(404).json({ success: false, message: "ODP tidak ditemukan" });
+
+    if (odpPort) {
+      if (odpPort < 1 || odpPort > ODP.totalPort) {
+        return res.status(400).json({ success: false, message: `Port harus 1-${ODP.totalPort}` });
+      }
+
+      const existing = await Member.findOne({
+        where: { vendorOdpId, odpPort, id: { [Op.not]: member.id } }
+      });
+      if (existing) return res.status(400).json({ success: false, message: `Port ${odpPort} sudah terpakai` });
+    }
+
+    await member.update({ vendorOdpId, odpPort: odpPort || null });
+
+    return res.json({ success: true, message: "Pelanggan berhasil dipasangkan ke ODP" });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ success: false, message: error.toString() });
+  }
 };

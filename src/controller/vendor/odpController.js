@@ -54,6 +54,7 @@ export const getListODp = async (req, res) => {
             "vendorId",
             "isolir",
             "isConnected",
+            "odpPort",
           ],
           required: false,
           include: {

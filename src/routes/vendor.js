@@ -90,10 +90,14 @@ router.get("/dashboard/ai_advice", Dashboard.getAiAdvice);
 router.get("/log_activity/list", Dashboard.ActivityList);
 
 router.get("/member/list", Members.listMember);
+router.get("/member/list/unassigned", Members.listUnassignedMember);
+router.put("/member/assign-odp", Members.assignMemberToOdp);
 router.get("/member/detail/:id", Members.detailMember);
 router.post("/member/create", Members.createMember);
 router.put("/member/update/:id", Members.updateMember);
 router.delete("/member/delete/:id", Members.deleteMember);
+router.put("/member/update-port/:id", Members.updateMemberPort);
+router.put("/member/bulk-update-port", Members.bulkUpdatePort);
 router.put("/member/change_suspend/:id", Members.updateIsolir);
 router.put("/member/change_disable/:id", Members.disabledMember);
 router.post("/member/bulk_create", Members.bulkSaveMember);
