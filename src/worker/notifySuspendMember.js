@@ -180,23 +180,26 @@ export const startSuspendMember = (companyId) => {
               let activeIsolirDate = isolirDateCur;
 
               // Deteksi Event: Cek siklus ini dulu, jika tidak match baru cek siklus lalu
-              if (hariIni.hasSame(tglDueCur, "day")) {
-                sameDueDate = true;
-                activeDueDate = dueDateCur;
-                activeIsolirDate = isolirDateCur;
-                targetMonthYear = billingDateCur.toFormat("yyyy-MM");
-              } else if (hariIni.hasSame(tglIsolirCur, "day")) {
+              // Menggunakan >= agar jika worker terlewat di hari H, tetap bisa jalan di hari H+1 (robust)
+              if (hariIni >= tglIsolirCur) {
                 sameIsolirDate = true;
+                sameDueDate = tglDueCur.hasSame(tglIsolirCur, "day"); // Jika interval 0, set true agar masuk skenario 1
                 activeDueDate = dueDateCur;
                 activeIsolirDate = isolirDateCur;
                 targetMonthYear = billingDateCur.toFormat("yyyy-MM");
-              } else if (hariIni.hasSame(tglDuePrev, "day")) {
+              } else if (hariIni >= tglDueCur) {
                 sameDueDate = true;
+                activeDueDate = dueDateCur;
+                activeIsolirDate = isolirDateCur;
+                targetMonthYear = billingDateCur.toFormat("yyyy-MM");
+              } else if (hariIni >= tglIsolirPrev) {
+                sameIsolirDate = true;
+                sameDueDate = tglDuePrev.hasSame(tglIsolirPrev, "day");
                 activeDueDate = dueDatePrev;
                 activeIsolirDate = isolirDatePrev;
                 targetMonthYear = billingDatePrev.toFormat("yyyy-MM");
-              } else if (hariIni.hasSame(tglIsolirPrev, "day")) {
-                sameIsolirDate = true;
+              } else if (hariIni >= tglDuePrev) {
+                sameDueDate = true;
                 activeDueDate = dueDatePrev;
                 activeIsolirDate = isolirDatePrev;
                 targetMonthYear = billingDatePrev.toFormat("yyyy-MM");
@@ -331,6 +334,7 @@ export const startSuspendMember = (companyId) => {
                         messageWhatsappIsolir: messageWhatsappIsolir,
                         messageWhatsappDueDate: messageWhatsappDueDate,
                         getInvoice: getInvoice,
+                        replacements: replacements,
                       });
 
                       if (billingData.autoSuspend && memberData.autoSuspend) {
@@ -392,6 +396,7 @@ export const startSuspendMember = (companyId) => {
                         billingData: billingData,
                         messageWhatsappDueDate: messageWhatsappDueDate,
                         getInvoice: getInvoice,
+                        replacements: replacements,
                       });
                     }
 
@@ -402,6 +407,7 @@ export const startSuspendMember = (companyId) => {
                         billingData: billingData,
                         messageWhatsappIsolir: messageWhatsappIsolir,
                         getInvoice: getInvoice,
+                        replacements: replacements,
                       });
 
                       if (billingData.autoSuspend && memberData.autoSuspend) {
@@ -511,6 +517,7 @@ async function checkMemberDuedateWithSuspend(data) {
       messageWhatsappIsolir,
       messageWhatsappDueDate,
       getInvoice,
+      replacements,
     } = data;
 
     // Re-check invoice status before action
@@ -605,6 +612,7 @@ async function checkMemberDuedate(data) {
       billingData,
       messageWhatsappDueDate,
       getInvoice,
+      replacements,
     } = data;
 
     // Re-check invoice status before action
@@ -687,6 +695,7 @@ async function checkMemberSuspend(data) {
       billingData,
       messageWhatsappIsolir,
       getInvoice,
+      replacements,
     } = data;
 
     // Re-check invoice status before action
