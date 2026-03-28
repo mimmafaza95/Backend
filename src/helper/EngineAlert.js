@@ -10,11 +10,13 @@ import WhatsappModule from "../models/WhatsappModule.js";
 import { transporter } from "../config/Mailer.js";
 import VendorSmtp from "../models/VendorSmtp.js";
 import { createJobsWhatsappBroadcast } from "./job/jobWhatsappBot.js";
-import dotenv from "dotenv";
 import CompanyInformation from "../models/CompanyInformation.js";
 import Member from "../models/Member.js";
 import Users from "../models/Users.js";
 import MemberMonitoringConfig from "../models/MemberMonitoringConfig.js";
+import { sendNotifUser } from "./WebPush.js";
+import LogActivity from "../models/LogActivity.js";
+import dotenv from "dotenv";
 dotenv.config();
 
 /**
@@ -242,12 +244,12 @@ const triggerAlert = async (log, config, value) => {
   const getCompany = await CompanyInformation.findByPk(
     config.companyInformationId,
     {
-      attributes: ["id", "vendorCode", "name"],
+      attributes: ["id", "vendorCode", "name", "userId", "whatsappNo"],
     },
   );
 
   const getMember = await Member.findByPk(log.memberId, {
-    attributes: ["id", "username", "memberType"],
+    attributes: ["id", "username", "memberType", "vendorId"],
     include: {
       model: Users,
       attributes: ["name", "email"],
@@ -278,8 +280,12 @@ const triggerAlert = async (log, config, value) => {
       memberAlertConfigId: config.id,
     },
   });
-  console.log(getUserConfig, "ini ada penerima");
-  const listUserId = getUserConfig.map((item) => item.userId);
+
+  const listUserId = [...new Set([
+    ...getUserConfig.map((item) => item.userId),
+    getCompany.userId,
+  ])];
+
   const getListUser = await Users.findAll({
     where: {
       id: {
@@ -294,10 +300,12 @@ const triggerAlert = async (log, config, value) => {
   });
 
   const listEmail = getListUser.map((item) => item.email).filter(Boolean);
-  const listWa = getListUser
-    .map((item) => item.user_permission.whatsappNo)
-    .filter(Boolean);
-  console.log(listWa, listEmail, "ini data list nya");
+  const listWa = [...new Set([
+    ...getListUser
+      .map((item) => item.user_permission?.whatsappNo)
+      .filter(Boolean),
+    getCompany.whatsappNo,
+  ])].filter(Boolean);
   let dataMessage = buildMonitoringMessage({
     company: getCompany,
     log,
@@ -313,13 +321,8 @@ const triggerAlert = async (log, config, value) => {
     metricValue: value,
   });
 
-  console.log(dataMessage, "ini dataMessage");
-  console.log(dataMesageMail, "ini dataMesageMail");
-
-  console.log(config, "ini config");
 
   if (config.sendWhatsapp && getConfigGlobal.whatsappModuleId) {
-    console.log("masuk kirim whatsapp");
     sendWhatsappUser(
       getConfigGlobal.whatsappModuleId,
       listWa,
@@ -330,7 +333,6 @@ const triggerAlert = async (log, config, value) => {
   }
 
   if (config.sendEmail && getConfigGlobal.vendorSmtpId) {
-    console.log("masuk kirim email");
     sendEmailUser(
       config,
       getConfigGlobal.vendorSmtpId,
@@ -339,6 +341,30 @@ const triggerAlert = async (log, config, value) => {
       getCompany,
     );
   }
+
+  sendNotifUser(listUserId, {
+    type: "notif_alert",
+    title: `🚨 ALERT: ${config.name}`,
+    message: `${log.username} - ${config.metric}: ${value}`,
+    url: "/monitoring/log-and-notification", // sesuaikan dengan route frontend
+  });
+
+  let dataBulk = listUserId.map((item) => {
+    return {
+      title: `Alert Monitoring: ${config.name}`,
+      logType: "alert",
+      method: "SYSTEM",
+      payload: JSON.stringify({ log, config, value }),
+      action: "trigger_alert",
+      icon: "pi pi-bell",
+      severity: config.severity || "info",
+      message: `Pelanggan <b>${log.username}</b> memicu alert <b>${config.name}</b>.<br/>Nilai: ${value}`,
+      userId: item,
+      vendorId: getMember.vendorId, // ID Vendor utama pemilk pelanggan ini
+    };
+  });
+  // CATAT KE LOG ACTIVITY
+  await LogActivity.bulkCreate(dataBulk);
 
   // update jadi sent, TAPI TETAP AKTIF
   await alertLog.update({

@@ -82,6 +82,12 @@ const MemberAlertConfig = db.define('member_alert_config', {
     defaultValue: false,
   },
 
+  sendWebPush: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+  },
+
   severity: {
     type: DataTypes.ENUM('low', 'info', 'warning', 'critical'),
     allowNull: false,
