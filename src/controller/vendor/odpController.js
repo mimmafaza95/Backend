@@ -1,5 +1,6 @@
 import { Op } from "sequelize";
 import VendorOdp from "../../models/vendorOdp.js";
+import SnmpDevice from "../../models/SnmpDevice.js";
 import * as Sentry from "@sentry/node";
 import Member from "../../models/Member.js";
 import Users from "../../models/Users.js";
@@ -66,6 +67,10 @@ export const getListODp = async (req, res) => {
         {
           model: VendorMikrotik,
         },
+        {
+          model: SnmpDevice,
+          attributes: ["id", "name", "ipAddress", "deviceType", "vendor"],
+        },
       ],
     };
 
@@ -131,6 +136,7 @@ export const createOdp = async (req, res) => {
       mikrotikId,
       type,
       vendorOdpId,
+      snmpDeviceId,
     } = req.body;
     const files = req.files || {};
     const { imageOdpFile } = files;
@@ -151,6 +157,7 @@ export const createOdp = async (req, res) => {
       type,
       vendorOdpId: vendorOdpId ? Number(vendorOdpId) : null,
       vendorMikrotikId: mikrotikId,
+      snmpDeviceId: snmpDeviceId || null,
     };
 
     if (imageOdpFile) {
@@ -229,6 +236,7 @@ export const updateOdp = async (req, res) => {
       mikrotikId,
       type, // 'odp' or 'odc'
       vendorOdpId = null,
+      snmpDeviceId = null,
     } = req.body;
     const files = req.files || {};
     const { imageOdpFile } = files;
@@ -284,6 +292,7 @@ export const updateOdp = async (req, res) => {
       type,
       vendorOdpId: vendorOdpId ? Number(vendorOdpId) : null,
       vendorMikrotikId: mikrotikId,
+      snmpDeviceId: snmpDeviceId || null,
     };
 
     if (imageOdpFile) {

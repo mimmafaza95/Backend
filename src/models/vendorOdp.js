@@ -1,6 +1,7 @@
 import db from "../config/database.js";
 import { DataTypes, Sequelize } from "sequelize";
 import VendorMikrotik from "./VendorMikrotik.js";
+import SnmpDevice from "./SnmpDevice.js";
 
 const VendorOdp = db.define('vendor_odp', {
     name: {
@@ -71,6 +72,10 @@ const VendorOdp = db.define('vendor_odp', {
                 msg : 'Server wajib di pilih'
             }
         }
+    },
+    snmpDeviceId: {
+        type: DataTypes.UUID,
+        allowNull: true
     }
 }, {
     freezeTableName: true
@@ -78,6 +83,8 @@ const VendorOdp = db.define('vendor_odp', {
 
 VendorOdp.belongsTo(VendorMikrotik, { onDelete: "CASCADE" });
 VendorMikrotik.hasMany(VendorOdp);
+VendorOdp.belongsTo(SnmpDevice, { foreignKey: 'snmpDeviceId', onDelete: 'SET NULL' });
+SnmpDevice.hasMany(VendorOdp, { foreignKey: 'snmpDeviceId' });
 VendorOdp.belongsTo(VendorOdp, { onDelete : 'SET NULL'});
 
 export default VendorOdp;
