@@ -73,28 +73,45 @@ export const createItem = async (req, res) => {
 
 export const getTechnicianStock = async (req, res) => {
   try {
+    const { search, page = 1, pageSize = 10 } = req.query;
+    const offset = (page - 1) * pageSize;
+
     const company = await CompanyInformation.findOne({
       where: { userId: req.userId },
       attributes: ["id"],
     });
-    const stocks = await InventoryStock.findAll({
-      where: {
-        companyId: company.id,
-        ownerId: { [Op.not]: null },
-      },
+
+    const where = {
+      companyId: company.id,
+      ownerId: { [Op.not]: null },
+    };
+
+    if (search) {
+      where[Op.or] = [
+        { serialNumber: { [Op.like]: `%${search}%` } },
+        { "$inventory_item.name$": { [Op.like]: `%${search}%` } },
+        { "$Owner.name$": { [Op.like]: `%${search}%` } },
+      ];
+    }
+
+    const { count, rows } = await InventoryStock.findAndCountAll({
+      where,
       include: [
-        { model: InventoryItem, attributes: ["name", "category"] },
+        { model: InventoryItem, attributes: ["name", "category", "unit"] },
         {
           as: "Owner",
-          model: InventoryStock.associations.Owner.target,
+          model: Users,
           attributes: ["name", "email"],
         },
       ],
+      limit: parseInt(pageSize),
+      offset: parseInt(offset),
+      order: [["updatedAt", "DESC"]],
     });
 
     res.status(200).json({
       success: true,
-      data: stocks,
+      data: { rows, count },
       message: "Data stok teknisi berhasil diambil",
     });
   } catch (error) {
