@@ -14,7 +14,7 @@ import CompanyInformation from "../models/CompanyInformation.js";
 import Member from "../models/Member.js";
 import Users from "../models/Users.js";
 import MemberMonitoringConfig from "../models/MemberMonitoringConfig.js";
-import { sendNotifUser } from "./WebPush.js";
+import { createJobsWebPush } from "./job/jobWebPush.js";
 import LogActivity from "../models/LogActivity.js";
 import dotenv from "dotenv";
 dotenv.config();
@@ -342,29 +342,32 @@ const triggerAlert = async (log, config, value) => {
     );
   }
 
-  sendNotifUser(listUserId, {
-    type: "notif_alert",
-    title: `🚨 ALERT: ${config.name}`,
-    message: `${log.username} - ${config.metric}: ${value}`,
-    url: "/monitoring/log-and-notification", // sesuaikan dengan route frontend
-  });
+  const formattedValue = formatMetricValue(config.metric, value);
 
-  let dataBulk = listUserId.map((item) => {
-    return {
-      title: `Alert Monitoring: ${config.name}`,
-      logType: "alert",
-      method: "SYSTEM",
-      payload: JSON.stringify({ log, config, value }),
-      action: "trigger_alert",
-      icon: "pi pi-bell",
-      severity: config.severity || "info",
-      message: `Pelanggan <b>${log.username}</b> memicu alert <b>${config.name}</b>.<br/>Nilai: ${value}`,
-      userId: item,
-      vendorId: getMember.vendorId, // ID Vendor utama pemilk pelanggan ini
-    };
+  createJobsWebPush({
+    companyId: getCompany.vendorCode,
+    listUserId,
+    message: {
+      type: "notif_alert",
+      title: `🚨 ALERT: ${config.name}`,
+      message: `${log.username} - ${config.metric}: ${formattedValue}`,
+      url: "/monitoring/log-and-notification", // sesuaikan dengan route frontend
+    },
+    logActivityData: listUserId.map((item) => {
+      return {
+        title: `Alert Monitoring: ${config.name}`,
+        logType: "alert",
+        method: "SYSTEM",
+        payload: JSON.stringify({ log, config, value }),
+        action: "trigger_alert",
+        icon: "pi pi-bell",
+        severity: config.severity || "info",
+        message: `Pelanggan <b>${log.username}</b> memicu alert <b>${config.name}</b>.<br/>Nilai: ${formattedValue}`,
+        userId: item,
+        vendorId: getMember.vendorId, // ID Vendor utama pemilk pelanggan ini
+      };
+    })
   });
-  // CATAT KE LOG ACTIVITY
-  await LogActivity.bulkCreate(dataBulk);
 
   // update jadi sent, TAPI TETAP AKTIF
   await alertLog.update({

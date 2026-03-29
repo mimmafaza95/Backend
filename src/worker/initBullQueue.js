@@ -4,10 +4,13 @@ dotenv.config();
 import { startBillingMember } from "./notifyBillingMember.js";
 import { startSuspendMember } from "./notifySuspendMember.js";
 import { startWhatsappQueue } from "./whatsappBroadcast.js";
+import { startWebPushQueue } from "./webPushBroadcast.js";
 
 import { getBillingQueue } from "../helper/job/JobsBilling.js";
 import { getSuspendMemberQueue } from "../helper/job/JobsSuspendMember.js";
 import { getWhatsappQueue } from "../helper/job/jobWhatsappBot.js";
+import { getWebPushQueue } from "../helper/job/jobWebPush.js";
+
 
 const redis = new Redis({
   host: process.env.REDIS_HOST || "127.0.0.1",
@@ -88,7 +91,9 @@ export const initActiveQueuesFromRedis = async () => {
     /bull:SuspendMember-([^:]+):/,
     /bull:SuspendMember:([^:]+):/,
     /bull:whatsappListQueue-([^:]+):/,
-    /bull:whatsappListQueue:([^:]+):/
+    /bull:whatsappListQueue:([^:]+):/,
+    /bull:webPushQueue-([^:]+):/,
+    /bull:webPushQueue:([^:]+):/
   ];
 
   for (const key of allKeys) {
@@ -102,6 +107,7 @@ export const initActiveQueuesFromRedis = async () => {
         if (pattern.source.includes("billingQueue")) type = "billingQueue";
         else if (pattern.source.includes("SuspendMember")) type = "SuspendMember";
         else if (pattern.source.includes("whatsappListQueue")) type = "whatsappListQueue";
+        else if (pattern.source.includes("webPushQueue")) type = "webPushQueue";
         break;
       }
     }
@@ -151,6 +157,11 @@ export const initActiveQueuesFromRedis = async () => {
         case "whatsappListQueue":
           getWhatsappQueue(companyId);
           startWhatsappQueue(companyId);
+          break;
+
+        case "webPushQueue":
+          getWebPushQueue(companyId);
+          startWebPushQueue(companyId);
           break;
 
         default:

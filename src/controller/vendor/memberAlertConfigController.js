@@ -140,6 +140,23 @@ export const createMemberAlertConfig = async (req, res) => {
       return res.status(400).json({ message: 'memberIds harus kosong jika scope = global' });
     }
 
+    // ================= VALIDATION DUPLIKASI =================
+    const dupWhereCreate = {
+      companyInformationId: company.id,
+      scope,
+      memberType,
+      metric,
+      operator,
+      thresholdValue,
+      thresholdType,
+      durationSec: durationSec || null
+    };
+
+    const isDuplicateCreate = await MemberAlertConfig.findOne({ where: dupWhereCreate });
+    if (isDuplicateCreate) {
+      return res.status(400).json({ message: 'Gagal: Aturan peringatan dengan metrik dan kondisi batas yang persis sama sudah ada sebelumnya.' });
+    }
+
     // ================= CREATE ALERT =================
     const alert = await MemberAlertConfig.create({
       name,
@@ -230,6 +247,24 @@ export const updateMemberAlertConfig = async (req, res) => {
 
     if (scope === 'global' && memberIds.length > 0) {
       return res.status(400).json({ message: 'Pelanggan harus kosong jika scope = global' });
+    }
+
+    // ================= VALIDATION DUPLIKASI =================
+    const dupWhereUpdate = {
+      id: { [Op.ne]: alert.id },
+      companyInformationId: alert.companyInformationId,
+      scope,
+      memberType,
+      metric,
+      operator,
+      thresholdValue,
+      thresholdType,
+      durationSec: durationSec || null
+    };
+
+    const isDuplicateUpdate = await MemberAlertConfig.findOne({ where: dupWhereUpdate });
+    if (isDuplicateUpdate) {
+      return res.status(400).json({ message: 'Gagal: Aturan peringatan dengan metrik dan kondisi batas yang persis sama sudah ada sebelumnya.' });
     }
 
     // ================= UPDATE MAIN =================
