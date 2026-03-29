@@ -223,6 +223,7 @@ export const startSuspendMember = (companyId) => {
                   memberData.id,
                   targetMonthYear,
                 );
+                console.log(getInvoice?.invoiceId,'ini invoice nya')
 
                 if (!getInvoice) continue;
 
