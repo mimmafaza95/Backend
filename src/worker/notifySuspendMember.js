@@ -223,7 +223,7 @@ export const startSuspendMember = (companyId) => {
                   memberData.id,
                   targetMonthYear,
                 );
-                console.log(getInvoice?.invoiceId,'ini invoice nya')
+                console.log(getInvoice?.invoiceId, getInvoice?.status, 'ini invoice nya')
 
                 if (!getInvoice) continue;
 
@@ -347,7 +347,7 @@ export const startSuspendMember = (companyId) => {
                         getInvoice: getInvoice,
                         replacements: replacements,
                       });
-
+                      console.log(`harusnya member ${memberData?.username} ini terisolir 1`)
                       if (billingData.autoSuspend && memberData.autoSuspend) {
                         if (clinetMikrotikMap.get(memberData.vendorId)) {
                           try {
@@ -420,7 +420,7 @@ export const startSuspendMember = (companyId) => {
                         getInvoice: getInvoice,
                         replacements: replacements,
                       });
-
+                      console.log(`harusnya member ${memberData?.username} ini terisolir 2`)
                       if (billingData.autoSuspend && memberData.autoSuspend) {
                         if (clinetMikrotikMap.get(memberData.vendorId)) {
                           try {
