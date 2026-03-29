@@ -113,6 +113,16 @@ export const startSuspendMember = (companyId) => {
               raw: true,
               nest: true,
             });
+
+            // Skip jika vendorMikrotikId null atau data mikrotik sudah dihapus
+            if (!getClientMikrotik) {
+              console.log(
+                `[SuspendWorker] VendorMikrotik not found for vendor ${getAllVendor[i].id} (mikrotikId: ${getAllVendor[i].vendorMikrotikId}), skipping...`,
+              );
+              clinetMikrotikMap.set(getAllVendor[i].id, null);
+              continue;
+            }
+
             let clientMikrotik = new RouterOSAPI(
               paramsLogins(getClientMikrotik),
             );
