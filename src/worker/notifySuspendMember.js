@@ -420,7 +420,7 @@ export const startSuspendMember = (companyId) => {
                         getInvoice: getInvoice,
                         replacements: replacements,
                       });
-                      console.log(`harusnya member ${memberData?.username} ini terisolir 2`)
+                      console.log(billingData.autoSuspend, `harusnya member ${memberData?.username} ini terisolir 2`)
                       if (billingData.autoSuspend && memberData.autoSuspend) {
                         if (clinetMikrotikMap.get(memberData.vendorId)) {
                           try {
