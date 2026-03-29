@@ -215,7 +215,7 @@ export const startSuspendMember = (companyId) => {
                 targetMonthYear = billingDatePrev.toFormat("yyyy-MM");
               }
 
-              console.log(sameDueDate, sameIsolirDate, "ini same");
+              console.log(memberData?.username, sameIsolirDate, "ini same");
               if (sameDueDate || sameIsolirDate) {
                 let billingData = billing.get({ plain: true });
 
