@@ -115,6 +115,7 @@ export const deviceList = async (req, res) => {
       pageSize = 10,
       sortKey = "createdAt",
       sortOrder = "DESC",
+      sortField = null,
     } = req.query;
 
     const mikrotikId = req.query["mikrotikId"];
@@ -148,11 +149,23 @@ export const deviceList = async (req, res) => {
       acsModule = new GenieACSHelper();
     }
 
+    // Mapping sortField to DeviceAcs model columns only
+    const sortFieldMapping = {
+      'SSID': 'SSID',
+      'getSerialNumber': 'serialNumber',
+      'PonMac': 'macAddress',
+      'createdAt': 'createdAt',
+    };
+
+    // Use mapped column or default to createdAt
+    let orderColumn = sortField && sortFieldMapping[sortField] ? sortFieldMapping[sortField] : 'createdAt';
+    let orderDirection = sortOrder == 1 ? 'ASC' : 'DESC';
+
     let whereCondition = {
       where: {
         companyInformationId: getCompany.id,
       },
-      order: [["id", "DESC"]],
+      order: [[orderColumn, orderDirection]],
     };
 
     if (search) {
