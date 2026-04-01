@@ -127,13 +127,12 @@ class WhatsappClient {
           for (const item of target) {
             await new Promise((resolve) => setTimeout(resolve, 1000));
             let myForm = new FormData();
-            myForm.append(
-              "target",
-              this.convertToInternationalFormat(item.number),
-            );
+            // Fonnte API does not support @c.us suffix, so we remove it
+            let targetNumber = this.convertToInternationalFormat(item.number).replace('@c.us', '');
+            myForm.append("target", targetNumber);
             myForm.append("message", item.message);
             // Fonnte: kirim gambar via field 'file' (base64 dengan prefix data URI)
-            if (item.image) {
+            if (item?.image) {
               const imageData = item.image.startsWith("data:")
                 ? item.image
                 : `data:image/png;base64,${item.image}`;
