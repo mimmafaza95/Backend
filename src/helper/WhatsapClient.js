@@ -132,7 +132,7 @@ class WhatsappClient {
             myForm.append("target", targetNumber);
             myForm.append("message", item.message);
             // Fonnte: kirim gambar via field 'file' (base64 dengan prefix data URI)
-            if (item?.image) {
+            if (item?.image) { 
               const imageData = item.image.startsWith("data:")
                 ? item.image
                 : `data:image/png;base64,${item.image}`;
@@ -147,7 +147,7 @@ class WhatsappClient {
               data: myForm,
             };
             const sendData = await axios.request(options);
-
+            console.log(sendData.data,'hasil kirim fonnte')
             responseRess.success = sendData.data?.status || false;
             responseRess.message = sendData.data?.reason || "";
           }
