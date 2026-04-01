@@ -116,7 +116,7 @@ export const initActiveQueuesFromRedis = async () => {
 
     const companyId = match;
     const queueType = type;
-
+    console.log(companyId,queueType)
     // Skip if companyId is a state keyword
     if (
       [
@@ -124,7 +124,6 @@ export const initActiveQueuesFromRedis = async () => {
         "active",
         "delayed",
         "waiting",
-        "completed",
         "failed",
         "meta",
         "id",
@@ -143,33 +142,66 @@ export const initActiveQueuesFromRedis = async () => {
     handled.add(uniqueKey);
 
     try {
+      let queue;
       switch (queueType) {
         case "billingQueue":
-          getBillingQueue(companyId);
-          startBillingMember(companyId);
+          queue = getBillingQueue(companyId);
           break;
-
         case "SuspendMember":
-          getSuspendMemberQueue(companyId);
-          startSuspendMember(companyId);
+          queue = getSuspendMemberQueue(companyId);
           break;
-
         case "whatsappListQueue":
-          getWhatsappQueue(companyId);
-          startWhatsappQueue(companyId);
+          queue = getWhatsappQueue(companyId);
           break;
-
         case "webPushQueue":
-          getWebPushQueue(companyId);
-          startWebPushQueue(companyId);
-          break;
-
-        default:
-          console.warn("⚠️ Unknown queue type:", queueType);
+          queue = getWebPushQueue(companyId);
           break;
       }
+
+      if (queue) {
+        const counts = await queue.getJobCounts(
+          "waiting",
+          "delayed",
+          "active",
+          "paused",
+        );
+        const totalPending =
+          counts.waiting + counts.delayed + counts.active + counts.paused;
+
+        if (totalPending > 0) {
+          console.log(
+            `    [Init] Restoring worker for ${uniqueKey} (${totalPending} jobs pending/active)`,
+          );
+          switch (queueType) {
+            case "billingQueue":
+              startBillingMember(companyId);
+              break;
+            case "SuspendMember":
+              startSuspendMember(companyId);
+              break;
+            case "whatsappListQueue":
+              startWhatsappQueue(companyId);
+              break;
+            case "webPushQueue":
+              startWebPushQueue(companyId);
+              break;
+          }
+        } else {
+          // Jika benar-benar tidak ada job tertunda/aktif, hapus seluruh queue dari Redis
+          // untuk membersihkan memori dan daftar antrean di dashboard dashboard.
+          // Queue akan otomatis dibuat ulang oleh Helper saat ada job baru.
+          console.log(`    [Init] Obliterating idle queue ${uniqueKey} from Redis`);
+          try {
+            await queue.obliterate({ force: true });
+          } catch (obliterateErr) {
+            console.warn(`    [Init] Could not obliterate ${uniqueKey}, falling back to clean:`, obliterateErr.message);
+            await queue.clean(0, 1000, "completed");
+            await queue.clean(0, 1000, "failed");
+          }
+        }
+      }
     } catch (err) {
-      console.log(`❌ Error restoring worker ${uniqueKey}:`, err.message);
+      console.log(`❌ Error processing queue ${uniqueKey}:`, err.message);
     }
   }
 

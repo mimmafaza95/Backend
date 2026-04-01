@@ -140,6 +140,27 @@ export const startBillingMember = (companyId) => {
 
           console.log(getMember, "ini data member");
 
+          // Initialize queue and clear previous history before queuing new ones
+          const targetCompanyCode = company.vendorCode;
+          if (!starterQueueList.has(targetCompanyCode)) {
+            starterQueueList.set(
+              targetCompanyCode,
+              new Queue(`billingQueue-${targetCompanyCode}`, {
+                connection,
+              }),
+            );
+          }
+          const queue = starterQueueList.get(targetCompanyCode);
+
+          console.log(`[BillingWorker] Cleaning up previous jobs for queue billingQueue-${targetCompanyCode}`);
+          await queue.drain(true); // Removes all waiting and delayed jobs
+          try {
+            await queue.clean(0, 1000, 'completed');
+            await queue.clean(0, 1000, 'failed');
+          } catch (cleanErr) {
+            console.error(`[BillingWorker] Error cleaning history:`, cleanErr);
+          }
+
           for (let mbr = 0; mbr < getMember.length; mbr++) {
             const member = getMember[mbr];
             try {
@@ -377,18 +398,6 @@ export const startBillingMember = (companyId) => {
 
               if (existingInvoice && existingInvoice.status == "PENDING") {
                 // Trigger Individual Notification Job
-                // Assuming 'starterQueueList' and 'connection' are defined in the scope
-                const targetCompanyCode = company.vendorCode;
-                if (!starterQueueList.has(targetCompanyCode)) {
-                  starterQueueList.set(
-                    targetCompanyCode,
-                    new Queue(`billingQueue-${targetCompanyCode}`, {
-                      connection,
-                    }),
-                  );
-                }
-                const queue = starterQueueList.get(targetCompanyCode);
-
                 console.log(
                   `[BillingWorker] Queuing individual notification for member: ${itemMember.id} with safe delay (1-3 min stagger)`,
                 );

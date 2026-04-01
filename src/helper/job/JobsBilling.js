@@ -52,6 +52,8 @@ export const createJobsBilling = async (body) => {
         type: "exponential",
         delay: 60000,
       },
+      removeOnComplete: { count: 50 },
+      removeOnFail: { count: 20 },
     });
 
     return {

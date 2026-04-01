@@ -1,4 +1,4 @@
-import { Worker } from "bullmq";
+import { Worker, Queue } from "bullmq";
 import dotenv from "dotenv";
 import { DateTime } from "luxon";
 import WhatsappModule from "../models/WhatsappModule.js";
@@ -34,6 +34,7 @@ const connection = {
 };
 
 const starterWorkerList = new Map();
+const starterQueueList = new Map();
 
 async function findInvoiceMember(memberId, monthYear) {
   return await HistoryPayment.findOne({
@@ -139,6 +140,27 @@ export const startSuspendMember = (companyId) => {
           }
 
           if (members.length === 0) return;
+
+          // Clear the sub-queue before adding new notification jobs
+          const targetCompanyCode = company.vendorCode;
+          if (!starterQueueList.has(targetCompanyCode)) {
+            starterQueueList.set(
+              targetCompanyCode,
+              new Queue(`whatsappListQueue-${targetCompanyCode}`, {
+                connection,
+              }),
+            );
+          }
+          const queue = starterQueueList.get(targetCompanyCode);
+
+          console.log(`[SuspendWorker] Cleaning up previous jobs for queue whatsappListQueue-${targetCompanyCode}`);
+          await queue.drain(true);
+          try {
+            await queue.clean(0, 1000, 'completed');
+            await queue.clean(0, 1000, 'failed');
+          } catch (cleanErr) {
+            console.error(`[SuspendWorker] Error cleaning history:`, cleanErr);
+          }
 
           for (let i = 0; i < members.length; i++) {
             const member = members[i];

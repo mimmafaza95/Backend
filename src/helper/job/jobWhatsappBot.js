@@ -51,6 +51,8 @@ export const createJobsWhatsappBroadcast = async (body) => {
         type: "exponential",
         delay: 60000,
       },
+      removeOnComplete: { count: 50 },
+      removeOnFail: { count: 20 },
     });
 
     console.log(`[JOB] Broadcast job added for company: ${companyId}`);
@@ -90,6 +92,8 @@ export const createJobsWhatsappSuspend = async (body) => {
         type: "exponential",
         delay: 60000,
       },
+      removeOnComplete: { count: 50 },
+      removeOnFail: { count: 20 },
     });
 
     console.log(
