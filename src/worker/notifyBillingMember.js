@@ -86,19 +86,12 @@ export const startBillingMember = (companyId) => {
           const tanggalSekarang = DateTime.now().setZone(timeZone);
           const currentDayInt = Number(tanggalSekarang.toFormat("dd"));
 
+          // Filter member yang perlu ditagih hari ini (patokan dari tanggal pelanggan)
           let memberCriteria = {
             vendorId: { [Op.in]: getAllVendor.map((v) => v.id) },
             status: 1,
+            billingDate: String(currentDayInt),
           };
-
-          if (billing.type === "fixed") {
-            if (Number(billing.billingDate) !== currentDayInt) {
-              console.log(`[BillingWorker-${companyId}] Fixed billing date ${billing.billingDate} != today ${currentDayInt}, skipping.`);
-              return { message: "Not a billing day" };
-            }
-          } else {
-            memberCriteria.billingDate = String(currentDayInt);
-          }
 
           const members = await Member.findAll({
             where: memberCriteria,
