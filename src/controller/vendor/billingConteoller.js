@@ -14,6 +14,7 @@ export const billingList = async (req, res) => {
         "autoSuspend",
         "billingDate",
         "billingTime",
+        "type",
         "isActive",
         "isEmail",
         "isWhatsapp",
@@ -122,6 +123,7 @@ export const updateBilling = async (req, res) => {
     const {
       isActive,
       billingDate,
+      type,
       messageWhatsapp,
       messageEmail,
       isEmail,
@@ -143,6 +145,7 @@ export const updateBilling = async (req, res) => {
     await VendorBilling.build({
       isActive,
       billingDate,
+      type,
       messageWhatsapp,
       messageEmail,
       isEmail,

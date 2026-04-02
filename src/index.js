@@ -23,6 +23,7 @@ import { startFollowUpScheduler } from "./services/polling/followUpScheduler.js"
 import { startDbBackupScheduler } from "./services/polling/dbBackupScheduler.js";
 import { startCleanupScheduler } from "./services/polling/cleanupScheduler.js";
 import { startSettlePaymentScheduler } from "./services/polling/settlePaymentScheduler.js";
+import { startBillingScheduler } from "./services/polling/billingScheduler.js";
 import { syncOfficialWhatsapp } from "./helper/WhatsappSync.js";
 
 import basicAuthMiddleware from "./middleware/Queue.js";
@@ -70,6 +71,7 @@ startMonthlyBandwidthScheduler();
 startCleanupScheduler();
 startFollowUpScheduler();
 startSettlePaymentScheduler();
+startBillingScheduler();
 
 app.use("/admin/queues", basicAuthMiddleware, serverAdapter.getRouter());
 initActiveQueuesFromRedis();

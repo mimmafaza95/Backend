@@ -45,401 +45,6 @@ export const startBillingMember = (companyId) => {
       );
       const { type } = job.data;
 
-      // ==========================================
-      // CASE 1: TRIGGER_BILLING (Master Job)
-      // ==========================================
-      if (type === "TRIGGER_BILLING") {
-        const { billingId, companyId } = job.data;
-        console.log(
-          `[BillingWorker] Processing TRIGGER_BILLING for billingId: ${billingId}`,
-        );
-
-        try {
-          const billing = await VendorBilling.findByPk(billingId, {
-            include: {
-              model: Users,
-              required: true,
-              include: {
-                model: CompanyInformation,
-                required: true,
-                where: { status: 1 },
-              },
-            },
-          });
-          if (!billing) return;
-
-          const getDevice = await WhatsappModule.findByPk(billing.whatsappModuleId);
-          const isOfficial = getDevice && getDevice.deviceType === 'official';
-
-          const company = billing.user.company_information;
-          const timeZone = company.timeZone || "Asia/Jakarta";
-          const tanggalSekarang = DateTime.now().setZone(timeZone);
-
-          const subs = await VendorSubscription.findOne({
-            where: { userId: billing.userId },
-          });
-
-          if (!subs) return;
-
-          const getAllVendor = await Vendor.findAll({
-            where: { companyInformationId: company.id },
-          });
-
-          if (getAllVendor.length === 0) return;
-
-          const currentDayStr = tanggalSekarang.toFormat("dd");
-          const currentDayInt = Number(currentDayStr);
-
-          const billingDateFilters = [String(currentDayInt)];
-          console.log(billingDateFilters, "ini billingDateFilters");
-          const currentMonthYear = tanggalSekarang.toFormat("yyyy-MM");
-          const lastMonthYear = tanggalSekarang
-            .minus({ months: 1 })
-            .toFormat("yyyy-MM");
-
-          let memberCriteria = {
-            vendorId: { [Op.in]: getAllVendor.map((item) => item.id) },
-            status: 1,
-            [Op.or]: [{ billingDate: { [Op.in]: billingDateFilters } }],
-          };
-
-          if (Number(billing.billingDate) === currentDayInt) {
-            memberCriteria[Op.or].push(
-              { billingDate: null },
-              { billingDate: "" },
-            );
-          }
-
-          const getMember = await Member.findAll({
-            where: memberCriteria,
-            include: [
-              {
-                model: HistoryPayment,
-                where: {
-                  monthYear: { [Op.in]: [currentMonthYear, lastMonthYear] },
-                },
-                attributes: [
-                  "id",
-                  "monthYear",
-                  "status",
-                  "invoiceId",
-                  "referencePayment",
-                  "amount",
-                  "totalAmount",
-                ],
-                required: false,
-              },
-              { model: Users, required: true, attributes: ["name", "email"] },
-              { model: VendorRegion, as: "vendorRegion", required: false },
-              { model: VendorOdp, required: false },
-              { model: VendorPackage, required: false },
-              { model: TaxMasters, required: false },
-              { model: DiscountMasters, required: false }, // Include DiscountMasters
-            ],
-          });
-
-          console.log(getMember, "ini data member");
-
-          // Initialize queue and clear previous history before queuing new ones
-          const targetCompanyCode = company.vendorCode;
-          if (!starterQueueList.has(targetCompanyCode)) {
-            starterQueueList.set(
-              targetCompanyCode,
-              new Queue(`billingQueue-${targetCompanyCode}`, {
-                connection,
-              }),
-            );
-          }
-          const queue = starterQueueList.get(targetCompanyCode);
-
-          console.log(`[BillingWorker] Cleaning up previous jobs for queue billingQueue-${targetCompanyCode}`);
-          await queue.drain(true); // Removes all waiting and delayed jobs
-          try {
-            await queue.clean(86400000, 1000, 'completed');
-            await queue.clean(86400000, 1000, 'failed');
-          } catch (cleanErr) {
-            console.error(`[BillingWorker] Error cleaning history:`, cleanErr);
-          }
-
-          for (let mbr = 0; mbr < getMember.length; mbr++) {
-            const member = getMember[mbr];
-            try {
-              let billingDate = member.billingDate || billing.billingDate;
-              if (Number(billingDate) !== currentDayInt) continue;
-
-              const itemMember = member.get({ plain: true });
-              const billingType = member.billingType || "fixed";
-
-              let billMonth = tanggalSekarang;
-              if (billingType === "postpaid") {
-                billMonth = billMonth.minus({ months: 1 });
-              }
-              const targetMonthYear = billMonth.toFormat("yyyy-MM");
-
-              let existingInvoice = itemMember.history_payments.find(
-                (hp) => hp.monthYear === targetMonthYear,
-              );
-
-              if (!existingInvoice && itemMember.status == 1) {
-                const getRekening = await RekeningVendor.findOne({
-                  where: { userId: billing.userId },
-                });
-
-                let initialAdminFee = 4000;
-                const feePolicy = getRekening?.feePolicy || "full";
-                const customerAdminFee = parseFloat(
-                  getRekening?.customerAdminFee || 0,
-                );
-
-                if (feePolicy === "free" || feePolicy === "subsidi") {
-                  initialAdminFee = 0;
-                } else {
-                  initialAdminFee = customerAdminFee || 4000;
-                }
-
-                const [createInvoice, created] =
-                  await HistoryPayment.findOrCreate({
-                    where: {
-                      memberId: itemMember.id,
-                      monthYear: targetMonthYear,
-                    },
-                    defaults: {
-                      userId: itemMember.userId,
-                      amount: itemMember.price,
-                      title: `Tagihan bulan ${billMonth.toLocaleString({ month: "long", year: "numeric" })}`,
-                      status: "PENDING",
-                      adminFee: initialAdminFee,
-                      paymentType: "payment_subscription",
-                      name: itemMember.user.name,
-                      description: "Tagihan Internet " + itemMember.user.name,
-                      vendorId: itemMember.vendorId,
-                      invoiceId: await generateInvoiceIDCustomer(),
-                    },
-                  });
-
-                if (created) {
-                  // --- LOGIKA CLEANUP INVOICE LAMA (>2 BULAN) ---
-                  // Auto-cancel invoice yang sudah terlalu lama (prevent zombie invoice)
-                  const twoMonthsAgo = billMonth
-                    .minus({ months: 2 })
-                    .toFormat("yyyy-MM");
-
-                  const oldInvoices = await HistoryPayment.findAll({
-                    where: {
-                      memberId: itemMember.id,
-                      monthYear: { [Op.lt]: twoMonthsAgo },
-                      status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
-                    },
-                    attributes: ["id", "monthYear", "status"],
-                  });
-
-                  if (oldInvoices.length > 0) {
-                    console.log(
-                      `[BillingWorker] Auto-cancel ${oldInvoices.length} old invoices (>2 months) for member ${itemMember.id}`,
-                    );
-
-                    await HistoryPayment.update(
-                      {
-                        status: "CANCEL",
-                      },
-                      {
-                        where: {
-                          id: { [Op.in]: oldInvoices.map((inv) => inv.id) },
-                        },
-                      },
-                    );
-                  }
-
-                  // --- LOGIKA AKUMULASI HUTANG (Hanya bulan lalu yang masih valid) ---
-                  const lastMonthStr = billMonth
-                    .minus({ months: 1 })
-                    .toFormat("yyyy-MM");
-
-                  const prevInvoice = await HistoryPayment.findOne({
-                    where: {
-                      memberId: itemMember.id,
-                      monthYear: lastMonthStr,
-                      status: {
-                        [Op.not]: "SUCCESS",
-                      },
-                    },
-                    order: [["createdAt", "DESC"]],
-                  });
-
-                  if (prevInvoice) {
-                    console.log(
-                      `[BillingWorker] Accumulating debt from ${lastMonthStr} to ${targetMonthYear} for member ${itemMember.id}`,
-                    );
-
-                    await createInvoice.update({
-                      amount:
-                        parseFloat(prevInvoice.amount) +
-                        parseFloat(itemMember.price),
-                      referencePayment: prevInvoice.id,
-                    });
-                    await prevInvoice.update({
-                      status: "CANCEL",
-                    });
-                  }
-
-                  // --- LOGIKA DISKON & PAJAK ---
-                  const refreshedInv = await createInvoice.reload();
-                  let baseAmount = parseFloat(refreshedInv.amount);
-                  let totalAmount = baseAmount;
-                  let discountAmount = 0;
-                  let historyDetail = [];
-
-                  if (member?.discountMasterId && member?.discount_master) {
-                    const discount = member.discount_master;
-                    const discountStartDate = DateTime.fromISO(
-                      member.discountStartDate || "1970-01-01",
-                    );
-                    const invoiceDate = DateTime.fromISO(
-                      targetMonthYear + "-01",
-                    );
-
-                    let isValid = true;
-                    if (invoiceDate < discountStartDate.startOf("month")) {
-                      isValid = false;
-                    }
-
-                    if (isValid) {
-                      if (discount.endDate) {
-                        const discountEndDate = DateTime.fromISO(
-                          discount.endDate,
-                        );
-                        if (invoiceDate > discountEndDate.endOf("month")) {
-                          isValid = false;
-                        }
-                      }
-                      if (discount.durationMonths) {
-                        const diff = invoiceDate.diff(
-                          discountStartDate,
-                          "months",
-                        ).months;
-                        if (diff >= discount.durationMonths) {
-                          isValid = false;
-                        }
-                      }
-                    }
-
-                    if (isValid && discount.isActive) {
-                      let val = 0;
-                      if (discount.discountType === "percentage") {
-                        val =
-                          baseAmount *
-                          (parseFloat(discount.discountValue) / 100);
-                      } else {
-                        val = parseFloat(discount.discountValue);
-                      }
-                      if (val > baseAmount) val = baseAmount;
-                      discountAmount = val;
-
-                      historyDetail.push({
-                        title: `Diskon: ${discount.name}`,
-                        amount: -discountAmount,
-                        description: discount.description,
-                        inclusiveTax: false,
-                        showInvoice: true,
-                      });
-                    }
-                  }
-
-                  let priceAfterDiscount = baseAmount - discountAmount;
-                  if (priceAfterDiscount < 0) priceAfterDiscount = 0;
-                  totalAmount = priceAfterDiscount;
-
-                  if (member.taxable && member.tax_master) {
-                    const harga = priceAfterDiscount;
-                    const taxRate = member.tax_master.percentage / 100;
-
-                    if (itemMember.inclusiveTax) {
-                      const dpp = +(harga / (1 + taxRate)).toFixed(2);
-                      const taxAmount = +(harga - dpp).toFixed(2);
-                      historyDetail.push({
-                        title: `Termasuk PPN (${parseFloat(member.tax_master.percentage)}%)`,
-                        amount: taxAmount,
-                        description: member.tax_master.description,
-                        inclusiveTax: true,
-                        showInvoice: true,
-                      });
-                    } else {
-                      const taxAmount = +(harga * taxRate).toFixed(2);
-                      totalAmount = +(priceAfterDiscount + taxAmount).toFixed(
-                        2,
-                      );
-                      historyDetail.push({
-                        title: `PPN (${parseFloat(member.tax_master.percentage)}%)`,
-                        amount: taxAmount,
-                        description: member.tax_master.description,
-                        inclusiveTax: false,
-                        showInvoice: true,
-                      });
-                    }
-                  }
-
-                  if (historyDetail.length > 0) {
-                    await HistoryPaymentDetail.bulkCreate(
-                      historyDetail.map((d) => ({
-                        ...d,
-                        historyPaymentId: createInvoice.id,
-                      })),
-                    );
-                  }
-
-                  await createInvoice.update({ totalAmount });
-                  existingInvoice = (await createInvoice.reload()).get({
-                    plain: true,
-                  });
-                } else {
-                  existingInvoice = createInvoice.get({ plain: true });
-                }
-              }
-
-              if (existingInvoice && existingInvoice.status == "PENDING") {
-                // Trigger Individual Notification Job
-                console.log(
-                  `[BillingWorker] Queuing individual notification for member: ${itemMember.id} with safe delay (1-3 min stagger)`,
-                );
-
-                // Jeda 1 menit per member + random 0-2 menit (Total 1-3 menit stagger per member)
-                // Ini sangat aman untuk menghindari ban WhatsApp
-                const staggeredDelay = isOfficial ? 0 : (mbr * 120000 + Math.floor(Math.random() * 180000));
-
-                await queue.add(
-                  "billing-notification",
-                  {
-                    itemMember: {
-                      ...itemMember,
-                      history_payments: [existingInvoice],
-                    },
-                    billingData: billing.get({ plain: true }),
-                    billingDate,
-                  },
-                  {
-                    delay: staggeredDelay,
-                    attempts: 3,
-                    backoff: { type: "exponential", delay: 60000 },
-                  },
-                );
-              }
-            } catch (mbrErr) {
-              console.error(
-                `[BillingWorker] Error processing member ${member.id}:`,
-                mbrErr,
-              );
-              Sentry.captureException(mbrErr);
-            }
-          }
-        } catch (err) {
-          console.error(`[BillingWorker] Master process failed:`, err);
-          Sentry.captureException(err);
-          throw err;
-        }
-        return;
-      }
-
-      // ==========================================
       // CASE 2: Individual Member Notification
       // ==========================================
       try {
@@ -451,12 +56,15 @@ export const startBillingMember = (companyId) => {
             id: billingData.id,
           },
         });
-        console.log(getBilling, "ini data billing");
+        if (!getBilling) return { message: "Billing vendor not found" };
+        
+        console.log("Processing billing notification for:", getBilling.id);
         const company = await CompanyInformation.findOne({
           where: {
             userId: getBilling.userId,
           },
         });
+        if (!company) return { message: "Company not found" };
 
         const getDevice = await WhatsappModule.findOne({
           where: {
@@ -465,6 +73,10 @@ export const startBillingMember = (companyId) => {
           raw: true,
           nest: true,
         });
+
+        if (!itemMember || !itemMember.history_payments || itemMember.history_payments.length === 0) {
+          return { message: "No history payment data available for member" };
+        }
 
         const rawDates = new Set();
         let refId = itemMember.history_payments[0].referencePayment;
@@ -489,13 +101,18 @@ export const startBillingMember = (companyId) => {
               .setZone(company.timeZone)
               .toFormat("MMMM yyyy"),
           );
-        
+
         const getInvoice = await HistoryPayment.findOne({
           where: {
-            memberId : itemMember.id,
-            monthYear : DateTime.now().toFormat("yyyy-MM"),
+            memberId: itemMember.id,
+            monthYear: DateTime.now().toFormat("yyyy-MM"),
           },
         });
+        
+        if (!getInvoice) {
+          return { message: "Invoice not found for current month, skipping notification." };
+        }
+        
         // Calculate Tax and Total
         const currentInvoice = getInvoice.get({ plain: true });
         let price = parseFloat(itemMember.price || 0);
@@ -673,7 +290,7 @@ export const startBillingMember = (companyId) => {
             }
           }
 
-          if(getBilling.messageWhatsapp){
+          if (getBilling.messageWhatsapp) {
             sendNotifUser([itemMember.userId], {
               type: "notif_billing",
               title: "Tagihan Masuk",
@@ -687,7 +304,7 @@ export const startBillingMember = (companyId) => {
             });
           }
 
-          if(getBilling.messageWhatsapp){
+          if (getBilling.messageWhatsapp) {
             await sendNotification({
               title: "Tagihan Pembayaran",
               description:
