@@ -141,12 +141,45 @@ export const listMember = async (req, res) => {
       vendorRegionId,
       isConnected,
       status,
+      billingDate,
+      dueDate,
+      suspendDate,
     } = req.query;
+
+    const billing = await VendorBilling.findOne({
+      where: { userId: req.userId },
+    });
+    const defaultBillingDate = billing?.billingDate || 1;
+    const currentMonthYear = DateTime.now().toFormat("yyyy-MM");
 
     /* ==============================
      * 1. BASE WHERE (CENTRALIZED)
      * ============================== */
     const baseWhere = {};
+
+    if (billingDate) {
+      baseWhere.billingDate = billingDate;
+    }
+
+    if (dueDate) {
+      baseWhere[Op.and] = baseWhere[Op.and] || [];
+      baseWhere[Op.and].push(
+        Sequelize.where(
+          Sequelize.literal(`DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(Member.billingDate, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(Member.dueDateInterval, 0) AS SIGNED)) DAY))`),
+          dueDate
+        )
+      );
+    }
+
+    if (suspendDate) {
+      baseWhere[Op.and] = baseWhere[Op.and] || [];
+      baseWhere[Op.and].push(
+        Sequelize.where(
+          Sequelize.literal(`DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(Member.billingDate, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(Member.dueDateInterval, 0) AS SIGNED) + CAST(COALESCE(Member.isolirInterval, 0) AS SIGNED)) DAY))`),
+          suspendDate
+        )
+      );
+    }
 
     if (status !== undefined) {
       baseWhere.status = Number(status);
@@ -288,14 +321,10 @@ export const listMember = async (req, res) => {
     /* ==============================
      * 4. BILLING LOGIC & ORDER (SAFE)
      * ============================== */
-    const billing = await VendorBilling.findOne({
-      where: { userId: req.userId },
-    });
-
     const queryOptions = {
       where: baseWhere,
       include,
-      order: buildOrderClause(sortKey, sortOrder, billing?.billingDate),
+      order: buildOrderClause(sortKey, sortOrder, defaultBillingDate),
       distinct: true,
       subQuery: false,
     };
