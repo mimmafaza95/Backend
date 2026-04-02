@@ -156,13 +156,15 @@ export const initActiveQueuesFromRedis = async () => {
             case "webPushQueue": startWebPushQueue(companyId); break;
           }
         }
+        // JANGAN close queue! Worker masih pakai queue ini
+        // Queue akan di-close saat aplikasi shutdown
       } else {
         // Queue idle (tidak ada job pending/active)
         // Biarkan queue tetap ada di Redis, tidak perlu cleanup
         console.log(`    [Init] . ${actualName}: Idle (${totalHistory} historical jobs)`);
+        // Close queue untuk idle queue agar tidak bocor memory
+        // await queue.close();
       }
-
-      await queue.close();
     } catch (err) {
       console.log(`❌ Error processing queue ${actualName}:`, err.message);
     }
