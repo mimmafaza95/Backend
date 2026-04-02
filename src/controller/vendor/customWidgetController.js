@@ -11,6 +11,11 @@ import TaskGroup from "../../models/TaskGroup.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import UserPermissions from "../../models/UserPermissions.js";
 import CollectorCollection from "../../models/CollectorCollection.js";
+import JournalVoucher from "../../models/JournalVoucher.js";
+import JournalVoucherDetail from "../../models/JournalVoucherDetail.js";
+import ChartOfAccount from "../../models/ChartOfAccount.js";
+import Users from "../../models/Users.js";
+import FinanceService from "../../services/FinanceService.js";
 
 // Helper function to get vendor IDs based on user permissions
 const getVendorIdsByPermission = async (req, mikrotikId = null) => {
@@ -249,6 +254,62 @@ const AVAILABLE_MODELS = {
       },
     ],
   },
+  catatan: {
+    model: JournalVoucherDetail,
+    label: "Catatan",
+    columns: [
+      { key: "id", label: "ID", type: "number" },
+      { key: "debit", label: "Debit", type: "number", aggregatable: true },
+      { key: "credit", label: "Kredit", type: "number", aggregatable: true },
+      { key: "description", label: "Keterangan", type: "string" },
+      {
+        key: "amountType",
+        label: "Tipe Amout",
+        type: "string",
+        options: [
+          { value: "DEBIT", label: "Debit", color: "#10b981" },
+          { value: "CREDIT", label: "Kredit", color: "#ef4444" },
+        ],
+      },
+      {
+        key: "$chart_of_account.accountType$",
+        label: "Tipe Akun",
+        type: "string",
+        options: [
+          { value: "Aset", label: "Aset" },
+          { value: "Kewajiban", label: "Kewajiban" },
+          { value: "Ekuitas", label: "Ekuitas" },
+          { value: "Pendapatan", label: "Pendapatan" },
+          { value: "Beban", label: "Beban" },
+        ],
+      },
+      { key: "$chart_of_account.accountName$", label: "Nama Akun", type: "string" },
+      { key: "$journal_voucher.number$", label: "No. Jurnal", type: "string" },
+      { key: "$journal_voucher.transDate$", label: "Tanggal Transaksi", type: "date" },
+    ],
+    dateColumns: ["$journal_voucher.transDate$"],
+    defaultVendorField: null,
+    vendorRelation: {
+      model: JournalVoucher,
+      field: "vendorId",
+      relationName: "journal_voucher",
+    },
+  },
+  financial_summary: {
+    model: null,
+    label: "Ringkasan Keuangan",
+    isVirtual: true,
+    columns: [
+      { key: "labaRugiBersih", label: "Laba/Rugi Bersih", type: "number", aggregatable: true },
+      { key: "totalPendapatan", label: "Total Pendapatan", type: "number", aggregatable: true },
+      { key: "totalBeban", label: "Total Pengeluaran", type: "number", aggregatable: true },
+      { key: "totalAsset", label: "Total Aset", type: "number", aggregatable: true },
+      { key: "totalLiability", label: "Total Kewajiban", type: "number", aggregatable: true },
+      { key: "totalEquity", label: "Total Ekuitas", type: "number", aggregatable: true },
+    ],
+    dateColumns: ["createdAt"],
+    defaultVendorField: null,
+  },
 };
 
 // Human-friendly labels for date columns
@@ -256,21 +317,73 @@ const DATE_COLUMN_LABELS = {
   createdAt: "Tanggal Dibuat",
   updatedAt: "Tanggal Update",
   monthYear: "Periode Bulan",
+  "$journal_voucher.transDate$": "Tanggal Transaksi",
 };
 
 // Get available models for widget creation
 export const getAvailableModels = async (req, res) => {
   try {
-    const models = Object.entries(AVAILABLE_MODELS).map(([key, value]) => ({
-      id: key,
-      label: value.label,
-      columns: value.columns,
-      dateColumns: value.dateColumns.map((dc) => ({
-        key: dc,
-        label: DATE_COLUMN_LABELS[dc] || dc,
-      })),
-      filterOptions: value.filterOptions || [],
+    // Get related users to sync with coaController logic
+    const getUsers = await Users.findAll({
+      where: {
+        userId: req.userId,
+      },
+    });
+
+    const userIds = [req.userId, ...getUsers.map((item) => item.id)];
+
+    // Fetch Chart of Accounts using the same logic as coaController
+    const accounts = await ChartOfAccount.findAll({
+      where: {
+        [Op.or]: [
+          { userId: null },
+          { userId: { [Op.in]: userIds } },
+        ],
+      },
+      order: [["accountName", "ASC"]],
+    });
+
+    const accountOptions = accounts.map(acc => ({
+      value: acc.id,
+      label: `[${acc.accountNo || acc.accountCode}] ${acc.accountName}`,
     }));
+
+    const models = Object.entries(AVAILABLE_MODELS).map(([key, value]) => {
+      let filterOptions = [...(value.filterOptions || [])];
+
+      // Inject dynamic COA filter for 'catatan'
+      if (key === "catatan") {
+        filterOptions.push({
+          key: "$chart_of_account.accountType$",
+          label: "Tipe Akun",
+          type: "select",
+          options: [
+            { value: "Aset", label: "Aset" },
+            { value: "Kewajiban", label: "Kewajiban" },
+            { value: "Ekuitas", label: "Ekuitas" },
+            { value: "Pendapatan", label: "Pendapatan" },
+            { value: "Beban", label: "Beban" },
+          ],
+        });
+        filterOptions.push({
+          key: "chartOfAccountId",
+          label: "Nama Akun Spesifik",
+          type: "select",
+          options: accountOptions,
+        });
+      }
+
+      return {
+        id: key,
+        label: value.label,
+        columns: value.columns,
+        dateColumns: (value.dateColumns || []).map((dc) => ({
+          key: dc,
+          label: DATE_COLUMN_LABELS[dc] || dc,
+        })),
+        filterOptions: filterOptions,
+      };
+    });
 
     return res.json({
       success: true,
@@ -640,6 +753,12 @@ export const getWidgetData = async (req, res) => {
       });
     }
 
+    // Handle Virtual Models (e.g. Financial Reports)
+    if (modelConfig.isVirtual) {
+      const virtualResult = await executeVirtualWidget(req, widget, vendorIds);
+      return res.json(virtualResult);
+    }
+
     const Model = modelConfig.model;
     let whereCondition = {};
     let include = [];
@@ -659,6 +778,23 @@ export const getWidgetData = async (req, res) => {
         as: relationName || model.name,
         attributes: [],
       });
+    }
+
+    // Special handling for Journal Detail (Catatan)
+    if (widget.sourceModel === "catatan") {
+      include.push({
+        model: ChartOfAccount,
+        as: "chart_of_account",
+        attributes: ["accountName", "accountType", "accountNo"],
+      });
+      // The vendorRelation already handles journal_voucher, but we ensure it has proper attributes
+      if (!include.find(inc => inc.as === "journal_voucher")) {
+        include.push({
+          model: JournalVoucher,
+          as: "journal_voucher",
+          attributes: ["number", "transDate"],
+        });
+      }
     }
 
     // Add additional filters first to check what user explicitly set
@@ -768,6 +904,65 @@ export const getWidgetData = async (req, res) => {
       success: false,
       message: error.toString(),
     });
+  }
+};
+
+// Execute virtual widget query (for pre-calculated reports)
+const executeVirtualWidget = async (req, widget, vendorIds) => {
+  try {
+    const filterType = widget.dateFilterType || "this_month";
+    const dateRange = getDateRangeWithDebug(filterType);
+    
+    let start, end;
+    if (filterType === "all") {
+      start = "1970-01-01";
+      end = "2099-12-31";
+    } else {
+      start = dateRange ? DateTime.fromJSDate(dateRange.start).toISODate() : DateTime.now().startOf("month").toISODate();
+      end = dateRange ? DateTime.fromJSDate(dateRange.end).toISODate() : DateTime.now().endOf("month").toISODate();
+    }
+
+    console.log(`[WIDGET DEBUG] Widget: ${widget.name}, Type: ${filterType}, Start: ${start}, End: ${end}`);
+
+    let data = {};
+
+    // Get Profit/Loss data
+    const plData = await FinanceService.getProfitLossData(start, end, vendorIds);
+    if (plData && plData.summary) {
+      // Mapping FinanceService result to local keys
+      data.labaRugiBersih = plData.summary.labaRugiBersih || 0;
+      data.totalPendapatan = plData.summary.totalPendapatan || 0;
+      data.totalBeban = plData.summary.totalBeban || 0;
+    }
+
+    // Get Balance Sheet data
+    const bsData = await FinanceService.getBalanceSheetData(start, end, vendorIds);
+    if (bsData && bsData.summary) {
+      data.totalAsset = bsData.summary.totalAsset || 0;
+      data.totalLiability = bsData.summary.totalLiability || 0;
+      data.totalEquity = bsData.summary.totalEquity || 0;
+    }
+
+    const value = data[widget.aggregationColumn] || 0;
+    console.log(`[WIDGET DEBUG] Output Value (${widget.aggregationColumn}):`, value);
+
+    return {
+      success: true,
+      data: {
+        value: value,
+        formattedValue: formatNumber(value, "sum", widget.aggregationColumn),
+      },
+      widget: {
+        id: widget.id,
+        name: widget.name,
+        widgetType: widget.widgetType,
+        displayConfig: widget.displayConfig,
+        colSpan: widget.colSpan,
+      },
+    };
+  } catch (error) {
+    console.error("Error executing virtual widget:", error);
+    throw error;
   }
 };
 
@@ -1065,6 +1260,17 @@ export const getAllWidgetsData = async (req, res) => {
         const modelConfig = AVAILABLE_MODELS[widget.sourceModel];
         if (!modelConfig) continue;
 
+        // Handle Virtual Models
+        if (modelConfig.isVirtual) {
+          const virtualRes = await executeVirtualWidget(req, widget, vendorIds);
+          widgetsData.push({
+            ...widget.toJSON(),
+            data: virtualRes.data,
+            id: widget.id,
+          });
+          continue;
+        }
+
         const Model = modelConfig.model;
         let whereCondition = {};
         let include = [];
@@ -1098,7 +1304,22 @@ export const getAllWidgetsData = async (req, res) => {
           }
         }
 
-        // Add model default filters (e.g., status='success' for payments)
+        // Special handling for Journal Detail (Catatan)
+        if (widget.sourceModel === "catatan") {
+          include.push({
+            model: ChartOfAccount,
+            as: "chart_of_account",
+            attributes: ["accountName", "accountType", "accountNo"],
+          });
+          // Check if already added by vendorRelation or logic
+          if (!include.find(inc => inc.as === "journal_voucher")) {
+            include.push({
+              model: JournalVoucher,
+              as: "journal_voucher",
+              attributes: ["number", "transDate"],
+            });
+          }
+        }
         // For chart widgets, skip defaultFilters if user hasn't explicitly set them
         // This allows charts to show all statuses unless user filters them
         if (modelConfig.defaultFilters) {
