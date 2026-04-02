@@ -153,14 +153,9 @@ export const startSuspendMember = (companyId) => {
           }
           const queue = starterQueueList.get(targetCompanyCode);
 
-          console.log(`[SuspendWorker] Cleaning up previous jobs for queue whatsappListQueue-${targetCompanyCode}`);
-          await queue.drain(true);
-          try {
-            await queue.clean(86400000, 1000, 'completed');
-            await queue.clean(86400000, 1000, 'failed');
-          } catch (cleanErr) {
-            console.error(`[SuspendWorker] Error cleaning history:`, cleanErr);
-          }
+          console.log(`[SuspendWorker] Queue whatsappListQueue-${targetCompanyCode} is ready`);
+          // NOTE: Do NOT drain or clean queue here! It will delete pending jobs.
+          // Queue cleanup should only happen in initBullQueue.js during startup.
 
           for (let i = 0; i < members.length; i++) {
             const member = members[i];

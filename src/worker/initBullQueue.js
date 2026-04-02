@@ -147,7 +147,7 @@ export const initActiveQueuesFromRedis = async () => {
 
       if (totalPending > 0) {
         console.log(`    [Init] + ${actualName}: Running (${totalPending} jobs pending/active)`);
-        
+
         if (actualName.includes("-")) {
           switch (queueType) {
             case "billingQueue": startBillingMember(companyId); break;
@@ -157,25 +157,9 @@ export const initActiveQueuesFromRedis = async () => {
           }
         }
       } else {
-        // HANYA hapus (obliterate) jika benar-benar tidak ada history (completed/failed)
-        // atau jika history-nya sudah sangat sedikit/kosong.
-        // Jika ada history tapi tidak ada pending, cukup CLEAN saja agar list tidak penuh tapi data aman.
-        
-        if (totalHistory === 0) {
-          console.log(`    [Init] - ${actualName}: Empty & No History, Obliterating...`);
-          try {
-            await queue.obliterate({ force: true });
-          } catch (e) {
-            console.warn(`    [Init] Could not obliterate ${actualName}: ${e.message}`);
-          }
-        } else {
-          console.log(`    [Init] . ${actualName}: Idle (${totalHistory} historical jobs), Cleaning...`);
-          // Bersihkan history yang sudah selesai agar list queue tidak berat, tapi jangan OBLITERATE
-          // agar nama antrean tetap ada di list jika memang masih relevan.
-          // Sisakan history dalam 24 jam atau 1 hari (86400000 ms) agar user bisa inspeksi job.
-          await queue.clean(86400000, 1000, "completed");
-          await queue.clean(86400000, 1000, "failed");
-        }
+        // Queue idle (tidak ada job pending/active)
+        // Biarkan queue tetap ada di Redis, tidak perlu cleanup
+        console.log(`    [Init] . ${actualName}: Idle (${totalHistory} historical jobs)`);
       }
 
       await queue.close();
