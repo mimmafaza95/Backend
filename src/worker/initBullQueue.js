@@ -111,6 +111,13 @@ export const initActiveQueuesFromRedis = async () => {
 
     if (handled.has(actualName)) continue;
     handled.add(actualName);
+    
+    // BullMQ v5+ no longer allows ':' in queue names.
+    // If we detect a legacy queue name, skip it to prevent exception.
+    if (actualName.includes(":")) {
+      console.log(`    [Init] Skipping legacy queue format (cannot instantiate in BullMQ v5): ${actualName}`);
+      continue;
+    }
 
     try {
       const queue = new Queue(actualName, { connection });
