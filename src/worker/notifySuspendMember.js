@@ -156,8 +156,8 @@ export const startSuspendMember = (companyId) => {
           console.log(`[SuspendWorker] Cleaning up previous jobs for queue whatsappListQueue-${targetCompanyCode}`);
           await queue.drain(true);
           try {
-            await queue.clean(0, 1000, 'completed');
-            await queue.clean(0, 1000, 'failed');
+            await queue.clean(86400000, 1000, 'completed');
+            await queue.clean(86400000, 1000, 'failed');
           } catch (cleanErr) {
             console.error(`[SuspendWorker] Error cleaning history:`, cleanErr);
           }

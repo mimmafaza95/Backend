@@ -155,8 +155,8 @@ export const startBillingMember = (companyId) => {
           console.log(`[BillingWorker] Cleaning up previous jobs for queue billingQueue-${targetCompanyCode}`);
           await queue.drain(true); // Removes all waiting and delayed jobs
           try {
-            await queue.clean(0, 1000, 'completed');
-            await queue.clean(0, 1000, 'failed');
+            await queue.clean(86400000, 1000, 'completed');
+            await queue.clean(86400000, 1000, 'failed');
           } catch (cleanErr) {
             console.error(`[BillingWorker] Error cleaning history:`, cleanErr);
           }

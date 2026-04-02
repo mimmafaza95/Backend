@@ -156,8 +156,9 @@ export const initActiveQueuesFromRedis = async () => {
           console.log(`    [Init] . ${actualName}: Idle (${totalHistory} historical jobs), Cleaning...`);
           // Bersihkan history yang sudah selesai agar list queue tidak berat, tapi jangan OBLITERATE
           // agar nama antrean tetap ada di list jika memang masih relevan.
-          await queue.clean(0, 1000, "completed");
-          await queue.clean(0, 1000, "failed");
+          // Sisakan history dalam 24 jam atau 1 hari (86400000 ms) agar user bisa inspeksi job.
+          await queue.clean(86400000, 1000, "completed");
+          await queue.clean(86400000, 1000, "failed");
         }
       }
 
