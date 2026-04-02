@@ -1722,6 +1722,7 @@ export const createSettleJournal = async (
         description: `Settlement Dana ${hp.invoiceId} dari Pending Balance`,
         vendorId: vdr.id,
         journalVersion: true,
+        usedFor: "transfer"
       },
       { transaction },
     );
