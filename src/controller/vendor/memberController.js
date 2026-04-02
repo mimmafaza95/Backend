@@ -144,6 +144,7 @@ export const listMember = async (req, res) => {
       billingDate,
       dueDate,
       suspendDate,
+      service,
     } = req.query;
 
     const billing = await VendorBilling.findOne({
@@ -181,19 +182,18 @@ export const listMember = async (req, res) => {
       );
     }
 
-    if (status !== undefined) {
+    if (status !== undefined && status !== "") {
       baseWhere.status = Number(status);
     }
 
-    if (isConnected !== undefined) {
+    if (isConnected === "true" || isConnected === "false") {
       baseWhere.isConnected = isConnected === "true";
     }
 
-    if (isolir !== undefined) {
+    if (isolir === "true" || isolir === "false") {
       baseWhere.isolir = isolir === "true";
-      if (isolir === "disable") {
-        baseWhere.status = 0;
-      }
+    } else if (isolir === "disable") {
+      baseWhere.status = 0;
     }
 
     if (vendorPackageId) {
@@ -206,6 +206,10 @@ export const listMember = async (req, res) => {
       baseWhere.vendorRegionId = {
         [Op.in]: vendorRegionId.toString().split(","),
       };
+    }
+
+    if (service) {
+      baseWhere.memberType = service;
     }
 
     const getPermission = await UserPermissions.findOne({
@@ -387,32 +391,15 @@ export const listMember = async (req, res) => {
     }
 
     /* ==============================
-     * 9. SUMMARY COUNTS (FAST)
+     * 9. SUMMARY COUNTS (RESPECT ALL FILTERS)
      * ============================== */
-    const baseCountWhere = {};
+    // Create baseCountWhere that excludes only the fields we're counting by
+    const baseCountWhere = { ...baseWhere };
+    delete baseCountWhere.status;
+    delete baseCountWhere.isolir;
+    delete baseCountWhere.isConnected;
 
-    // Apply Region Access Control + User Selected Region Filter
-    if (
-      req.userChildId &&
-      req.roleName !== "Full Admin"
-    ) {
-      const allowedRegions = String(getPermission.regionAccessList).split(",").map(Number);
-      if (vendorRegionId) {
-        const currentRegions = vendorRegionId.toString().split(",");
-        const intersectedRegions = currentRegions.filter((id) =>
-          allowedRegions.includes(id),
-        );
-        baseCountWhere.vendorRegionId = { [Op.in]: intersectedRegions };
-      } else {
-        baseCountWhere.vendorRegionId = { [Op.in]: allowedRegions };
-      }
-    } else if (vendorRegionId) {
-      baseCountWhere.vendorRegionId = {
-        [Op.in]: vendorRegionId.toString().split(","),
-      };
-    }
-
-    const vendorInclude = {
+    const vendorIncludeForCount = {
       model: Vendor,
       required: true,
       where: {
@@ -423,6 +410,16 @@ export const listMember = async (req, res) => {
       },
     };
 
+    const countInclude = [vendorIncludeForCount];
+    if (search) {
+      countInclude.push({
+        model: Users,
+        as: "user",
+        required: true,
+        attributes: [],
+      });
+    }
+
     const [
       totalMember,
       countActiveMember,
@@ -430,7 +427,7 @@ export const listMember = async (req, res) => {
       countDisconnect,
       countDisable,
     ] = await Promise.all([
-      Member.count({ where: baseCountWhere, include: vendorInclude }),
+      Member.count({ where: baseCountWhere, include: countInclude }),
       Member.count({
         where: {
           ...baseCountWhere,
@@ -438,11 +435,11 @@ export const listMember = async (req, res) => {
           isConnected: true,
           isolir: false,
         },
-        include: vendorInclude,
+        include: countInclude,
       }),
       Member.count({
         where: { ...baseCountWhere, status: 1, isolir: true },
-        include: vendorInclude,
+        include: countInclude,
       }),
       Member.count({
         where: {
@@ -451,11 +448,11 @@ export const listMember = async (req, res) => {
           isConnected: false,
           isolir: false,
         },
-        include: vendorInclude,
+        include: countInclude,
       }),
       Member.count({
         where: { ...baseCountWhere, status: 0 },
-        include: vendorInclude,
+        include: countInclude,
       }),
     ]);
 
