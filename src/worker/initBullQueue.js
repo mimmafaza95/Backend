@@ -7,11 +7,7 @@ import { startSuspendMember } from "./notifySuspendMember.js";
 import { startWhatsappQueue } from "./whatsappBroadcast.js";
 import { startWebPushQueue } from "./webPushBroadcast.js";
 
-import { getBillingQueue } from "../helper/job/JobsBilling.js";
-import { getSuspendMemberQueue } from "../helper/job/JobsSuspendMember.js";
-import { getWhatsappQueue } from "../helper/job/jobWhatsappBot.js";
-import { getWebPushQueue } from "../helper/job/jobWebPush.js";
-
+import { registerQueue } from "../helper/job/registerQueue.js";
 
 const connection = {
   host: process.env.REDIS_HOST || "127.0.0.1",
@@ -30,15 +26,12 @@ const scanKeys = async (pattern) => {
   let keys = [];
   
   do {
-    // Menambahkan logging cursor di sini (sesuai kebutuhan user dan aman secara scope)
-    console.log(`    ... Scanning with cursor ${cursor}`);
-    
     const [nextCursor, result] = await redis.scan(
       cursor,
       "MATCH",
       pattern,
       "COUNT",
-      1000, // Tingkatkan count untuk kecepatan lebih baik pada remote Redis
+      1000,
     );
     cursor = nextCursor;
     keys.push(...result);
@@ -49,44 +42,33 @@ const scanKeys = async (pattern) => {
 
 // ---------- EXTRACT HELPER ----------
 const extractQueueInfo = (key) => {
-  // Key format possibilities:
-  // New format: bull:billingQueue-223892545:waiting (parts.length = 3, dash in parts[1])
-  // Old format: bull:billingQueue:223892545:waiting (parts.length = 4)
-  // Hybrid format: bull:whatsappListQueue:223873443-255:waiting (parts.length = 4, colon after queueType)
-  
   const parts = key.split(":");
-
   if (parts.length < 3) return null;
 
-  // Check if this is legacy format (contains colon between queueType and companyId)
-  // Legacy formats:
-  // - bull:queueType:companyId:state (parts.length >= 4)
-  // - bull:queueType:companyId-withDash:state (parts.length = 4, but parts[1] has no dash)
-  
   const queueFullName = parts[1];
   const hasDashInQueueName = queueFullName.includes("-");
   
-  // New format: bull:queueName-companyId:state (exactly 3 parts, dash in queue name)
-  if (parts.length === 3 && hasDashInQueueName) {
+  // Format Modern: bull:queueType-companyId:state (atau bull:queueType-companyId:id)
+  if (hasDashInQueueName) {
     const dashIndex = queueFullName.indexOf("-");
-    return {
-      queueType: queueFullName.substring(0, dashIndex),
-      companyId: queueFullName.substring(dashIndex + 1),
-      isLegacy: false,
-    };
+    const queueType = queueFullName.substring(0, dashIndex);
+    const companyId = queueFullName.substring(dashIndex + 1);
+    
+    const validTypes = ["billingQueue", "SuspendMember", "whatsappListQueue", "webPushQueue"];
+    if (validTypes.includes(queueType)) {
+      return {
+        queueType: queueType,
+        companyId: companyId,
+        isLegacy: false,
+      };
+    }
   }
   
-  // Legacy format: any format with colon separator
-  // This includes:
-  // - bull:queueType:companyId:state (parts.length >= 4)
-  // - bull:queueType:companyId-withDash:state (parts.length = 4)
-  // - bull:queueType:companyId (parts.length = 3, no dash in parts[1])
-  if (parts.length >= 3) {
-    // For legacy, extract companyId from parts[2] (may contain dashes)
-    const companyId = parts[2];
+  // Format Legacy: bull:queueType:companyId:state (parts.length >= 4)
+  if (parts.length >= 4) {
     return {
       queueType: parts[1],
-      companyId: companyId,
+      companyId: parts[2],
       isLegacy: true,
     };
   }
@@ -98,7 +80,6 @@ const extractQueueInfo = (key) => {
 export const initActiveQueuesFromRedis = async () => {
   console.log("🔍 Scanning Redis for active bull-mq queues...");
 
-  // Ambil semua key yang diawali 'bull:' dalam satu kali scan agar jauh lebih cepat (O(N) vs 24*O(N))
   const allKeys = await scanKeys("bull:*");
   console.log(`    Found ${allKeys.length} bull keys in total`);
 
@@ -110,65 +91,50 @@ export const initActiveQueuesFromRedis = async () => {
 
     const { queueType, companyId, isLegacy } = info;
 
-    // Skip legacy format with colon - BullMQ v5 does not allow ':' in queue names
     if (isLegacy) {
-      console.log(`    [Init] Skipping legacy queue format (BullMQ v5 incompatible): ${queueType}:${companyId}`);
-      // Optionally clean up legacy keys from Redis
+      console.log(`    [Init] Removing legacy queue format: ${queueType}:${companyId}`);
       const legacyPattern = `bull:${queueType}:${companyId}:*`;
       const legacyKeys = await scanKeys(legacyPattern);
       if (legacyKeys.length > 0) {
-        console.log(`    [Init] Removing ${legacyKeys.length} legacy Redis keys for ${queueType}:${companyId}`);
         await redis.del(...legacyKeys);
       }
       continue;
     }
 
     const actualName = `${queueType}-${companyId}`;
-
     if (handled.has(actualName)) continue;
     handled.add(actualName);
 
     try {
       const queue = new Queue(actualName, { connection });
       
-      // Ambil semua hitungan status termasuk yang baru di BullMQ 5
-      const counts = await queue.getJobCounts();
+      // 🔥 DAFTARKAN KE DASHBOARD (PENTING!)
+      registerQueue(queue);
       
+      const counts = await queue.getJobCounts();
       const waiting = counts.waiting || 0;
       const delayed = counts.delayed || 0;
       const active = counts.active || 0;
       const prioritized = counts.prioritized || 0;
       const paused = counts.paused || 0;
-      const completed = counts.completed || 0;
-      const failed = counts.failed || 0;
 
       const totalPending = waiting + delayed + active + prioritized + paused;
-      const totalHistory = completed + failed;
 
       if (totalPending > 0) {
         console.log(`    [Init] + ${actualName}: Running (${totalPending} jobs pending/active)`);
-
-        if (actualName.includes("-")) {
-          switch (queueType) {
-            case "billingQueue": startBillingMember(companyId); break;
-            case "SuspendMember": startSuspendMember(companyId); break;
-            case "whatsappListQueue": startWhatsappQueue(companyId); break;
-            case "webPushQueue": startWebPushQueue(companyId); break;
-          }
+        switch (queueType) {
+          case "billingQueue": startBillingMember(companyId); break;
+          case "SuspendMember": startSuspendMember(companyId); break;
+          case "whatsappListQueue": startWhatsappQueue(companyId); break;
+          case "webPushQueue": startWebPushQueue(companyId); break;
         }
-        // JANGAN close queue! Worker masih pakai queue ini
-        // Queue akan di-close saat aplikasi shutdown
       } else {
-        // Queue idle (tidak ada job pending/active)
-        // Biarkan queue tetap ada di Redis, tidak perlu cleanup
-        console.log(`    [Init] . ${actualName}: Idle (${totalHistory} historical jobs)`);
-        // Close queue untuk idle queue agar tidak bocor memory
-        // await queue.close();
+        console.log(`    [Init] . ${actualName}: Registered (Idle)`);
       }
     } catch (err) {
       console.log(`❌ Error processing queue ${actualName}:`, err.message);
     }
   }
 
-  console.log("✅ All active queues restored from Redis");
+  console.log("✅ All active queues restored from Redis and registered to Dashboard");
 };

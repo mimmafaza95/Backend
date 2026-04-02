@@ -52,20 +52,110 @@ export const startBillingMember = (companyId) => {
       
       const { type } = job.data;
 
+      // CASE 1: Trigger Billing (Mass Dispatcher)
+      // ==========================================
+      if (type === "TRIGGER_BILLING") {
+        const { billingId, userId } = job.data;
+        console.log(`[BillingWorker-${companyId}] Processing TRIGGER_BILLING for billingId: ${billingId}`);
+
+        try {
+          const billing = await VendorBilling.findByPk(billingId);
+          if (!billing || !billing.isActive) {
+            console.warn(`[BillingWorker-${companyId}] Billing not found or inactive, skipping.`);
+            return { message: "Billing not found or inactive" };
+          }
+
+          const company = await CompanyInformation.findOne({
+            where: { vendorCode: companyId },
+          });
+          if (!company) {
+            console.warn(`[BillingWorker-${companyId}] Company information not found for code: ${companyId}`);
+            return { message: "Company not found" };
+          }
+
+          const getAllVendor = await Vendor.findAll({
+            where: { companyInformationId: company.id },
+          });
+
+          if (getAllVendor.length === 0) {
+            console.log(`[BillingWorker-${companyId}] No vendors found for company ${company.id}`);
+            return { message: "No vendors found" };
+          }
+
+          const timeZone = company.timeZone || "Asia/Jakarta";
+          const tanggalSekarang = DateTime.now().setZone(timeZone);
+          const currentDayInt = Number(tanggalSekarang.toFormat("dd"));
+
+          let memberCriteria = {
+            vendorId: { [Op.in]: getAllVendor.map((v) => v.id) },
+            status: 1,
+          };
+
+          if (billing.type === "fixed") {
+            if (Number(billing.billingDate) !== currentDayInt) {
+              console.log(`[BillingWorker-${companyId}] Fixed billing date ${billing.billingDate} != today ${currentDayInt}, skipping.`);
+              return { message: "Not a billing day" };
+            }
+          } else {
+            memberCriteria.billingDate = String(currentDayInt);
+          }
+
+          const members = await Member.findAll({
+            where: memberCriteria,
+            include: [
+              {
+                model: HistoryPayment,
+                where: { monthYear: tanggalSekarang.toFormat("yyyy-MM") },
+                attributes: ["id", "monthYear", "status", "invoiceId", "referencePayment", "amount", "totalAmount"],
+                required: false,
+              },
+              { model: Users, required: true, attributes: ["id", "name", "email"] },
+              { model: VendorRegion, as: "vendorRegion", required: false },
+              { model: VendorOdp, required: false },
+              { model: VendorPackage, required: false },
+            ],
+          });
+
+          if (members.length === 0) return { message: "No members to notify" };
+
+          if (!starterQueueList.has(companyId)) {
+            starterQueueList.set(
+              companyId,
+              new Queue(`billingQueue-${companyId}`, { connection }),
+            );
+          }
+          const queue = starterQueueList.get(companyId);
+
+          for (const member of members) {
+            await queue.add("billing-notification", {
+              type: "BILLING_NOTIFICATION",
+              companyId: companyId,
+              itemMember: member.get({ plain: true }),
+              billingData: billing.get({ plain: true }),
+              billingDate: billing.billingDate,
+            }, {
+              attempts: 3,
+              backoff: { type: "exponential", delay: 60000 },
+              removeOnComplete: { count: 100 },
+              removeOnFail: { count: 50 },
+            });
+          }
+          return { message: `Queued ${members.length} notifications` };
+        } catch (error) {
+          console.error(`[BillingWorker-${companyId}] Trigger Error:`, error);
+          throw error;
+        }
+      }
+
       // CASE 2: Individual Member Notification
       // ==========================================
       try {
-        let { itemMember, billingData, billingDate } = job.data;
+        let { itemMember, billingData } = job.data;
 
-        // Cegah crash apabila dikirim job bertipe lain atau job lama (seperti TRIGGER_BILLING) yang tidak memiliki billingData
-        if (!billingData || !billingData.id) {
-          console.warn(`[BillingWorker-${companyId}] Job missing billingData or billingData.id, skipping.`);
-          return { message: "No billingData or billingData.id provided, skipping." };
-        }
-
-        if (!itemMember) {
-          console.warn(`[BillingWorker-${companyId}] Job missing itemMember, skipping.`);
-          return { message: "No itemMember provided, skipping." };
+        // Validasi data individu
+        if (!billingData || !billingData.id || !itemMember) {
+          console.warn(`[BillingWorker-${companyId}] Invalid job data for notification, skipping.`);
+          return { message: "Invalid job data, skipping." };
         }
 
         await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -77,7 +167,6 @@ export const startBillingMember = (companyId) => {
         });
         if (!getBilling) return { message: "Billing vendor not found" };
         
-        console.log("Processing billing notification for:", getBilling.id);
         const company = await CompanyInformation.findOne({
           where: {
             userId: getBilling.userId,
@@ -139,15 +228,10 @@ export const startBillingMember = (companyId) => {
 
         if (currentInvoice && currentInvoice.status == "PENDING") {
           let baseAmount = parseFloat(currentInvoice.amount || price);
-          let totalAmount = parseFloat(
-            currentInvoice.totalAmount || baseAmount,
-          );
+          let totalAmount = parseFloat(currentInvoice.totalAmount || baseAmount);
 
-          // If totalAmount is not yet calculated in DB, calculate it now
           if (!currentInvoice.totalAmount) {
-            // Jika totalAmount belum dihitung (fallback), hitung dari baseAmount
             let discountAmount = 0;
-            // Cari data diskon dari HistoryPaymentDetail jika ada
             const details = await HistoryPaymentDetail.findAll({
               where: { historyPaymentId: currentInvoice.id },
             });
@@ -155,15 +239,12 @@ export const startBillingMember = (companyId) => {
             const taxDetail = details.find((d) => d.title.includes("PPN"));
             const discDetail = details.find((d) => d.title.includes("Diskon"));
 
-            if (discDetail)
-              discountAmount = Math.abs(parseFloat(discDetail.amount));
+            if (discDetail) discountAmount = Math.abs(parseFloat(discDetail.amount));
 
             let priceAfterDiscount = baseAmount - discountAmount;
             if (priceAfterDiscount < 0) priceAfterDiscount = 0;
 
-            if (taxDetail) {
-              taxAmount = Math.abs(parseFloat(taxDetail.amount));
-            }
+            if (taxDetail) taxAmount = Math.abs(parseFloat(taxDetail.amount));
 
             if (itemMember.taxable && taxDetail && !itemMember.inclusiveTax) {
               totalAmount = +(priceAfterDiscount + taxAmount).toFixed(2);
@@ -171,33 +252,21 @@ export const startBillingMember = (companyId) => {
               totalAmount = priceAfterDiscount;
             }
 
-            // Tambahkan Biaya Admin
             if (currentInvoice.adminFee) {
               totalAmount += parseFloat(currentInvoice.adminFee);
             }
           } else {
-            // Jika sudah ada totalAmount dari DB, ambil detail pajak dari HistoryPaymentDetail
             const details = await HistoryPaymentDetail.findAll({
               where: { historyPaymentId: currentInvoice.id },
             });
             const taxDetail = details.find((d) => d.title.includes("PPN"));
-            if (taxDetail) {
-              taxAmount = Math.abs(parseFloat(taxDetail.amount));
-            }
+            if (taxDetail) taxAmount = Math.abs(parseFloat(taxDetail.amount));
           }
 
-          const billingDay = Number(
-            itemMember.billingDate || getBilling.billingDate,
-          );
-          const dueDateInterval =
-            itemMember.dueDateInterval !== undefined &&
-            itemMember.dueDateInterval !== null
-              ? Number(itemMember.dueDateInterval)
-              : 5;
+          const billingDay = Number(itemMember.billingDate || getBilling.billingDate);
+          const dueDateInterval = itemMember.dueDateInterval !== undefined && itemMember.dueDateInterval !== null ? Number(itemMember.dueDateInterval) : 5;
 
-          const billingDateTime = DateTime.now()
-            .setZone(company.timeZone)
-            .set({ day: billingDay });
+          const billingDateTime = DateTime.now().setZone(company.timeZone).set({ day: billingDay });
           const dueDate = billingDateTime.plus({ days: dueDateInterval });
 
           let replacements = {
@@ -206,106 +275,43 @@ export const startBillingMember = (companyId) => {
             wilayah: itemMember.vendorRegion?.name || "-",
             odp: itemMember.vendor_odp?.name || "-",
             paket: itemMember.vendor_package?.name || "-",
-            harga_paket: new Intl.NumberFormat("id-ID", {
-              style: "currency",
-              currency: "IDR",
-              maximumFractionDigits: 0,
-            }).format(price),
-            jumlah_tagihan: new Intl.NumberFormat("id-ID", {
-              style: "currency",
-              currency: "IDR",
-              maximumFractionDigits: 0,
-            }).format(totalAmount),
+            harga_paket: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(price),
+            jumlah_tagihan: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(totalAmount),
             company_email: company.email || "-",
             company_whatsapp: company.whatsappNo || "-",
             company_name: company.name || "-",
             username: itemMember.username || "-",
-            password: itemMember.password || "-",
-            ppn: new Intl.NumberFormat("id-ID", {
-              style: "currency",
-              currency: "IDR",
-              maximumFractionDigits: 0,
-            }).format(taxAmount),
-            total: new Intl.NumberFormat("id-ID", {
-              style: "currency",
-              currency: "IDR",
-              maximumFractionDigits: 0,
-            }).format(totalAmount),
+            ppn: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(taxAmount),
             jatuh_tempo: dueDate.setLocale("id").toFormat("dd MMMM yyyy"),
             tanggal_tagihan: listTanggal.join(", "),
-            billing_date: billingDate, // backward compatibility
-            expired_date: dueDate.setLocale("id").toFormat("dd MMMM yyyy"), // backward compatibility
             payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${currentInvoice.invoiceId}`,
             contact: company.email,
           };
 
           let dataMessageMobile = getBilling.messageWhatsapp?.toString();
-          dataMessageMobile = dataMessageMobile.replace(
-            /\[([^\]]+)\]/g,
-            function (match, key) {
-              return replacements[key] || match;
-            },
-          );
+          dataMessageMobile = dataMessageMobile.replace(/\[([^\]]+)\]/g, (match, key) => replacements[key] || match);
 
           if (getBilling.isEmail) {
-            const smtpData = await VendorSmtp.findOne({
-              where: {
-                id: billingData.vendorSmtpId,
-              },
-              raw: true,
-              nest: true,
-            });
-
-            let dataMessageEmail = `${billingData.messageEmail}`;
-            dataMessageEmail = dataMessageEmail.replace(
-              /\[([^\]]+)\]/g,
-              function (match, key) {
-                return replacements[key] || match;
-              },
-            );
-
-            const transports = transporter(
-              smtpData.host,
-              smtpData.email,
-              smtpData.password,
-              smtpData.port,
-            );
-            transports.sendMail({
-              from: `${company.name} <${smtpData.email}>`,
-              to: itemMember.user.email,
-              subject: "Tagihan Pembayaran",
-              context: {
-                vendorLogo:
-                  company.vendorLogo ?? `https://wiku.app/img/wiku.png`,
-                content: dataMessageEmail,
-              },
-              template: "reminder_member",
-            });
+            const smtpData = await VendorSmtp.findOne({ where: { id: (job.data.billingData.vendorSmtpId || getBilling.vendorSmtpId) }, raw: true });
+            if (smtpData) {
+              let dataMessageEmail = `${job.data.billingData.messageEmail || getBilling.messageEmail}`;
+              dataMessageEmail = dataMessageEmail.replace(/\[([^\]]+)\]/g, (match, key) => replacements[key] || match);
+              const transports = transporter(smtpData.host, smtpData.email, smtpData.password, smtpData.port);
+              transports.sendMail({
+                from: `${company.name} <${smtpData.email}>`,
+                to: itemMember.user.email,
+                subject: "Tagihan Pembayaran",
+                context: { vendorLogo: company.vendorLogo ?? `https://wiku.app/img/wiku.png`, content: dataMessageEmail },
+                template: "reminder_member",
+              });
+            }
           }
 
-          if (getBilling.isWhatsapp && getBilling.messageWhatsapp) {
-            if (getDevice) {
-              let dataMessage = getBilling.messageWhatsapp?.toString();
-              dataMessage = dataMessage.replace(
-                /\[([^\]]+)\]/g,
-                function (match, key) {
-                  return replacements[key] || match;
-                },
-              );
-              if (
-                itemMember.whatsappNo &&
-                dataMessage &&
-                dataMessage != "null" &&
-                dataMessage != null
-              ) {
-                let target = [
-                  {
-                    number: itemMember.whatsappNo?.toString(),
-                    message: dataMessage,
-                  },
-                ];
-                await WhatsappClient.sendMessage(target, getDevice.token);
-              }
+          if (getBilling.isWhatsapp && getBilling.messageWhatsapp && getDevice) {
+            let dataMessage = getBilling.messageWhatsapp?.toString();
+            dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, (match, key) => replacements[key] || match);
+            if (itemMember.whatsappNo && dataMessage && dataMessage != "null") {
+              await WhatsappClient.sendMessage([{ number: itemMember.whatsappNo.toString(), message: dataMessage }], getDevice.token);
             }
           }
 
@@ -313,61 +319,37 @@ export const startBillingMember = (companyId) => {
             sendNotifUser([itemMember.userId], {
               type: "notif_billing",
               title: "Tagihan Masuk",
-              message:
-                dataMessageMobile ??
-                "Tagihan pembayaran untuk layanan internet Anda telah tersedia.",
-              url:
-                process.env.HOST_FRONTEND +
-                "/member_payment?code=" +
-                itemMember.history_payments[0].invoiceId,
+              message: dataMessageMobile ?? "Tagihan internet telah tersedia.",
+              url: process.env.HOST_FRONTEND + "/member_payment?code=" + currentInvoice.invoiceId,
             });
-          }
-
-          if (getBilling.messageWhatsapp) {
             await sendNotification({
               title: "Tagihan Pembayaran",
-              description:
-                dataMessageMobile ??
-                "Tagihan pembayaran untuk layanan internet Anda telah tersedia.",
+              description: dataMessageMobile ?? "Tagihan internet telah tersedia.",
               slug: "payment_subscription",
-              payload: JSON.stringify({
-                invoiceId: itemMember.history_payments[0].invoiceId,
-                amount: itemMember.history_payments[0].amount,
-              }),
-              route:
-                "/member/history_payment/" +
-                itemMember.history_payments[0].invoiceId,
+              payload: JSON.stringify({ invoiceId: currentInvoice.invoiceId, amount: currentInvoice.amount }),
+              route: "/member/history_payment/" + currentInvoice.invoiceId,
               userId: itemMember.userId,
             });
           }
           return replacements;
         }
-
-        return {
-          message: "Invoice not in PENDING status, skipping notification.",
-        };
+        return { message: "Invoice not in PENDING status, skipping notification." };
       } catch (error) {
-        console.log(error);
+        console.error(error);
         throw error;
       }
     },
     {
       connection,
-      // Delay ditangani saat memasukkan job ke antrian (Staggered Delay 1-3 menit)
     },
   );
 
   worker.on("completed", (job) => {
-    console.log(
-      `[BillingQueue] Job ${job.id} completed for company ${companyId}`,
-    );
+    console.log(`[BillingQueue] Job ${job.id} completed for company ${companyId}`);
   });
 
   worker.on("failed", (job, err) => {
-    console.error(
-      `[BillingQueue] Job ${job?.id} failed for company ${companyId}:`,
-      err.message,
-    );
+    console.error(`[BillingQueue] Job ${job?.id} failed for company ${companyId}:`, err.message);
   });
 
   starterWorkerList.set(companyId, worker);

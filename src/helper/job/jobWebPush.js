@@ -47,8 +47,6 @@ export const createJobsWebPush = async (body) => {
         type: "exponential",
         delay: 5000,
       },
-      removeOnComplete: { count: 50 },
-      removeOnFail: { count: 20 },
       // Hapus delay acak agar langsung diproses (tapi antre oleh limiter worker)
     });
 
