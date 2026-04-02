@@ -67,7 +67,7 @@ setBullBoardSetter(setQueues);
 startPollingMikrotik();
 startDailyBandwidthScheduler();
 startMonthlyBandwidthScheduler();
-// startDbBackupScheduler();
+startDbBackupScheduler();
 startCleanupScheduler();
 startFollowUpScheduler();
 startSettlePaymentScheduler();

@@ -115,7 +115,7 @@ export const backupAndUploadToDrive = async () => {
         mimeType: "application/vnd.google-apps.folder",
       };
       const folderResponse = await drive.files.create({
-        resource: folderMetadata,
+        requestBody: folderMetadata,
         fields: "id",
       });
       folderId = folderResponse.data.id;
@@ -137,6 +137,7 @@ export const backupAndUploadToDrive = async () => {
     const media = {
       mimeType: "application/sql",
       body: fs.createReadStream(filePath),
+      resumable: true,
     };
 
     if (existingFile) {
@@ -146,6 +147,7 @@ export const backupAndUploadToDrive = async () => {
       );
       response = await drive.files.update({
         fileId: existingFile.id,
+        requestBody: {},
         media: media,
         fields: "id",
       });
@@ -159,7 +161,7 @@ export const backupAndUploadToDrive = async () => {
         parents: [folderId],
       };
       response = await drive.files.create({
-        resource: fileMetadata,
+        requestBody: fileMetadata,
         media: media,
         fields: "id",
       });
@@ -177,7 +179,10 @@ export const backupAndUploadToDrive = async () => {
 
     return response.data.id;
   } catch (error) {
-    console.error("[Backup Error]", error);
+    if (error.response && error.response.data) {
+      console.error("[Backup Error Details]", JSON.stringify(error.response.data, null, 2));
+    }
+    console.error("[Backup Error]", error.message || error);
     throw error;
   }
 };
