@@ -1,4 +1,5 @@
 import Redis from "ioredis";
+import { Queue } from "bullmq";
 import dotenv from "dotenv";
 dotenv.config();
 import { startBillingMember } from "./notifyBillingMember.js";
@@ -12,10 +13,12 @@ import { getWhatsappQueue } from "../helper/job/jobWhatsappBot.js";
 import { getWebPushQueue } from "../helper/job/jobWebPush.js";
 
 
-const redis = new Redis({
+const connection = {
   host: process.env.REDIS_HOST || "127.0.0.1",
   port: process.env.REDIS_PORT || 6379,
-});
+};
+
+const redis = new Redis(connection);
 
 redis.on("error", (error) => {
   console.log("Redis error", error);
