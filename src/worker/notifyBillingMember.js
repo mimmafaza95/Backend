@@ -49,6 +49,10 @@ export const startBillingMember = (companyId) => {
       // ==========================================
       try {
         let { itemMember, billingData, billingDate } = job.data;
+
+        // Cegah crash apabila dikirim job bertipe lain atau job lama (seperti TRIGGER_BILLING) yang tidak memiliki billingData
+        if (!billingData) return { message: "No billingData provided, skipping." };
+
         await new Promise((resolve) => setTimeout(resolve, 1000));
 
         const getBilling = await VendorBilling.findOne({

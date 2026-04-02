@@ -64,6 +64,7 @@ const extractQueueInfo = (key) => {
       return {
         queueType: queueFullName.substring(0, dashIndex),
         companyId: queueFullName.substring(dashIndex + 1),
+        isLegacy: false,
       };
     }
   }
@@ -73,6 +74,7 @@ const extractQueueInfo = (key) => {
     return {
       queueType: parts[1],
       companyId: parts[2],
+      isLegacy: true,
     };
   }
 
@@ -82,42 +84,36 @@ const extractQueueInfo = (key) => {
 // ---------- MAIN INIT ----------
 export const initActiveQueuesFromRedis = async () => {
   console.log("🔍 Scanning Redis for active bull-mq queues...");
-  
+
   // Ambil semua key yang diawali 'bull:' dalam satu kali scan agar jauh lebih cepat (O(N) vs 24*O(N))
   const allKeys = await scanKeys("bull:*");
   console.log(`    Found ${allKeys.length} bull keys in total`);
 
   const handled = new Set();
-  const interestingPatterns = [
-    /bull:billingQueue-([^:]+):/,
-    /bull:billingQueue:([^:]+):/,
-    /bull:SuspendMember-([^:]+):/,
-    /bull:SuspendMember:([^:]+):/,
-    /bull:whatsappListQueue-([^:]+):/,
-    /bull:whatsappListQueue:([^:]+):/,
-    /bull:webPushQueue-([^:]+):/,
-    /bull:webPushQueue:([^:]+):/
-  ];
 
   for (const key of allKeys) {
     const info = extractQueueInfo(key);
     if (!info) continue;
 
-    const { queueType, companyId } = info;
+    const { queueType, companyId, isLegacy } = info;
 
-    const actualName = key.includes(`:${queueType}-${companyId}:`)
-      ? `${queueType}-${companyId}`
-      : `${queueType}:${companyId}`;
+    // Skip legacy format with colon - BullMQ v5 does not allow ':' in queue names
+    if (isLegacy) {
+      console.log(`    [Init] Skipping legacy queue format (BullMQ v5 incompatible): ${queueType}:${companyId}`);
+      // Optionally clean up legacy keys from Redis
+      const legacyPattern = `bull:${queueType}:${companyId}:*`;
+      const legacyKeys = await scanKeys(legacyPattern);
+      if (legacyKeys.length > 0) {
+        console.log(`    [Init] Removing ${legacyKeys.length} legacy Redis keys for ${queueType}:${companyId}`);
+        await redis.del(...legacyKeys);
+      }
+      continue;
+    }
+
+    const actualName = `${queueType}-${companyId}`;
 
     if (handled.has(actualName)) continue;
     handled.add(actualName);
-    
-    // BullMQ v5+ no longer allows ':' in queue names.
-    // If we detect a legacy queue name, skip it to prevent exception.
-    if (actualName.includes(":")) {
-      console.log(`    [Init] Skipping legacy queue format (cannot instantiate in BullMQ v5): ${actualName}`);
-      continue;
-    }
 
     try {
       const queue = new Queue(actualName, { connection });
