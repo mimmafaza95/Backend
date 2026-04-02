@@ -43,6 +43,13 @@ export const startBillingMember = (companyId) => {
       console.log(
         `[BillingWorker-${companyId}] Picking up job: ${job.name} (ID: ${job.id})`,
       );
+      
+      // Defensive check: ensure job.data exists
+      if (!job || !job.data) {
+        console.warn(`[BillingWorker-${companyId}] Job has no data, skipping.`);
+        return { message: "Job has no data, skipping." };
+      }
+      
       const { type } = job.data;
 
       // CASE 2: Individual Member Notification
@@ -51,7 +58,15 @@ export const startBillingMember = (companyId) => {
         let { itemMember, billingData, billingDate } = job.data;
 
         // Cegah crash apabila dikirim job bertipe lain atau job lama (seperti TRIGGER_BILLING) yang tidak memiliki billingData
-        if (!billingData) return { message: "No billingData provided, skipping." };
+        if (!billingData || !billingData.id) {
+          console.warn(`[BillingWorker-${companyId}] Job missing billingData or billingData.id, skipping.`);
+          return { message: "No billingData or billingData.id provided, skipping." };
+        }
+
+        if (!itemMember) {
+          console.warn(`[BillingWorker-${companyId}] Job missing itemMember, skipping.`);
+          return { message: "No itemMember provided, skipping." };
+        }
 
         await new Promise((resolve) => setTimeout(resolve, 1000));
 

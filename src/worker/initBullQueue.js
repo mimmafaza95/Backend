@@ -49,31 +49,44 @@ const scanKeys = async (pattern) => {
 
 // ---------- EXTRACT HELPER ----------
 const extractQueueInfo = (key) => {
-  // Key format could be:
-  // New format: bull:billingQueue-223892545:waiting (parts.length = 3)
+  // Key format possibilities:
+  // New format: bull:billingQueue-223892545:waiting (parts.length = 3, dash in parts[1])
   // Old format: bull:billingQueue:223892545:waiting (parts.length = 4)
+  // Hybrid format: bull:whatsappListQueue:223873443-255:waiting (parts.length = 4, colon after queueType)
+  
   const parts = key.split(":");
 
   if (parts.length < 3) return null;
 
-  // New format: bull:queueName-companyId:state
-  if (parts.length === 3) {
-    const queueFullName = parts[1];
+  // Check if this is legacy format (contains colon between queueType and companyId)
+  // Legacy formats:
+  // - bull:queueType:companyId:state (parts.length >= 4)
+  // - bull:queueType:companyId-withDash:state (parts.length = 4, but parts[1] has no dash)
+  
+  const queueFullName = parts[1];
+  const hasDashInQueueName = queueFullName.includes("-");
+  
+  // New format: bull:queueName-companyId:state (exactly 3 parts, dash in queue name)
+  if (parts.length === 3 && hasDashInQueueName) {
     const dashIndex = queueFullName.indexOf("-");
-    if (dashIndex !== -1) {
-      return {
-        queueType: queueFullName.substring(0, dashIndex),
-        companyId: queueFullName.substring(dashIndex + 1),
-        isLegacy: false,
-      };
-    }
+    return {
+      queueType: queueFullName.substring(0, dashIndex),
+      companyId: queueFullName.substring(dashIndex + 1),
+      isLegacy: false,
+    };
   }
-
-  // Old format: bull:queueType:companyId:state
-  if (parts.length >= 4) {
+  
+  // Legacy format: any format with colon separator
+  // This includes:
+  // - bull:queueType:companyId:state (parts.length >= 4)
+  // - bull:queueType:companyId-withDash:state (parts.length = 4)
+  // - bull:queueType:companyId (parts.length = 3, no dash in parts[1])
+  if (parts.length >= 3) {
+    // For legacy, extract companyId from parts[2] (may contain dashes)
+    const companyId = parts[2];
     return {
       queueType: parts[1],
-      companyId: parts[2],
+      companyId: companyId,
       isLegacy: true,
     };
   }
