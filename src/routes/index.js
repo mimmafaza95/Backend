@@ -57,6 +57,8 @@ import {
   createJournalPaymentSubs,
   createJournalPaymentVoucher,
 } from "../helper/HelperAll.js";
+import JournalVoucher from "../models/JournalVoucher.js";
+import Member from "../models/Member.js";
 
 const router = express.Router();
 
@@ -239,11 +241,12 @@ router.get("/update_data_permission", async (req, res) => {
 router.post("/user_subscribe", async (req, res) => {
   try {
     const { subscription, userId, type } = req.body;
-    
+
     // Normalize format
-    const fcmRaw = typeof subscription === "string" 
-      ? subscription 
-      : JSON.stringify(subscription);
+    const fcmRaw =
+      typeof subscription === "string"
+        ? subscription
+        : JSON.stringify(subscription);
 
     // 1. Find if THIS token already exists (regardless of user)
     const existingToken = await UserSubscribtion.findOne({
@@ -268,16 +271,16 @@ router.post("/user_subscribe", async (req, res) => {
           {
             userId: Number(userId),
             fcmAuth: subscription?.["keys"]?.["auth"] || null,
-            fcm : fcmRaw,
+            fcm: fcmRaw,
           },
-          { where: { id: existingToken.id } }
+          { where: { id: existingToken.id } },
         );
       }
     }
-    
+
     res.status(201).json({
       success: true,
-      message: "Token berhasil disinkronkan"
+      message: "Token berhasil disinkronkan",
     });
   } catch (error) {
     return res.json({
@@ -298,20 +301,24 @@ router.get("/get_device", async (req, res) => {
   });
 });
 
-router.get("/update_journal", getJournalByInvoice);
+// router.get("/update_journal", getJournalByInvoice);
 
 router.get("/test_journal", async (req, res) => {
   try {
-    const { invoiceId } = req.query;
-    const getHistoryPayment = await HistoryPayment.findOne({
+    const getJournal = await JournalVoucher.findAll({
+      include: {
+        model: HistoryPayment,
+      },
       where: {
-        invoiceId: invoiceId,
+        "$history_payment.id$": null,
+        number : {
+          [Op.like] : `%CSB%`
+        },
       },
     });
-    const output = await createJournalPaymentVoucher(getHistoryPayment.id);
     return res.json({
       success: true,
-      output,
+      data: getJournal,
     });
   } catch (error) {
     return res.json({

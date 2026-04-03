@@ -2103,6 +2103,36 @@ export const sendWhatsappCustomer = async (req, res) => {
 
 export const deleteInvoice = async (req, res) => {
   try {
+
+    const getInvoice = await HistoryPayment.findOne({
+      where: {
+        id: req.params.id,
+      },
+    });
+
+    if (req.userChildId) {
+      const getUser = await Users.findOne({
+        where: {
+          id: req.userChildId,
+        },
+      });
+      await LogActivity.create({
+        title: "Hapus Invoice",
+        message: `<b>${getUser.name}</b> telah menghapus invoice dari <b>${getInvoice.invoiceId}</b>`,
+        logType: "delete_invoice",
+        method: "DELETE",
+        payload: JSON.stringify({
+          memberId: getInvoice.memberId,
+          name: getInvoice.name,
+          invoiceId: getInvoice.invoiceId,
+        }),
+        action: "delete",
+        icon: "bi bi-trash-fill",
+        severity: "danger",
+        userId: req.userId,
+      });
+    }
+
     await HistoryPayment.destroy({
       where: {
         id: req.params.id,
@@ -2115,6 +2145,9 @@ export const deleteInvoice = async (req, res) => {
         referenceId: req.params.id,
       },
     });
+
+    
+    
 
     return res.json({
       success: true,
@@ -2510,15 +2543,21 @@ export const approveMultipleInvoice = async (req, res) => {
                 }).format(invoice.totalAmount),
               );
 
-            if (whatsappDevice.deviceType === 'official') {
+            if (whatsappDevice.deviceType === "official") {
               // Kirim langsung (Official API) agar pelanggan segera menerima notifikasi
-              WhatsappClient.sendMessage([
-                {
-                  number: getMember.whatsappNo,
-                  message: formattedMessage,
-                },
-              ], whatsappDevice.token).catch(err => {
-                console.error(`[OFFICIAL PAYMENT NOTIF ERROR] Member ${getMember.id}:`, err.message);
+              WhatsappClient.sendMessage(
+                [
+                  {
+                    number: getMember.whatsappNo,
+                    message: formattedMessage,
+                  },
+                ],
+                whatsappDevice.token,
+              ).catch((err) => {
+                console.error(
+                  `[OFFICIAL PAYMENT NOTIF ERROR] Member ${getMember.id}:`,
+                  err.message,
+                );
               });
             } else {
               // Scanner tetap gunakan queue job dengan delay
