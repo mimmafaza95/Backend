@@ -563,38 +563,126 @@ export const mappingRouterAcs = async (req, res) => {
     }
   } catch (error) {
     console.log(error);
-    let validateData = [];
     Sentry.captureException(
       error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
-    if (error["name"] === "SequelizeValidationError") {
-      validateData = validateData.concat(
-        error.errors.map((item) => {
-          return {
-            message: item.message,
-            path: item.path,
-          };
-        }),
+    return res.status(401).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const syncAcsDevices = async (req, res) => {
+  try {
+    const getCompany = await CompanyInformation.findOne({
+      where: {
+        userId: req.userId,
+      },
+    });
+
+    const getAcsVendor = await VendorConfigAcs.findOne({
+      where: {
+        companyInformationId: getCompany.id,
+      },
+    });
+
+    let acsModule = null;
+    if (getAcsVendor?.url) {
+      acsModule = new GenieACSHelper(
+        getAcsVendor?.["url"],
+        getAcsVendor?.["jwtToken"],
       );
-    }
-    if (validateData.length > 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Validasi gagal",
-        errors: validateData,
-      });
     } else {
-      return res.status(400).json({
-        success: false,
-        data: {
-          rows: [],
-          count: 0,
-        },
-        message: acsUrl
-          ? `Tidak dapat terhubung ke ${acsUrl}`
-          : error.toString(),
-      });
+      acsModule = new GenieACSHelper();
     }
+
+    // 1. Get all members for this company
+    const getVendors = await Vendor.findAll({
+      where: { userId: req.userId },
+    });
+
+    const allMembers = await Member.findAll({
+      where: {
+        vendorId: {
+          [Op.in]: getVendors.map((item) => item.id),
+        },
+      },
+      include: {
+        model: Users,
+        attributes: ["name"],
+      },
+      attributes: ["id", "username", "vendorId"],
+    });
+
+    // 2. Get all currently mapped devices
+    const mappedDevices = await DeviceAcs.findAll({
+      where: {
+        companyInformationId: getCompany.id,
+      },
+    });
+    const mappedAcsIds = mappedDevices.map((d) => d.deviceId);
+
+    // 3. Get all devices from GenieACS
+    const acsDevices = await acsModule.getDevices();
+
+    let addedCount = 0;
+    const addedDevices = [];
+
+    for (const acsDevice of acsDevices) {
+      // Skip if already mapped
+      if (mappedAcsIds.includes(acsDevice._id)) continue;
+
+      const virtualParams = parseParameterValues(
+        acsDevice.VirtualParameters || {},
+      );
+
+      // Attempt matching to member but not required
+      const pppoeUsername =
+        virtualParams["pppoeUsername"] || virtualParams["PPPUsername"];
+      const matchedMember = pppoeUsername
+        ? allMembers.find((m) => m.username === pppoeUsername)
+        : null;
+
+      // Auto-add device from GenieACS
+      const newDevice = await DeviceAcs.create({
+        SSID:
+          matchedMember?.user?.name ||
+          virtualParams["SSID"] ||
+          acsDevice._deviceId?._ProductClass ||
+          "ONU",
+        macAddress:
+          virtualParams["PonMac"] ||
+          virtualParams["MACAddress"] ||
+          "00:00:00:00:00:00",
+        serialNumber:
+          virtualParams["getSerialNumber"] ||
+          virtualParams["SerialNumber"] ||
+          acsDevice._deviceId?._SerialNumber ||
+          "SN-UNKNOWN",
+        memberId: matchedMember?.id || null,
+        vendorId: matchedMember?.vendorId || null,
+        deviceId: acsDevice._id,
+        companyInformationId: getCompany.id,
+      });
+      addedDevices.push(newDevice);
+      addedCount++;
+    }
+
+    return res.json({
+      success: true,
+      message: `${addedCount} device berhasil ditambahkan otomatis`,
+      data: addedDevices,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
   }
 };
 

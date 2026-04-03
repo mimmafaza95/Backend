@@ -411,6 +411,7 @@ router.delete("/chart_of_account/delete/:id", coaController.deleteCoa);
 router.get("/genieacs/list", AcsController.getListAcs);
 router.post("/genieacs/device_mapping", AcsController.mappingRouterAcs);
 router.get("/genieacs/device_list", AcsController.deviceList);
+router.get("/genieacs/device_discovery", AcsController.syncAcsDevices);
 router.get("/genieacs/device_detail/:serialNumber", AcsController.deviceDetail);
 router.delete("/genieacs/device_delete/:id", AcsController.deleteDevice);
 router.post(
