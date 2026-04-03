@@ -614,11 +614,15 @@ export const editParameterDevice = async (req, res) => {
       },
     });
 
-    const getMember = await Member.findByPk(getDevice.memberId);
-
+    const getCompany = await CompanyInformation.findOne({
+      where : {
+        userId : req.userId
+      }
+    })
+    
     const getAcsVendor = await VendorConfigAcs.findOne({
       where: {
-        vendorId: getMember.vendorId,
+        companyInformationId: getCompany.id,
       },
     });
 
