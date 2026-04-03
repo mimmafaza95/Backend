@@ -58,6 +58,9 @@ import {
   parseBoolean,
 } from "../../helper/ExcelHelper.js";
 import UserPermissions from "../../models/UserPermissions.js";
+import RadiusAuthLog from "../../models/RadiusAuthLog.js";
+import AiCustomerAnalysisService from "../../services/AiCustomerAnalysisService.js";
+
 
 dotenv.config();
 
@@ -3723,5 +3726,131 @@ export const assignMemberToOdp = async (req, res) => {
   } catch (error) {
     console.error(error);
     return res.status(500).json({ success: false, message: error.toString() });
+  }
+};
+export const aiAnalyzeDisconnect = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // 1. Get Member Detail
+    const member = await Member.findOne({
+      where: { id },
+      include: [
+        { model: VendorOdp, required: false },
+        {
+          model: Vendor,
+          include: [{ model: VendorMikrotik }]
+        },
+        { model: Users, attributes: ['name', 'email'] }
+      ]
+    });
+
+    if (!member) {
+      return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
+    }
+
+    const mikrotikConfig = member.vendor?.vendor_mikrotik;
+    if (!mikrotikConfig) {
+      return res.status(400).json({ success: false, message: "Konfigurasi Mikrotik tidak ditemukan" });
+    }
+
+    // 2. Fetch specialized logs & LIVE status based on memberType
+    let logs = [];
+    let liveStatus = null;
+    const clientMikrotik = new RouterOSAPI(paramsLogins(mikrotikConfig));
+    
+    try {
+      await clientMikrotik.connect();
+      
+      // A. Ambil Logs
+      const allLogs = await clientMikrotik.write('/log/print');
+      logs = allLogs.filter(l => 
+        l.message.toLowerCase().includes(member.username.toLowerCase()) ||
+        (member.memberType === 'ppoe' && l.message.toLowerCase().includes('pppoe')) ||
+        (member.memberType === 'hotspot' && l.message.toLowerCase().includes('hotspot'))
+      ).slice(-20);
+
+      // B. Ambil Status LIVE
+      if (member.memberType === 'ppoe' || member.memberType === 'ppp') {
+        const pppActive = await clientMikrotik.write('/ppp/active/print', [`?name=${member.username}`]);
+        liveStatus = pppActive.length > 0 ? { status: 'Sesi Aktif Ditemukan', detail: pppActive[0] } : { status: 'Sesi Tidak Ditemukan di Mikrotik' };
+      } else if (member.memberType === 'hotspot') {
+        const hotspotActive = await clientMikrotik.write('/ip/hotspot/active/print', [`?user=${member.username}`]);
+        liveStatus = hotspotActive.length > 0 ? { status: 'Sesi Hotspot Aktif', detail: hotspotActive[0] } : { status: 'Sesi Hotspot Tidak Ditemukan' };
+      } else if (member.memberType === 'static') {
+        const queues = await clientMikrotik.write('/queue/simple/print', [`?name=${member.username}`]);
+        const arp = await clientMikrotik.write('/ip/arp/print', [`?address=${member.username}`]); // Biasanya username static adalah IP atau ID
+        liveStatus = { 
+          status: 'Analisa Jalur Statis', 
+          queue: queues.length > 0 ? queues[0] : null,
+          arp: arp.length > 0 ? arp[0] : null,
+          message: arp.length > 0 ? 'Perangkat Terdeteksi di Jaringan (ARP OK)' : 'Perangkat Tidak Terdeteksi di Jaringan (ARP Missing)'
+        };
+      }
+      console.log(liveStatus,'ini liveStatus')
+    } catch (err) {
+      console.error("Mikrotik Diagnostic Error:", err);
+    } finally {
+      await clientMikrotik.close();
+    }
+
+    // 3. Analyze ODP status (Cluster Analysis)
+    let odpStat = { totalMembers: 0, disconnectCount: 0, failRate: 0 };
+    if (member.vendorOdpId) {
+      const odpMembers = await Member.findAll({
+        where: { vendorOdpId: member.vendorOdpId },
+        attributes: ['id', 'isConnected']
+      });
+      
+      odpStat.totalMembers = odpMembers.length;
+      odpStat.disconnectCount = odpMembers.filter(m => !m.isConnected).length;
+      odpStat.failRate = (odpStat.disconnectCount / odpStat.totalMembers) * 100;
+    }
+
+    // 4. Fetch Radius Logs
+    const radiusLogs = await RadiusAuthLog.findAll({
+      where: { username: member.username },
+      order: [['createdAt', 'DESC']],
+      limit: 5
+    });
+
+    // 5. Fetch Pending Invoices (Unpaid Months)
+    const pendingInvoices = await HistoryPayment.findAll({
+      where: { 
+        memberId: member.id,
+        status: { [Op.notIn]: ['SUCCESS'] }
+      },
+      order: [['createdAt', 'DESC']]
+    });
+
+    const pendingMonths = pendingInvoices.map(inv => {
+      const date = DateTime.fromJSDate(inv.createdAt);
+      return date.setLocale('id').toFormat('MMMM yyyy');
+    });
+
+    const paymentStatus = {
+      isPaid: pendingMonths.length === 0,
+      pendingMonths: pendingMonths,
+      lastInvoice: pendingInvoices.length > 0 ? `${pendingInvoices[0].invoiceId} (${pendingInvoices[0].status})` : 'N/A'
+    };
+
+    // 6. Call AI Analysis Service
+    const aiResult = await AiCustomerAnalysisService.analyzeDisconnect(
+      member,
+      logs,
+      odpStat,
+      radiusLogs,
+      paymentStatus,
+      liveStatus
+    );
+
+    return res.json(aiResult);
+
+  } catch (error) {
+    console.error("AI Analyze Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal Server Error: " + error.message
+    });
   }
 };

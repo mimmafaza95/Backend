@@ -109,6 +109,8 @@ router.get(
   ExcelTemplate.downloadExcelTemplate,
 );
 router.get("/member/remote_router/:id", Members.remoteRouterMember);
+router.post("/member/ai-analyze-disconnect/:id", Members.aiAnalyzeDisconnect);
+
 
 router.get("/member/alert_config/list", AlertConfig.getMemberAlertConfigs);
 router.get(
