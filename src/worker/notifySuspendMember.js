@@ -134,11 +134,16 @@ export const startSuspendMember = (companyId) => {
               }
 
               const clientMikrotik = new RouterOSAPI(paramsLogins(config));
+              // Tambahkan error handler agar tidak crash uncaught exception
+              clientMikrotik.on("error", (err) => {
+                console.error(`[SuspendWorker] MikroTik Socket Error for vendor ${vendorId}:`, err.message);
+              });
+
               try {
                 // Beri timeout koneksi (misal 10 detik) agar tidak gantung selamanya
                 await Promise.race([
                   clientMikrotik.connect(),
-                  new Promise((_, reject) => setTimeout(() => reject(new Error("Connection Timeout")), 10000))
+                  new Promise((_, reject) => global.setTimeout(() => reject(new Error("Connection Timeout")), 10000))
                 ]);
                 clinetMikrotikMap.set(vendorId, clientMikrotik);
               } catch (error) {

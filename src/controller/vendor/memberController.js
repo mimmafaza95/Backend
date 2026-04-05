@@ -169,7 +169,7 @@ export const listMember = async (req, res) => {
       baseWhere[Op.and] = baseWhere[Op.and] || [];
       baseWhere[Op.and].push(
         Sequelize.where(
-          Sequelize.literal(`DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(Member.billingDate, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(Member.dueDateInterval, 0) AS SIGNED)) DAY))`),
+          Sequelize.literal(`DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(member.billingDate, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(member.dueDateInterval, 0) AS SIGNED)) DAY))`),
           dueDate
         )
       );
@@ -179,7 +179,7 @@ export const listMember = async (req, res) => {
       baseWhere[Op.and] = baseWhere[Op.and] || [];
       baseWhere[Op.and].push(
         Sequelize.where(
-          Sequelize.literal(`DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(Member.billingDate, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(Member.dueDateInterval, 0) AS SIGNED) + CAST(COALESCE(Member.isolirInterval, 0) AS SIGNED)) DAY))`),
+          Sequelize.literal(`DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(member.billingDate, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(member.dueDateInterval, 0) AS SIGNED) + CAST(COALESCE(member.isolirInterval, 0) AS SIGNED)) DAY))`),
           suspendDate
         )
       );
