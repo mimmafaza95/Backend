@@ -446,6 +446,58 @@ export const requestWithdraw = async (req, res) => {
   }
 };
 
+export const pendingWithdrawSummary = async (req, res) => {
+  try {
+    const vendors = await Vendor.findAll({
+      where: { userId: req.userId },
+      attributes: ["id", "vendorMikrotikId"],
+      raw: true,
+    });
+
+    const vendorIds = vendors.map((v) => v.id);
+
+    const pendingData = await HistoryPayment.findAll({
+      where: {
+        paymentType: "withdraw",
+        status: "PENDING",
+        vendorId: { [Op.in]: vendorIds },
+      },
+      attributes: [
+        "vendorId",
+        [fn("SUM", col("totalAmount")), "totalPending"],
+        [fn("COUNT", col("id")), "totalCount"],
+      ],
+      group: ["vendorId"],
+      raw: true,
+    });
+
+    // Map vendorId -> mikrotikId for frontend convenience
+    const result = {};
+    for (const vendor of vendors) {
+      const found = pendingData.find((p) => p.vendorId === vendor.id);
+      result[vendor.vendorMikrotikId] = {
+        vendorId: vendor.id,
+        totalPending: found ? Number(found.totalPending) : 0,
+        totalCount: found ? Number(found.totalCount) : 0,
+      };
+    }
+
+    return res.json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
 export const historyWithdraw = async (req, res) => {
   const {
     search = "",

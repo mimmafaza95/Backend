@@ -87,6 +87,7 @@ router.get("/dashboard/resource_mikrotik", Dashboard.getResourceMikrotik);
 router.post("/withdraw", Dashboard.requestWithdraw);
 router.get("/withdraw_history", Dashboard.historyWithdraw);
 router.get("/withdraw_history/:id", Dashboard.withdrawHistoryDetail);
+router.get("/withdraw/pending_summary", Dashboard.pendingWithdrawSummary);
 router.get("/dashboard/ai_advice", Dashboard.getAiAdvice);
 router.get("/log_activity/list", Dashboard.ActivityList);
 
