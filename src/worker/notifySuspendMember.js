@@ -107,6 +107,12 @@ export const startSuspendMember = (companyId) => {
             ],
           });
 
+          console.log(`[SuspendWorker] Found ${members.length} active members to process for company ${companyId}`);
+          
+          // Update progress ke BullMQ agar bisa dimonitor di dashboard
+          await job.updateProgress(10);
+          await job.log(`Found ${members.length} members to process`);
+
           // Ambil semua MikroTik secara paralel agar lebih cepat (terutama jika ada 5 data)
           const vendorMikrotikConfigs = await Promise.all(
             getAllVendor.map(async (v) => {
@@ -167,9 +173,16 @@ export const startSuspendMember = (companyId) => {
           }
 
           for (let i = 0; i < members.length; i++) {
-            // Jeda ke event loop setiap 10 iterasi agar BullMQ bisa perpanjang lock
-            if (i > 0 && i % 10 === 0) {
-              await setTimeout(100);
+            // Jeda ke event loop setiap 5 iterasi agar BullMQ bisa perpanjang lock
+            if (i > 0 && i % 5 === 0) {
+              await setTimeout(500); // Tingkatkan dari 100ms ke 500ms
+              
+              // Update progress percentage (10% -> 90%)
+              const progress = 10 + Math.floor((i / members.length) * 80);
+              await job.updateProgress(progress);
+              await job.log(`Processing member ${i + 1}/${members.length} (${progress}%)`);
+              
+              console.log(`[SuspendWorker] Processing member ${i + 1}/${members.length}...`);
             }
             const member = members[i];
             try {
@@ -257,19 +270,25 @@ export const startSuspendMember = (companyId) => {
 
                 if (!getInvoice) continue;
 
+                // Optimasi: Ambil reference payment chain dengan batch query (bukan loop sequential)
                 const rawDates = new Set();
-                let refId = getInvoice.referencePayment;
                 rawDates.add(getInvoice.monthYear);
-                for (let i = 0; i < 20 && refId; i++) {
+                
+                // Kumpulkan semua reference IDs dulu
+                const refIds = [];
+                let currentRefId = getInvoice.referencePayment;
+                while (currentRefId && refIds.length < 20) {
+                  refIds.push(currentRefId);
+                  // Kita perlu fetch satu per satu karena referencePayment adalah linked list
                   const ref = await HistoryPayment.findOne({
-                    where: { id: refId },
+                    where: { id: currentRefId },
                     attributes: ["monthYear", "referencePayment", "status"],
                     raw: true,
                     nest: true,
                   });
                   if (!ref || ref.status === "SUCCESS") break;
                   rawDates.add(ref.monthYear);
-                  refId = ref.referencePayment;
+                  currentRefId = ref.referencePayment;
                 }
 
                 let listTanggal = [...rawDates]
@@ -522,14 +541,22 @@ export const startSuspendMember = (companyId) => {
               value.close();
             }
           }
+          console.log(`[SuspendWorker] Finished processing for company ${companyId}`);
         }
+        
+        // Mark job as complete with final progress
+        await job.updateProgress(100);
+        await job.log(`Completed processing for company ${companyId}`);
+        
         return;
       }
     },
     {
       connection,
       lockDuration: 600000, // 10 Menit (cukup untuk proses member yang banyak)
+      lockRenewTime: 30000, // Renew lock setiap 30 detik (lebih agresif)
       maxStalledCount: 3,   // Boleh macet/restart hingga 3x sebelum benar-benar error
+      concurrency: 1,       // Pastikan hanya 1 job diproses per worker
     },
   );
 

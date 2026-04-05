@@ -53,8 +53,10 @@ class LiveChatController {
           userId : req.userId
         }
       })
-      // Build where clause - ambil SEMUA task aktif
-      const whereClause = {};
+      // Build where clause - ambil SEMUA task aktif dengan member
+      const whereClause = {
+        memberId: { [Op.not]: null }
+      };
 
       // Exclude finished tasks
       const statusExclude = await StatusTask.findAll({
