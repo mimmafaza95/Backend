@@ -382,7 +382,7 @@ class WhatsappClient {
         }
         const options = {
           method: "POST",
-          url: `https://graph.facebook.com/v20.0/${phoneId}/messages`,
+          url: `https://graph.facebook.com/v22.0/${phoneId}/messages`,
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`,
@@ -485,7 +485,7 @@ class WhatsappClient {
 
       const options = {
         method: "POST",
-        url: `https://graph.facebook.com/v20.0/${getDevice.wabaId}/message_templates`,
+        url: `https://graph.facebook.com/v22.0/${getDevice.wabaId}/message_templates`,
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${getDevice.token}`,
