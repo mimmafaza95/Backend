@@ -119,7 +119,7 @@ export const getBalanceSummary = async (req, res) => {
       },
     };
 
-    let [voucherSales, countVoucherSales, lastMonthIncome, totalInField] = await Promise.all([
+    let [voucherSales, countVoucherSales, lastMonthIncome, totalInField, pendingSettlement] = await Promise.all([
       HistoryPayment.findOne({
         attributes: [
           [
@@ -147,6 +147,20 @@ export const getBalanceSummary = async (req, res) => {
           },
           status: { [Op.ne]: 3 }, // Not Verified
         },
+      }),
+      HistoryPayment.findOne({
+        where: {
+          vendorId: { [Op.in]: getBalance.map((item) => item.id) },
+          status: "SUCCESS",
+          isSettled: false,
+          approveBy: "system",
+          paymentType: "payment_subscription",
+        },
+        attributes: [
+          [fn("SUM", col("totalAmount")), "totalAmount"],
+          [fn("COUNT", col("id")), "totalCount"],
+        ],
+        raw: true,
       }),
     ]);
 
@@ -183,6 +197,10 @@ export const getBalanceSummary = async (req, res) => {
         voucherSales: voucherSales?.["totalSales"] || 0,
         countVoucherSales: countVoucherSales || 0,
         totalInField: totalInField,
+        pendingSettlement: {
+          totalAmount: Number(pendingSettlement?.totalAmount || 0),
+          totalCount: Number(pendingSettlement?.totalCount || 0),
+        },
       },
     });
   } catch (error) {

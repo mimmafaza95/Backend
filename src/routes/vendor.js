@@ -271,6 +271,10 @@ router.get(
   HistoryPayments.getHistoryBalance,
 );
 router.get(
+  "/history_payment/pending_settlement_summary",
+  HistoryPayments.pendingSettlementSummary,
+);
+router.get(
   "/history_payment/payment_method_filter",
   HistoryPayments.getPaymentMethodFilter,
 );

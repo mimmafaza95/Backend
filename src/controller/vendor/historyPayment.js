@@ -512,6 +512,59 @@ export const getHistoryPayment = async (req, res) => {
   }
 };
 
+export const pendingSettlementSummary = async (req, res) => {
+  try {
+    const vendors = await Vendor.findAll({
+      where: { userId: req.userId },
+      attributes: ["id", "vendorMikrotikId"],
+      raw: true,
+    });
+
+    const vendorIds = vendors.map((v) => v.id);
+
+    const pendingData = await HistoryPayment.findAll({
+      where: {
+        vendorId: { [Op.in]: vendorIds },
+        status: "SUCCESS",
+        isSettled: false,
+        approveBy: "system",
+        paymentType: "payment_subscription",
+      },
+      attributes: [
+        "vendorId",
+        [fn("SUM", col("totalAmount")), "totalAmount"],
+        [fn("COUNT", col("id")), "totalCount"],
+      ],
+      group: ["vendorId"],
+      raw: true,
+    });
+
+    const result = {};
+    for (const vendor of vendors) {
+      const found = pendingData.find((p) => p.vendorId === vendor.id);
+      result[vendor.vendorMikrotikId] = {
+        vendorId: vendor.id,
+        totalAmount: found ? Number(found.totalAmount) : 0,
+        totalCount: found ? Number(found.totalCount) : 0,
+      };
+    }
+
+    return res.json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
 // Get payment method filter options from ChartOfAccount with type Aset
 export const getPaymentMethodFilter = async (req, res) => {
   try {
