@@ -300,6 +300,14 @@ export const Login = async (req, res) => {
                       { type: "text", text: codeOTP },
                     ],
                   },
+                  {
+                    type: "button",
+                    sub_type: "url",
+                    index: "0",
+                    parameters: [
+                      { type: "text", text: codeOTP },
+                    ],
+                  },
                 ],
               },
             },
@@ -322,6 +330,14 @@ export const Login = async (req, res) => {
                 components: [
                   {
                     type: "body",
+                    parameters: [
+                      { type: "text", text: codeOTP },
+                    ],
+                  },
+                  {
+                    type: "button",
+                    sub_type: "url",
+                    index: "0",
                     parameters: [
                       { type: "text", text: codeOTP },
                     ],
@@ -691,6 +707,14 @@ export const Register = async (req, res) => {
               components: [
                 {
                   type: "body",
+                  parameters: [
+                    { type: "text", text: codeOTP },
+                  ],
+                },
+                {
+                  type: "button",
+                  sub_type: "url",
+                  index: "0",
                   parameters: [
                     { type: "text", text: codeOTP },
                   ],
@@ -1537,6 +1561,14 @@ export const generateCodeOtp = async (req, res) => {
             components: [
               {
                 type: "body",
+                parameters: [
+                  { type: "text", text: codeOTP },
+                ],
+              },
+              {
+                type: "button",
+                sub_type: "url",
+                index: "0",
                 parameters: [
                   { type: "text", text: codeOTP },
                 ],

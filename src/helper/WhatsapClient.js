@@ -232,7 +232,7 @@ class WhatsappClient {
 
             const options = {
               method: "POST",
-              url: `https://graph.facebook.com/v20.0/${getDevice.phoneNumberId}/messages`,
+              url: `https://graph.facebook.com/v22.0/${getDevice.phoneNumberId}/messages`,
               headers: {
                 "Content-Type": "application/json",
                 Authorization: `Bearer ${getDevice.token}`,
@@ -278,7 +278,7 @@ class WhatsappClient {
                   to: item.number.startsWith("0")
                     ? "62" + item.number.slice(1).replace(/\D/g, "")
                     : item.number.replace(/\D/g, ""),
-                  message: item.message,
+                  message: item.message || `[Template: ${item.template?.name || item.template || "Sistem"}]`,
                   messageId: response.data.messages[0].id,
                   type: item.template ? "template" : "text",
                   isIncoming: false,
@@ -411,7 +411,7 @@ class WhatsappClient {
               to: item.number.startsWith("0")
                 ? "62" + item.number.slice(1).replace(/\D/g, "")
                 : item.number.replace(/\D/g, ""),
-              message: item.message,
+              message: item.message || `[Template: ${item.template?.name || item.template || "Sistem"}]`,
               messageId: response.data.messages[0].id,
               type: item.template ? "template" : "text",
               isIncoming: false,
