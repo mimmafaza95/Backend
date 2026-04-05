@@ -31,7 +31,7 @@ export const startInvoiceGenerateQueue = (companyId) => {
     queueName,
     async (job) => {
       const { memberId, billingUserId, vendorId, targetMonthYear, billMonthIso } = job.data;
-      
+      console.log(job.data,'ini data job')
       try {
         const billMonth = DateTime.fromISO(billMonthIso);
         
@@ -55,7 +55,6 @@ export const startInvoiceGenerateQueue = (companyId) => {
             { model: DiscountMasters, required: false },
           ],
         });
-
         if (!getMember) {
            console.log(`[InvoiceWorker] Member ${memberId} not found, skip.`);
            return;
@@ -70,7 +69,7 @@ export const startInvoiceGenerateQueue = (companyId) => {
 
         if (!existingInvoice && itemMember.status == 1) {
           const getRekening = await RekeningVendor.findOne({ where: { userId: billingUserId } });
-
+          console.log(getRekening,'ini getRekening')
           let initialAdminFee = 4000;
           const feePolicy = getRekening?.feePolicy || "full";
           const customerAdminFee = parseFloat(getRekening?.customerAdminFee || 0);

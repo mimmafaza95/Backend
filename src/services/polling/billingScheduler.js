@@ -88,9 +88,6 @@ export const startBillingScheduler = () => {
             const currentDayInt = Number(currentDayStr);
 
             const billingDateFilters = [String(currentDayInt), currentDayStr];
-            const currentMonthYear = tanggalSekarang.toFormat("yyyy-MM");
-            const lastMonthYear = tanggalSekarang.minus({ months: 1 }).toFormat("yyyy-MM");
-
             const isFixedType = billing.type === "fixed";
 
             let memberCriteria = {

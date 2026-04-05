@@ -278,6 +278,8 @@ export const startBillingMember = (companyId) => {
             tanggal_tagihan: listTanggal.join(", "),
             payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${currentInvoice.invoiceId}`,
             contact: company.email,
+            total : new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(totalAmount),
+            invoice_id : currentInvoice.invoiceId
           };
 
           let dataMessageMobile = getBilling.messageWhatsapp?.toString();

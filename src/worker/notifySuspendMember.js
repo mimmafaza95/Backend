@@ -31,7 +31,8 @@ dotenv.config();
 
 const connection = {
   host: process.env.REDIS_HOST || "127.0.0.1",
-  port: process.env.REDIS_PORT || 6379,
+  port: parseInt(process.env.REDIS_PORT) || 6379,
+  password: process.env.REDIS_PASSWORD || undefined,
 };
 
 const starterWorkerList = new Map();
@@ -53,6 +54,7 @@ async function findInvoiceMember(memberId, monthYear) {
 }
 
 export const startSuspendMember = (companyId) => {
+  console.log(`[SuspendWorker] 🚀 Mendaftarkan Worker lokal Baru untuk Company: ${companyId}`);
   if (starterWorkerList.has(companyId)) {
     return;
   }
@@ -176,7 +178,7 @@ export const startSuspendMember = (companyId) => {
           if (billing.isWhatsapp && billing.whatsappModuleId) {
             whatsappModule = await WhatsappModule.findByPk(billing.whatsappModuleId);
           }
-
+          console.log(`[SuspendWorker] ⚡ Memulai proses ${members.length} member untuk company ${companyId}...`);
           for (let i = 0; i < members.length; i++) {
             // Jeda ke event loop setiap 5 iterasi agar BullMQ bisa perpanjang lock
             if (i > 0 && i % 5 === 0) {
@@ -406,15 +408,18 @@ export const startSuspendMember = (companyId) => {
                       if (billingData.autoSuspend && memberData.autoSuspend) {
                         if (clinetMikrotikMap.get(memberData.vendorId)) {
                           try {
-                            await isolateCustomer({
-                              clientMikrotik: clinetMikrotikMap.get(
-                                memberData.vendorId,
-                              ),
-                              getMember: memberData,
-                              connectionType: memberData.memberType,
-                              isolir: true,
-                              isDisabled: false,
-                            });
+                            await Promise.race([
+                              isolateCustomer({
+                                clientMikrotik: clinetMikrotikMap.get(
+                                  memberData.vendorId,
+                                ),
+                                getMember: memberData,
+                                connectionType: memberData.memberType,
+                                isolir: true,
+                                isDisabled: false,
+                              }),
+                              new Promise((_, reject) => global.setTimeout(() => reject(new Error("Isolir Timeout")), 10000))
+                            ]);
                             await Member.update(
                               { isolir: true },
                               { where: { id: memberData.id } },
@@ -481,15 +486,18 @@ export const startSuspendMember = (companyId) => {
                       if (billingData.autoSuspend && memberData.autoSuspend) {
                         if (clinetMikrotikMap.get(memberData.vendorId)) {
                           try {
-                            await isolateCustomer({
-                              clientMikrotik: clinetMikrotikMap.get(
-                                memberData.vendorId,
-                              ),
-                              getMember: memberData,
-                              connectionType: memberData.memberType,
-                              isolir: true,
-                              isDisabled: false,
-                            });
+                            await Promise.race([
+                              isolateCustomer({
+                                clientMikrotik: clinetMikrotikMap.get(
+                                  memberData.vendorId,
+                                ),
+                                getMember: memberData,
+                                connectionType: memberData.memberType,
+                                isolir: true,
+                                isDisabled: false,
+                              }),
+                              new Promise((_, reject) => global.setTimeout(() => reject(new Error("Isolir Timeout")), 10000))
+                            ]);
                             await Member.update(
                               { isolir: true },
                               { where: { id: memberData.id } },
