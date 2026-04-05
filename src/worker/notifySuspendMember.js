@@ -159,9 +159,9 @@ export const startSuspendMember = (companyId) => {
           // Queue cleanup should only happen in initBullQueue.js during startup.
 
           for (let i = 0; i < members.length; i++) {
-            // Berikan jeda ke event loop tiap 50 iterasi agar BullMQ bisa perpanjang lock Redis
-            if (i > 0 && i % 50 === 0) {
-              await setTimeout(200);
+            // Berikan jeda ke event loop tiap 5 iterasi agar BullMQ LEBIH SERING perpanjang lock Redis
+            if (i > 0 && i % 5 === 0) {
+              await setTimeout(300);
             }
             const member = members[i];
             try {
@@ -517,7 +517,8 @@ export const startSuspendMember = (companyId) => {
     },
     {
       connection,
-      lockDuration: 120000,
+      lockDuration: 3000000, // 5 Menit
+      maxStalledCount: 3,   // Boleh macet/restart hingga 3x sebelum benar-benar error
     },
   );
 
