@@ -171,7 +171,9 @@ class WhatsappClient {
             }
 
             let messageData;
-
+            // Konversi Enter menjadi \n (literal) khusus untuk Official API agar diproses benar oleh Meta
+            const messageBody = item.message.replace(/\n/g, "\\n");
+            console.log(messageBody,'ini messageBody')
             // 1. Cek riwayat kirim
             let hasHistory = false;
             if (getDevice.id) {
@@ -185,58 +187,47 @@ class WhatsappClient {
               if (checkHistory) hasHistory = true;
             }
 
-            if (hasHistory) {
-              // 2. Jika ada riwayat, kirim pesan teks biasa
+            try {
+              const company = await CompanyInformation.findOne({
+                where: { userId: getDevice.userId },
+              });
+              
+              const companyName = company?.name || 'Layanan Internet';
+              
+              // META RULE: Parameters CANNOT contain new-lines, tabs, or more than 4 spaces.
+              // Jadi kita hapus semua newline, tab, dan ubah spasi bertumpuk jadi 1 spasi agar tidak ditolak Meta.
+              let messageContent = item.message.replace(/[\n\r\t]+/g, ' '); // Ganti Enter/Tab jadi Spasi
+              messageContent = messageContent.replace(/\s{2,}/g, ' '); // Hindari multiple spaces
+              messageContent = messageContent.trim().slice(0, 1024);
+              console.log(messageContent, 'ini messageContent setelah difilter Meta')
+              // Secara default template 'penagihan' di Meta sepertinya tidak memiliki variabel di Header.
+              // Hanya memiliki 1 parameter di Body.
+              const components = [
+                {
+                  type: "body",
+                  parameters: [{ type: "text", text: messageContent }],
+                },
+              ];
+
               messageData = {
-                type: "text",
-                text: { body: item.message, preview_url: true },
+                type: "template",
+                template: {
+                  name: 'penagihan',
+                  language: { code: "id" },
+                  components: components,
+                },
               };
-            } else {
-              // 3. Jika pesan pertama, gunakan template Official Universal
-              try {
-                const company = await CompanyInformation.findOne({
-                  where: { userId: getDevice.userId },
-                });
-                
-                // We use one universal template per vendor to ensure no Meta rejection on dynamic updates
-                const sanitizedCode = company?.vendorCode ? company.vendorCode.toLowerCase().replace(/[^a-z0-9_]/g, '_') : 'default';
-                const templateName = `notifikasi_official_${sanitizedCode}`;
-
-                const companyName = company?.name || 'Layanan Internet';
-                const messageContent = item.message.trim().slice(0, 1024);
-
-                // Meta Official with 2 parameters: {{1}} for Header/Title, {{2}} for Body
-                const components = [
-                  {
-                    type: "header",
-                    parameters: [{ type: "text", text: companyName.slice(0, 60) }],
-                  },
-                  {
-                    type: "body",
-                    parameters: [{ type: "text", text: messageContent }],
-                  },
-                ];
-
-                messageData = {
-                  type: "template",
-                  template: {
-                    name: templateName,
-                    language: { code: "id" },
-                    components: components,
-                  },
-                };
-              } catch (err) {
-                console.error("Gagal mendapat info company untuk WhatsApp Official:", err.message);
-                // Fallback sederhana
-                messageData = {
-                  type: "template",
-                  template: {
-                    name: process.env.WA_OFFICIAL_TEMPLATE_NAME || "penagihan",
-                    language: { code: "id" },
-                    components: [{ type: "body", parameters: [{ type: "text", text: item.message.trim().slice(0, 1024) }] }],
-                  },
-                };
-              }
+            } catch (err) {
+              console.log("Gagal mendapat info company untuk WhatsApp Official:", err.message);
+              // Fallback sederhana
+              messageData = {
+                type: "template",
+                template: {
+                  name: process.env.WA_OFFICIAL_TEMPLATE_NAME || "penagihan",
+                  language: { code: "id" },
+                  components: [{ type: "body", parameters: [{ type: "text", text: item.message.trim().slice(0, 1024) }] }],
+                },
+              };
             }
 
             const options = {
@@ -257,6 +248,7 @@ class WhatsappClient {
             };
 
             const response = await axios.request(options);
+            console.log(response.data, "ini response");
             if (response.data?.messages) {
               responseRess.success = true;
               responseRess.message = "Message sent successfully";
@@ -315,9 +307,9 @@ class WhatsappClient {
     } catch (error) {
       // Log atau tangani error
       const errorMsg = error.response?.data?.error?.message || error.message;
-      console.error("Gagal mengirim pesan:", errorMsg);
+      console.log("Gagal mengirim pesan:", errorMsg);
       if (error.response?.data) {
-        console.error("Response Detail:", JSON.stringify(error.response.data));
+        console.log("Response Detail:", JSON.stringify(error.response.data));
       }
       return { success: false, message: errorMsg };
     }
@@ -356,7 +348,7 @@ class WhatsappClient {
                 components: [
                   {
                     type: "body",
-                    parameters: [{ type: "text", text: item.message}],
+                    parameters: [{ type: "text", text: item.message.replace(/\n/g, "\\n")}],
                   },
                 ],
               },
@@ -382,7 +374,7 @@ class WhatsappClient {
               components: [
                 {
                   type: "body",
-                  parameters: [{ type: "text", text: item.message }],
+                  parameters: [{ type: "text", text: item.message.replace(/\n/g, "\\n") }],
                 },
               ],
             },

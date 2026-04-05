@@ -3742,7 +3742,8 @@ export const aiAnalyzeDisconnect = async (req, res) => {
           include: [{ model: VendorMikrotik }]
         },
         { model: Users, attributes: ['name', 'email'] }
-      ]
+      ],
+      attributes: { include: ['useRadius'] } // Pastikan useRadius termasuk
     });
 
     if (!member) {

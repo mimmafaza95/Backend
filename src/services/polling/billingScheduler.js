@@ -1,22 +1,15 @@
 import cron from "node-cron";
+import { getInvoiceGenerateQueue } from "../../helper/job/JobsInvoiceGenerate.js";
+
 import { DateTime } from "luxon";
 import { Op, Sequelize } from "sequelize";
 import VendorBilling from "../../models/VendorBilling.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import Users from "../../models/Users.js";
 import WhatsappModule from "../../models/WhatsappModule.js";
-import HistoryPayment from "../../models/HistoryPayment.js";
 import Member from "../../models/Member.js";
-import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
 import Vendor from "../../models/Vendor.js";
 import VendorSubscription from "../../models/VendorSubscription.js";
-import TaxMasters from "../../models/TaxModule.js";
-import VendorRegion from "../../models/VendorRegion.js";
-import VendorOdp from "../../models/vendorOdp.js";
-import VendorPackage from "../../models/VendorPackage.js";
-import DiscountMasters from "../../models/DiscountMasters.js";
-import RekeningVendor from "../../models/RekeningVendor.js";
-import { generateInvoiceIDCustomer } from "../../helper/HelperAll.js";
 import * as Sentry from "@sentry/node";
 
 export const startBillingScheduler = () => {
@@ -38,7 +31,7 @@ export const startBillingScheduler = () => {
       let timeConditions = [];
       for (const zone of uniqueTimeZones) {
         // Tambahkan 1 jam ke waktu sekarang lalu lihat apakah cocok dengan jam di database
-        const targetTime = DateTime.now().setZone(zone).plus({ hours: 1 }).toFormat("HH:mm");
+        const targetTime = DateTime.now().setZone(zone).plus({ hours: 5 }).toFormat("HH:mm");
 
         timeConditions.push({
           billingTime: targetTime.trim(),
@@ -94,7 +87,7 @@ export const startBillingScheduler = () => {
             const currentDayStr = tanggalSekarang.toFormat("dd");
             const currentDayInt = Number(currentDayStr);
 
-            const billingDateFilters = [String(currentDayInt)];
+            const billingDateFilters = [String(currentDayInt), currentDayStr];
             const currentMonthYear = tanggalSekarang.toFormat("yyyy-MM");
             const lastMonthYear = tanggalSekarang.minus({ months: 1 }).toFormat("yyyy-MM");
 
@@ -122,23 +115,10 @@ export const startBillingScheduler = () => {
 
             const getMember = await Member.findAll({
               where: memberCriteria,
-              include: [
-                {
-                  model: HistoryPayment,
-                  where: { monthYear: { [Op.in]: [currentMonthYear, lastMonthYear] } },
-                  attributes: ["id", "monthYear", "status", "invoiceId", "referencePayment", "amount", "totalAmount"],
-                  required: false,
-                },
-                { model: Users, required: true, attributes: ["name", "email"] },
-                { model: VendorRegion, as: "vendorRegion", required: false },
-                { model: VendorOdp, required: false },
-                { model: VendorPackage, required: false },
-                { model: TaxMasters, required: false },
-                { model: DiscountMasters, required: false },
-              ],
+              attributes: ["id", "billingDate", "billingType", "status", "vendorId"],
             });
 
-            const targetCompanyCode = company.vendorCode;
+            const invoiceQueue = getInvoiceGenerateQueue(company.id);
 
             for (let mbr = 0; mbr < getMember.length; mbr++) {
               const member = getMember[mbr];
@@ -146,160 +126,31 @@ export const startBillingScheduler = () => {
                 let billingDate = member.billingDate || billing.billingDate;
                 if (!isFixedType && Number(billingDate) !== currentDayInt) continue;
 
-                const itemMember = member.get({ plain: true });
                 const billingType = member.billingType || "fixed";
 
                 let billMonth = tanggalSekarang;
                 if (billingType === "postpaid") {
                   billMonth = billMonth.minus({ months: 1 });
                 }
-                const targetMonthYear = billMonth.toFormat("yyyy-MM");
 
-                let existingInvoice = itemMember.history_payments.find(
-                  (hp) => hp.monthYear === targetMonthYear,
+                await invoiceQueue.add(
+                  "generate-invoice",
+                  {
+                    memberId: member.id,
+                    billingUserId: billing.userId,
+                    vendorId: member.vendorId,
+                    targetMonthYear: billMonth.toFormat("yyyy-MM"),
+                    billMonthIso: billMonth.toISO(),
+                  },
+                  {
+                    attempts: 3,
+                    backoff: { type: "exponential", delay: 1000 },
+                    removeOnComplete: true,
+                    removeOnFail: false,
+                  }
                 );
-
-                if (!existingInvoice && itemMember.status == 1) {
-                  const getRekening = await RekeningVendor.findOne({ where: { userId: billing.userId } });
-
-                  let initialAdminFee = 4000;
-                  const feePolicy = getRekening?.feePolicy || "full";
-                  const customerAdminFee = parseFloat(getRekening?.customerAdminFee || 0);
-
-                  if (feePolicy === "free" || feePolicy === "subsidi") {
-                    initialAdminFee = 0;
-                  } else {
-                    initialAdminFee = customerAdminFee || 4000;
-                  }
-
-                  const [createInvoice, created] = await HistoryPayment.findOrCreate({
-                    where: { memberId: itemMember.id, monthYear: targetMonthYear },
-                    defaults: {
-                      userId: itemMember.userId,
-                      amount: itemMember.price,
-                      title: `Tagihan bulan ${billMonth.toLocaleString({ month: "long", year: "numeric" })}`,
-                      status: "PENDING",
-                      adminFee: initialAdminFee,
-                      paymentType: "payment_subscription",
-                      name: itemMember.user.name,
-                      description: "Tagihan Internet " + itemMember.user.name,
-                      vendorId: itemMember.vendorId,
-                      invoiceId: await generateInvoiceIDCustomer(),
-                    },
-                  });
-
-                  if (created) {
-                    const twoMonthsAgo = billMonth.minus({ months: 2 }).toFormat("yyyy-MM");
-                    const oldInvoices = await HistoryPayment.findAll({
-                      where: {
-                        memberId: itemMember.id,
-                        monthYear: { [Op.lt]: twoMonthsAgo },
-                        status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
-                      },
-                      attributes: ["id", "monthYear", "status"],
-                    });
-
-                    if (oldInvoices.length > 0) {
-                      await HistoryPayment.update(
-                        { status: "CANCEL" },
-                        { where: { id: { [Op.in]: oldInvoices.map((inv) => inv.id) } } },
-                      );
-                    }
-
-                    const lastMonthStr = billMonth.minus({ months: 1 }).toFormat("yyyy-MM");
-                    const prevInvoice = await HistoryPayment.findOne({
-                      where: { memberId: itemMember.id, monthYear: lastMonthStr, status: { [Op.not]: "SUCCESS" } },
-                      order: [["createdAt", "DESC"]],
-                    });
-
-                    if (prevInvoice) {
-                      await createInvoice.update({
-                        amount: parseFloat(prevInvoice.amount) + parseFloat(itemMember.price),
-                        referencePayment: prevInvoice.id,
-                      });
-                      await prevInvoice.update({ status: "CANCEL" });
-                    }
-
-                    const refreshedInv = await createInvoice.reload();
-                    let baseAmount = parseFloat(refreshedInv.amount);
-                    let totalAmount = baseAmount;
-                    let discountAmount = 0;
-                    let historyDetail = [];
-
-                    if (member?.discountMasterId && member?.discount_master) {
-                      const discount = member.discount_master;
-                      const discountStartDate = DateTime.fromISO(member.discountStartDate || "1970-01-01");
-                      const invoiceDate = DateTime.fromISO(targetMonthYear + "-01");
-
-                      let isValid = true;
-                      if (invoiceDate < discountStartDate.startOf("month")) isValid = false;
-                      if (isValid && discount.endDate) {
-                        const discountEndDate = DateTime.fromISO(discount.endDate);
-                        if (invoiceDate > discountEndDate.endOf("month")) isValid = false;
-                      }
-                      if (isValid && discount.durationMonths) {
-                        const diff = invoiceDate.diff(discountStartDate, "months").months;
-                        if (diff >= discount.durationMonths) isValid = false;
-                      }
-
-                      if (isValid && discount.isActive) {
-                        let val = discount.discountType === "percentage" ? baseAmount * (parseFloat(discount.discountValue) / 100) : parseFloat(discount.discountValue);
-                        if (val > baseAmount) val = baseAmount;
-                        discountAmount = val;
-
-                        historyDetail.push({
-                          title: `Diskon: ${discount.name}`,
-                          amount: -discountAmount,
-                          description: discount.description,
-                          inclusiveTax: false,
-                          showInvoice: true,
-                        });
-                      }
-                    }
-
-                    let priceAfterDiscount = baseAmount - discountAmount;
-                    if (priceAfterDiscount < 0) priceAfterDiscount = 0;
-                    totalAmount = priceAfterDiscount;
-
-                    if (member.taxable && member.tax_master) {
-                      const taxRate = member.tax_master.percentage / 100;
-                      if (itemMember.inclusiveTax) {
-                        const dpp = +(priceAfterDiscount / (1 + taxRate)).toFixed(2);
-                        const taxAmount = +(priceAfterDiscount - dpp).toFixed(2);
-                        historyDetail.push({
-                          title: `Termasuk PPN (${parseFloat(member.tax_master.percentage)}%)`,
-                          amount: taxAmount,
-                          description: member.tax_master.description,
-                          inclusiveTax: true,
-                          showInvoice: true,
-                        });
-                      } else {
-                        const taxAmount = +(priceAfterDiscount * taxRate).toFixed(2);
-                        totalAmount = +(priceAfterDiscount + taxAmount).toFixed(2);
-                        historyDetail.push({
-                          title: `PPN (${parseFloat(member.tax_master.percentage)}%)`,
-                          amount: taxAmount,
-                          description: member.tax_master.description,
-                          inclusiveTax: false,
-                          showInvoice: true,
-                        });
-                      }
-                    }
-
-                    if (historyDetail.length > 0) {
-                      await HistoryPaymentDetail.bulkCreate(
-                        historyDetail.map((d) => ({ ...d, historyPaymentId: createInvoice.id })),
-                      );
-                    }
-
-                    await createInvoice.update({ totalAmount });
-                    existingInvoice = (await createInvoice.reload()).get({ plain: true });
-                  } else {
-                    existingInvoice = createInvoice.get({ plain: true });
-                  }
-                }
               } catch (mbrErr) {
-                console.error(`[BillingScheduler] Error processing member ${member.id}:`, mbrErr);
+                console.error(`[BillingScheduler] Error enqueuing member ${member.id}:`, mbrErr);
                 Sentry.captureException(mbrErr);
               }
             }

@@ -1,6 +1,7 @@
 import { Worker, Queue } from "bullmq";
 import dotenv from "dotenv";
 import { DateTime } from "luxon";
+import { setTimeout } from "timers/promises";
 import WhatsappModule from "../models/WhatsappModule.js";
 import { RouterOSAPI } from "node-routeros";
 import {
@@ -158,6 +159,10 @@ export const startSuspendMember = (companyId) => {
           // Queue cleanup should only happen in initBullQueue.js during startup.
 
           for (let i = 0; i < members.length; i++) {
+            // Berikan jeda ke event loop tiap 50 iterasi agar BullMQ bisa perpanjang lock Redis
+            if (i > 0 && i % 50 === 0) {
+              await setTimeout(200);
+            }
             const member = members[i];
             try {
               const memberData = member.get({ plain: true });
@@ -512,6 +517,7 @@ export const startSuspendMember = (companyId) => {
     },
     {
       connection,
+      lockDuration: 120000,
     },
   );
 

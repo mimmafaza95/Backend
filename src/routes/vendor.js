@@ -49,6 +49,7 @@ import * as Vouchers from "../controller/vendor/voucherController.js";
 import * as Radius from "../controller/vendor/radiusController.js";
 import * as UserManage from "../controller/vendor/permissionController.js";
 import * as SearchController from "../controller/vendor/searchController.js";
+import LiveChatController from "../controller/vendor/liveChatController.js";
 import * as Reseller from "../controller/vendor/voucherReseller.js";
 import * as Journals from "../controller/vendor/journalController.js";
 import * as Reports from "../controller/vendor/reportController.js";
@@ -567,5 +568,25 @@ router.post("/collector/vendor/unverify", Collector.unverifyCollection);
 router.get("/collector/history", Collector.getCollectorHistory);
 router.post("/collector/submit_collection", Collector.submitCollection);
 router.get("/global_search", SearchController.globalSearch);
+
+// LIVE CHAT
+// Tab Tugas (Task Management)
+router.get("/live-chat/tasks", LiveChatController.getTaskConversations);
+router.get("/live-chat/tasks/:taskId/messages", LiveChatController.getTaskMessages);
+router.post("/live-chat/tasks/:taskId/send", LiveChatController.sendTaskMessage);
+router.post("/live-chat/tasks/start", LiveChatController.startNewTask);
+router.post("/live-chat/tasks/:taskId/transfer", LiveChatController.transferTask);
+router.post("/live-chat/tasks/:taskId/mark-read", LiveChatController.markTaskRead);
+
+// Tab WhatsApp
+router.get("/live-chat/whatsapp/conversations", LiveChatController.getWhatsAppConversations);
+router.get("/live-chat/whatsapp/:phone/messages", LiveChatController.getWhatsAppMessages);
+router.post("/live-chat/whatsapp/send", LiveChatController.sendWhatsApp);
+router.post("/live-chat/whatsapp/:phone/create-task", LiveChatController.createTaskFromWhatsApp);
+router.get("/live-chat/whatsapp/devices", LiveChatController.getWhatsAppDevices);
+router.post("/live-chat/whatsapp/:phone/mark-read", LiveChatController.markWhatsAppRead);
+
+// Webhook (Public endpoint - no auth required)
+router.post("/live-chat/webhook/whatsapp", LiveChatController.whatsappWebhook);
 
 export default router;

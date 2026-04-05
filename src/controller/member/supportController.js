@@ -231,10 +231,11 @@ export const sendMessage = async (req, res) => {
 
       // Emit to vendor (not member, because member already got response from API)
       const eventName = `vendor_task_message_${task.id}`;
-      console.log(
-        `📡 Emitting to VENDOR from member message, event: ${eventName}`,
-      );
-      SocketIo.emit(eventName, getTaskMessage);
+      
+      // Pastikan data sudah di-serialize dengan benar
+      const messageData = getTaskMessage ? getTaskMessage.toJSON() : null;
+      
+      SocketIo.emit(eventName, messageData);
 
       // await sendNotifUser(listUserId, messagesVendor);
     } else {

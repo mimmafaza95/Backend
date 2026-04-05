@@ -40,13 +40,6 @@ export const billingList = async (req, res) => {
       },
     });
 
-    if (vendorSmtps) {
-      billing.dataValues["vendorSmtp"] = true;
-    } else {
-      billing.dataValues["vendorSmtp"] = false;
-      billing.dataValues.isEmail = false;
-    }
-
     if (whatsAppDevice) {
       billing.dataValues["vendorWhatsapp"] = true;
     } else {
@@ -152,6 +145,8 @@ export const updateBilling = async (req, res) => {
       autoSuspend,
       numberOfDaySuspend,
       isWhatsapp,
+      vendorSmtpId,
+      whatsappModuleId,
       messageWhatsappIsolir,
       messageWhatsappDueDate,
     }).validate();

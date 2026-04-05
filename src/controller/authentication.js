@@ -291,7 +291,17 @@ export const Login = async (req, res) => {
           let target = [
             {
               number: getCompany.whatsappNo,
-              message: `Halo *${cekUser.name}*, Kode OTP verifikasi anda adalah *${codeOTP}*. Jangan berikan kode ini kepada siapapun.`,
+              template: {
+                name: "otp_wiku",
+                components: [
+                  {
+                    type: "body",
+                    parameters: [
+                      { type: "text", text: codeOTP },
+                    ],
+                  },
+                ],
+              },
             },
           ];
           await WhatsappClient.sendDirectOfficialAdminMessage(target);
@@ -307,7 +317,17 @@ export const Login = async (req, res) => {
           let target = [
             {
               number: getPermission.whatsappNo,
-              message: `Halo *${cekUser.name}*, Kode OTP verifikasi anda adalah *${codeOTP}*. Jangan berikan kode ini kepada siapapun.`,
+              template: {
+                name: "otp_wiku",
+                components: [
+                  {
+                    type: "body",
+                    parameters: [
+                      { type: "text", text: codeOTP },
+                    ],
+                  },
+                ],
+              },
             },
           ];
           await WhatsappClient.sendDirectOfficialAdminMessage(target);
@@ -666,7 +686,17 @@ export const Register = async (req, res) => {
         let target = [
           {
             number: whatsappNo,
-            message: `Halo *${userCreate.name}*, Kode OTP verifikasi anda adalah *${codeOTP}*. Jangan berikan kode ini kepada siapapun.`,
+            template: {
+              name: "otp_wiku",
+              components: [
+                {
+                  type: "body",
+                  parameters: [
+                    { type: "text", text: codeOTP },
+                  ],
+                },
+              ],
+            },
           },
         ];
         await WhatsappClient.sendDirectOfficialAdminMessage(target);
@@ -1484,6 +1514,39 @@ export const generateCodeOtp = async (req, res) => {
         },
       },
     );
+
+    // Kirim via WhatsApp
+    const getCompany = await CompanyInformation.findOne({
+      where: { userId: cekUsers.userId || cekUsers.id },
+    });
+
+    let whatsappNo = getCompany?.whatsappNo;
+    if (!whatsappNo) {
+      const getPermission = await UserPermissions.findOne({
+        where: { userId: cekUsers.id },
+      });
+      whatsappNo = getPermission?.whatsappNo;
+    }
+
+    if (whatsappNo) {
+      let target = [
+        {
+          number: whatsappNo,
+          template: {
+            name: "otp_wiku",
+            components: [
+              {
+                type: "body",
+                parameters: [
+                  { type: "text", text: codeOTP },
+                ],
+              },
+            ],
+          },
+        },
+      ];
+      await WhatsappClient.sendDirectOfficialAdminMessage(target);
+    }
 
     return res.json({
       success: true,

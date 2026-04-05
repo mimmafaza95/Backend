@@ -6,6 +6,7 @@ import { startBillingMember } from "./notifyBillingMember.js";
 import { startSuspendMember } from "./notifySuspendMember.js";
 import { startWhatsappQueue } from "./whatsappBroadcast.js";
 import { startWebPushQueue } from "./webPushBroadcast.js";
+import { startInvoiceGenerateQueue } from "./invoiceWorker.js";
 
 import { registerQueue } from "../helper/job/registerQueue.js";
 
@@ -54,7 +55,7 @@ const extractQueueInfo = (key) => {
     const queueType = queueFullName.substring(0, dashIndex);
     const companyId = queueFullName.substring(dashIndex + 1);
     
-    const validTypes = ["billingQueue", "SuspendMember", "whatsappListQueue", "webPushQueue"];
+    const validTypes = ["billingQueue", "SuspendMember", "whatsappListQueue", "webPushQueue", "invoiceGenerate"];
     if (validTypes.includes(queueType)) {
       return {
         queueType: queueType,
@@ -127,6 +128,7 @@ export const initActiveQueuesFromRedis = async () => {
           case "SuspendMember": startSuspendMember(companyId); break;
           case "whatsappListQueue": startWhatsappQueue(companyId); break;
           case "webPushQueue": startWebPushQueue(companyId); break;
+          case "invoiceGenerate": startInvoiceGenerateQueue(companyId); break;
         }
       } else {
         console.log(`    [Init] . ${actualName}: Registered (Idle)`);
