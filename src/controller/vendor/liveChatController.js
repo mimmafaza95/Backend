@@ -399,9 +399,10 @@ class LiveChatController {
           {
             model: Users,
             as: "user",
-            attributes: ["id", "name", "whatsappNo"]
+            attributes: ["id", "name", "email", "imageProfile"]
           }
-        ]
+        ],
+        attributes: ["id", "username", "whatsappNo", "customerCode"]
       });
 
       if (!member) {
@@ -423,15 +424,40 @@ class LiveChatController {
         });
       }
 
-      // Create TaskManagement
+      // Determine actual user: sub akun (teknisi) atau owner
       const actualUserId = req.userChildId || req.userId;
       const isSubAccount = !!req.userChildId;
+
+      // Find Vendor and Company to ensure TaskGroup linkage (crucial for list visibility)
+      const vendor = await Vendor.findOne({ where: { userId: req.userId } });
+      const companyId = vendor?.companyInformationId;
+
+      let taskGroup = null;
+      if (companyId) {
+        taskGroup = await TaskGroup.findOne({
+          where: { companyInformationId: companyId, title: "Live Chat Support" }
+        });
+        
+        if (!taskGroup) {
+          taskGroup = await TaskGroup.create({
+            title: "Live Chat Support",
+            description: "Percakapan Live Chat Vendor",
+            companyInformationId: companyId,
+            vendorId: vendor.id,
+            transDate: new Date().toISOString().split('T')[0],
+            indexGroup: 0
+          });
+        }
+      }
+
+      // Create TaskManagement with TaskGroup
       const newTask = await TaskManagement.create({
         title: title,
         description: description || `Chat dari ${member.user?.name}`,
         statusTaskId: pendingStatus.id,
         memberId: memberId,
-        userId: actualUserId // Creator
+        userId: actualUserId,
+        taskGroupId: taskGroup?.id // Link to TaskGroup so it appears in list
       });
 
       // Assign ke teknisi
@@ -476,6 +502,28 @@ class LiveChatController {
         ]
       });
 
+      // Fetch full task with Member/User data to return to frontend
+      const fullTask = await TaskManagement.findOne({
+        where: { id: newTask.id },
+        include: [
+          {
+            model: Member,
+            include: [
+              {
+                model: Users,
+                as: "user",
+                attributes: ["id", "name", "email", "imageProfile"]
+              }
+            ],
+            attributes: ["id", "username", "whatsappNo", "customerCode"]
+          },
+          {
+            model: StatusTask,
+            attributes: ["id", "name", "color"]
+          }
+        ]
+      });
+
       // Emit socket events
       SocketManager.emit(`vendor_task_message_${newTask.id}`, fullMessage.toJSON());
 
@@ -500,7 +548,7 @@ class LiveChatController {
       return res.json({
         success: true,
         data: {
-          task: newTask,
+          task: fullTask, // Return full task object with Member/User data
           message: fullMessage
         },
         message: "Task baru berhasil dibuat"

@@ -107,38 +107,40 @@ export const startSuspendMember = (companyId) => {
             ],
           });
 
-          for (let i = 0; i < getAllVendor.length; i++) {
-            const getClientMikrotik = await VendorMikrotik.findOne({
-              where: {
-                id: getAllVendor[i].vendorMikrotikId,
-              },
-              raw: true,
-              nest: true,
-            });
+          // Ambil semua MikroTik secara paralel agar lebih cepat (terutama jika ada 5 data)
+          const vendorMikrotikConfigs = await Promise.all(
+            getAllVendor.map(async (v) => {
+              const mikrotikConfig = await VendorMikrotik.findOne({
+                where: { id: v.vendorMikrotikId },
+                raw: true,
+                nest: true,
+              });
+              return { vendorId: v.id, config: mikrotikConfig };
+            })
+          );
 
-            // Skip jika vendorMikrotikId null atau data mikrotik sudah dihapus
-            if (!getClientMikrotik) {
-              console.log(
-                `[SuspendWorker] VendorMikrotik not found for vendor ${getAllVendor[i].id} (mikrotikId: ${getAllVendor[i].vendorMikrotikId}), skipping...`,
-              );
-              clinetMikrotikMap.set(getAllVendor[i].id, null);
-              continue;
-            }
+          await Promise.all(
+            vendorMikrotikConfigs.map(async ({ vendorId, config }) => {
+              if (!config) {
+                console.log(`[SuspendWorker] VendorMikrotik not found for vendor ${vendorId}, skipping...`);
+                clinetMikrotikMap.set(vendorId, null);
+                return;
+              }
 
-            let clientMikrotik = new RouterOSAPI(
-              paramsLogins(getClientMikrotik),
-            );
-            try {
-              await clientMikrotik.connect();
-              clinetMikrotikMap.set(getAllVendor[i].id, clientMikrotik);
-            } catch (error) {
-              console.log(
-                error,
-                "error connect mikrotik Schedule" + company.name,
-              );
-              clinetMikrotikMap.set(getAllVendor[i].id, null);
-            }
-          }
+              const clientMikrotik = new RouterOSAPI(paramsLogins(config));
+              try {
+                // Beri timeout koneksi (misal 10 detik) agar tidak gantung selamanya
+                await Promise.race([
+                  clientMikrotik.connect(),
+                  new Promise((_, reject) => setTimeout(() => reject(new Error("Connection Timeout")), 10000))
+                ]);
+                clinetMikrotikMap.set(vendorId, clientMikrotik);
+              } catch (error) {
+                console.log(`[SuspendWorker] Error connect mikrotik for vendor ${vendorId}:`, error.message);
+                clinetMikrotikMap.set(vendorId, null);
+              }
+            })
+          );
 
           if (members.length === 0) return;
 
@@ -158,10 +160,16 @@ export const startSuspendMember = (companyId) => {
           // NOTE: Do NOT drain or clean queue here! It will delete pending jobs.
           // Queue cleanup should only happen in initBullQueue.js during startup.
 
+          // Cache Whatsapp Module agar tidak query berulang di dalam loop member
+          let whatsappModule = null;
+          if (billing.isWhatsapp && billing.whatsappModuleId) {
+            whatsappModule = await WhatsappModule.findByPk(billing.whatsappModuleId);
+          }
+
           for (let i = 0; i < members.length; i++) {
-            // Berikan jeda ke event loop tiap 5 iterasi agar BullMQ LEBIH SERING perpanjang lock Redis
-            if (i > 0 && i % 5 === 0) {
-              await setTimeout(300);
+            // Jeda ke event loop setiap 10 iterasi agar BullMQ bisa perpanjang lock
+            if (i > 0 && i % 10 === 0) {
+              await setTimeout(100);
             }
             const member = members[i];
             try {
@@ -368,6 +376,7 @@ export const startSuspendMember = (companyId) => {
                         messageWhatsappDueDate: messageWhatsappDueDate,
                         getInvoice: getInvoice,
                         replacements: replacements,
+                        whatsappModule: whatsappModule, // Gunakan cache
                       });
                       console.log(`harusnya member ${memberData?.username} ini terisolir 1`)
                       if (billingData.autoSuspend && memberData.autoSuspend) {
@@ -430,6 +439,7 @@ export const startSuspendMember = (companyId) => {
                         messageWhatsappDueDate: messageWhatsappDueDate,
                         getInvoice: getInvoice,
                         replacements: replacements,
+                        whatsappModule: whatsappModule, // Gunakan cache
                       });
                     }
 
@@ -441,6 +451,7 @@ export const startSuspendMember = (companyId) => {
                         messageWhatsappIsolir: messageWhatsappIsolir,
                         getInvoice: getInvoice,
                         replacements: replacements,
+                        whatsappModule: whatsappModule, // Gunakan cache
                       });
                       console.log(billingData.autoSuspend, `harusnya member ${memberData?.username} ini terisolir 2`)
                       if (billingData.autoSuspend && memberData.autoSuspend) {
@@ -517,7 +528,7 @@ export const startSuspendMember = (companyId) => {
     },
     {
       connection,
-      lockDuration: 3000000, // 5 Menit
+      lockDuration: 600000, // 10 Menit (cukup untuk proses member yang banyak)
       maxStalledCount: 3,   // Boleh macet/restart hingga 3x sebelum benar-benar error
     },
   );
@@ -553,6 +564,7 @@ async function checkMemberDuedateWithSuspend(data) {
       messageWhatsappDueDate,
       getInvoice,
       replacements,
+      whatsappModule,
     } = data;
 
     // Re-check invoice status before action
@@ -564,10 +576,8 @@ async function checkMemberDuedateWithSuspend(data) {
       return false;
     }
 
-    if (billingData.isWhatsapp && billingData.messageWhatsapp) {
-      const getWhatsappModule = await WhatsappModule.findByPk(
-        billingData.whatsappModuleId,
-      );
+    if (billingData.isWhatsapp && billingData.messageWhatsapp && whatsappModule) {
+      const getWhatsappModule = whatsappModule;
       let target = [
         {
           number: memberData.whatsappNo,
@@ -648,6 +658,7 @@ async function checkMemberDuedate(data) {
       messageWhatsappDueDate,
       getInvoice,
       replacements,
+      whatsappModule,
     } = data;
 
     // Re-check invoice status before action
@@ -656,10 +667,8 @@ async function checkMemberDuedate(data) {
       return false;
     }
 
-    if (billingData.isWhatsapp) {
-      const getWhatsappModule = await WhatsappModule.findByPk(
-        billingData.whatsappModuleId,
-      );
+    if (billingData.isWhatsapp && whatsappModule) {
+      const getWhatsappModule = whatsappModule;
       let target = [
         {
           number: memberData.whatsappNo,
@@ -731,6 +740,7 @@ async function checkMemberSuspend(data) {
       messageWhatsappIsolir,
       getInvoice,
       replacements,
+      whatsappModule,
     } = data;
 
     // Re-check invoice status before action
@@ -740,10 +750,8 @@ async function checkMemberSuspend(data) {
     }
 
     // Kirim pesan isolir via WhatsApp
-    if (billingData.isWhatsapp) {
-      const getWhatsappModule = await WhatsappModule.findByPk(
-        billingData.whatsappModuleId,
-      );
+    if (billingData.isWhatsapp && whatsappModule) {
+      const getWhatsappModule = whatsappModule;
       let target = [
         {
           number: memberData.whatsappNo,

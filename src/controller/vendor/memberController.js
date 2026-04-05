@@ -225,13 +225,16 @@ export const listMember = async (req, res) => {
 
     // Region Access Control for Sub-Users
     if (req.userChildId && req.roleName != "Full Admin") {
-      const allowedRegions = String(getPermission?.regionAccessList).split(",").map(Number) || [];
+      const allowedRegions = getPermission?.regionAccessList
+        ? String(getPermission.regionAccessList).split(",").map(Number)
+        : [0]; // Fallback ke elemen tidak valid agar tidak merusak SQL (NaN) jika tidak punya akses wilayah
+        
       if (baseWhere?.vendorRegionId) {
-        const currentRegions = vendorRegionId.toString().split(",");
+        const currentRegions = vendorRegionId.toString().split(",").map(Number);
         const intersectedRegions = currentRegions.filter((id) =>
           allowedRegions.includes(id),
         );
-        baseWhere.vendorRegionId = { [Op.in]: intersectedRegions };
+        baseWhere.vendorRegionId = { [Op.in]: intersectedRegions.length > 0 ? intersectedRegions : [0] };
       } else {
         baseWhere.vendorRegionId = { [Op.in]: allowedRegions };
       }
