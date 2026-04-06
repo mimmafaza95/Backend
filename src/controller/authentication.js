@@ -291,22 +291,19 @@ export const Login = async (req, res) => {
           let target = [
             {
               number: getCompany.whatsappNo,
+              message: `Kode OTP Wiku anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak Wiku.ID.`,
               template: {
                 name: "otp_wiku",
                 components: [
                   {
                     type: "body",
-                    parameters: [
-                      { type: "text", text: codeOTP },
-                    ],
+                    parameters: [{ type: "text", text: codeOTP }],
                   },
                   {
                     type: "button",
                     sub_type: "url",
                     index: "0",
-                    parameters: [
-                      { type: "text", text: codeOTP },
-                    ],
+                    parameters: [{ type: "text", text: codeOTP }],
                   },
                 ],
               },
@@ -325,22 +322,19 @@ export const Login = async (req, res) => {
           let target = [
             {
               number: getPermission.whatsappNo,
+              message: `Kode OTP Wiku anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak Wiku.ID.`,
               template: {
                 name: "otp_wiku",
                 components: [
                   {
                     type: "body",
-                    parameters: [
-                      { type: "text", text: codeOTP },
-                    ],
+                    parameters: [{ type: "text", text: codeOTP }],
                   },
                   {
                     type: "button",
                     sub_type: "url",
                     index: "0",
-                    parameters: [
-                      { type: "text", text: codeOTP },
-                    ],
+                    parameters: [{ type: "text", text: codeOTP }],
                   },
                 ],
               },
@@ -702,22 +696,19 @@ export const Register = async (req, res) => {
         let target = [
           {
             number: whatsappNo,
+            message: `Kode OTP Wiku anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak Wiku.ID.`,
             template: {
               name: "otp_wiku",
               components: [
                 {
                   type: "body",
-                  parameters: [
-                    { type: "text", text: codeOTP },
-                  ],
+                  parameters: [{ type: "text", text: codeOTP }],
                 },
                 {
                   type: "button",
                   sub_type: "url",
                   index: "0",
-                  parameters: [
-                    { type: "text", text: codeOTP },
-                  ],
+                  parameters: [{ type: "text", text: codeOTP }],
                 },
               ],
             },
