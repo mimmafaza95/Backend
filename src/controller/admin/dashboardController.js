@@ -42,6 +42,10 @@ export const summaryCard = async (req, res) => {
             fn("MONTH", col("createdAt")),
             new Date().getMonth() + 1,
           ),
+          Sequelize.where(
+            fn("YEAR", col("createdAt")),
+            new Date().getFullYear(),
+          ),
         ],
       },
     };
@@ -80,6 +84,40 @@ export const summaryCard = async (req, res) => {
       raw: true,
     });
 
+    const currentMonthYear = new Date().toLocaleDateString('en-CA').slice(0, 7); // YYYY-MM in local time
+
+    const pendingSettlement = await HistoryPayment.sum("amount", {
+      where: {
+        status: "SUCCESS",
+        isSettled: false,
+        paymentType: "payment_subscription"
+      },
+    });
+
+    const pendingSettlementCount = await HistoryPayment.count({
+      where: {
+        status: "SUCCESS",
+        isSettled: false,
+        paymentType: "payment_subscription"
+      },
+    });
+
+    const successSystemApproved = await HistoryPayment.sum("amount", {
+      where: {
+        status: "SUCCESS",
+        approveBy: "system",
+        monthYear: currentMonthYear
+      },
+    });
+
+    const successSystemApprovedCount = await HistoryPayment.count({
+      where: {
+        status: "SUCCESS",
+        approveBy: "system",
+        monthYear: currentMonthYear
+      },
+    });
+
     return res.json({
       success: true,
       data: userList,
@@ -89,6 +127,14 @@ export const summaryCard = async (req, res) => {
       getSales,
       countSales,
       sumVoucherOnline : sumVoucherOnline.totalSales,
+      pendingSettlement: {
+        amount: pendingSettlement || 0,
+        count: pendingSettlementCount || 0,
+      },
+      successSystemApproved: {
+        amount: successSystemApproved || 0,
+        count: successSystemApprovedCount || 0,
+      },
     });
   } catch (error) {
     console.log(error);

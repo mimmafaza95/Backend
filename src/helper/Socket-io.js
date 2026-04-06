@@ -20,13 +20,13 @@ class SocketManager {
       "ionic://localhost",
       "http://localhost:8080",
     ];
-
     this.io = new Server(server, {
       cors: {
         origin: true, // Allow all origins for debugging
         credentials: true,
       },
     });
+    console.log(this.io ,'ini masuk init')
 
     // Middleware Autentikasi JWT
     this.io.use((socket, next) => {

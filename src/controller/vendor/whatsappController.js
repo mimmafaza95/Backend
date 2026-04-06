@@ -172,7 +172,7 @@ export const getDeviceList = async (req, res) => {
           },
         ],
         [Op.not]: {
-          token: "wiku_agent_ai",
+          name: "Wiku Official API",
         },
       };
     }

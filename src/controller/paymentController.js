@@ -386,11 +386,6 @@ export const receiveNotif = async (req, res) => {
                 amount: topUpAmount,
                 message: `Top up WhatsApp saldo berhasil Rp ${topUpAmount.toLocaleString("id-ID")}!`,
               };
-              SocketIo.sendToUser(
-                getPaymentList.userId,
-                `wa_topup_success_${getPaymentList.userId}`,
-                eventData,
-              );
 
               // Buat notifikasi in-app
               const newNotif = await Notification.create({
@@ -405,12 +400,6 @@ export const receiveNotif = async (req, res) => {
                 }),
                 route: "/vendor/whatsapp_device",
               });
-
-              SocketIo.sendToUser(
-                getPaymentList.userId,
-                "notification:new",
-                newNotif,
-              );
 
               await LogActivity.create({
                 title: "Top Up Saldo WhatsApp Berhasil",
@@ -635,13 +624,6 @@ export const receiveNotif = async (req, res) => {
                 }),
                 route: "/reseller/buy_voucher",
               });
-
-              // Also notify for the new notification record
-              SocketIo.sendToUser(
-                getPaymentList.userId,
-                "notification:new",
-                newNotif,
-              );
 
               await LogActivity.create({
                 title: "Top Up Saldo Reseller Berhasil",
@@ -1396,6 +1378,8 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
 
     await sendNotifUser([getPaymentList.user.id], message);
 
+   
+
     sendNotification({
       title: "Pembayaran berhasil",
       description: `Pembayaran untuk pembelian paket ${getPackages.name} telah di terima.`,
@@ -1415,7 +1399,7 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
 
   transports.sendMail({
     from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
-    bcc: process.env.NODE_ENV == "development" ? "" : "noreplay@wiku.app",
+    bcc: process.env.NODE_ENV == "development" ? "" : "adeabdurahman7@gmail.com",
     to: getPaymentList.user.email,
     subject: `${getPaymentList.title} ${getPackages.name} Berhasil`,
     context: {
@@ -1442,6 +1426,17 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
     },
     template: "notif_pay_to_users", // html body
   });
+
+   SocketIo.sendToUser(
+      getPaymentList.user.id,
+      `payment_package_success_${getPaymentList.user.id}`,
+      {
+        invoiceId: getPaymentList.invoiceId,
+        packageName: getPackages.name,
+        amount: getPaymentList.amount,
+        message: `Pembayaran paket ${getPackages.name} berhasil!`,
+      },
+    );
 }
 
 function parseStatus(status) {

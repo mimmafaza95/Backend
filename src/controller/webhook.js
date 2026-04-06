@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/node";
+import SocketManager from "../helper/Socket-io.js";
 import AccountList from "../models/AccountList.js";
 import { Op } from "sequelize";
 import HistoryPayment from "../models/HistoryPayment.js";
@@ -236,6 +237,12 @@ export const receiveUpdateDevice = async (req, res) => {
           },
         }
       );
+
+      SocketManager.emit(`whatsapp:device-status:${getDevice.userId}`, {
+        type,
+        deviceToken,
+        status: type == "connected" ? 1 : 0,
+      });
 
       const message = {
         icon: type == "connected" ? "success" : "error",

@@ -36,6 +36,40 @@ export const getHistoryPayment = async (req, res) => {
       offset: (Number(page) - 1) * Number(pageSize),
     });
 
+    const pendingSettlement = await HistoryPayment.sum("amount", {
+      where: {
+        status: "SUCCESS",
+        isSettled: false,
+        paymentType: "payment_subscription"
+      },
+    });
+
+    const pendingSettlementCount = await HistoryPayment.count({
+      where: {
+        status: "SUCCESS",
+        isSettled: false,
+        paymentType: "payment_subscription"
+      },
+    });
+
+    const currentMonthYear = new Date().toLocaleDateString('en-CA').slice(0, 7); // YYYY-MM in local time
+
+    const successSystemApproved = await HistoryPayment.sum("amount", {
+      where: {
+        status: "SUCCESS",
+        approveBy: "system",
+        monthYear: currentMonthYear
+      },
+    });
+
+    const successSystemApprovedCount = await HistoryPayment.count({
+      where: {
+        status: "SUCCESS",
+        approveBy: "system",
+        monthYear: currentMonthYear
+      },
+    });
+
     // Tambahkan data rekening untuk setiap history
     for (let i = 0; i < history.rows.length; i++) {
       const item = history.rows[i];
@@ -54,7 +88,17 @@ export const getHistoryPayment = async (req, res) => {
 
     return res.json({
       success: true,
-      data: history,
+      data: {
+        ...history,
+        pendingSettlement: {
+          amount: pendingSettlement || 0,
+          count: pendingSettlementCount || 0,
+        },
+        successSystemApproved: {
+          amount: successSystemApproved || 0,
+          count: successSystemApprovedCount || 0,
+        },
+      },
     });
   } catch (error) {
     console.log(error);
