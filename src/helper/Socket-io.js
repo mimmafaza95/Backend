@@ -101,7 +101,18 @@ class SocketManager {
       socket.leave("traffic-monitoring");
       console.log(`📡 Socket ${socket.id} left traffic-monitoring`);
     });
+    
+    socket.on("typing", (data) => this.handleTyping(socket, data));
     socket.on("disconnect", () => this.handleDisconnect(socket));
+  }
+
+  handleTyping(socket, data) {
+    const { taskId, taskManagementId, userId, typing } = data;
+    const targetId = taskId || taskManagementId;
+    if (targetId) {
+      console.log(`📝 Typing event: ${targetId}, user: ${userId}, typing: ${typing}`);
+      this.io.emit(`typing_${targetId}`, { userId, typing });
+    }
   }
 
   handleChat(data) {

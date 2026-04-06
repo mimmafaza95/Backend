@@ -944,19 +944,10 @@ export const verifyCollection = async (req, res) => {
     const ownerId = req.userId;
 
     console.log("Verify Request IDs:", collectionIds);
-
-    const vendor = await Vendor.findOne({ where: { userId: ownerId } });
-    if (!vendor) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Vendor tidak ditemukan" });
-    }
-
     // 1. Ambil data koleksi untuk proses jurnal
     const collections = await CollectorCollection.findAll({
       where: {
         id: { [Op.in]: collectionIds },
-        vendorId: vendor.id,
         status: { [Op.in]: [1, 2] },
       },
       include: [{ model: Users, as: "collector", attributes: ["id", "name"] }],
