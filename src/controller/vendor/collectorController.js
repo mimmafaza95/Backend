@@ -300,7 +300,7 @@ export const collectPayment = async (req, res) => {
           const vendorOdp = member.vendorOdp || member.vendor_odp || {};
           const vendorPackage =
             member.vendor_package || member.VendorPackage || {};
-   
+
           let ppnAmount = 0;
           let diskonAmount = 0;
 
@@ -371,16 +371,22 @@ export const collectPayment = async (req, res) => {
             .replace(/\[invoice_id\]/gi, invoice.invoiceId || "")
             .replace(/\[status_pembayaran\]/gi, "Berhasil")
             .replace(/\[payment_link\]/gi, paymentLink);
-            
-          if (whatsappDevice.deviceType === 'official') {
+
+          if (whatsappDevice.deviceType === "official") {
             // Official API: Immediate send
-            WhatsappClient.sendMessage([
-              {
-                number: member?.whatsappNo,
-                message: formattedMessage,
-              },
-            ], whatsappDevice.token).catch(err => {
-              console.error(`[OFFICIAL COLLECTOR NOTIF ERROR] Member ${member.id}:`, err.message);
+            WhatsappClient.sendMessage(
+              [
+                {
+                  number: member?.whatsappNo,
+                  message: formattedMessage,
+                },
+              ],
+              whatsappDevice.token,
+            ).catch((err) => {
+              console.error(
+                `[OFFICIAL COLLECTOR NOTIF ERROR] Member ${member.id}:`,
+                err.message,
+              );
             });
           } else {
             // Scanner: Use job queue with safety delays
@@ -950,9 +956,12 @@ export const verifyCollection = async (req, res) => {
         id: { [Op.in]: collectionIds },
         status: { [Op.in]: [1, 2] },
       },
-      include: [{ model: Users, as: "collector", attributes: ["id", "name"] }],
+      include: [
+        { model: Users, as: "collector", attributes: ["id", "name"] },
+        { model: HistoryPayment },
+      ],
     });
-
+    // return res.json(collections);
     if (collections.length === 0) {
       return res
         .status(400)
@@ -970,6 +979,7 @@ export const verifyCollection = async (req, res) => {
           ids: [],
         };
       }
+      acc[cId].vendorId = curr?.history_payment?.vendorId
       acc[cId].totalAmount += parseFloat(curr.amount);
       acc[cId].totalCommission += parseFloat(curr.commissionEarned || 0);
       acc[cId].ids.push(curr.id);
@@ -1021,7 +1031,7 @@ export const verifyCollection = async (req, res) => {
         totalDebit: data.totalAmount,
         totalCredit: data.totalAmount,
         usedFor: "transfer",
-        vendorId: vendor.id,
+        vendorId: data.id,
         userId: ownerId,
         journalVersion: true,
       });
