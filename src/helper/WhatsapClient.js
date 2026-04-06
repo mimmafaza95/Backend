@@ -83,7 +83,7 @@ class WhatsappClient {
           token: sessionId,
         },
         include: {
-          required : false,
+          required: false,
           model: Users,
           include: { model: CompanyInformation },
         },
@@ -128,11 +128,13 @@ class WhatsappClient {
             await new Promise((resolve) => setTimeout(resolve, 1000));
             let myForm = new FormData();
             // Fonnte API does not support @c.us suffix, so we remove it
-            let targetNumber = this.convertToInternationalFormat(item.number).replace('@c.us', '');
+            let targetNumber = this.convertToInternationalFormat(
+              item.number,
+            ).replace("@c.us", "");
             myForm.append("target", targetNumber);
             myForm.append("message", item.message);
             // Fonnte: kirim gambar via field 'file' (base64 dengan prefix data URI)
-            if (item?.image) { 
+            if (item?.image) {
               const imageData = item.image.startsWith("data:")
                 ? item.image
                 : `data:image/png;base64,${item.image}`;
@@ -147,7 +149,7 @@ class WhatsappClient {
               data: myForm,
             };
             const sendData = await axios.request(options);
-            console.log(sendData.data,'hasil kirim fonnte')
+            console.log(sendData.data, "hasil kirim fonnte");
             responseRess.success = sendData.data?.status || false;
             responseRess.message = sendData.data?.reason || "";
           }
@@ -173,7 +175,7 @@ class WhatsappClient {
             let messageData;
             // Konversi Enter menjadi \n (literal) khusus untuk Official API agar diproses benar oleh Meta
             const messageBody = item.message.replace(/\n/g, "\\n");
-            console.log(messageBody,'ini messageBody')
+            console.log(messageBody, "ini messageBody");
             // 1. Cek riwayat kirim
             let hasHistory = false;
             if (getDevice.id) {
@@ -191,15 +193,18 @@ class WhatsappClient {
               const company = await CompanyInformation.findOne({
                 where: { userId: getDevice.userId },
               });
-              
-              const companyName = company?.name || 'Layanan Internet';
-              
+
+              const companyName = company?.name || "Layanan Internet";
+
               // META RULE: Parameters CANNOT contain new-lines, tabs, or more than 4 spaces.
               // Jadi kita hapus semua newline, tab, dan ubah spasi bertumpuk jadi 1 spasi agar tidak ditolak Meta.
-              let messageContent = item.message.replace(/[\n\r\t]+/g, ' '); // Ganti Enter/Tab jadi Spasi
-              messageContent = messageContent.replace(/\s{2,}/g, ' '); // Hindari multiple spaces
+              let messageContent = item.message.replace(/[\n\r\t]+/g, " "); // Ganti Enter/Tab jadi Spasi
+              messageContent = messageContent.replace(/\s{2,}/g, " "); // Hindari multiple spaces
               messageContent = messageContent.trim().slice(0, 1024);
-              console.log(messageContent, 'ini messageContent setelah difilter Meta')
+              console.log(
+                messageContent,
+                "ini messageContent setelah difilter Meta",
+              );
               // Secara default template 'penagihan' di Meta sepertinya tidak memiliki variabel di Header.
               // Hanya memiliki 1 parameter di Body.
               const components = [
@@ -212,20 +217,33 @@ class WhatsappClient {
               messageData = {
                 type: "template",
                 template: {
-                  name: 'penagihan',
+                  name: "penagihan",
                   language: { code: "id" },
                   components: components,
                 },
               };
             } catch (err) {
-              console.log("Gagal mendapat info company untuk WhatsApp Official:", err.message);
+              console.log(
+                "Gagal mendapat info company untuk WhatsApp Official:",
+                err.message,
+              );
               // Fallback sederhana
               messageData = {
                 type: "template",
                 template: {
                   name: process.env.WA_OFFICIAL_TEMPLATE_NAME || "penagihan",
                   language: { code: "id" },
-                  components: [{ type: "body", parameters: [{ type: "text", text: item.message.trim().slice(0, 1024) }] }],
+                  components: [
+                    {
+                      type: "body",
+                      parameters: [
+                        {
+                          type: "text",
+                          text: item.message.trim().slice(0, 1024),
+                        },
+                      ],
+                    },
+                  ],
                 },
               };
             }
@@ -278,7 +296,9 @@ class WhatsappClient {
                   to: item.number.startsWith("0")
                     ? "62" + item.number.slice(1).replace(/\D/g, "")
                     : item.number.replace(/\D/g, ""),
-                  message: item.message || `[Template: ${item.template?.name || item.template || "Sistem"}]`,
+                  message:
+                    item.message ||
+                    `[Template: ${item.template?.name || item.template || "Sistem"}]`,
                   messageId: response.data.messages[0].id,
                   type: item.template ? "template" : "text",
                   isIncoming: false,
@@ -337,6 +357,15 @@ class WhatsappClient {
       for (const item of target) {
         let messageData;
 
+        // META LIMITATION: Template parameters CANNOT contain newlines in any form.
+        // Newlines must be placed in the template body itself (defined in Meta Business Manager).
+        const sanitizeForMeta = (text) => {
+          if (!text) return "";
+          let clean = text.replace(/[\n\r\t]+/g, " ");
+          clean = clean.replace(/\s{2,}/g, " ");
+          return clean.trim().slice(0, 1024);
+        };
+
         if (item.template) {
           if (typeof item.template === "string") {
             // Jika template berupa string (nama template)
@@ -348,7 +377,9 @@ class WhatsappClient {
                 components: [
                   {
                     type: "body",
-                    parameters: [{ type: "text", text: item.message.replace(/\n/g, "\\n")}],
+                    parameters: [
+                      { type: "text", text: sanitizeForMeta(item.message) },
+                    ],
                   },
                 ],
               },
@@ -374,7 +405,9 @@ class WhatsappClient {
               components: [
                 {
                   type: "body",
-                  parameters: [{ type: "text", text: item.message.replace(/\n/g, "\\n") }],
+                  parameters: [
+                    { type: "text", text: sanitizeForMeta(item.message) },
+                  ],
                 },
               ],
             },
@@ -411,7 +444,9 @@ class WhatsappClient {
               to: item.number.startsWith("0")
                 ? "62" + item.number.slice(1).replace(/\D/g, "")
                 : item.number.replace(/\D/g, ""),
-              message: item.message || `[Template: ${item.template?.name || item.template || "Sistem"}]`,
+              message:
+                item.message ||
+                `[Template: ${item.template?.name || item.template || "Sistem"}]`,
               messageId: response.data.messages[0].id,
               type: item.template ? "template" : "text",
               isIncoming: false,
@@ -422,16 +457,19 @@ class WhatsappClient {
           }
         }
       }
-      
+
       return responseRess;
     } catch (error) {
-      const errorMsg = error.response?.data?.error?.message || error.message;
+      const errorMsg =
+        error.response?.data?.error?.message || error.message || String(error);
       console.error("Gagal mengirim pesan (Admin):", errorMsg);
       if (error.response?.data) {
         console.error(
           "Response Detail (Admin):",
           JSON.stringify(error.response.data),
         );
+      } else {
+        console.error("Full Error (Admin):", error.stack || error);
       }
       return { success: false, message: errorMsg };
     }
@@ -446,90 +484,167 @@ class WhatsappClient {
   }
 
   /**
-   * Register or Update a template on Meta (WABA)
-   * @param {string} sessionId - Device Token
-   * @param {Object} templateData - { name, category, language, body }
+   * Jumlah maksimum baris (parameter) dalam template universal.
+   * Template Meta akan didaftarkan dengan body {{1}}\n{{2}}\n...\n{{MAX_LINES}}
    */
-  static async registerTemplate(
-    sessionId,
-    { category = "UTILITY", language = "id", body, type },
-  ) {
+  static MAX_TEMPLATE_LINES = 15;
+
+  /**
+   * Register 3 Universal Multi-Line Templates on Meta (WABA)
+   * Template names: tagihan_{vendorCode}, jatuh_tempo_{vendorCode}, isolir_{vendorCode}
+   * Each has 15 body parameters — one per line.
+   *
+   * @param {number} deviceId - WhatsappModule ID for the official device
+   * @returns {Object} { success, results, errors }
+   */
+  static async registerUniversalTemplates(deviceId) {
     try {
       const getDevice = await WhatsappModule.findOne({
         where: {
-          token: sessionId,
+          id: deviceId,
           deviceType: "official",
-          userId: {
-            [Op.not]: null,
-          },
         },
       });
-      const getCompany = await CompanyInformation.findOne({
-        where : {
-          userId : getDevice.userId
-        }
-      })
-      console.log(getDevice, "getDevice");
+
       if (!getDevice || !getDevice.wabaId) {
-        throw new Error("Device official tidak ditemukan atau WABA ID kosong");
+        return {
+          success: false,
+          message: "Device official tidak ditemukan atau WABA ID kosong",
+        };
       }
 
-      // Custom name based on vendor (Universal Template)
-      const sanitizedVendorCode = getCompany.vendorCode.toLowerCase().replace(/[^a-z0-9_]/g, '_');
-      const templateName = `notifikasi_official_${sanitizedVendorCode}`;
+      const getCompany = await CompanyInformation.findOne({
+        where: { userId: getDevice.userId },
+      });
 
-      // Truly Universal Template Body to avoid Meta rejection and 'Words Ratio' errors.
-      // We use Header {{1}} for branding and Body {{2}} for the actual full content.
-      const metaHeader = `{{1}}`;
-      const metaBody = `{{2}}\n\nInformasi ini dikirimkan otomatis oleh sistem billing.`;
+      if (!getCompany) {
+        return {
+          success: false,
+          message: "Company information tidak ditemukan",
+        };
+      }
 
-      const options = {
-        method: "POST",
-        url: `https://graph.facebook.com/v22.0/${getDevice.wabaId}/message_templates`,
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${getDevice.token}`,
-        },
-        data: {
-          name : templateName,
-          category: "UTILITY",
-          language,
-          components: [
-            {
-              type: "HEADER",
-              format: "TEXT",
-              text: metaHeader,
+      const sanitizedCode = getCompany.vendorCode
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, "_");
+
+      // Build body with 15 parameters, each on its own line
+      const bodyLines = [];
+      for (let i = 1; i <= this.MAX_TEMPLATE_LINES; i++) {
+        bodyLines.push(`{{${i}}}`);
+      }
+      const metaBody = bodyLines.join("\n");
+
+      const templateTypes = [
+        { name: `tagihan_${sanitizedCode}`, category: "UTILITY" },
+        { name: `jatuh_tempo_${sanitizedCode}`, category: "UTILITY" },
+        { name: `isolir_${sanitizedCode}`, category: "UTILITY" },
+      ];
+
+      const results = [];
+      const errors = [];
+
+      for (const tpl of templateTypes) {
+        try {
+          const options = {
+            method: "POST",
+            url: `https://graph.facebook.com/v22.0/${getDevice.wabaId}/message_templates`,
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${getDevice.token}`,
             },
-            {
-              type: "BODY",
-              text: metaBody,
+            data: {
+              name: tpl.name,
+              category: tpl.category,
+              language: "id",
+              components: [
+                {
+                  type: "BODY",
+                  text: metaBody,
+                  example: {
+                    body_text: [
+                      bodyLines.map((_, i) => `contoh baris ${i + 1}`),
+                    ],
+                  },
+                },
+              ],
             },
-          ],
-        },
+          };
+
+          console.log(`[Template] Registering: ${tpl.name}`);
+          const response = await axios.request(options);
+          console.log(response.response)
+          results.push({ name: tpl.name, success: true, data: response.data });
+        } catch (error) {
+          console.log(error.response,'ini error')
+          const errData = error.response?.data?.error;
+          // error_subcode 2388024 = template already exists — treat as success
+          if (errData?.error_subcode === 2388024) {
+            results.push({
+              name: tpl.name,
+              success: true,
+              message: "Template sudah ada",
+            });
+          } else {
+            const msg = errData?.message || error.message;
+            const details = errData?.error_data?.details || "";
+            errors.push({ name: tpl.name, message: msg, details });
+            console.error(`[Template] Failed ${tpl.name}:`, msg, details);
+          }
+        }
+      }
+
+      return {
+        success: errors.length === 0,
+        results,
+        errors,
+        message:
+          errors.length === 0
+            ? "Semua template berhasil didaftarkan ke Meta"
+            : `${errors.length} template gagal: ${errors.map((e) => `${e.name}: ${e.message}`).join("; ")}`,
       };
-
-      try {
-        console.log(options, "Registering Universal Template");
-        const response = await axios.request(options);
-        return { success: true, data: response.data };
-      } catch (error) {
-        // If content already exists, it's actually a SUCCESS because the structure is universal
-        if (error.response?.data?.error?.error_subcode === 2388024) {
-          return { success: true, message: "Template Universal sudah siap digunakan." };
-        }
-        
-        if (error.response?.data) {
-          console.log(error.response.data);
-        } else {
-          console.log(error);
-        }
-        const errorMsg = error.response?.data?.error?.message || error.message;
-        return { success: false, message: errorMsg };
-      }
     } catch (error) {
-      console.log(error);
+      console.error("[Template] registerUniversalTemplates error:", error);
       return { success: false, message: error.message };
     }
+  }
+
+  /**
+   * Build multi-line components for sending a template message.
+   * Splits a message string by newlines and maps each line to a parameter.
+   *
+   * @param {string} message - The full message text (with \n newlines)
+   * @returns {Array} components array ready for Meta template API
+   */
+  static buildMultiLineComponents(message) {
+    const lines = (message || "").split("\n");
+    const parameters = [];
+
+    for (let i = 0; i < this.MAX_TEMPLATE_LINES; i++) {
+      let lineText = (lines[i] || "").trim();
+      // If we have more lines than MAX, merge the extras into the last slot
+      if (
+        i === this.MAX_TEMPLATE_LINES - 1 &&
+        lines.length > this.MAX_TEMPLATE_LINES
+      ) {
+        lineText = lines
+          .slice(i)
+          .map((l) => l.trim())
+          .join(" ");
+      }
+      // Meta rejects empty parameters — use a zero-width space for blank lines
+      if (!lineText) lineText = "\u200B";
+      // Sanitize: no tabs, max 4 spaces
+      lineText = lineText.replace(/\t/g, " ").replace(/ {5,}/g, "    ");
+      parameters.push({ type: "text", text: lineText.slice(0, 1024) });
+    }
+
+    return [
+      {
+        type: "body",
+        parameters,
+      },
+    ];
   }
 }
 

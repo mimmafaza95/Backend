@@ -74,7 +74,7 @@ class LiveChatController {
         whereClause[Op.and] = whereClause[Op.and] || [];
         whereClause[Op.and].push({
           id: {
-            [Op.in]: Sequelize.literal(`(SELECT taskManagementId FROM task_asign_users WHERE userId = ${actualUserId})`)
+            [Op.in]: Sequelize.literal(`(SELECT taskManagementId FROM task_asign_user WHERE userId = ${actualUserId})`)
           }
         });
       }

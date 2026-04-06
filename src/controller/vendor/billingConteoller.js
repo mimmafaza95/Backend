@@ -165,9 +165,29 @@ export const updateBilling = async (req, res) => {
       },
     });
 
+    // Auto-register universal templates on Meta if device is official
+    let templateResult = null;
+    if (isWhatsapp && whatsappModuleId) {
+      const device = await WhatsappModule.findByPk(whatsappModuleId);
+      if (device && device.deviceType === "official") {
+        templateResult = await WhatsappClient.registerUniversalTemplates(whatsappModuleId);
+        if (!templateResult.success) {
+          // Billing tetap tersimpan, tapi tampilkan warning template Meta gagal
+          return res.status(200).json({
+            success: true,
+            message: "Konfigurasi penagihan disimpan, namun pendaftaran template Meta gagal",
+            templateWarning: true,
+            templateErrors: templateResult.errors || [],
+            templateMessage: templateResult.message,
+          });
+        }
+      }
+    }
+
     return res.status(200).json({
       success: true,
       message: "Konfigurasi penagihan di ubah",
+      templateResult,
     });
   } catch (error) {
     console.log(error);
