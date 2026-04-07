@@ -750,7 +750,9 @@ export const getHistoryPaymentByMember = async (req, res) => {
     }
 
     if (status) {
-      whereCondition["status"] = status;
+      whereCondition["status"] = {
+        [Op.in] : String(status).split(',')
+      };
     }
 
     if (filter["key"] && filter["value"]) {
@@ -1020,12 +1022,13 @@ export const getHistoryBalance = async (req, res) => {
       approveBy: "system",
     };
 
+    const limit = pageSize ? Number(pageSize) : 10;
+    const offset = page ? (Number(page) - 1) * limit : null;
     let getHistory = await HistoryPayment.findAndCountAll({
       where: whereCondition,
-      attributes: ["id", ""],
+      limit: limit || null,
+      offset: offset,
       order: [[sortKey, sortOrder]],
-      limit: Number(pageSize),
-      offset: (Number(page) - 1) * Number(pageSize),
     });
 
     return res.json({
@@ -1055,6 +1058,7 @@ export const createInvoice = async (req, res) => {
     cancelAll = false,
     skipDiscount = false,
     discountMasterId = null, // Custom discount untuk invoice ini
+    previousInvoices = [], // List ID invoice sebelumnya yang akan digabung
   } = req.body;
   try {
     let dataValidate = { name, monthYear, amount };
@@ -1361,27 +1365,47 @@ export const createInvoice = async (req, res) => {
           message: "Invoice tersebut sudah ada",
         });
       }
-      let referenceInvoice = null;
+      console.log("RECV previousInvoices:", previousInvoices); console.log("MemberId:", memberId); let referenceInvoiceIds = [];
+      let totalArrears = 0;
 
-      if (cancelAll) {
+      // 1. Logic cancelAll (Single month before)
+      if (cancelAll && monthYearBefore) {
         const getInvoiceBefore = await HistoryPayment.findOne({
           where: {
             memberId: memberId,
             monthYear: monthYearBefore,
+            status: { [Op.notIn]: ["SUCCESS", "CANCEL"] }
           },
         });
-        referenceInvoice = getInvoiceBefore;
         if (getInvoiceBefore) {
+          referenceInvoiceIds.push(getInvoiceBefore.id);
+          totalArrears += parseFloat(getInvoiceBefore.amount);
           await HistoryPayment.update(
-            {
-              status: "CANCEL",
-            },
-            {
-              where: {
-                id: getInvoiceBefore.id,
-              },
-            },
+            { status: "CANCEL" },
+            { where: { id: getInvoiceBefore.id } }
           );
+        }
+      }
+
+      // 2. Logic custom previousInvoices (Multiple months)
+      if (previousInvoices && Array.isArray(previousInvoices) && previousInvoices.length > 0) {
+        const invoices = await HistoryPayment.findAll({
+          where: {
+            id: { [Op.in]: previousInvoices },
+            memberId: memberId,
+            status: { [Op.notIn]: ["SUCCESS"] }
+          }
+        });
+
+        console.log("FOUND Invoices:", invoices.map(i=>i.id)); for (const inv of invoices) {
+          if (!referenceInvoiceIds.includes(inv.id)) {
+            referenceInvoiceIds.push(inv.id);
+            totalArrears += parseFloat(inv.amount);
+            await HistoryPayment.update(
+              { status: "CANCEL" },
+              { where: { id: inv.id } }
+            );
+          }
         }
       }
 
@@ -1394,23 +1418,19 @@ export const createInvoice = async (req, res) => {
         paymentType: "payment_subscription",
         description: `Tagihan Internet ${name}`,
         name,
-        amount: referenceInvoice
-          ? parseFloat(amount) + parseFloat(referenceInvoice.amount)
-          : parseFloat(amount),
-        totalAmount: referenceInvoice
-          ? parseFloat(amount) + parseFloat(referenceInvoice.amount)
-          : parseFloat(amount), // Will be updated
+        amount: parseFloat(amount) + totalArrears,
+        totalAmount: parseFloat(amount) + totalArrears, // Will be updated by tax/discount
         memberId,
         adminFee,
         approveBy: null,
         vendorId: Number(getMember.vendorId),
         monthYear: DateTime.fromISO(monthYear).toFormat("yyyy-MM"),
         status: "PENDING",
-        referencePayment: referenceInvoice ? referenceInvoice.id : null,
+        referencePayment: referenceInvoiceIds.length > 0 ? referenceInvoiceIds.join(",") : null,
       });
 
-      let basePrice = parseFloat(create.amount);
-      let totalAmount = basePrice;
+      let basePrice = parseFloat(amount); // Current bill amount
+      let totalAmount = basePrice + totalArrears;
       let taxAmount = 0;
       let discountAmount = 0;
       let historyDetail = [];
@@ -1477,7 +1497,7 @@ export const createInvoice = async (req, res) => {
 
       let priceAfterDiscount = basePrice - discountAmount;
       if (priceAfterDiscount < 0) priceAfterDiscount = 0;
-      totalAmount = priceAfterDiscount;
+      totalAmount = priceAfterDiscount + totalArrears;
 
       if (getMember.taxable) {
         let harga = priceAfterDiscount;
@@ -1590,10 +1610,15 @@ export const createInvoice = async (req, res) => {
  * @param {number} id - ID invoice yang sedang di-edit (misal Januari)
  */
 const updateInvoiceLast = async (id) => {
-  // 1. Cari invoice yang me-reference invoice ini (misal Februari → referencePayment = Januari.id)
+  // 1. Cari invoice yang me-reference invoice ini (menggunakan Op.or dengan like untuk handle multi-ID)
   const getRelationInvoice = await HistoryPayment.findOne({
     where: {
-      referencePayment: id,
+      [Op.or]: [
+        { referencePayment: String(id) },
+        { referencePayment: { [Op.like]: `${id},%` } },
+        { referencePayment: { [Op.like]: `%,${id}` } },
+        { referencePayment: { [Op.like]: `%,${id},%` } }
+      ]
     },
   });
 
@@ -1775,6 +1800,7 @@ export const updateInvoice = async (req, res) => {
     monthYear = null,
     skipDiscount = false,
     discountMasterId = null, // Custom discount untuk invoice ini
+    previousInvoices = [], // List ID invoice sebelumnya yang akan digabung
   } = req.body;
   try {
     if (amount < 10000) {
@@ -1815,6 +1841,39 @@ export const updateInvoice = async (req, res) => {
       ? amount
       : getLastPayment.amount;
 
+    // 1. Konsolidasi Reference Payment (Gabungkan yang lama + baru dari req.body)
+    const existingRefs = getLastPayment.referencePayment ? String(getLastPayment.referencePayment).split(",").map(id => id.trim()).filter(id => id) : [];
+    let newRefs = [...existingRefs];
+    
+    if (previousInvoices && Array.isArray(previousInvoices) && previousInvoices.length > 0) {
+        const invoicesToAdd = await HistoryPayment.findAll({
+            where: {
+                id: { [Op.in]: previousInvoices },
+                memberId: getLastPayment.memberId,
+                status: { [Op.notIn]: ["SUCCESS"] }
+            }
+        });
+
+        for (const inv of invoicesToAdd) {
+            if (!newRefs.includes(String(inv.id))) {
+                newRefs.push(String(inv.id));
+                await HistoryPayment.update({ status: "CANCEL" }, { where: { id: inv.id } });
+            }
+        }
+    }
+    const finalReferencePayment = newRefs.length > 0 ? newRefs.join(",") : null;
+
+    // 2. Hitung total tunggakan dari semua reference tersebut
+    let totalArrears = 0;
+    if (finalReferencePayment) {
+      const allRefs = await HistoryPayment.findAll({
+        where: { id: { [Op.in]: newRefs } },
+        attributes: ["amount"],
+        raw: true
+      });
+      allRefs.forEach(r => { totalArrears += parseFloat(r.amount || 0); });
+    }
+
     if (getLastPayment.monthYear !== monthsYears) {
       const getHistory = await HistoryPayment.findOne({
         where: {
@@ -1840,8 +1899,16 @@ export const updateInvoice = async (req, res) => {
       include: [{ model: TaxMasters }, { model: DiscountMasters }],
     });
 
-    let basePrice = parseFloat(finalAmount);
-    let totalAmount = basePrice;
+    // Gunakan basePrice: 
+    // - Jika ada di req.body: anggap itu harga baru (Raw) yang dikirim frontend
+    // - Jika tidak ada: ambil dari DB dan kurangi tunggakan agar dapat harga bersihnya.
+    let basePrice = req.body.hasOwnProperty("amount") 
+        ? parseFloat(amount) 
+        : (parseFloat(finalAmount) - totalArrears);
+    
+    if (basePrice < 0) basePrice = 0; 
+
+    let totalAmount = basePrice + totalArrears;
     let historyDetail = [];
     let discountAmount = 0;
 
@@ -1912,7 +1979,7 @@ export const updateInvoice = async (req, res) => {
 
     let priceAfterDiscount = basePrice - discountAmount;
     if (priceAfterDiscount < 0) priceAfterDiscount = 0;
-    totalAmount = priceAfterDiscount;
+    totalAmount = priceAfterDiscount + totalArrears;
 
     if (getMember && getMember.taxable) {
       const getTax = getMember.tax_master;
@@ -1924,10 +1991,12 @@ export const updateInvoice = async (req, res) => {
         if (getMember.inclusiveTax) {
           const dpp = +(harga / (1 + taxRate)).toFixed(2);
           taxAmount = +(harga - dpp).toFixed(2);
-          totalAmount = priceAfterDiscount;
+          totalAmount = priceAfterDiscount + totalArrears;
         } else {
           taxAmount = +(harga * taxRate).toFixed(2);
-          totalAmount = +(priceAfterDiscount + taxAmount).toFixed(2);
+          totalAmount = +(priceAfterDiscount + taxAmount + totalArrears).toFixed(
+            2,
+          );
         }
 
         historyDetail.push({
@@ -1966,13 +2035,14 @@ export const updateInvoice = async (req, res) => {
     }
 
     let dataUpdate = {
-      amount: finalAmount,
+      amount: basePrice + totalArrears, // Simpan amount total (base + arrears)
       totalAmount: totalAmount,
       monthYear: monthsYears,
       status: status,
       approveBy: getUser ? getUser.name : "admin",
-      skipDiscount: skipDiscount, // Save skipDiscount flag to database
-      discountMasterId: discount?.id ?? null, // Save discount used for this invoice
+      skipDiscount: skipDiscount,
+      discountMasterId: discount?.id ?? null,
+      referencePayment: finalReferencePayment
     };
 
     if (status == "SUCCESS") {

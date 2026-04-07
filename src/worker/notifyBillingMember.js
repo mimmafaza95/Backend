@@ -180,18 +180,34 @@ export const startBillingMember = (companyId) => {
         }
 
         const rawDates = new Set();
-        let refId = itemMember.history_payments[0].referencePayment;
-        rawDates.add(itemMember.history_payments[0].monthYear);
-        for (let i = 0; i < 20 && refId; i++) {
-          const ref = await HistoryPayment.findOne({
-            where: { id: refId },
-            attributes: ["monthYear", "referencePayment", "status"],
-            raw: true,
-            nest: true,
-          });
-          if (!ref || ref.status === "SUCCESS") break;
-          rawDates.add(ref.monthYear);
-          refId = ref.referencePayment;
+        const mainInvoice = itemMember.history_payments[0];
+        
+        if (mainInvoice) {
+          rawDates.add(mainInvoice.monthYear);
+          
+          const processReferences = async (refIdsStr) => {
+            if (!refIdsStr) return;
+            const ids = String(refIdsStr).split(",").map(id => id.trim()).filter(id => id);
+            if (ids.length === 0) return;
+
+            const refs = await HistoryPayment.findAll({
+              where: { 
+                id: { [Op.in]: ids },
+                status: { [Op.not]: "SUCCESS" }
+              },
+              attributes: ["monthYear", "referencePayment", "status"],
+              raw: true,
+            });
+
+            for (const ref of refs) {
+              rawDates.add(ref.monthYear);
+              if (ref.referencePayment) {
+                await processReferences(ref.referencePayment);
+              }
+            }
+          };
+
+          await processReferences(mainInvoice.referencePayment);
         }
 
         let listTanggal = [...rawDates]

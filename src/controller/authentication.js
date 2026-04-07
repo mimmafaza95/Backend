@@ -150,6 +150,17 @@ export const Login = async (req, res) => {
       }
     }
 
+    // Ambil permission untuk menyertakan regionAccessList di token jika ada
+    let regionAccessList = null;
+    if (cekUser.role == "vendor") {
+        const getPermission = await UserPermissions.findOne({
+            where: { userId: cekUser.id },
+            attributes: ["regionAccessList"],
+            raw: true
+        });
+        regionAccessList = getPermission?.regionAccessList || null;
+    }
+
     let saveToken = {
       userId: cekUser.userId || cekUser.id,
       name: cekUser.name,
@@ -159,6 +170,7 @@ export const Login = async (req, res) => {
       companyId: vendorData?.companyInformationId || null,
       vendorId: vendorid,
       userChildId: cekUser.userId ? cekUser.id : null,
+      regionAccessList: regionAccessList, // Sertakan di sini
     };
 
     if (cekUser.role == "reseller") {
