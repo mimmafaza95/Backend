@@ -484,11 +484,10 @@ export const MemberLogin = async (req, res) => {
       });
     }
 
-    const tokenOptions = {};
-    if (cekUser.verifiedAt) {
-      tokenOptions.expiresIn = "14d";
-    }
-
+    const tokenOptions = {
+      expiresIn : "14d"
+    };
+    
     const accessToken = jwt.sign(
       {
         userId: cekUser.id,
