@@ -131,7 +131,9 @@ class WhatsappClient {
             let targetNumber = this.convertToInternationalFormat(
               item.number,
             ).replace("@c.us", "");
+            let countryCode = targetNumber.substring(0, 2);
             myForm.append("target", targetNumber);
+            myForm.append("countryCode", countryCode);
             myForm.append("message", item.message);
             // Fonnte: kirim gambar via field 'file' (base64 dengan prefix data URI)
             if (item?.image) {
