@@ -26,7 +26,6 @@ class SocketManager {
         credentials: true,
       },
     });
-    console.log(this.io ,'ini masuk init')
 
     // Middleware Autentikasi JWT
     this.io.use((socket, next) => {

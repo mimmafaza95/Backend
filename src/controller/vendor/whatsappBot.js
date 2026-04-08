@@ -740,7 +740,7 @@ export const sendMessageBot = async (req, res) => {
 
           let billingDate = item.billingDate || getVendorBilling?.billingDate;
 
-          let suspendDays = getVendorBilling?.numberOfDaySuspend || 0;
+          let suspendDays = item.dueDateInterval ?? getVendorBilling?.numberOfDaySuspend ?? 0;
           let timezone = getCompany?.timeZone || "Asia/Jakarta";
 
           let now = DateTime.now().setZone(timezone);
