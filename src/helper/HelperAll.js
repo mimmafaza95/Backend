@@ -1780,9 +1780,6 @@ export const formatWhatsAppNumber = (number) => {
   // 2. Handle specific prefixes
   if (formatted.startsWith("0")) {
     formatted = "62" + formatted.slice(1);
-  } else if (formatted.startsWith("8")) {
-    // If it starts with 8, assuming it's a local number without leading 0
-    formatted = "62" + formatted;
   }
 
   return formatted;
