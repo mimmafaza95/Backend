@@ -222,7 +222,7 @@ class LiveChatController {
       const messages = await TaskReplay.findAndCountAll({
         where: {
           taskManagementId: taskId,
-          replayType: { [Op.in]: ["message", "internal", "log"] }
+          replayType: "message"
         },
         include: [
           {
