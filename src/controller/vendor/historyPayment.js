@@ -448,6 +448,14 @@ export const getHistoryPayment = async (req, res) => {
         .plus({ days: Number(suspendDays) })
         .toFormat("dd MMMM");
 
+      const isolirDays = getHistory.rows[i].dataValues["member"]?.["isolirInterval"] ?? 0;
+      getHistory.rows[i].dataValues["expired_date"] = DateTime.fromISO(
+        dateString,
+      )
+        .setLocale("id")
+        .plus({ days: Number(suspendDays) + Number(isolirDays) })
+        .toFormat("dd MMMM");
+
       getHistory.rows[i].dataValues["lasmMonthYearView"] = null;
       getHistory.rows[i].dataValues["monthYearView"] = DateTime.fromISO(
         getHistory.rows[i].dataValues["monthYear"],
@@ -971,6 +979,14 @@ export const detailInvoice = async (req, res) => {
       )
         .setLocale("id")
         .plus({ days: Number(suspendDays) })
+        .toFormat("dd MMMM yyyy");
+
+      const isolirDays = detailTrans.dataValues["member"]?.["isolirInterval"] ?? 0;
+      detailTrans.dataValues["expired_date"] = DateTime.fromISO(
+        dateString,
+      )
+        .setLocale("id")
+        .plus({ days: Number(suspendDays) + Number(isolirDays) })
         .toFormat("dd MMMM yyyy");
 
       const dates = DateTime.now().setZone("Asia/Jakarta").toFormat("yyyy-MM");

@@ -749,6 +749,10 @@ export const sendMessageBot = async (req, res) => {
             .plus({ days: Number(billingDate) - 1 })
             .plus({ days: Number(suspendDays) });
 
+          let isolirDays = item.isolirInterval || 0;
+          let isolirDate = dueDate.plus({ days: Number(isolirDays) });
+          let expiredDate = isolirDate.setLocale("id").toFormat("dd MMMM yyyy");
+
           let jatuhTempo = dueDate.setLocale("id").toFormat("dd MMMM yyyy");
 
           const replacements = {
@@ -775,7 +779,8 @@ export const sendMessageBot = async (req, res) => {
               currency: "IDR",
             }).format(totalAmount),
             jatuh_tempo: jatuhTempo || "-",
-            tanggal_tagihan: billingDate || "-",
+            expired_date: expiredDate || "-",
+            tanggal_tagihan: billingDate ? `${billingDate} ${now.setLocale("id").toFormat("MMMM yyyy")}` : "-",
             jumlah_tagihan: Intl.NumberFormat("id-ID", {
               style: "currency",
               currency: "IDR",
