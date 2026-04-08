@@ -153,12 +153,12 @@ export const Login = async (req, res) => {
     // Ambil permission untuk menyertakan regionAccessList di token jika ada
     let regionAccessList = null;
     if (cekUser.role == "vendor") {
-        const getPermission = await UserPermissions.findOne({
-            where: { userId: cekUser.id },
-            attributes: ["regionAccessList"],
-            raw: true
-        });
-        regionAccessList = getPermission?.regionAccessList || null;
+      const getPermission = await UserPermissions.findOne({
+        where: { userId: cekUser.id },
+        attributes: ["regionAccessList"],
+        raw: true,
+      });
+      regionAccessList = getPermission?.regionAccessList || null;
     }
 
     let saveToken = {
@@ -438,36 +438,42 @@ export const MemberLogin = async (req, res) => {
         },
       });
       memberData = getMember;
-      // return res.json(getMember)
-      const getVendor = await Vendor.findOne({
+    } else {
+      memberData = await Member.findOne({
         where: {
-          id: getMember.vendorId,
-        },
-        include: {
-          model: CompanyInformation,
-          include: {
-            model: VendorAppSetting,
-            required: false,
-          },
+          userId: cekUser.id,
         },
       });
+    }
 
-      vendorCode = getVendor.company_information?.vendorCode;
+    const getVendor = await Vendor.findOne({
+      where: {
+        id: memberData.vendorId,
+      },
+      include: {
+        model: CompanyInformation,
+        include: {
+          model: VendorAppSetting,
+          required: false,
+        },
+      },
+    });
 
-      if (!getMember) {
-        return res.status(404).json({
-          success: false,
-          message: "SequelizeValidationError",
-          error: [
-            {
-              message: "Akun tidak di temukan",
-              path: "email",
-            },
-          ],
-        });
-      } else {
-        cekUser = await Users.findByPk(getMember.userId);
-      }
+    vendorCode = getVendor.company_information?.vendorCode;
+
+    if (!memberData) {
+      return res.status(404).json({
+        success: false,
+        message: "SequelizeValidationError",
+        error: [
+          {
+            message: "Akun tidak di temukan",
+            path: "email",
+          },
+        ],
+      });
+    } else {
+      cekUser = await Users.findByPk(memberData.userId);
     }
 
     const compare = await bcrypt.compare(password, cekUser.password);
@@ -485,9 +491,9 @@ export const MemberLogin = async (req, res) => {
     }
 
     const tokenOptions = {
-      expiresIn : "14d"
+      expiresIn: "14d",
     };
-    
+
     const accessToken = jwt.sign(
       {
         userId: cekUser.id,
