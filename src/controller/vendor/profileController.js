@@ -393,3 +393,96 @@ export const updateLayoutSettings = async (req, res) => {
     });
   }
 };
+
+export const getRegisterFormConfig = async (req, res) => {
+  try {
+    const company = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+      attributes: ['registerFormConfig', 'vendorCode', 'name', 'vendorLogo', 'bannerImage'],
+    });
+
+    const defaultConfig = {
+      enabled: false,
+      fields: {
+        name: { enabled: true, required: true, label: 'Nama Lengkap' },
+        whatsappNo: { enabled: true, required: true, label: 'No. WhatsApp' },
+        email: { enabled: true, required: false, label: 'Email' },
+        address: { enabled: true, required: true, label: 'Alamat Lengkap' },
+        vendorPackage: { enabled: true, required: true, label: 'Paket Internet' },
+        vendorRegion: { enabled: true, required: false, label: 'Wilayah' },
+        notes: { enabled: true, required: false, label: 'Catatan' },
+        installationDate: { enabled: false, required: false, label: 'Tanggal Install' }
+      },
+      settings: {
+        showCompanyLogo: true,
+        showCompanyBanner: true,
+        requireWhatsappVerification: false,
+        notifyAdminWhatsapp: true,
+        autoCreateMember: false,
+        defaultMemberType: 'hotspot',
+        useRadius: false
+      }
+    };
+
+    let config = defaultConfig;
+    if (company?.registerFormConfig) {
+      try {
+        config = { ...defaultConfig, ...JSON.parse(company.registerFormConfig) };
+      } catch (e) {
+        console.log('Error parsing registerFormConfig:', e);
+      }
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        ...config,
+        vendorCode: company?.vendorCode,
+        companyName: company?.name,
+        companyLogo: company?.vendorLogo,
+        companyBanner: company?.bannerImage
+      }
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const updateRegisterFormConfig = async (req, res) => {
+  try {
+    const { registerFormConfig } = req.body;
+
+    await CompanyInformation.update(
+      {
+        registerFormConfig:
+          typeof registerFormConfig === "string"
+            ? registerFormConfig
+            : JSON.stringify(registerFormConfig),
+      },
+      {
+        where: {
+          userId: req.userId,
+        },
+      },
+    );
+
+    return res.json({
+      success: true,
+      message: "Pengaturan form pendaftaran berhasil diperbarui",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.status(400).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};

@@ -948,6 +948,27 @@ export const detailInvoice = async (req, res) => {
       )
         .setLocale("id")
         .toFormat("MMMM yyyy");
+
+      const getVendorBilling = await VendorBilling.findOne({
+        where: {
+          userId: req.userId,
+        },
+        attributes: ["billingDate", "numberOfDaySuspend"],
+      });
+
+      const day = String(
+        detailTrans.dataValues["member"]?.["billingDate"] ||
+          getVendorBilling.billingDate,
+      ).padStart(2, "0");
+      const dateString = `${detailTrans.dataValues["monthYear"]}-${day}`;
+
+      detailTrans.dataValues["numberOfDaySuspend"] = DateTime.fromISO(
+        dateString,
+      )
+        .setLocale("id")
+        .plus({ days: getVendorBilling.numberOfDaySuspend })
+        .toFormat("dd MMMM yyyy");
+
       const dates = DateTime.now().setZone("Asia/Jakarta").toFormat("yyyy-MM");
       detailTrans.dataValues["showConfirm"] = false;
       if (

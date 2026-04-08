@@ -5,12 +5,19 @@ dotenv.config();
 
 const hf = new HfInference(process.env.HUGGING_FACE_API_TOKEN);
 
+const formatBytes = (bytes) => {
+  if (!bytes || bytes === '0') return '0 B';
+  const sizes = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(1024));
+  return Math.round(bytes / Math.pow(1024, i) * 100) / 100 + ' ' + sizes[i];
+};
+
 class AiCustomerAnalysisService {
   /**
    * Menganalisa penyebab disconnect pelanggan menggunakan AI (Hugging Face / Qwen)
    * Berdasarkan data log Mikrotik, status ODP, dan riwayat pembayaran.
    */
-  static async analyzeDisconnect(memberData, logs, odpStat, radiusLogs, paymentStatus, liveStatus) {
+  static async analyzeDisconnect(memberData, logs, odpStat, radiusLogs, paymentStatus, liveStatus, technicalData) {
     try {
       const { memberType, username, useRadius } = memberData;
       console.log(memberData,'ini memberData')
@@ -31,6 +38,18 @@ IDENTITAS PELANGGAN:
 
 STATUS LIVE DI MIKROTIK:
 ${liveStatus ? `- Status: ${liveStatus.status}\n- Detail: ${JSON.stringify(liveStatus.detail)}` : '- Tidak dapat mengambil data live-'}
+
+DATA TEKNIS ROUTER:
+${technicalData?.systemResources ? `• Uptime Router: ${technicalData.systemResources.uptime || 'N/A'}\n• CPU Load: ${technicalData.systemResources['cpu-load'] || 'N/A'}%\n• Memory Used: ${technicalData.systemResources['used-memory'] || 'N/A'} / ${technicalData.systemResources.total ? Math.round(technicalData.systemResources.total / 1024 / 1024) + 'MB' : 'N/A'}` : '• Data router tidak tersedia'}
+
+INTERFACE STATS:
+${technicalData?.interfaces && technicalData.interfaces.length > 0 ? technicalData.interfaces.filter(i => i.name && i['rx-byte'] && i['tx-byte']).slice(0, 5).map(i => `• ${i.name}: RX ${formatBytes(i['rx-byte'])}, TX ${formatBytes(i['tx-byte'])}`).join('\n') : '• Data interface tidak tersedia'}
+
+QUEUE STATISTICS:
+${technicalData?.queues && technicalData.queues.length > 0 ? technicalData.queues.filter(q => q.name && (q['target-addresses'] || q['bytes'])).slice(0, 5).map(q => `• ${q.name}: ${q['target-addresses'] || 'N/A'}`).join('\n') : '• Data queue tidak tersedia'}
+
+USER DETAIL (Mikrotik Local):
+${technicalData?.userDetail ? `• Profile: ${technicalData.userDetail.profile || 'N/A'}\n• Service: ${technicalData.userDetail.service || 'N/A'}\n• Remote Address: ${technicalData.userDetail['remote-address'] || 'N/A'}\n• Caller ID: ${technicalData.userDetail['caller-id'] || 'N/A'}` : '• Detail tidak tersedia'}
 
 LOG MIKROTIK (Terbaru):
 ${logs.length > 0 ? logs.map(l => `[${l.time}] ${l.message}`).join('\n') : '- Tidak ada log spesifik ditemukan-'}

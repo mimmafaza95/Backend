@@ -17,6 +17,7 @@ import {
   deleteUserMikrotik,
   generateJournalNumber,
   paramsLogins,
+  formatUptime,
 } from "../../helper/HelperAll.js";
 import VendorOdp from "../../models/vendorOdp.js";
 import * as Sentry from "@sentry/node";
@@ -3761,6 +3762,8 @@ export const aiAnalyzeDisconnect = async (req, res) => {
     // 2. Fetch specialized logs & LIVE status based on memberType
     let logs = [];
     let liveStatus = null;
+    let technicalData = { systemResources: null, interfaces: null, queues: null, userDetail: null };
+    
     const clientMikrotik = new RouterOSAPI(paramsLogins(mikrotikConfig));
     
     try {
@@ -3791,7 +3794,34 @@ export const aiAnalyzeDisconnect = async (req, res) => {
           message: arp.length > 0 ? 'Perangkat Terdeteksi di Jaringan (ARP OK)' : 'Perangkat Tidak Terdeteksi di Jaringan (ARP Missing)'
         };
       }
-      console.log(liveStatus,'ini liveStatus')
+      // C. Ambil System Resources
+      const systemResources = await clientMikrotik.write('/system/resource/print');
+      systemResources.length > 0 && (systemResources[0].uptime = formatUptime(systemResources[0].uptime));
+
+      // D. Ambil Interface Stats
+      const interfaces = await clientMikrotik.write('/interface/print');
+
+      // E. Ambil Queue Statistics
+      const allQueues = await clientMikrotik.write('/queue/simple/print');
+
+      // F. Ambil Detail User (sesuai tipe)
+      let userDetail = null;
+      if (member.memberType === 'ppoe' || member.memberType === 'ppp') {
+        const secrets = await clientMikrotik.write('/ppp/secret/print', [`?name=${member.username}`]);
+        userDetail = secrets.length > 0 ? secrets[0] : null;
+      } else if (member.memberType === 'hotspot') {
+        const hotspotUsers = await clientMikrotik.write('/ip/hotspot/user/print', [`?name=${member.username}`]);
+        userDetail = hotspotUsers.length > 0 ? hotspotUsers[0] : null;
+      }
+
+      // Kumpulkan semua data teknis
+      technicalData = {
+        systemResources: systemResources.length > 0 ? systemResources[0] : null,
+        interfaces: interfaces,
+        queues: allQueues,
+        userDetail: userDetail
+      };
+      console.log(technicalData,'ini technicalData')
     } catch (err) {
       console.error("Mikrotik Diagnostic Error:", err);
     } finally {
@@ -3845,7 +3875,8 @@ export const aiAnalyzeDisconnect = async (req, res) => {
       odpStat,
       radiusLogs,
       paymentStatus,
-      liveStatus
+      liveStatus,
+      technicalData
     );
 
     return res.json(aiResult);

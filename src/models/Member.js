@@ -177,6 +177,21 @@ const Member = db.define(
       allowNull: true,
       comment: "Nomor port pada ODP",
     },
+    isRegisteredViaPublic: {
+      type: DataTypes.BOOLEAN,
+      defaultValue: false,
+      comment: "Apakah terdaftar melalui form publik",
+    },
+    registeredAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+      comment: "Tanggal pendaftaran melalui form publik",
+    },
+    notes: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+      comment: "Catatan dari pelanggan",
+    },
   },
   {
     freezeTableName: true,

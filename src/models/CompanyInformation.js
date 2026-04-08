@@ -71,6 +71,10 @@ const CompanyInformation = db.define(
       type: DataTypes.TEXT("long"),
       allowNull: true,
     },
+    registerFormConfig: {
+      type: DataTypes.TEXT("long"),
+      allowNull: true,
+    },
     wa_balance: {
       type: DataTypes.DECIMAL(10, 2),
       allowNull: false,

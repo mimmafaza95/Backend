@@ -233,6 +233,8 @@ router.get("/package/all_mapping", Package.getAllMappingProfile);
 router.get("/profile", Profile.getProfile);
 router.post("/profile/update", Profile.updateProfileUser);
 router.put("/profile/layout_settings", Profile.updateLayoutSettings);
+router.get("/profile/register_form_config", Profile.getRegisterFormConfig);
+router.put("/profile/register_form_config", Profile.updateRegisterFormConfig);
 router.post("/update", Profile.updateVendor);
 router.post("/update_logo", Profile.updateVendorLogo);
 router.get("/payment_settings/get", Settings.getPaymentSetting);

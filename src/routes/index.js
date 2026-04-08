@@ -59,6 +59,7 @@ import {
 } from "../helper/HelperAll.js";
 import JournalVoucher from "../models/JournalVoucher.js";
 import Member from "../models/Member.js";
+import * as PublicRegister from "../controller/public/registerController.js";
 
 const router = express.Router();
 
@@ -133,6 +134,12 @@ router.post("/voucher_checkout", checkoutVoucher);
 
 router.get("/company_info/:id", getCompanyInfo);
 router.get("/company_list", getListCompanySubs);
+
+// PUBLIC REGISTER (No Auth Required)
+router.get("/public/register/config/:vendorCode", PublicRegister.getRegisterConfig);
+router.get("/public/register/packages/:vendorCode", PublicRegister.getPublicPackages);
+router.get("/public/register/regions/:vendorCode", PublicRegister.getPublicRegions);
+router.post("/public/register/submit", PublicRegister.submitRegister);
 
 router.post("/monitoring_receive", receiveDataQueues);
 
