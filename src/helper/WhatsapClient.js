@@ -106,11 +106,10 @@ class WhatsappClient {
             data: {
               target: target.map((item) => {
                 const mapped = {
-                  number: item.number,
+                  number: this.convertToInternationalFormat(item.number),
                   message: item.message,
                 };
-                // Forward image jika ada
-                if (item.image) {
+                if (item?.image) {
                   mapped.image = item.image;
                 }
                 return mapped;
