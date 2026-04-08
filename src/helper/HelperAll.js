@@ -1766,3 +1766,25 @@ export const createSettleJournal = async (
     return { success: false, message: error.toString() };
   }
 };
+
+/**
+ * Handle formatting phone number to WhatsApp format (e.g. 628xxx)
+ * @param {string} number 
+ * @returns {string}
+ */
+export const formatWhatsAppNumber = (number) => {
+  if (!number) return "";
+  // 1. Remove all non-digit characters
+  let formatted = String(number).replace(/[^0-9]/g, "");
+
+  // 2. Handle specific prefixes
+  if (formatted.startsWith("0")) {
+    formatted = "62" + formatted.slice(1);
+  } else if (formatted.startsWith("8")) {
+    // If it starts with 8, assuming it's a local number without leading 0
+    formatted = "62" + formatted;
+  }
+
+  return formatted;
+};
+

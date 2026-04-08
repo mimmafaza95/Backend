@@ -8,6 +8,7 @@ import {
   isolateCustomer,
   paramsLogins,
   sendNotification,
+  formatWhatsAppNumber,
 } from "../helper/HelperAll.js";
 import WhatsappClient from "../helper/WhatsapClient.js";
 import Member from "../models/Member.js";
@@ -620,7 +621,7 @@ async function checkMemberDuedateWithSuspend(data) {
       const getWhatsappModule = whatsappModule;
       let target = [
         {
-          number: memberData.whatsappNo,
+          number: formatWhatsAppNumber(memberData.whatsappNo),
           message:
             billingData.autoSuspend && memberData.autoSuspend
               ? messageWhatsappIsolir
@@ -711,7 +712,7 @@ async function checkMemberDuedate(data) {
       const getWhatsappModule = whatsappModule;
       let target = [
         {
-          number: memberData.whatsappNo,
+          number: formatWhatsAppNumber(memberData.whatsappNo),
           message: messageWhatsappDueDate,
           originalMessage: billingData.messageWhatsappDueDate,
           replacements: replacements,
@@ -794,7 +795,7 @@ async function checkMemberSuspend(data) {
       const getWhatsappModule = whatsappModule;
       let target = [
         {
-          number: memberData.whatsappNo,
+          number: formatWhatsAppNumber(memberData.whatsappNo),
           message: messageWhatsappIsolir,
           originalMessage: billingData.messageWhatsappIsolir,
           replacements: replacements,

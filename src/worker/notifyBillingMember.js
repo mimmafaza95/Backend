@@ -3,7 +3,7 @@ import { DateTime } from "luxon";
 import { transporter } from "../config/Mailer.js";
 import VendorSmtp from "../models/VendorSmtp.js";
 import WhatsappClient from "../helper/WhatsapClient.js";
-import { sendNotification } from "../helper/HelperAll.js";
+import { sendNotification, formatWhatsAppNumber, generateInvoiceIDCustomer } from "../helper/HelperAll.js";
 import WhatsappModule from "../models/WhatsappModule.js";
 import HistoryPayment from "../models/HistoryPayment.js";
 import CompanyInformation from "../models/CompanyInformation.js";
@@ -19,7 +19,7 @@ import VendorBilling from "../models/VendorBilling.js";
 import Users from "../models/Users.js";
 import DiscountMasters from "../models/DiscountMasters.js"; // Import DiscountMasters
 import { Op } from "sequelize";
-import { generateInvoiceIDCustomer } from "../helper/HelperAll.js";
+
 import * as Sentry from "@sentry/node";
 import RekeningVendor from "../models/RekeningVendor.js";
 import { sendNotifUser } from "../helper/WebPush.js";
@@ -31,6 +31,8 @@ const connection = {
 
 const starterWorkerList = new Map();
 const starterQueueList = new Map();
+
+
 
 export const startBillingMember = (companyId) => {
   if (starterWorkerList.has(companyId)) {
@@ -321,7 +323,7 @@ export const startBillingMember = (companyId) => {
             let dataMessage = getBilling.messageWhatsapp?.toString();
             dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, (match, key) => replacements[key] || match);
             if (itemMember.whatsappNo && dataMessage && dataMessage != "null") {
-              await WhatsappClient.sendMessage([{ number: itemMember.whatsappNo.toString(), message: dataMessage }], getDevice.token);
+              await WhatsappClient.sendMessage([{ number: formatWhatsAppNumber(itemMember.whatsappNo), message: dataMessage }], getDevice.token);
             }
           }
 
@@ -364,3 +366,5 @@ export const startBillingMember = (companyId) => {
 
   starterWorkerList.set(companyId, worker);
 };
+
+
