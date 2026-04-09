@@ -8,6 +8,7 @@ import Users from "../models/Users.js";
 import WhatsappBalanceHistory from "../models/WhatsappBalanceHistory.js";
 import dotenv from "dotenv";
 import { Op } from "sequelize";
+import FormData from "form-data";
 dotenv.config();
 
 class WhatsappClient {
@@ -127,9 +128,7 @@ class WhatsappClient {
             await new Promise((resolve) => setTimeout(resolve, 1000));
             let myForm = new FormData();
             // Fonnte API does not support @c.us suffix, so we remove it
-            let targetNumber = this.convertToInternationalFormat(
-              item.number,
-            ).replace("@c.us", "");
+            let targetNumber = this.formatToDigits(item.number);
             let countryCode = targetNumber.substring(0, 2);
             myForm.append("target", targetNumber);
             myForm.append("countryCode", countryCode);
@@ -146,11 +145,11 @@ class WhatsappClient {
               url: `https://api.fonnte.com/send`,
               headers: {
                 Authorization: getDevice.token,
+                ...myForm.getHeaders(),
               },
               data: myForm,
             };
             const sendData = await axios.request(options);
-            console.log(sendData.data, "hasil kirim fonnte");
             responseRess.success = sendData.data?.status || false;
             responseRess.message = sendData.data?.reason || "";
           }
@@ -478,10 +477,19 @@ class WhatsappClient {
 
   // Mengonversi nomor lokal ke format internasional dengan awalan 62
   static convertToInternationalFormat(number) {
-    if (number.startsWith("0")) {
-      return "62" + number.slice(1) + "@c.us"; // Format untuk whatsapp-web.js
+    if (String(number).startsWith("0")) {
+      return "62" + String(number).slice(1) + "@c.us"; // Format untuk whatsapp-web.js
     }
-    return number + "@c.us";
+    return String(number) + "@c.us";
+  }
+
+  // Mengonversi nomor ke format angka saja (internasional)
+  static formatToDigits(number) {
+    let cleaned = String(number).replace(/\D/g, "");
+    if (cleaned.startsWith("62")) return cleaned;
+    if (cleaned.startsWith("0")) return "62" + cleaned.slice(1);
+    if (cleaned.length < 10) return cleaned; // defensive
+    return "62" + cleaned;
   }
 
   /**
