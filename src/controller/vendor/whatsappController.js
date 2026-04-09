@@ -44,6 +44,13 @@ export const startWhatsapp = async (req, res) => {
       res.setHeader("Content-Type", "image/png");
       return res.status(200).send(qrCodeImage);
     } else {
+      if (
+        sendRequest.data.success &&
+        sendRequest.data.message === "Device already connected"
+      ) {
+        await WhatsappModule.update({ status: 1 }, { where: { id: deviceId } });
+      }
+
       return res.json({
         success: sendRequest.data.success,
         message: sendRequest.data.message || "Gagal mendapatkan QR Code",
