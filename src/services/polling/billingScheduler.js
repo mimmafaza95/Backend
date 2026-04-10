@@ -22,25 +22,33 @@ export const startBillingScheduler = () => {
         attributes: ["timeZone"],
         raw: true,
       });
-      
+
       // Menggunakan Set di JavaScript untuk memastikan 100% unik tanpa terganggu query ID
-      const uniqueTimeZones = [...new Set(activeCompanies.map(tz => tz.timeZone || "Asia/Jakarta"))];
+      const uniqueTimeZones = [
+        ...new Set(activeCompanies.map((tz) => tz.timeZone || "Asia/Jakarta")),
+      ];
 
       // 2. Untuk setiap timezone, hitung jam sekarang DALAM FORMAT DITAMBAH 1 JAM.
       // (Karena invoice harus dibuat 1 jam SEBELUM jam penagihan)
       let timeConditions = [];
       for (const zone of uniqueTimeZones) {
         // Tambahkan 1 jam ke waktu sekarang lalu lihat apakah cocok dengan jam di database
-        const targetTime = DateTime.now().setZone(zone).plus({ hours: 5 }).toFormat("HH:mm");
-
+        const targetTime = DateTime.now().setZone(zone);
+        const listTargetTime = [
+          targetTime.plus({ hours: 5 }).toFormat("HH:mm"),
+          targetTime.plus({ hours: 2 }).toFormat("HH:mm"),
+          targetTime.plus({ minutes: 30 }).toFormat("HH:mm"),
+        ];
         timeConditions.push({
-          billingTime: targetTime.trim(),
+          billingTime: {
+            [Op.in]: listTargetTime,
+          },
           "$user.company_information.timeZone$": zone,
         });
       }
 
       if (timeConditions.length === 0) return;
-      console.log(timeConditions,'ini timeConditions')
+      console.log(timeConditions, "ini timeConditions");
       // 3. Query efisien: hanya ambil record VendorBilling yang target waktunya COCOK hari ini
       const activeBillings = await VendorBilling.findAll({
         where: {
@@ -61,98 +69,115 @@ export const startBillingScheduler = () => {
           },
         ],
       });
-      console.log(activeBillings,'ini activeBillings')
+      console.log(activeBillings, "ini activeBillings");
       for (const billing of activeBillings) {
         try {
           const company = billing.user?.company_information;
           const timeZone = company.timeZone || "Asia/Jakarta";
           const tanggalSekarang = DateTime.now().setZone(timeZone);
           const currentHourMin = tanggalSekarang.toFormat("HH:mm");
-          
-          console.log(`[BillingScheduler] Processing Invoice Generation for Vendor: ${company.vendorCode} (Targeting billingTime ${billing.billingTime}, Executed 1 hr prior at ${currentHourMin})`);
-            
-            const getDevice = await WhatsappModule.findByPk(billing.whatsappModuleId);
-            const isOfficial = getDevice && getDevice.deviceType === "official";
 
-            const subs = await VendorSubscription.findOne({
-              where: { userId: billing.userId },
-            });
-            if (!subs) continue;
+          console.log(
+            `[BillingScheduler] Processing Invoice Generation for Vendor: ${company.vendorCode} (Targeting billingTime ${billing.billingTime}, Executed 1 hr prior at ${currentHourMin})`,
+          );
 
-            const getAllVendor = await Vendor.findAll({
-              where: { companyInformationId: company.id },
-            });
-            if (getAllVendor.length === 0) continue;
+          const subs = await VendorSubscription.findOne({
+            where: { userId: billing.userId },
+          });
+          if (!subs) continue;
 
-            const currentDayStr = tanggalSekarang.toFormat("dd");
-            const currentDayInt = Number(currentDayStr);
+          const getAllVendor = await Vendor.findAll({
+            where: { companyInformationId: company.id },
+          });
+          if (getAllVendor.length === 0) continue;
 
-            const billingDateFilters = [String(currentDayInt), currentDayStr];
-            const isFixedType = billing.type === "fixed";
+          const currentDayStr = tanggalSekarang.toFormat("dd");
+          const currentDayInt = Number(currentDayStr);
 
-            let memberCriteria = {
-              vendorId: { [Op.in]: getAllVendor.map((item) => item.id) },
-              status: 1,
-            };
+          const billingDateFilters = [String(currentDayInt), currentDayStr];
+          const isFixedType = billing.type === "fixed";
 
-            if (isFixedType) {
-              if (Number(billing.billingDate) !== currentDayInt) {
-                console.log(`[BillingScheduler] Skip. Type fixed tapi tanggal penagihan (${billing.billingDate}) bukan hari ini (${currentDayInt})`);
-                continue; 
-              }
-            } else {
-              memberCriteria[Op.or] = [{ billingDate: { [Op.in]: billingDateFilters } }];
-              if (Number(billing.billingDate) === currentDayInt) {
-                memberCriteria[Op.or].push(
-                  { billingDate: null },
-                  { billingDate: "" },
-                );
-              }
+          let memberCriteria = {
+            vendorId: { [Op.in]: getAllVendor.map((item) => item.id) },
+            status: 1,
+          };
+
+          if (isFixedType) {
+            if (Number(billing.billingDate) !== currentDayInt) {
+              console.log(
+                `[BillingScheduler] Skip. Type fixed tapi tanggal penagihan (${billing.billingDate}) bukan hari ini (${currentDayInt})`,
+              );
+              continue;
             }
-
-            const getMember = await Member.findAll({
-              where: memberCriteria,
-              attributes: ["id", "billingDate", "billingType", "status", "vendorId"],
-            });
-
-            const invoiceQueue = getInvoiceGenerateQueue(company.id);
-
-            for (let mbr = 0; mbr < getMember.length; mbr++) {
-              const member = getMember[mbr];
-              try {
-                let billingDate = member.billingDate || billing.billingDate;
-                if (!isFixedType && Number(billingDate) !== currentDayInt) continue;
-
-                const billingType = member.billingType || "fixed";
-
-                let billMonth = tanggalSekarang;
-                if (billingType === "postpaid") {
-                  billMonth = billMonth.minus({ months: 1 });
-                }
-
-                await invoiceQueue.add(
-                  "generate-invoice",
-                  {
-                    memberId: member.id,
-                    billingUserId: billing.userId,
-                    vendorId: member.vendorId,
-                    targetMonthYear: billMonth.toFormat("yyyy-MM"),
-                    billMonthIso: billMonth.toISO(),
-                  },
-                  {
-                    attempts: 3,
-                    backoff: { type: "exponential", delay: 1000 },
-                    removeOnComplete: { count: 100 },
-                    removeOnFail: { count: 100 },
-                  }
-                );
-              } catch (mbrErr) {
-                console.error(`[BillingScheduler] Error enqueuing member ${member.id}:`, mbrErr);
-                Sentry.captureException(mbrErr);
-              }
+          } else {
+            memberCriteria[Op.or] = [
+              { billingDate: { [Op.in]: billingDateFilters } },
+            ];
+            if (Number(billing.billingDate) === currentDayInt) {
+              memberCriteria[Op.or].push(
+                { billingDate: null },
+                { billingDate: "" },
+              );
             }
+          }
+
+          const getMember = await Member.findAll({
+            where: memberCriteria,
+            attributes: [
+              "id",
+              "billingDate",
+              "billingType",
+              "status",
+              "vendorId",
+            ],
+          });
+
+          const invoiceQueue = getInvoiceGenerateQueue(company.id);
+
+          for (let mbr = 0; mbr < getMember.length; mbr++) {
+            const member = getMember[mbr];
+            try {
+              let billingDate = member.billingDate || billing.billingDate;
+              if (!isFixedType && Number(billingDate) !== currentDayInt)
+                continue;
+
+              const billingType = member.billingType || "fixed";
+
+              let billMonth = tanggalSekarang;
+              if (billingType === "postpaid") {
+                billMonth = billMonth.minus({ months: 1 });
+              }
+
+              await invoiceQueue.add(
+                "generate-invoice",
+                {
+                  memberId: member.id,
+                  billingUserId: billing.userId,
+                  vendorId: member.vendorId,
+                  targetMonthYear: billMonth.toFormat("yyyy-MM"),
+                  billMonthIso: billMonth.toISO(),
+                },
+                {
+                  jobId: `invoice-${member.id}-${billMonth.toFormat("yyyy-MM")}`,
+                  attempts: 3,
+                  backoff: { type: "exponential", delay: 1000 },
+                  removeOnComplete: { count: 100 },
+                  removeOnFail: { count: 100 },
+                },
+              );
+            } catch (mbrErr) {
+              console.error(
+                `[BillingScheduler] Error enqueuing member ${member.id}:`,
+                mbrErr,
+              );
+              Sentry.captureException(mbrErr);
+            }
+          }
         } catch (perVendorError) {
-          console.error(`[BillingScheduler] Error processing vendor ${billing.user?.company_information?.vendorCode}:`, perVendorError);
+          console.error(
+            `[BillingScheduler] Error processing vendor ${billing.user?.company_information?.vendorCode}:`,
+            perVendorError,
+          );
           Sentry.captureException(perVendorError);
         }
       }
