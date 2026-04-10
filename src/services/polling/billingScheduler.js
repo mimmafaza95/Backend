@@ -132,7 +132,7 @@ export const startBillingScheduler = () => {
             ],
           });
 
-          const invoiceQueue = getInvoiceGenerateQueue(company.id);
+          const invoiceQueue = getInvoiceGenerateQueue(company.vendorCode);
 
           for (let mbr = 0; mbr < getMember.length; mbr++) {
             const member = getMember[mbr];
