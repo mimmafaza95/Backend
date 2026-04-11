@@ -35,6 +35,12 @@ export const startCrmAutoGenerateLeads = () => {
 
       let createdCount = 0;
 
+      // Ambil semua sales yang aktif untuk auto-assign
+      const salesList = await Users.findAll({
+        where: { role: "sales" },
+        order: [['id', 'ASC']]
+      });
+
       for (const company of expiredCompanies) {
         // Cek apakah sudah ada lead
         const existingLead = await CrmLead.findOne({
@@ -56,6 +62,13 @@ export const startCrmAutoGenerateLeads = () => {
             priority = "tinggi";
           }
 
+          // Auto-assign ke sales (round-robin)
+          let assignedTo = null;
+          if (salesList.length > 0) {
+            const salesIndex = createdCount % salesList.length;
+            assignedTo = salesList[salesIndex].id;
+          }
+
           await CrmLead.create({
             companyId: company.id,
             companyName:
@@ -69,6 +82,7 @@ export const startCrmAutoGenerateLeads = () => {
             status: "terbuka",
             notes: `Customer expired - ${daysSinceExpired} hari sejak subscription berakhir (${company.vendor_subscription.endDate})`,
             expectedValue: company.vendor_subscription.price || 0,
+            assignedTo: assignedTo,
           });
 
           createdCount++;

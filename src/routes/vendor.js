@@ -219,9 +219,15 @@ router.post("/smtp/test/:id", emailTestLimiter, SmtpVendor.testSendEmail);
 
 // BANK MUTATION
 router.get("/bank-mutation/list", BankMutation.getMutations);
-router.get("/vendor/bank-mutation/inbox-history", BankMutation.getInboxHistory);
+router.get("/bank-mutation/inbox", BankMutation.getInboxHistory);
 router.post("/bank-mutation/sync", BankMutation.syncMutations);
+router.post("/bank-mutation/sync-inbox", BankMutation.syncInbox);
 router.delete("/bank-mutation/delete/:id", BankMutation.deleteMutation);
+
+// MUTASIBANK WEBHOOK & API
+router.post("/webhook/mutasibank", BankMutation.handleMutasiBankWebhook);
+router.get("/mutasibank/mutations", BankMutation.fetchMutasiBankMutations);
+router.get("/mutasibank/accounts", BankMutation.getMutasiBankAccounts);
 
 // BILLING
 router.get("/billing/list", Billing.billingList);

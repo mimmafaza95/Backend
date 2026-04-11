@@ -211,10 +211,12 @@ router.delete("/snmp/oid/delete/:id", SnmpOid.deleteOid);
 // ====== CRM Management Routes ======
 
 // Dashboard
-router.get("/crm/dashboard", CrmController.getDashboardCrm);
+router.get("/crm/dashboard", CrmController.getDashboardCrm); // For admin
+router.get("/crm/dashboard-sales", CrmController.getSalesDashboard); // For sales
 
 // Leads
 router.get("/crm/leads/list", CrmController.listLeads);
+router.get("/crm/leads/my-leads", CrmController.listMyLeads);
 router.get("/crm/leads/detail/:id", CrmController.getLeadDetail);
 router.post("/crm/leads/create", CrmController.createLead);
 router.put("/crm/leads/update/:id", CrmController.updateLead);

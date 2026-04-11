@@ -93,7 +93,6 @@ export const initActiveQueuesFromRedis = async () => {
     const { queueType, companyId, isLegacy } = info;
 
     if (isLegacy) {
-      console.log(`    [Init] Removing legacy queue format: ${queueType}:${companyId}`);
       const legacyPattern = `bull:${queueType}:${companyId}:*`;
       const legacyKeys = await scanKeys(legacyPattern);
       if (legacyKeys.length > 0) {
@@ -122,7 +121,6 @@ export const initActiveQueuesFromRedis = async () => {
       const totalPending = waiting + delayed + active + prioritized + paused;
 
       if (totalPending > 0) {
-        console.log(`    [Init] + ${actualName}: Running (${totalPending} jobs pending/active)`);
         switch (queueType) {
           case "billingQueue": startBillingMember(companyId); break;
           case "SuspendMember": startSuspendMember(companyId); break;
@@ -130,8 +128,6 @@ export const initActiveQueuesFromRedis = async () => {
           case "webPushQueue": startWebPushQueue(companyId); break;
           case "invoiceGenerate": startInvoiceGenerateQueue(companyId); break;
         }
-      } else {
-        console.log(`    [Init] . ${actualName}: Registered (Idle)`);
       }
     } catch (err) {
       console.log(`❌ Error processing queue ${actualName}:`, err.message);

@@ -48,7 +48,6 @@ export const startBillingScheduler = () => {
       }
 
       if (timeConditions.length === 0) return;
-      console.log(timeConditions, "ini timeConditions");
       // 3. Query efisien: hanya ambil record VendorBilling yang target waktunya COCOK hari ini
       const activeBillings = await VendorBilling.findAll({
         where: {

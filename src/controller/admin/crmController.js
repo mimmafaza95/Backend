@@ -11,25 +11,41 @@ import Vendor from "../../models/Vendor.js";
 export const getDashboardCrm = async (req, res) => {
   try {
     console.log("📊 CRM Dashboard - Starting...");
-    
+    console.log("👤 User ID from token:", req.userId);
+
+    // Get user ID from token
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized"
+      });
+    }
+
+    // ADMIN: Menampilkan semua leads (tanpa filter assignedTo)
+    const whereCondition = {};
+    console.log("👑 Showing ALL leads (ADMIN dashboard)");
+    console.log("🔍 Where condition:", JSON.stringify(whereCondition));
+
     // Stats total leads
-    const totalLeads = await CrmLead.count();
+    const totalLeads = await CrmLead.count({ where: whereCondition });
     console.log("✅ Total leads:", totalLeads);
-    
-    const leadsBaru = await CrmLead.count({ where: { stage: "baru" } });
+
+    const leadsBaru = await CrmLead.count({ where: { ...whereCondition, stage: "baru" } });
     const leadsDiproses = await CrmLead.count({
-      where: { stage: { [Op.in]: ["dihubungi", "proposal", "negosiasi"] } }
+      where: { ...whereCondition, stage: { [Op.in]: ["dihubungi", "proposal", "negosiasi"] } }
     });
-    const leadsMenang = await CrmLead.count({ where: { stage: "menang" } });
-    const leadsKalah = await CrmLead.count({ where: { stage: "kalah" } });
+    const leadsMenang = await CrmLead.count({ where: { ...whereCondition, stage: "menang" } });
+    const leadsKalah = await CrmLead.count({ where: { ...whereCondition, stage: "kalah" } });
 
     // Conversion rate
     const conversionRate = totalLeads > 0
-      ? ((leadsMenang / totalLeads) * 100).toFixed(2)
+      ? parseFloat(((leadsMenang / totalLeads) * 100).toFixed(2))
       : 0;
 
     // Leads by source
     const leadsBySource = await CrmLead.findAll({
+      where: whereCondition,
       attributes: [
         "source",
         [Sequelize.fn("COUNT", "id"), "count"]
@@ -40,6 +56,7 @@ export const getDashboardCrm = async (req, res) => {
 
     // Leads by stage
     const leadsByStage = await CrmLead.findAll({
+      where: whereCondition,
       attributes: [
         "stage",
         [Sequelize.fn("COUNT", "id"), "count"]
@@ -50,6 +67,7 @@ export const getDashboardCrm = async (req, res) => {
 
     // Leads by priority
     const leadsByPriority = await CrmLead.findAll({
+      where: whereCondition,
       attributes: [
         "priority",
         [Sequelize.fn("COUNT", "id"), "count"]
@@ -60,11 +78,12 @@ export const getDashboardCrm = async (req, res) => {
 
     // Total expected value
     const totalExpectedValue = await CrmLead.sum("expectedValue", {
-      where: { status: { [Op.in]: ["terbuka", "diproses"] } }
+      where: { ...whereCondition, status: { [Op.in]: ["terbuka", "diproses"] } }
     });
 
     // Recent leads (last 10)
     const recentLeads = await CrmLead.findAll({
+      where: whereCondition,
       order: [["createdAt", "DESC"]],
       limit: 10,
       include: [
@@ -76,19 +95,32 @@ export const getDashboardCrm = async (req, res) => {
       ]
     });
 
-    // Follow-up statistics
-    const totalFollowUps = await CrmFollowUp.count();
+    // Follow-up statistics - filter by sales yang login
+    const totalFollowUps = await CrmFollowUp.count({
+      include: [{
+        model: CrmLead,
+        as: "lead",
+        where: whereCondition
+      }]
+    });
+    
     const followUpsThisWeek = await CrmFollowUp.count({
       where: {
         followUpDate: {
           [Op.gte]: new Date(new Date().setDate(new Date().getDate() - 7))
         }
-      }
+      },
+      include: [{
+        model: CrmLead,
+        as: "lead",
+        where: whereCondition
+      }]
     });
 
     // Overdue follow-ups (nextFollowUpDate already passed but not done)
     const overdueLeads = await CrmLead.count({
       where: {
+        ...whereCondition,
         nextFollowUpDate: {
           [Op.lt]: new Date()
         },
@@ -126,6 +158,257 @@ export const getDashboardCrm = async (req, res) => {
       success: false,
       message: "Terjadi kesalahan saat mengambil dashboard CRM",
       error: error.message
+    });
+  }
+};
+
+// ====== DASHBOARD FOR SALES (Filtered by assignedTo) ======
+
+export const getSalesDashboard = async (req, res) => {
+  try {
+    console.log("📊 Sales Dashboard - Starting...");
+    console.log("👤 User ID from token:", req.userId);
+
+    // Get user ID from token
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized"
+      });
+    }
+
+    // SALES: Hanya menampilkan leads yang di-assign ke mereka
+    const whereCondition = { assignedTo: userId };
+    console.log("🔒 Filtering for SALES user only");
+    console.log("🔍 Where condition:", JSON.stringify(whereCondition));
+
+    // Stats total leads
+    const totalLeads = await CrmLead.count({ where: whereCondition });
+    console.log("✅ Total leads:", totalLeads);
+
+    const leadsBaru = await CrmLead.count({ where: { ...whereCondition, stage: "baru" } });
+    const leadsDiproses = await CrmLead.count({
+      where: { ...whereCondition, stage: { [Op.in]: ["dihubungi", "proposal", "negosiasi"] } }
+    });
+    const leadsMenang = await CrmLead.count({ where: { ...whereCondition, stage: "menang" } });
+    const leadsKalah = await CrmLead.count({ where: { ...whereCondition, stage: "kalah" } });
+
+    // Conversion rate
+    const conversionRate = totalLeads > 0
+      ? parseFloat(((leadsMenang / totalLeads) * 100).toFixed(2))
+      : 0;
+
+    // Leads by source
+    const leadsBySource = await CrmLead.findAll({
+      where: whereCondition,
+      attributes: [
+        "source",
+        [Sequelize.fn("COUNT", "id"), "count"]
+      ],
+      group: ["source"],
+      raw: true
+    });
+
+    // Leads by stage
+    const leadsByStage = await CrmLead.findAll({
+      where: whereCondition,
+      attributes: [
+        "stage",
+        [Sequelize.fn("COUNT", "id"), "count"]
+      ],
+      group: ["stage"],
+      raw: true
+    });
+
+    // Leads by priority
+    const leadsByPriority = await CrmLead.findAll({
+      where: whereCondition,
+      attributes: [
+        "priority",
+        [Sequelize.fn("COUNT", "id"), "count"]
+      ],
+      group: ["priority"],
+      raw: true
+    });
+
+    // Total expected value
+    const totalExpectedValue = await CrmLead.sum("expectedValue", {
+      where: { ...whereCondition, status: { [Op.in]: ["terbuka", "diproses"] } }
+    });
+
+    // Recent leads (last 10)
+    const recentLeads = await CrmLead.findAll({
+      where: whereCondition,
+      order: [["createdAt", "DESC"]],
+      limit: 10,
+      include: [
+        {
+          model: Users,
+          as: "assignedSales",
+          attributes: ["id", "name", "email"]
+        }
+      ]
+    });
+
+    // Follow-up statistics - filter by sales yang login
+    const totalFollowUps = await CrmFollowUp.count({
+      include: [{
+        model: CrmLead,
+        as: "lead",
+        where: whereCondition
+      }]
+    });
+    
+    const followUpsThisWeek = await CrmFollowUp.count({
+      where: {
+        followUpDate: {
+          [Op.gte]: new Date(new Date().setDate(new Date().getDate() - 7))
+        }
+      },
+      include: [{
+        model: CrmLead,
+        as: "lead",
+        where: whereCondition
+      }]
+    });
+
+    // Overdue follow-ups (nextFollowUpDate already passed but not done)
+    const overdueLeads = await CrmLead.count({
+      where: {
+        ...whereCondition,
+        nextFollowUpDate: {
+          [Op.lt]: new Date()
+        },
+        status: { [Op.in]: ["terbuka", "diproses"] }
+      }
+    });
+
+    console.log("✅ Sales Dashboard - Success");
+
+    res.json({
+      success: true,
+      data: {
+        stats: {
+          totalLeads,
+          leadsBaru,
+          leadsDiproses,
+          leadsMenang,
+          leadsKalah,
+          conversionRate,
+          totalExpectedValue: totalExpectedValue || 0,
+          totalFollowUps,
+          followUpsThisWeek,
+          overdueLeads
+        },
+        leadsBySource,
+        leadsByStage,
+        leadsByPriority,
+        recentLeads
+      }
+    });
+  } catch (error) {
+    console.error("❌ Error getSalesDashboard:", error.message);
+    console.error("Stack:", error.stack);
+    res.status(500).json({
+      success: false,
+      message: "Terjadi kesalahan saat mengambil dashboard sales",
+      error: error.message
+    });
+  }
+};
+
+// ====== LEADS LIST FOR SALES (My Leads) ======
+
+export const listMyLeads = async (req, res) => {
+  try {
+    const {
+      page = 1,
+      pageSize = 20,
+      search = "",
+      stage = "",
+      priority = "",
+      status = "",
+      sortBy = "createdAt",
+      sortOrder = "DESC"
+    } = req.query;
+
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized"
+      });
+    }
+
+    const whereCondition = {
+      assignedTo: userId
+    };
+
+    if (search) {
+      whereCondition[Op.or] = [
+        { companyName: { [Op.like]: `%${search}%` } },
+        { contactPerson: { [Op.like]: `%${search}%` } },
+        { whatsappNo: { [Op.like]: `%${search}%` } },
+        { email: { [Op.like]: `%${search}%` } }
+      ];
+    }
+
+    if (stage) {
+      whereCondition.stage = stage;
+    }
+
+    if (priority) {
+      whereCondition.priority = priority;
+    }
+
+    if (status) {
+      whereCondition.status = status;
+    }
+
+    const offset = (parseInt(page) - 1) * parseInt(pageSize);
+
+    const { count, rows } = await CrmLead.findAndCountAll({
+      where: whereCondition,
+      order: [[sortBy, sortOrder]],
+      limit: parseInt(pageSize),
+      offset: offset,
+      include: [
+        {
+          model: Users,
+          as: "assignedSales",
+          attributes: ["id", "name", "email", "imageProfile"]
+        },
+        {
+          model: CrmFollowUp,
+          as: "followUps",
+          include: [
+            {
+              model: Users,
+              as: "sales",
+              attributes: ["id", "name"]
+            }
+          ]
+        }
+      ],
+      distinct: true
+    });
+
+    res.json({
+      success: true,
+      data: {
+        rows,
+        count,
+        page: parseInt(page),
+        pageSize: parseInt(pageSize),
+        totalPages: Math.ceil(count / parseInt(pageSize))
+      }
+    });
+  } catch (error) {
+    console.error("Error listMyLeads:", error);
+    res.status(500).json({
+      success: false,
+      message: "Terjadi kesalahan saat memuat data leads"
     });
   }
 };
@@ -211,8 +494,6 @@ export const listLeads = async (req, res) => {
         {
           model: CrmFollowUp,
           as: "followUps",
-          order: [["followUpDate", "DESC"]],
-          limit: 1,
           include: [
             {
               model: Users,
@@ -350,7 +631,7 @@ export const createLead = async (req, res) => {
       notes,
       expectedValue,
       nextFollowUpDate,
-      createdBy: req.user?.id || null
+      createdBy: req.userId || null
     });
 
     res.status(201).json({
@@ -547,12 +828,12 @@ export const createFollowUp = async (req, res) => {
     // Create follow-up record
     const followUp = await CrmFollowUp.create({
       leadId,
-      salesId: lead.assignedTo || req.user?.id || null,
+      salesId: lead.assignedTo || req.userId || null,
       type: type || "whatsapp",
       notes,
       outcome,
       nextAction,
-      createdBy: req.user?.id || null
+      createdBy: req.userId || null
     });
 
     // Update lead's follow-up tracking
@@ -732,7 +1013,7 @@ export const autoGenerateLeads = async (req, res) => {
             status: "terbuka",
             notes: `Customer expired - ${daysSinceExpired} hari sejak subscription berakhir`,
             expectedValue: company.vendor_subcription?.price || 0,
-            createdBy: req.user?.id || null
+            createdBy: req.userId || null
           });
           createdCount++;
           
