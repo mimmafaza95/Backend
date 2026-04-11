@@ -1,5 +1,6 @@
 import CrmLead from "./CrmLead.js";
 import CrmFollowUp from "./CrmFollowUp.js";
+import SalesTarget from "./SalesTarget.js";
 import Users from "./Users.js";
 import CompanyInformation from "./CompanyInformation.js";
 
@@ -80,6 +81,20 @@ const setupCrmAssociations = () => {
     foreignKey: "createdBy",
     onDelete: "SET NULL",
     onUpdate: "CASCADE",
+  });
+
+  // ====== Sales Target Associations ======
+
+  // SalesTarget belongs to Sales user
+  SalesTarget.belongsTo(Users, {
+    as: "sales",
+    foreignKey: "salesId",
+    onDelete: "CASCADE",
+    onUpdate: "CASCADE",
+  });
+  Users.hasMany(SalesTarget, {
+    as: "salesTargets",
+    foreignKey: "salesId",
   });
 
   console.log("✅ CRM Associations setup complete");

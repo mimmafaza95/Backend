@@ -1,9 +1,11 @@
 import { Op, Sequelize } from "sequelize";
 import CrmLead from "../../models/CrmLead.js";
 import CrmFollowUp from "../../models/CrmFollowUp.js";
+import SalesTarget from "../../models/SalesTarget.js";
 import Users from "../../models/Users.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import VendorSubscription from "../../models/VendorSubscription.js";
+import Package from "../../models/Package.js";
 import Vendor from "../../models/Vendor.js";
 
 // ====== DASHBOARD CRM ======
@@ -380,6 +382,29 @@ export const listMyLeads = async (req, res) => {
           attributes: ["id", "name", "email", "imageProfile"]
         },
         {
+          model: Users,
+          as: "company",
+          attributes: ["id", "name", "email"],
+          include: [
+            {
+              model: CompanyInformation,
+              attributes: ["id", "name", "whatsappNo", "vendorLogo"]
+            },
+            {
+              model: VendorSubscription,
+              as: "vendor_subcription",
+              attributes: ["id", "price", "startDate", "endDate", "status"],
+              include: [
+                {
+                  model: Package,
+                  as: "package",
+                  attributes: ["id", "name", "slug"]
+                }
+              ]
+            }
+          ]
+        },
+        {
           model: CrmFollowUp,
           as: "followUps",
           include: [
@@ -488,6 +513,18 @@ export const listLeads = async (req, res) => {
             {
               model: CompanyInformation,
               attributes: ["id", "name", "whatsappNo", "vendorLogo"]
+            },
+            {
+              model: VendorSubscription,
+              as: "vendor_subcription",
+              attributes: ["id", "price", "startDate", "endDate", "status"],
+              include: [
+                {
+                  model: Package,
+                  as: "package",
+                  attributes: ["id", "name", "slug"]
+                }
+              ]
             }
           ]
         },
@@ -1058,10 +1095,8 @@ export const getSalesList = async (req, res) => {
   try {
     const salesList = await Users.findAll({
       where: {
-        [Op.or]: [
-          { role: { [Op.like]: "%sales%" } },
-          { roleName: "Sales" }
-        ]
+        role: "admin",
+        roleName: "Sales"
       },
       attributes: ["id", "name", "email", "imageProfile", "roleName"],
       order: [["name", "ASC"]]
@@ -1076,6 +1111,240 @@ export const getSalesList = async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Terjadi kesalahan saat mengambil daftar sales"
+    });
+  }
+};
+
+// ====== SALES TARGETS ======
+
+// Get sales targets for current logged-in sales
+export const getMyTargets = async (req, res) => {
+  try {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized"
+      });
+    }
+
+    console.log("📊 getMyTargets - User ID:", userId);
+
+    // Get current month and quarter date ranges
+    const now = new Date();
+    const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const currentMonthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+    
+    const currentQuarter = Math.floor(now.getMonth() / 3);
+    const quarterStart = new Date(now.getFullYear(), currentQuarter * 3, 1);
+    const quarterEnd = new Date(now.getFullYear(), currentQuarter * 3 + 3, 0, 23, 59, 59);
+
+    console.log("📊 Period ranges:");
+    console.log("  Month:", currentMonthStart.toISOString(), "to", currentMonthEnd.toISOString());
+    console.log("  Quarter:", quarterStart.toISOString(), "to", quarterEnd.toISOString());
+
+    // Fetch targets - use date range comparison instead of exact match
+    // Filter by salesId OR by users with roleName='Sales'
+    const [monthlyTarget, quarterlyTarget] = await Promise.all([
+      SalesTarget.findOne({
+        where: {
+          salesId: userId,
+          periodType: "monthly",
+          periodStart: { [Op.lte]: currentMonthEnd },
+          periodEnd: { [Op.gte]: currentMonthStart }
+        },
+        include: [{
+          model: Users,
+          as: "sales",
+          attributes: ["id", "name", "email", "roleName"]
+        }]
+      }),
+      SalesTarget.findOne({
+        where: {
+          salesId: userId,
+          periodType: "quarterly",
+          periodStart: { [Op.lte]: quarterEnd },
+          periodEnd: { [Op.gte]: quarterStart }
+        },
+        include: [{
+          model: Users,
+          as: "sales",
+          attributes: ["id", "name", "email", "roleName"]
+        }]
+      })
+    ]);
+
+    console.log("🎯 Targets found:");
+    console.log("  Monthly:", monthlyTarget ? `Rp ${monthlyTarget.revenueTarget}` : "null");
+    console.log("  Quarterly:", quarterlyTarget ? `Rp ${quarterlyTarget.revenueTarget}` : "null");
+
+    // Calculate achieved from converted leads
+    const calculateAchieved = async (startDate, endDate) => {
+      const [result] = await CrmLead.findAll({
+        where: {
+          assignedTo: userId,
+          stage: "menang",
+          convertedAt: { [Op.gte]: startDate, [Op.lte]: endDate }
+        },
+        attributes: [
+          [Sequelize.fn("COUNT", Sequelize.col("id")), "convertedCount"],
+          [Sequelize.fn("SUM", Sequelize.col("expectedValue")), "achievedRevenue"]
+        ],
+        raw: true
+      });
+
+      const leadsCount = await CrmLead.count({
+        where: {
+          assignedTo: userId,
+          createdAt: { [Op.gte]: startDate, [Op.lte]: endDate }
+        }
+      });
+
+      return {
+        revenue: parseFloat(result?.achievedRevenue || 0),
+        leads: leadsCount,
+        converted: parseInt(result?.convertedCount || 0)
+      };
+    };
+
+    const [monthlyAchieieved, quarterlyAchieieved] = await Promise.all([
+      calculateAchieved(currentMonthStart, currentMonthEnd),
+      calculateAchieved(quarterStart, quarterEnd)
+    ]);
+
+    console.log("📈 Achieved:");
+    console.log("  Monthly:", monthlyAchieieved);
+    console.log("  Quarterly:", quarterlyAchieieved);
+
+    res.json({
+      success: true,
+      data: {
+        monthly: {
+          target: monthlyTarget ? {
+            revenue: parseFloat(monthlyTarget.revenueTarget),
+            leads: monthlyTarget.leadsTarget,
+            converted: monthlyTarget.conversionTarget
+          } : null,
+          achieved: monthlyAchieieved
+        },
+        quarterly: {
+          target: quarterlyTarget ? {
+            revenue: parseFloat(quarterlyTarget.revenueTarget),
+            leads: quarterlyTarget.leadsTarget,
+            converted: quarterlyTarget.conversionTarget
+          } : null,
+          achieved: quarterlyAchieieved
+        },
+        period: {
+          month: { start: currentMonthStart, end: currentMonthEnd },
+          quarter: { start: quarterStart, end: quarterEnd }
+        }
+      }
+    });
+  } catch (error) {
+    console.error("Error getMyTargets:", error);
+    res.status(500).json({
+      success: false,
+      message: "Terjadi kesalahan saat mengambil data target"
+    });
+  }
+};
+
+// Create or update sales target (admin only)
+export const setSalesTarget = async (req, res) => {
+  try {
+    const { salesId, periodType, periodStart, periodEnd, revenueTarget, leadsTarget, conversionTarget } = req.body;
+
+    if (!salesId || !periodType) {
+      return res.status(400).json({
+        success: false,
+        message: "salesId dan periodType wajib diisi"
+      });
+    }
+
+    // Validate periodType
+    if (!["monthly", "quarterly"].includes(periodType)) {
+      return res.status(400).json({
+        success: false,
+        message: "periodType harus 'monthly' atau 'quarterly'"
+      });
+    }
+
+    // Parse dates
+    const startDate = periodStart ? new Date(periodStart) : new Date();
+    const endDate = periodEnd ? new Date(periodEnd) : new Date(startDate.getFullYear(), startDate.getMonth() + 1, 0);
+
+    // Check if target already exists
+    const [target, created] = await SalesTarget.findOrCreate({
+      where: {
+        salesId,
+        periodType,
+        periodStart: startDate,
+        periodEnd: endDate
+      },
+      defaults: {
+        salesId,
+        periodType,
+        periodStart: startDate,
+        periodEnd: endDate,
+        revenueTarget: revenueTarget || 0,
+        leadsTarget: leadsTarget || 0,
+        conversionTarget: conversionTarget || 0,
+        createdBy: req.userId
+      }
+    });
+
+    if (!created) {
+      // Update existing target
+      await target.update({
+        revenueTarget: revenueTarget !== undefined ? revenueTarget : target.revenueTarget,
+        leadsTarget: leadsTarget !== undefined ? leadsTarget : target.leadsTarget,
+        conversionTarget: conversionTarget !== undefined ? conversionTarget : target.conversionTarget
+      });
+    }
+
+    res.json({
+      success: true,
+      message: created ? "Target berhasil dibuat" : "Target berhasil diupdate",
+      data: target
+    });
+  } catch (error) {
+    console.error("Error setSalesTarget:", error);
+    res.status(500).json({
+      success: false,
+      message: "Terjadi kesalahan saat menyimpan target"
+    });
+  }
+};
+
+// Get all sales targets (admin view)
+export const getAllSalesTargets = async (req, res) => {
+  try {
+    const { salesId, periodType } = req.query;
+
+    const whereCondition = {};
+    if (salesId) whereCondition.salesId = salesId;
+    if (periodType) whereCondition.periodType = periodType;
+
+    const targets = await SalesTarget.findAll({
+      where: whereCondition,
+      include: [{
+        model: Users,
+        as: "sales",
+        attributes: ["id", "name", "email"]
+      }],
+      order: [["periodStart", "DESC"], ["createdAt", "DESC"]]
+    });
+
+    res.json({
+      success: true,
+      data: targets
+    });
+  } catch (error) {
+    console.error("Error getAllSalesTargets:", error);
+    res.status(500).json({
+      success: false,
+      message: "Terjadi kesalahan saat mengambil data target"
     });
   }
 };

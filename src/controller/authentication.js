@@ -244,7 +244,11 @@ export const Login = async (req, res) => {
     if (cekUser.role == "admin") {
       redirect = "admin_dashboard";
 
-      if (cekUser.roleName !== "Super Admin") {
+      if (cekUser.roleName === "Sales") {
+        redirect = "sales_dashboard";
+      }
+
+      if (cekUser.roleName !== "Super Admin" && cekUser.roleName !== "Sales") {
         const getPermission = await UserPermissions.findOne({
           where: { userId: cekUser.id },
         });
@@ -272,6 +276,9 @@ export const Login = async (req, res) => {
               'log_activity': 'admin_log_activity',
               'user_management': 'admin_user_management',
               'crm_management': 'crm_dashboard',
+              'crm_dashboard': 'crm_dashboard',
+              'crm_leads': 'crm_leads',
+              'crm_expired': 'crm_expired_companies',
               'system_monitoring': 'admin_system_monitoring',
               'support_ticket': 'admin_support',
               'vpn_management': 'admin_server_vpn',
@@ -631,8 +638,12 @@ export const checkVerified = async (req, res) => {
         }
       });
 
-      if (getUser.roleName == "Penagih") {
+      if (getUser.role === "vendor" && getUser.roleName === "Penagih") {
         tampungData.push("collector_dashboard");
+      }
+
+      if (getUser.role === "admin" && getUser.roleName === "Sales") {
+        tampungData.unshift("sales_dashboard");
       }
 
       if (tampungData.length == 0) {

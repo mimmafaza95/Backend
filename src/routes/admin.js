@@ -234,4 +234,9 @@ router.post("/crm/expired-companies/generate-leads", CrmController.autoGenerateL
 // Sales List
 router.get("/crm/sales/list", CrmController.getSalesList);
 
+// Sales Targets
+router.get("/crm/sales/targets", CrmController.getMyTargets); // For sales: get own targets
+router.post("/crm/sales/targets", CrmController.setSalesTarget); // For admin: set targets
+router.get("/crm/sales/targets/all", CrmController.getAllSalesTargets); // For admin: view all
+
 export default router;
