@@ -11,7 +11,11 @@ export const RoleAdmin = (req, res, next) => {
       req["userId"] = decoded.userId;
       req["name"] = decoded.name;
       req["email"] = decoded.email;
-      if (decoded.role != "admin") return res.status(403).json(err);
+      req["role"] = decoded.role;
+      // Allow both admin and sales roles
+      if (decoded.role !== "admin" && decoded.role !== "sales") {
+        return res.status(403).json({ error: "Access denied. Role must be admin or sales." });
+      }
       next();
     });
   } catch (error) {

@@ -20,11 +20,13 @@ import {
   startMonthlyBandwidthScheduler,
 } from "./services/polling/resetBandwidthLog.js";
 import { startFollowUpScheduler } from "./services/polling/followUpScheduler.js";
+import { startCrmSchedulers } from "./services/polling/crmFollowUpScheduler.js";
 import { startDbBackupScheduler } from "./services/polling/dbBackupScheduler.js";
 import { startCleanupScheduler } from "./services/polling/cleanupScheduler.js";
 import { startSettlePaymentScheduler } from "./services/polling/settlePaymentScheduler.js";
 import { startBillingScheduler } from "./services/polling/billingScheduler.js";
 import { syncOfficialWhatsapp } from "./helper/WhatsappSync.js";
+import setupCrmAssociations from "./models/CrmAssociations.js";
 
 import basicAuthMiddleware from "./middleware/Queue.js";
 
@@ -70,6 +72,7 @@ startMonthlyBandwidthScheduler();
 startDbBackupScheduler();
 startCleanupScheduler();
 startFollowUpScheduler();
+startCrmSchedulers();
 startSettlePaymentScheduler();
 startBillingScheduler();
 
@@ -90,6 +93,9 @@ try {
 } catch (error) {
   console.error(error);
 }
+
+// Setup CRM associations
+setupCrmAssociations();
 
 startRadiusServer();
 syncOfficialWhatsapp();

@@ -141,6 +141,10 @@ export const getSmtpConfig = async (req, res) => {
       data.port = decryptData(data.port);
       data.username = decryptData(data.username);
       data.password = decryptData(data.password);
+      data.imapHost = data.imapHost ? decryptData(data.imapHost) : '';
+      data.imapPort = data.imapPort ? decryptData(data.imapPort) : '';
+      data.imapSecurity = data.imapSecurity || '';
+      data.isMutationActive = data.isMutationActive ? true : false;
       return data;
     });
 
@@ -161,7 +165,7 @@ export const getSmtpConfig = async (req, res) => {
 };
 
 export const createSmtp = async (req, res) => {
-  const { name, host, email, password, port, security, isDefault } = req.body;
+  const { name, host, email, password, port, security, isDefault, isMutationActive, imapHost, imapPort, imapSecurity } = req.body;
   try {
     const cekPermission = await cekPackagesVendors({
       userId: req.userId,
@@ -183,6 +187,10 @@ export const createSmtp = async (req, res) => {
       security: security,
       password: encryptData(password),
       isDefault: isDefault,
+      isMutationActive: isMutationActive,
+      imapHost: imapHost ? encryptData(imapHost) : null,
+      imapPort: imapPort ? encryptData(imapPort) : null,
+      imapSecurity: imapSecurity || null,
       userId: req.userId,
     });
 
@@ -228,7 +236,7 @@ export const createSmtp = async (req, res) => {
 };
 
 export const updateSmtp = async (req, res) => {
-  const { name, host, email, password, port, security, isDefault } = req.body;
+  const { name, host, email, password, port, security, isDefault, isMutationActive, imapHost, imapPort, imapSecurity } = req.body;
   const smtpId = req.params.id;
   try {
     await VendorSmtp.build({ name, port, host, email, password }).validate();
@@ -241,7 +249,11 @@ export const updateSmtp = async (req, res) => {
         security: security,
         email: email,
         password: encryptData(password),
-        isDefault: false,
+        isDefault: isDefault || false,
+        isMutationActive: isMutationActive || false,
+        imapHost: imapHost ? encryptData(imapHost) : null,
+        imapPort: imapPort ? encryptData(imapPort) : null,
+        imapSecurity: imapSecurity || null,
       },
       {
         where: {

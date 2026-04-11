@@ -22,6 +22,15 @@ const VendorSmtp = db.define(
     security: {
       type: DataTypes.STRING,
     },
+    imapHost: {
+      type: DataTypes.STRING,
+    },
+    imapPort: {
+      type: DataTypes.STRING,
+    },
+    imapSecurity: {
+      type: DataTypes.STRING,
+    },
     email: {
       type: DataTypes.STRING,
       validate: {
@@ -50,6 +59,10 @@ const VendorSmtp = db.define(
       },
     },
     isDefault: {
+      type: DataTypes.BOOLEAN,
+      defaultValue: false,
+    },
+    isMutationActive: {
       type: DataTypes.BOOLEAN,
       defaultValue: false,
     },
