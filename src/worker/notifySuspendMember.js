@@ -143,11 +143,7 @@ export const startSuspendMember = (companyId) => {
               });
 
               try {
-                // Beri timeout koneksi (misal 10 detik) agar tidak gantung selamanya
-                await Promise.race([
-                  clientMikrotik.connect(),
-                  new Promise((_, reject) => global.setTimeout(() => reject(new Error("Connection Timeout")), 10000))
-                ]);
+                await clientMikrotik.connect();
                 clinetMikrotikMap.set(vendorId, clientMikrotik);
               } catch (error) {
                 console.log(`[SuspendWorker] Error connect mikrotik for vendor ${vendorId}:`, error.message);
@@ -409,18 +405,15 @@ export const startSuspendMember = (companyId) => {
                       if (billingData.autoSuspend && memberData.autoSuspend) {
                         if (clinetMikrotikMap.get(memberData.vendorId)) {
                           try {
-                            await Promise.race([
-                              isolateCustomer({
-                                clientMikrotik: clinetMikrotikMap.get(
-                                  memberData.vendorId,
-                                ),
-                                getMember: memberData,
-                                connectionType: memberData.memberType,
-                                isolir: true,
-                                isDisabled: false,
-                              }),
-                              new Promise((_, reject) => global.setTimeout(() => reject(new Error("Isolir Timeout")), 10000))
-                            ]);
+                            await isolateCustomer({
+                              clientMikrotik: clinetMikrotikMap.get(
+                                memberData.vendorId,
+                              ),
+                              getMember: memberData,
+                              connectionType: memberData.memberType,
+                              isolir: true,
+                              isDisabled: false,
+                            });
                             await Member.update(
                               { isolir: true },
                               { where: { id: memberData.id } },
@@ -487,18 +480,15 @@ export const startSuspendMember = (companyId) => {
                       if (billingData.autoSuspend && memberData.autoSuspend) {
                         if (clinetMikrotikMap.get(memberData.vendorId)) {
                           try {
-                            await Promise.race([
-                              isolateCustomer({
-                                clientMikrotik: clinetMikrotikMap.get(
-                                  memberData.vendorId,
-                                ),
-                                getMember: memberData,
-                                connectionType: memberData.memberType,
-                                isolir: true,
-                                isDisabled: false,
-                              }),
-                              new Promise((_, reject) => global.setTimeout(() => reject(new Error("Isolir Timeout")), 10000))
-                            ]);
+                            await isolateCustomer({
+                              clientMikrotik: clinetMikrotikMap.get(
+                                memberData.vendorId,
+                              ),
+                              getMember: memberData,
+                              connectionType: memberData.memberType,
+                              isolir: true,
+                              isDisabled: false,
+                            });
                             await Member.update(
                               { isolir: true },
                               { where: { id: memberData.id } },

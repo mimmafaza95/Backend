@@ -243,6 +243,48 @@ export const Login = async (req, res) => {
 
     if (cekUser.role == "admin") {
       redirect = "admin_dashboard";
+
+      if (cekUser.roleName !== "Super Admin") {
+        const getPermission = await UserPermissions.findOne({
+          where: { userId: cekUser.id },
+        });
+
+        if (getPermission) {
+          const permissions = getPermission.name ? getPermission.name.split(",") : [];
+          
+          // If no dashboard permission, find first allowed route
+          if (!permissions.includes("dashboard")) {
+            const adminRouteMap = {
+              'company_management': 'admin_company',
+              'package_management': 'admin_package',
+              'coa_management': 'chart_of_account_index',
+              'snmp_oid': 'admin_snmp_oid_index',
+              'payment_method': 'admin_payment_method_index',
+              'whatsapp_bot': 'admin_communication_whatsapp',
+              'broadcast': 'admin_communication_broadcast',
+              'notifications': 'admin_communication_notifications',
+              'announcement': 'admin_communication_announcement',
+              'ai_instructions': 'admin_communication_ai_instructions',
+              'financial_report': 'admin_financial',
+              'payment_history': 'admin_history_payment',
+              'withdrawal_requests': 'admin_request_withdraw',
+              'voucher_shop': 'admin_voucher_online',
+              'log_activity': 'admin_log_activity',
+              'user_management': 'admin_user_management',
+              'crm_management': 'crm_dashboard',
+              'system_monitoring': 'admin_system_monitoring',
+              'support_ticket': 'admin_support',
+              'vpn_management': 'admin_server_vpn',
+              'firewall_management': 'admin_server_firewall'
+            };
+
+            const firstAllowed = permissions.find(p => adminRouteMap[p]);
+            if (firstAllowed) {
+              redirect = adminRouteMap[firstAllowed];
+            }
+          }
+        }
+      }
     }
 
     if (cekUser.role == "reseller") {
@@ -1239,10 +1281,59 @@ export const refreshTokenData = async (req, res) => {
           "name",
           "email",
           "role",
+          "roleName",
           "imageProfile",
           "preferences",
         ],
+        include: [
+          {
+            model: UserPermissions,
+          },
+        ],
       });
+
+      if (dataUser) {
+        // Convert comma-separated permissions to array
+        const permissionsArr = dataUser.user_permission?.name
+          ? dataUser.user_permission.name.split(",")
+          : [];
+        
+        // Add permissions to dataUser object for the frontend to consume
+        dataUser = dataUser.toJSON();
+        dataUser.permissions = permissionsArr;
+
+        // Dynamic redirect for non-Super Admins
+        if (dataUser.roleName !== "Super Admin" && !permissionsArr.includes("dashboard")) {
+          const adminRouteMap = {
+            'company_management': 'admin_company',
+            'package_management': 'admin_package',
+            'coa_management': 'chart_of_account_index',
+            'snmp_oid': 'admin_snmp_oid_index',
+            'payment_method': 'admin_payment_method_index',
+            'whatsapp_bot': 'admin_communication_whatsapp',
+            'broadcast': 'admin_communication_broadcast',
+            'notifications': 'admin_communication_notifications',
+            'announcement': 'admin_communication_announcement',
+            'ai_instructions': 'admin_communication_ai_instructions',
+            'financial_report': 'admin_financial',
+            'payment_history': 'admin_history_payment',
+            'withdrawal_requests': 'admin_request_withdraw',
+            'voucher_shop': 'admin_voucher_online',
+            'log_activity': 'admin_log_activity',
+            'user_management': 'admin_user_management',
+            'crm_management': 'crm_dashboard',
+            'system_monitoring': 'admin_system_monitoring',
+            'support_ticket': 'admin_support',
+            'vpn_management': 'admin_server_vpn',
+            'firewall_management': 'admin_server_firewall'
+          };
+
+          const firstAllowed = permissionsArr.find(p => adminRouteMap[p]);
+          if (firstAllowed) {
+            redirect = adminRouteMap[firstAllowed];
+          }
+        }
+      }
     }
 
     if (req.role == "member") {

@@ -77,6 +77,7 @@ import * as RoleManage from "../controller/vendor/roleController.js";
 import * as Collector from "../controller/vendor/collectorController.js";
 import * as AppBranding from "../controller/vendor/appSettingController.js";
 import * as PwaNotification from "../controller/vendor/pwaNotification.js";
+import * as BankMutation from "../controller/vendor/bankMutationController.js";
 
 const router = express.Router();
 
@@ -215,6 +216,12 @@ router.post("/smtp/create", SmtpVendor.createSmtp);
 router.put("/smtp/update/:id", SmtpVendor.updateSmtp);
 router.delete("/smtp/delete/:id", SmtpVendor.deleteSmtp);
 router.post("/smtp/test/:id", emailTestLimiter, SmtpVendor.testSendEmail);
+
+// BANK MUTATION
+router.get("/bank-mutation/list", BankMutation.getMutations);
+router.get("/vendor/bank-mutation/inbox-history", BankMutation.getInboxHistory);
+router.post("/bank-mutation/sync", BankMutation.syncMutations);
+router.delete("/bank-mutation/delete/:id", BankMutation.deleteMutation);
 
 // BILLING
 router.get("/billing/list", Billing.billingList);

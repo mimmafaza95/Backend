@@ -22,6 +22,7 @@ import * as Support from "../controller/admin/supportController.js";
 import * as VpnController from "../controller/admin/vpnController.js";
 import * as FirewallController from "../controller/admin/firewallController.js";
 import * as SnmpOid from "../controller/admin/snmpOidController.js";
+import * as CrmController from "../controller/admin/crmController.js";
 import { runSettlePayment } from "../controller/scheduleController.js";
 
 const router = express.Router();
@@ -206,5 +207,29 @@ router.get("/snmp/oid/list", SnmpOid.listOids);
 router.post("/snmp/oid/create", SnmpOid.createOid);
 router.put("/snmp/oid/update/:id", SnmpOid.updateOid);
 router.delete("/snmp/oid/delete/:id", SnmpOid.deleteOid);
+
+// ====== CRM Management Routes ======
+
+// Dashboard
+router.get("/crm/dashboard", CrmController.getDashboardCrm);
+
+// Leads
+router.get("/crm/leads/list", CrmController.listLeads);
+router.get("/crm/leads/detail/:id", CrmController.getLeadDetail);
+router.post("/crm/leads/create", CrmController.createLead);
+router.put("/crm/leads/update/:id", CrmController.updateLead);
+router.delete("/crm/leads/delete/:id", CrmController.deleteLead);
+router.post("/crm/leads/assign/:id", CrmController.assignLead);
+router.post("/crm/leads/convert/:id", CrmController.convertLead);
+
+// Follow-ups
+router.post("/crm/leads/:leadId/follow-ups", CrmController.createFollowUp);
+
+// Expired Companies (for lead generation)
+router.get("/crm/expired-companies", CrmController.getExpiredCompanies);
+router.post("/crm/expired-companies/generate-leads", CrmController.autoGenerateLeads);
+
+// Sales List
+router.get("/crm/sales/list", CrmController.getSalesList);
 
 export default router;
