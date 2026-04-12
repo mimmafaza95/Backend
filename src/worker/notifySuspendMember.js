@@ -144,16 +144,7 @@ export const startSuspendMember = (companyId) => {
               clinetMikrotikMap.set(vendor.id, null);
               continue;
             }
-
             const clientMikrotik = new RouterOSAPI(paramsLogins(config));
-            // Tambahkan error handler agar tidak crash uncaught exception
-            clientMikrotik.on("error", (err) => {
-              console.error(
-                `[SuspendWorker] MikroTik Socket Error for vendor ${vendor.id}:`,
-                err.message,
-              );
-            });
-
             try {
               await clientMikrotik.connect();
               clinetMikrotikMap.set(vendor.id, clientMikrotik);
