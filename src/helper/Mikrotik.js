@@ -8,6 +8,15 @@ export const clientMikrotik = (req) => {
         password: req.password,
         logging: true 
     });
+    
+    // Mencegah server restart jika terjadi error/timeout asinkron di node-routeros
+    mikrotik.on("error", (err) => {
+      console.error("[Mikrotik Helper] Error Event:", err?.message);
+    });
+    mikrotik.on("timeout", (err) => {
+      console.error("[Mikrotik Helper] Timeout Event:", err?.message || "Timed out");
+    });
+
     return mikrotik
 }
 

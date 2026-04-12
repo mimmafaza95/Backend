@@ -145,6 +145,16 @@ export const startSuspendMember = (companyId) => {
               continue;
             }
             const clientMikrotik = new RouterOSAPI(paramsLogins(config));
+
+            // Menambahkan error listener untuk menghindari aplikasi crash akibat unhandled EventEmitter error
+            clientMikrotik.on("error", (err) => {
+              console.error(`[SuspendWorker] Mikrotik Error Event (vendor ${vendor.id}):`, err.message);
+            });
+
+            clientMikrotik.on("timeout", (err) => {
+              console.error(`[SuspendWorker] Mikrotik Timeout Event (vendor ${vendor.id}):`, err?.message || "Timed out");
+            });
+
             try {
               await clientMikrotik.connect();
               clinetMikrotikMap.set(vendor.id, clientMikrotik);
