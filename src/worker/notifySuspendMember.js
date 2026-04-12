@@ -55,7 +55,9 @@ async function findInvoiceMember(memberId, monthYear) {
 }
 
 export const startSuspendMember = (companyId) => {
-  console.log(`[SuspendWorker] 🚀 Mendaftarkan Worker lokal Baru untuk Company: ${companyId}`);
+  console.log(
+    `[SuspendWorker] 🚀 Mendaftarkan Worker lokal Baru untuk Company: ${companyId}`,
+  );
   if (starterWorkerList.has(companyId)) {
     return;
   }
@@ -110,48 +112,61 @@ export const startSuspendMember = (companyId) => {
             ],
           });
 
-          console.log(`[SuspendWorker] Found ${members.length} active members to process for company ${companyId}`);
-          
+          console.log(
+            `[SuspendWorker] Found ${members.length} active members to process for company ${companyId}`,
+          );
+
           // Update progress ke BullMQ agar bisa dimonitor di dashboard
           await job.updateProgress(10);
           await job.log(`Found ${members.length} members to process`);
 
           // Ambil semua MikroTik secara paralel agar lebih cepat (terutama jika ada 5 data)
-          const vendorMikrotikConfigs = await Promise.all(
-            getAllVendor.map(async (v) => {
-              const mikrotikConfig = await VendorMikrotik.findOne({
-                where: { id: v.vendorMikrotikId },
-                raw: true,
-                nest: true,
-              });
-              return { vendorId: v.id, config: mikrotikConfig };
-            })
-          );
+          const vendorMikrotikConfigs = await Vendor.findAll({
+            where: {
+              companyInformationId: company.id,
+            },
+            include: [
+              {
+                model: VendorMikrotik,
+                required: true
+              },
+            ],
+          });
 
-          await Promise.all(
-            vendorMikrotikConfigs.map(async ({ vendorId, config }) => {
-              if (!config) {
-                console.log(`[SuspendWorker] VendorMikrotik not found for vendor ${vendorId}, skipping...`);
-                clinetMikrotikMap.set(vendorId, null);
-                return;
-              }
+          for (let i = 0; i < vendorMikrotikConfigs.length; i++) {
+            const vendor = vendorMikrotikConfigs[i];
+            const config = vendor.vendor_mikrotik;
 
-              const clientMikrotik = new RouterOSAPI(paramsLogins(config));
-              // Tambahkan error handler agar tidak crash uncaught exception
-              clientMikrotik.on("error", (err) => {
-                console.error(`[SuspendWorker] MikroTik Socket Error for vendor ${vendorId}:`, err.message);
-              });
+            if (!config) {
+              console.log(
+                `[SuspendWorker] VendorMikrotik not found for vendor ${vendor.id}, skipping...`,
+              );
+              clinetMikrotikMap.set(vendor.id, null);
+              continue;
+            }
 
-              try {
-                await clientMikrotik.connect();
-                clinetMikrotikMap.set(vendorId, clientMikrotik);
-              } catch (error) {
-                console.log(`[SuspendWorker] Error connect mikrotik for vendor ${vendorId}:`, error.message);
-                clinetMikrotikMap.set(vendorId, null);
-              }
-            })
-          );
+            const clientMikrotik = new RouterOSAPI(paramsLogins(config));
+            // Tambahkan error handler agar tidak crash uncaught exception
+            clientMikrotik.on("error", (err) => {
+              console.error(
+                `[SuspendWorker] MikroTik Socket Error for vendor ${vendor.id}:`,
+                err.message,
+              );
+            });
 
+            try {
+              await clientMikrotik.connect();
+              clinetMikrotikMap.set(vendor.id, clientMikrotik);
+              console.log(vendor?.name,'berhasil terhubung mikrotik')
+            } catch (error) {
+              console.log(
+                `[SuspendWorker] Error connect mikrotik for vendor ${vendor.id}:`,
+                error.message,
+              );
+              clinetMikrotikMap.set(vendor.id, null);
+            }
+          }
+    
           if (members.length === 0) return;
 
           // Clear the sub-queue before adding new notification jobs
@@ -166,27 +181,37 @@ export const startSuspendMember = (companyId) => {
           }
           const queue = starterQueueList.get(targetCompanyCode);
 
-          console.log(`[SuspendWorker] Queue whatsappListQueue-${targetCompanyCode} is ready`);
+          console.log(
+            `[SuspendWorker] Queue whatsappListQueue-${targetCompanyCode} is ready`,
+          );
           // NOTE: Do NOT drain or clean queue here! It will delete pending jobs.
           // Queue cleanup should only happen in initBullQueue.js during startup.
 
           // Cache Whatsapp Module agar tidak query berulang di dalam loop member
           let whatsappModule = null;
           if (billing.isWhatsapp && billing.whatsappModuleId) {
-            whatsappModule = await WhatsappModule.findByPk(billing.whatsappModuleId);
+            whatsappModule = await WhatsappModule.findByPk(
+              billing.whatsappModuleId,
+            );
           }
-          console.log(`[SuspendWorker] ⚡ Memulai proses ${members.length} member untuk company ${companyId}...`);
+          console.log(
+            `[SuspendWorker] ⚡ Memulai proses ${members.length} member untuk company ${companyId}...`,
+          );
           for (let i = 0; i < members.length; i++) {
             // Jeda ke event loop setiap 5 iterasi agar BullMQ bisa perpanjang lock
             if (i > 0 && i % 5 === 0) {
               await setTimeout(500); // Tingkatkan dari 100ms ke 500ms
-              
+
               // Update progress percentage (10% -> 90%)
               const progress = 10 + Math.floor((i / members.length) * 80);
               await job.updateProgress(progress);
-              await job.log(`Processing member ${i + 1}/${members.length} (${progress}%)`);
-              
-              console.log(`[SuspendWorker] Processing member ${i + 1}/${members.length}...`);
+              await job.log(
+                `Processing member ${i + 1}/${members.length} (${progress}%)`,
+              );
+
+              console.log(
+                `[SuspendWorker] Processing member ${i + 1}/${members.length}...`,
+              );
             }
             const member = members[i];
             try {
@@ -270,14 +295,18 @@ export const startSuspendMember = (companyId) => {
                   memberData.id,
                   targetMonthYear,
                 );
-                console.log(getInvoice?.invoiceId, getInvoice?.status, 'ini invoice nya')
+                console.log(
+                  getInvoice?.invoiceId,
+                  getInvoice?.status,
+                  "ini invoice nya",
+                );
 
                 if (!getInvoice) continue;
 
                 // Optimasi: Ambil reference payment chain dengan batch query (bukan loop sequential)
                 const rawDates = new Set();
                 rawDates.add(getInvoice.monthYear);
-                
+
                 // Kumpulkan semua reference IDs dulu
                 const refIds = [];
                 let currentRefId = getInvoice.referencePayment;
@@ -401,9 +430,30 @@ export const startSuspendMember = (companyId) => {
                         replacements: replacements,
                         whatsappModule: whatsappModule, // Gunakan cache
                       });
-                      console.log(`harusnya member ${memberData?.username} ini terisolir 1`)
+                      console.log(
+                        `harusnya member ${memberData?.username} ini terisolir 1`,
+                        {
+                          billingData: {
+                            autoSuspend: billingData.autoSuspend,
+                            isWhatsapp: billingData.isWhatsapp,
+                          },
+                          memberData: {
+                            autoSuspend: memberData.autoSuspend,
+                            isolir: memberData.isolir,
+                          },
+                          getInvoice: {
+                            status: getInvoice.status,
+                            invoiceId : getInvoice.invoiceId
+                          },
+                        },
+                      );
                       if (billingData.autoSuspend && memberData.autoSuspend) {
+                        await Member.update(
+                          { isolir: true },
+                          { where: { id: memberData.id } },
+                        );
                         if (clinetMikrotikMap.get(memberData.vendorId)) {
+                          console.log('ini masuk nih isolir ', memberData.username)
                           try {
                             await isolateCustomer({
                               clientMikrotik: clinetMikrotikMap.get(
@@ -414,10 +464,6 @@ export const startSuspendMember = (companyId) => {
                               isolir: true,
                               isDisabled: false,
                             });
-                            await Member.update(
-                              { isolir: true },
-                              { where: { id: memberData.id } },
-                            );
                           } catch (error) {
                             await LogActivity.create({
                               title: `Isolir ${memberData.user?.name} Gagal`,
@@ -476,8 +522,15 @@ export const startSuspendMember = (companyId) => {
                         replacements: replacements,
                         whatsappModule: whatsappModule, // Gunakan cache
                       });
-                      console.log(billingData.autoSuspend, `harusnya member ${memberData?.username} ini terisolir 2`)
+                      console.log(
+                        billingData.autoSuspend,
+                        `harusnya member ${memberData?.username} ini terisolir 2`,
+                      );
                       if (billingData.autoSuspend && memberData.autoSuspend) {
+                        await Member.update(
+                          { isolir: true },
+                          { where: { id: memberData.id } },
+                        );
                         if (clinetMikrotikMap.get(memberData.vendorId)) {
                           try {
                             await isolateCustomer({
@@ -489,10 +542,6 @@ export const startSuspendMember = (companyId) => {
                               isolir: true,
                               isDisabled: false,
                             });
-                            await Member.update(
-                              { isolir: true },
-                              { where: { id: memberData.id } },
-                            );
                           } catch (error) {
                             await LogActivity.create({
                               title: `Isolir ${memberData.user?.name} Gagal`,
@@ -545,13 +594,15 @@ export const startSuspendMember = (companyId) => {
               value.close();
             }
           }
-          console.log(`[SuspendWorker] Finished processing for company ${companyId}`);
+          console.log(
+            `[SuspendWorker] Finished processing for company ${companyId}`,
+          );
         }
-        
+
         // Mark job as complete with final progress
         await job.updateProgress(100);
         await job.log(`Completed processing for company ${companyId}`);
-        
+
         return;
       }
     },
@@ -559,8 +610,8 @@ export const startSuspendMember = (companyId) => {
       connection,
       lockDuration: 600000, // 10 Menit (cukup untuk proses member yang banyak)
       lockRenewTime: 30000, // Renew lock setiap 30 detik (lebih agresif)
-      maxStalledCount: 3,   // Boleh macet/restart hingga 3x sebelum benar-benar error
-      concurrency: 1,       // Pastikan hanya 1 job diproses per worker
+      maxStalledCount: 3, // Boleh macet/restart hingga 3x sebelum benar-benar error
+      concurrency: 1, // Pastikan hanya 1 job diproses per worker
     },
   );
 
@@ -607,7 +658,11 @@ async function checkMemberDuedateWithSuspend(data) {
       return false;
     }
 
-    if (billingData.isWhatsapp && billingData.messageWhatsapp && whatsappModule) {
+    if (
+      billingData.isWhatsapp &&
+      billingData.messageWhatsapp &&
+      whatsappModule
+    ) {
       const getWhatsappModule = whatsappModule;
       let target = [
         {
@@ -621,12 +676,15 @@ async function checkMemberDuedateWithSuspend(data) {
               ? billingData.messageWhatsappIsolir
               : billingData.messageWhatsappDueDate,
           replacements: replacements,
-          type: billingData.autoSuspend && memberData.autoSuspend ? "isolir" : "duedate",
+          type:
+            billingData.autoSuspend && memberData.autoSuspend
+              ? "isolir"
+              : "duedate",
         },
       ];
 
-      if (target[0].message && target[0].message != 'null') {
-        if (getWhatsappModule.deviceType === 'official') {
+      if (target[0].message && target[0].message != "null") {
+        if (getWhatsappModule.deviceType === "official") {
           await WhatsappClient.sendMessage(target, getWhatsappModule.token);
         } else {
           await createJobsWhatsappSuspend({
@@ -653,7 +711,8 @@ async function checkMemberDuedateWithSuspend(data) {
         sendNotification({
           userId: memberData.userId,
           title: "Tagihan Masuk",
-          description: billingData.autoSuspend && memberData.autoSuspend
+          description:
+            billingData.autoSuspend && memberData.autoSuspend
               ? messageWhatsappIsolir
               : messageWhatsappDueDate,
           slug: "payment_subscription",
@@ -710,8 +769,8 @@ async function checkMemberDuedate(data) {
         },
       ];
 
-      if (target[0].message && target[0].message != 'null') {
-        if (getWhatsappModule.deviceType === 'official') {
+      if (target[0].message && target[0].message != "null") {
+        if (getWhatsappModule.deviceType === "official") {
           await WhatsappClient.sendMessage(target, getWhatsappModule.token);
         } else {
           await createJobsWhatsappSuspend({
@@ -793,8 +852,8 @@ async function checkMemberSuspend(data) {
         },
       ];
 
-      if (target[0].message && target[0].message != 'null') {
-        if (getWhatsappModule.deviceType === 'official') {
+      if (target[0].message && target[0].message != "null") {
+        if (getWhatsappModule.deviceType === "official") {
           await WhatsappClient.sendMessage(target, getWhatsappModule.token);
         } else {
           await createJobsWhatsappSuspend({
