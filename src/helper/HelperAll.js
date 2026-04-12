@@ -503,6 +503,7 @@ export const paramsLogins = (getMikrotikConfig) => {
     user: decryptData(getMikrotikConfig.username),
     password: decryptData(getMikrotikConfig.password),
     logging: true,
+    timeout: 30, // Tambah batas waktu timeout menjadi 30 detik
   };
   if (getMikrotikConfig.port) {
     paramsLogin["port"] = decryptData(getMikrotikConfig.port);

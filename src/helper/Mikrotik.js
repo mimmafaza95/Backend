@@ -6,7 +6,8 @@ export const clientMikrotik = (req) => {
         port : req.port,
         user: req.username,
         password: req.password,
-        logging: true 
+        logging: true,
+        timeout: 30 // Tambah batas waktu timeout menjadi 30 detik
     });
     
     // Mencegah server restart jika terjadi error/timeout asinkron di node-routeros
