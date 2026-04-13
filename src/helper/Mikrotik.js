@@ -20,11 +20,3 @@ export const clientMikrotik = (req) => {
 
     return mikrotik
 }
-
-
-// host: 'id-17.hostddns.us',
-// port : 4464,
-// user: 'abdur',
-// password: 'kasep',
-// logging: true 
-// export default clientMikrotik;

@@ -180,8 +180,6 @@ export const startSuspendMember = (companyId) => {
               }),
             );
           }
-          const queue = starterQueueList.get(targetCompanyCode);
-
           console.log(
             `[SuspendWorker] Queue whatsappListQueue-${targetCompanyCode} is ready`,
           );
@@ -217,9 +215,19 @@ export const startSuspendMember = (companyId) => {
             const member = members[i];
             try {
               const memberData = member.get({ plain: true });
-              const dueDateInterval = memberData.dueDateInterval ?? 0;
-              const isolirInterval = memberData.isolirInterval ?? 0;
-              const billingDay = Number(memberData.billingDate || 5);
+              const dueDateInterval =
+                memberData.dueDateInterval !== undefined &&
+                memberData.dueDateInterval !== null
+                  ? Number(memberData.dueDateInterval)
+                  : 5;
+              const isolirInterval =
+                memberData.isolirInterval !== undefined &&
+                memberData.isolirInterval !== null
+                  ? Number(memberData.isolirInterval)
+                  : 0;
+              const billingDay = Number(
+                memberData.billingDate || billing.billingDate || 5,
+              );
 
               const maxDay = tanggalSekarang.daysInMonth;
               const safeBillingDay = Math.min(billingDay, maxDay);
@@ -262,30 +270,30 @@ export const startSuspendMember = (companyId) => {
               let activeDueDate = dueDateCur;
               let activeIsolirDate = isolirDateCur;
 
-              // Deteksi Event: Cek siklus ini dulu, jika tidak match baru cek siklus lalu
-              // Menggunakan >= agar jika worker terlewat di hari H, tetap bisa jalan di hari H+1 (robust)
-              if (hariIni >= tglIsolirCur) {
-                sameIsolirDate = true;
-                sameDueDate = tglDueCur.hasSame(tglIsolirCur, "day"); // Jika interval 0, set true agar masuk skenario 1
-                activeDueDate = dueDateCur;
-                activeIsolirDate = isolirDateCur;
-                targetMonthYear = billingDateCur.toFormat("yyyy-MM");
-              } else if (hariIni >= tglDueCur) {
-                sameDueDate = true;
-                activeDueDate = dueDateCur;
-                activeIsolirDate = isolirDateCur;
-                targetMonthYear = billingDateCur.toFormat("yyyy-MM");
-              } else if (hariIni >= tglIsolirPrev) {
+              // Deteksi Event: Cek siklus isolir dulu (Prioritas Tinggi), lalu baru reminder (Prioritas Rendah)
+              // Cek Prev dulu baru Cur agar tunggakan lama diproses duluan
+              if (hariIni >= tglIsolirPrev) {
                 sameIsolirDate = true;
                 sameDueDate = tglDuePrev.hasSame(tglIsolirPrev, "day");
                 activeDueDate = dueDatePrev;
                 activeIsolirDate = isolirDatePrev;
                 targetMonthYear = billingDatePrev.toFormat("yyyy-MM");
+              } else if (hariIni >= tglIsolirCur) {
+                sameIsolirDate = true;
+                sameDueDate = tglDueCur.hasSame(tglIsolirCur, "day");
+                activeDueDate = dueDateCur;
+                activeIsolirDate = isolirDateCur;
+                targetMonthYear = billingDateCur.toFormat("yyyy-MM");
               } else if (hariIni >= tglDuePrev) {
                 sameDueDate = true;
                 activeDueDate = dueDatePrev;
                 activeIsolirDate = isolirDatePrev;
                 targetMonthYear = billingDatePrev.toFormat("yyyy-MM");
+              } else if (hariIni >= tglDueCur) {
+                sameDueDate = true;
+                activeDueDate = dueDateCur;
+                activeIsolirDate = isolirDateCur;
+                targetMonthYear = billingDateCur.toFormat("yyyy-MM");
               }
 
               console.log(memberData?.username, sameIsolirDate, "ini same");
