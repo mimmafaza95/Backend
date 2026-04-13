@@ -179,16 +179,16 @@ export const getPublicRegions = async (req, res) => {
   try {
     const { vendorCode } = req.params;
 
-    const company = await CompanyInformation.findOne({
+    const vendor = await Vendor.findOne({
       where: { vendorCode },
-      attributes: ['id']
+      attributes: ['companyInformationId','id','userId']
     });
 
-    if (!company) {
+    if (!vendor) {
       return res.status(404).json({ success: false, message: "Vendor not found" });
     }
     const regions = await VendorRegion.findAll({
-      where: { companyInformationId: company.id },
+      where: { companyInformationId: vendor.companyInformationId },
       attributes: ['id', 'name'],
       order: [['name', 'ASC']],
     });
