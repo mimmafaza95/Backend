@@ -53,6 +53,14 @@ const TaskManagement = db.define(
         max: 100,
       },
     },
+    taskType: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    registrationData: {
+      type: DataTypes.JSON,
+      allowNull: true,
+    },
   },
   {
     freezeTableName: true,

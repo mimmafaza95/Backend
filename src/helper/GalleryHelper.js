@@ -23,7 +23,9 @@ export const uploadToGallery = async (filePath, originalName, mimetype = null) =
       '.jpeg': 'image/jpeg',
       '.png': 'image/png',
       '.webp': 'image/webp',
-      '.pdf': 'application/pdf'
+      '.pdf': 'application/pdf',
+      '.xls': 'application/vnd.ms-excel',
+      '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     };
     
     // Use provided mimetype if available, otherwise try to infer from extension

@@ -571,6 +571,12 @@ export const detailMember = async (req, res) => {
   }
 };
 
+const formatToDigits = (number) => {
+  let cleaned = String(number).replace(/\D/g, "");
+  if (cleaned.startsWith("62")) return "0" + cleaned.slice(2);
+  return cleaned;
+};
+
 export const createMember = async (req, res) => {
   let validateData = [];
   let {
@@ -937,7 +943,7 @@ export const createMember = async (req, res) => {
       vendorOdpId: !vendorOdpId ? null : vendorOdpId,
       odpPort: !vendorOdpId ? null : odpPort,
       vendorPackageId: memberType == "static" ? null : vendorPackageId,
-      whatsappNo: whatsappNo ?? null,
+      whatsappNo: formatToDigits(whatsappNo || null),
       isolir: false,
       useRadius: useRadiusBool,
       memberType: memberType,
@@ -953,7 +959,6 @@ export const createMember = async (req, res) => {
       inclusiveTax: inclusiveTaxBool,
       taxMasterId: taxMasterId ? Number(taxMasterId) : null,
       billingType: billingType || "fixed",
-      dueDateInterval: dueDateInterval || 5,
       dueDateInterval: dueDateInterval || 5,
       isolirInterval: isolirInterval || 3,
       discountMasterId: discountMasterId ? Number(discountMasterId) : null,

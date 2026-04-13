@@ -44,22 +44,11 @@ import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
 import { receiveDataQueues } from "../services/polling/receiveQueues.js";
 import * as SnmpMonitor from "../controller/vendor/snmpMonitoring.js";
-import Users from "../models/Users.js";
-import { listPermission } from "../config/listPermission.js";
-import UserPermissions from "../models/UserPermissions.js";
-import { Op } from "sequelize";
 import * as AiInstructions from "../controller/admin/aiInstructionController.js";
-import Vendor from "../models/Vendor.js";
-import { getJournalByInvoice } from "../controller/index.js";
-import ChartOfAccount from "../models/ChartOfAccount.js";
-import HistoryPayment from "../models/HistoryPayment.js";
-import {
-  createJournalPaymentSubs,
-  createJournalPaymentVoucher,
-} from "../helper/HelperAll.js";
-import JournalVoucher from "../models/JournalVoucher.js";
-import Member from "../models/Member.js";
 import * as PublicRegister from "../controller/public/registerController.js";
+import Member from "../models/Member.js";
+import { Op } from "sequelize";
+import Vendor from "../models/Vendor.js";
 
 const router = express.Router();
 
@@ -136,9 +125,18 @@ router.get("/company_info/:id", getCompanyInfo);
 router.get("/company_list", getListCompanySubs);
 
 // PUBLIC REGISTER (No Auth Required)
-router.get("/public/register/config/:vendorCode", PublicRegister.getRegisterConfig);
-router.get("/public/register/packages/:vendorCode", PublicRegister.getPublicPackages);
-router.get("/public/register/regions/:vendorCode", PublicRegister.getPublicRegions);
+router.get(
+  "/public/register/config/:vendorCode",
+  PublicRegister.getRegisterConfig,
+);
+router.get(
+  "/public/register/packages/:vendorCode",
+  PublicRegister.getPublicPackages,
+);
+router.get(
+  "/public/register/regions/:vendorCode",
+  PublicRegister.getPublicRegions,
+);
 router.post("/public/register/submit", PublicRegister.submitRegister);
 
 router.post("/monitoring_receive", receiveDataQueues);

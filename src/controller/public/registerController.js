@@ -8,10 +8,17 @@ import TaskGroup from "../../models/TaskGroup.js";
 import TaskManagement from "../../models/TaskManagement.js";
 import StatusTask from "../../models/StatusTask.js";
 import TaskAttachments from "../../models/TaskAttacments.js";
+import TaskAsignUser from "../../models/TaskAsignUser.js";
+import Users from "../../models/Users.js";
+import WhatsappModule from "../../models/WhatsappModule.js";
 import SocketIo from "../../helper/Socket-io.js";
 import { uploadToGallery } from "../../helper/GalleryHelper.js";
 import { DateTime } from "luxon";
-
+import MappingProfile from "../../models/MappingProfile.js";
+import VendorPackage from "../../models/VendorPackage.js";
+import VendorRegion from "../../models/VendorRegion.js";
+import Member from "../../models/Member.js";
+import UserPermissions from "../../models/UserPermissions.js";
 const router = express.Router();
 
 const defaultConfig = {
@@ -115,28 +122,41 @@ export const getRegisterConfig = async (req, res) => {
 export const getPublicPackages = async (req, res) => {
   try {
     const { vendorCode } = req.params;
-    const { typePackage = null , packageType = null} = req.query;
+    const { packageType = null } = req.query;
 
-    const company = await CompanyInformation.findOne({
+    const vendor = await Vendor.findOne({
       where: { vendorCode },
-      attributes: ['id']
+      attributes: ['id', 'companyInformationId', 'vendorMikrotikId']
     });
 
-    if (!company) {
-      return res.status(404).json({ success: false, message: "Vendor not found" });
+    if (!vendor) {
+      return res.json({
+        success: false,
+        message: "Vendor not found"
+      });
     }
 
-    let whereCondition = { companyInformationId: company.id };
-    if (typePackage) {
-      whereCondition.type = typePackage;
-      whereCondition.packageType = packageType
-    }
+    const whereCondition = {
+      companyInformationId: vendor.companyInformationId,
+      type: 'monthly'
+    };
 
-    const { default: VendorPackage } = await import("../../models/VendorPackage.js");
+    if (packageType) {
+      whereCondition.packageType = packageType;
+    }
 
     const packages = await VendorPackage.findAll({
       where: whereCondition,
       attributes: ['id', 'name', 'price', 'type', 'packageType'],
+      include: [
+        {
+          model: MappingProfile,
+          where: {
+            vendorMikrotikId: vendor.vendorMikrotikId
+          },
+          required: true
+        }
+      ],
       order: [['createdAt', 'DESC']],
     });
 
@@ -145,7 +165,8 @@ export const getPublicPackages = async (req, res) => {
       data: {
         count: packages.length,
         rows: packages,
-      }
+      },
+      whereCondition
     });
   } catch (error) {
     console.log(error);
@@ -166,9 +187,6 @@ export const getPublicRegions = async (req, res) => {
     if (!company) {
       return res.status(404).json({ success: false, message: "Vendor not found" });
     }
-
-    const { default: VendorRegion } = await import("../../models/VendorRegion.js");
-
     const regions = await VendorRegion.findAll({
       where: { companyInformationId: company.id },
       attributes: ['id', 'name'],
@@ -201,35 +219,41 @@ const buildRegistrationDescription = (data) => {
     }).format(price || 0);
   };
 
+  const formatDate = (dateStr) => {
+    if (!dateStr) return '';
+    try {
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return dateStr;
+      return d.toLocaleDateString('id-ID', {
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric'
+      });
+    } catch (e) {
+      return dateStr;
+    }
+  };
+
   const rows = [];
-  
+
   if (data.name) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Nama</td><td style="padding:4px 8px;">${data.name}</td></tr>`);
   if (data.whatsappNo) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">No. WhatsApp</td><td style="padding:4px 8px;">${data.whatsappNo}</td></tr>`);
   if (data.email) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Email</td><td style="padding:4px 8px;">${data.email}</td></tr>`);
   if (data.address) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Alamat</td><td style="padding:4px 8px;">${data.address}</td></tr>`);
-  if (data.packageName) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Paket</td><td style="padding:4px 8px;">${data.packageName}${data.packagePrice ? ` - ${formatPrice(data.packagePrice)}` : ''}</td></tr>`);
+  if (data.packageName) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Paket Layanan</td><td style="padding:4px 8px;">${data.packageName}</td></tr>`);
+  if (data.packagePrice) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Harga Paket</td><td style="padding:4px 8px;">${formatPrice(data.packagePrice)} / Bulan</td></tr>`);
   if (data.regionName) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Wilayah</td><td style="padding:4px 8px;">${data.regionName}</td></tr>`);
-  if (data.memberType) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Tipe Layanan</td><td style="padding:4px 8px;">${data.memberType}</td></tr>`);
+  if (data.memberType) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Tipe Layanan</td><td style="padding:4px 8px;">${data.memberType.toUpperCase()}</td></tr>`);
   if (data.customerType) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Tipe Pelanggan</td><td style="padding:4px 8px;">${data.customerType}</td></tr>`);
   if (data.nik) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">NIK</td><td style="padding:4px 8px;">${data.nik}</td></tr>`);
-  if (data.registeredDate) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Tanggal Daftar</td><td style="padding:4px 8px;">${data.registeredDate}</td></tr>`);
-  if (data.installationDate) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Tanggal Instalasi</td><td style="padding:4px 8px;">${data.installationDate}</td></tr>`);
+  if (data.registeredDate) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Tanggal Daftar</td><td style="padding:4px 8px;">${formatDate(data.registeredDate)}</td></tr>`);
+  if (data.installationDate) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Tanggal Instalasi</td><td style="padding:4px 8px;">${formatDate(data.installationDate)}</td></tr>`);
   if (data.installationFee) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Biaya Pasang</td><td style="padding:4px 8px;">${formatPrice(data.installationFee)}</td></tr>`);
   if (data.latitude && data.longitude) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Koordinat</td><td style="padding:4px 8px;">${data.latitude}, ${data.longitude}</td></tr>`);
   if (data.notes) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Catatan</td><td style="padding:4px 8px;">${data.notes}</td></tr>`);
 
-  // Store raw JSON data as hidden metadata for future "Create Member" feature
-  const metaJson = JSON.stringify({
-    vendorPackageId: data.vendorPackageId || null,
-    vendorRegionId: data.vendorRegionId || null,
-    memberType: data.memberType || 'hotspot',
-    useRadius: data.useRadius || false,
-    customerType: data.customerType || 'personal',
-    installationFee: data.installationFee || 0,
-    username: data.username || null,
-    accountPassword: data.accountPassword || null,
-    salesId: data.salesId || null,
-  });
+  // Build full payload for frontend "Simpan ke Pelanggan"
+  const metaJson = JSON.stringify(data);
 
   return `
 <h3>📋 Data Pendaftaran Pelanggan Baru</h3>
@@ -238,7 +262,6 @@ const buildRegistrationDescription = (data) => {
 </table>
 <br/>
 <p style="font-size:12px;color:#9ca3af;">Sumber: Pendaftaran Online | ${DateTime.now().toFormat('dd MMMM yyyy HH:mm')}</p>
-<!-- REGISTRATION_META:${metaJson}:END_META -->
   `.trim();
 };
 
@@ -247,17 +270,17 @@ export const submitRegister = async (req, res) => {
   const transaction = await db.default.transaction();
   
   try {
-    const { 
-      vendorCode, 
-      name, 
-      whatsappNo, 
-      email, 
-      address, 
-      vendorPackageId, 
-      vendorRegionId, 
-      notes, 
+    const {
+      vendorCode,
+      name,
+      whatsappNo,
+      email,
+      address,
+      vendorPackageId,
+      vendorRegionId,
+      notes,
       installationDate,
-      registeredDate,
+      registeredDate = DateTime.now().toFormat('yyyy-MM-dd'), // Auto-fill tanggal hari ini
       memberType,
       useRadius,
       nik,
@@ -287,7 +310,32 @@ export const submitRegister = async (req, res) => {
       });
     }
 
-    const company = vendor.CompanyInformation;
+    const company = vendor.company_information;
+
+    // 0. Validation: Check if email or WhatsApp already registered
+    if (email) {
+      const existingUser = await Users.findOne({ where: { email } });
+      if (existingUser) {
+        await transaction.rollback();
+        return res.status(400).json({
+          success: false,
+          message: "Email sudah terdaftar!",
+          error: [{ path: 'email', message: 'Email ini sudah terdaftar sebagai pengguna' }]
+        });
+      }
+    }
+
+    if (whatsappNo) {
+      const existingMember = await Member.findOne({ where: { whatsappNo } });
+      if (existingMember) {
+        await transaction.rollback();
+        return res.status(400).json({
+          success: false,
+          message: "Nomor WhatsApp sudah terdaftar!",
+          error: [{ path: 'whatsappNo', message: 'Nomor WhatsApp ini sudah terdaftar sebagai member' }]
+        });
+      }
+    }
 
     let config = {
       enabled: false,
@@ -347,7 +395,6 @@ export const submitRegister = async (req, res) => {
     let regionName = null;
 
     if (vendorPackageId) {
-      const { default: VendorPackage } = await import("../../models/VendorPackage.js");
       const pkg = await VendorPackage.findByPk(vendorPackageId, { attributes: ['name', 'price'] });
       if (pkg) {
         packageName = pkg.name;
@@ -375,18 +422,42 @@ export const submitRegister = async (req, res) => {
     });
 
     // 5. Create the task
+    const formatToDate = (val) => {
+      if (!val) return null;
+      // Try ISO first
+      let dt = DateTime.fromISO(val);
+      if (!dt.isValid) {
+        // Fallback to JS Date parsing for strings like "Mon Apr 13 2026..."
+        const d = new Date(val);
+        if (!isNaN(d.getTime())) {
+          dt = DateTime.fromJSDate(d);
+        }
+      }
+      return dt.isValid ? dt.toFormat('yyyy-MM-dd') : null;
+    };
+
     const task = await TaskManagement.create({
       taskGroupId: taskGroup.id,
       title: `Instalasi Pelanggan - ${name}`,
       description,
       priority: 'Sedang',
       statusTaskId: pendingStatus ? pendingStatus.id : null,
-      dueDate: installationDate || null,
+      dueDate: formatToDate(installationDate),
       transDate: DateTime.now().toFormat('yyyy-MM-dd'),
+      taskType: 'registration',
+      registrationData: {
+        ...req.body, // original body
+        vendorId: vendor.id,
+        vendorMikrotikId: vendor.vendorMikrotikId,
+        packageName,
+        packagePrice,
+        regionName
+      }
     }, { transaction });
 
     // 6. Handle file uploads (housePhoto & documents)
     const uploadedAttachments = [];
+    let housePhotoData = null;
 
     if (req.files) {
       // House Photo
@@ -406,6 +477,12 @@ export const submitRegister = async (req, res) => {
               uploadedBy: null,
             }, { transaction });
             uploadedAttachments.push(attachment);
+            housePhotoData = {
+              fileName: file.name,
+              fileUrl: uploadResult.url,
+              fileType: file.mimetype,
+              fileSize: file.size
+            };
           }
         } catch (uploadError) {
           console.log('House photo upload error:', uploadError);
@@ -414,6 +491,7 @@ export const submitRegister = async (req, res) => {
 
       // Documents (multiple)
       const docKeys = Object.keys(req.files).filter(key => key.startsWith('documents'));
+      const documentDatas = [];
       for (const key of docKeys) {
         const file = req.files[key];
         try {
@@ -430,11 +508,42 @@ export const submitRegister = async (req, res) => {
               uploadedBy: null,
             }, { transaction });
             uploadedAttachments.push(attachment);
+            documentDatas.push({
+              fileName: file.name,
+              fileUrl: uploadResult.url,
+              fileType: file.mimetype,
+              fileSize: file.size
+            });
           }
         } catch (uploadError) {
           console.log('Document upload error:', uploadError);
         }
       }
+
+      // Update registrationData dengan file info
+      if (housePhotoData || documentDatas.length > 0) {
+        await task.update({
+          registrationData: {
+            ...task.registrationData,
+            housePhoto: housePhotoData,
+            documents: documentDatas
+          }
+        }, { transaction });
+        console.log('[registerController] File info saved to registrationData:', {
+          housePhoto: housePhotoData,
+          documents: documentDatas
+        });
+      }
+    }
+
+    // 6. Handle automatic technician assignment
+    const assignedTechnicianIds = config.settings.assignedTechnicians || [];
+    if (assignedTechnicianIds.length > 0) {
+      const assignments = assignedTechnicianIds.map(userId => ({
+        taskManagementId: task.id,
+        userId: userId
+      }));
+      await TaskAsignUser.bulkCreate(assignments, { transaction });
     }
 
     await transaction.commit();
@@ -453,11 +562,19 @@ export const submitRegister = async (req, res) => {
       console.log('Socket emit error:', socketErr);
     }
 
-    // 8. WhatsApp notification to admin
-    if (config.settings.notifyAdminWhatsapp && company.whatsappNo) {
+    // 8. WhatsApp notification to admin & assigned technicians
+    if (config.settings.notifyAdminWhatsapp) {
       try {
         const { default: WhatsappClient } = await import("../../helper/WhatsapClient.js");
         
+        let customWaToken = process.env.ACCESS_TOKEN_WA;
+        if (config.settings.whatsappDeviceId) {
+          const device = await WhatsappModule.findByPk(config.settings.whatsappDeviceId);
+          if (device && device.token) {
+            customWaToken = device.token;
+          }
+        }
+
         const messageText = `📢 *PENDAFTARAN PELANGGAN BARU!*
 
 Nama: ${name}
@@ -471,12 +588,40 @@ ${notes ? `Catatan: ${notes}` : ''}
 📋 Task instalasi telah dibuat otomatis di dashboard WIKU.
 Silakan cek menu Manajemen Tugas → Instalasi Pelanggan.`;
 
-        const target = [{
-          number: company.whatsappNo,
-          message: messageText
-        }];
+        // Prepare targets
+        const targets = [];
+        
+        // Target: Admin
+        if (company.whatsappNo) {
+          targets.push({
+            number: company.whatsappNo,
+            message: messageText
+          });
+        }
 
-        await WhatsappClient.sendMessage(target, process.env.ACCESS_TOKEN_WA);
+        // Target: Assigned Technicians
+        if (assignedTechnicianIds.length > 0) {
+          const techs = await Users.findAll({
+            where: { id: assignedTechnicianIds },
+            include: [{
+              model: UserPermissions,
+              attributes: ['whatsappNo']
+            }]
+          });
+          techs.forEach(tech => {
+            const waNumber = tech.user_permission?.whatsappNo;
+            if (waNumber) {
+              targets.push({
+                number: waNumber,
+                message: `📢 *PENUGASAN INSTALASI BARU!*\n\nHalo *${tech.name}*, Anda telah ditugaskan untuk menangani instalasi pendaftaran baru:\n\n${messageText}`
+              });
+            }
+          });
+        }
+
+        if (targets.length > 0) {
+          await WhatsappClient.sendMessage(targets, customWaToken);
+        }
       } catch (waError) {
         console.log('WhatsApp notification error:', waError);
       }
