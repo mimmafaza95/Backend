@@ -224,7 +224,6 @@ export const getPublicSales = async (req, res) => {
     }
 
     // Get users with role sales/teknisi
-    const { Op } = await import('sequelize');
     const Users = (await import('../../models/Users.js')).default;
     const UserPermissions = (await import('../../models/UserPermissions.js')).default;
     
