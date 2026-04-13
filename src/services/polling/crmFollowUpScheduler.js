@@ -49,7 +49,7 @@ export const startCrmAutoGenerateLeads = () => {
 
         if (!existingLead) {
           // Hitung berapa hari expired
-          const expiredDate = new Date(company.vendor_subscription.endDate);
+          const expiredDate = company.vendor_subcription?.endDate ? new Date(company.vendor_subcription.endDate) : new Date();
           const daysSinceExpired = Math.floor(
             (new Date() - expiredDate) / (1000 * 60 * 60 * 24)
           );
@@ -57,7 +57,7 @@ export const startCrmAutoGenerateLeads = () => {
           // Tentukan priority berdasarkan lama expired
           let priority = "sedang";
           if (daysSinceExpired > 90) {
-            priority = " Mendesak";
+            priority = "Mendesak";
           } else if (daysSinceExpired > 30) {
             priority = "tinggi";
           }
@@ -80,8 +80,8 @@ export const startCrmAutoGenerateLeads = () => {
             priority: priority,
             stage: "baru",
             status: "terbuka",
-            notes: `Customer expired - ${daysSinceExpired} hari sejak subscription berakhir (${company.vendor_subscription.endDate})`,
-            expectedValue: company.vendor_subscription.price || 0,
+            notes: `Customer expired - ${daysSinceExpired} hari sejak subscription berakhir (${company.vendor_subcription?.endDate || 'Unknown'})`,
+            expectedValue: company.vendor_subcription?.price || 0,
             assignedTo: assignedTo,
           });
 

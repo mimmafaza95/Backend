@@ -137,6 +137,10 @@ router.get(
   "/public/register/regions/:vendorCode",
   PublicRegister.getPublicRegions,
 );
+router.get(
+  "/public/register/sales/:vendorCode",
+  PublicRegister.getPublicSales,
+);
 router.post("/public/register/submit", PublicRegister.submitRegister);
 
 router.post("/monitoring_receive", receiveDataQueues);

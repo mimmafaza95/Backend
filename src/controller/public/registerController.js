@@ -207,6 +207,62 @@ export const getPublicRegions = async (req, res) => {
   }
 };
 
+export const getPublicSales = async (req, res) => {
+  try {
+    const { vendorCode } = req.params;
+
+    const vendor = await Vendor.findOne({
+      where: { vendorCode },
+      include: [{
+        model: CompanyInformation,
+        attributes: ['id']
+      }]
+    });
+
+    if (!vendor) {
+      return res.status(404).json({ success: false, message: "Vendor not found" });
+    }
+
+    // Get users with role sales/teknisi
+    const { Op } = await import('sequelize');
+    const Users = (await import('../../models/Users.js')).default;
+    const UserPermissions = (await import('../../models/UserPermissions.js')).default;
+    
+    const salesUsers = await Users.findAll({
+      include: [{
+        model: UserPermissions,
+        attributes: ['whatsappNo']
+      }],
+      where : {
+        role: 'vendor',
+        userId : vendor.userId
+      },
+      attributes: ['id', 'name', 'email', 'imageProfile','role','roleName'],
+      order: [['name', 'ASC']]
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        count: salesUsers.length,
+        rows: salesUsers.map(user => ({
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          imageProfile: user.imageProfile,
+          whatsappNo: user.user_permission?.whatsappNo,
+          role: user.user_permission?.role,
+          roleName: user.roleName
+        }))
+      }
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({ success: false, message: error.toString() });
+  }
+};
+
 /**
  * Build HTML description from registration form data
  */
