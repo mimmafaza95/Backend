@@ -591,6 +591,14 @@ export const submitRegister = async (req, res) => {
       }
     }
 
+    // Emit socket event untuk badge notification
+    SocketIo.emit('task_created', {
+      taskId: task.id,
+      taskGroupId: taskGroup.id,
+      title: task.title,
+      createdAt: new Date().toISOString()
+    });
+
     // 6. Handle automatic technician assignment
     const assignedTechnicianIds = config.settings.assignedTechnicians || [];
     if (assignedTechnicianIds.length > 0) {
