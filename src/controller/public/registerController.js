@@ -54,19 +54,13 @@ export const getRegisterConfig = async (req, res) => {
       include: [
         {
           model: CompanyInformation,
-          attributes: ['registerFormConfig', 'name', 'vendorLogo', 'bannerImage', 'whatsappNo', 'userId']
+          attributes: ['registerFormConfig', 'name', 'vendorLogo', 'bannerImage', 'whatsappNo', 'userId','companyInformationId']
         },
         {
           model: VendorMikrotik,
           attributes: ['name']
         }
       ]
-    });
-
-    // Also query CompanyInformation directly for logo
-    const companyInfo = await CompanyInformation.findOne({
-      where: { vendorCode },
-      attributes: ['vendorLogo', 'bannerImage']
     });
 
     let companyData = null;
@@ -104,8 +98,8 @@ export const getRegisterConfig = async (req, res) => {
         ...config,
         vendorCode: vendor?.vendorCode,
         companyName: vendor?.name,
-        companyLogo: companyInfo?.vendorLogo || vendor?.vendorLogo,
-        companyBanner: companyInfo?.bannerImage || vendor?.bannerImage,
+        companyLogo: vendor?.company_information?.vendorLogo,
+        companyBanner: vendor?.bannerImage,
         mikrotikName: vendor?.VendorMikrotik?.name
       }
     });
