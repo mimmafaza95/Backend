@@ -97,10 +97,10 @@ export const getRegisterConfig = async (req, res) => {
       data: {
         ...config,
         vendorCode: vendor?.vendorCode,
-        companyName: vendor?.name,
+        companyName: vendor?.company_information?.name,
         companyLogo: vendor?.company_information?.vendorLogo,
-        companyBanner: vendor?.bannerImage,
-        mikrotikName: vendor?.VendorMikrotik?.name
+        companyBanner: null,
+        mikrotikName: vendor?.vendor_mikrotik?.name
       }
     });
   } catch (error) {
