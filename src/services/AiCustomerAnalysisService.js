@@ -158,7 +158,8 @@ Analisa juga log sistem yang diberikan untuk mendeteksi anomali seperti brute fo
 
 PENTING:
 - Jika antarmuka fisik (ethernet) berstatus "Down", itu biasanya karena tidak ada kabel yang terpasang (tidak digunakan). JANGAN menganggap ini sebagai masalah atau error kabel kecuali antarmuka tersebut adalah bagian dari 'bridge' atau jalur internet utama.
-- Fokuskan analisa pada penggunaan Resource (CPU/RAM), Log sistem yang mencurigakan, dan suhu perangkat.
+- IP 10.100.0.1 adalah IP Server Wiku (sistem monitoring ini). Jika ada log login sukses/gagal via API dari IP ini, itu adalah aktivitas NORMAL. JANGAN menyebutnya sebagai percobaan peretasan atau brute force.
+- Fokuskan analisa pada penggunaan Resource (CPU/RAM), Log sistem yang mencurigakan (selain dari IP 10.100.0.1), dan suhu perangkat.
 - Abaikan interface ether yang tidak aktif jika tidak mengganggu layanan utama.
 
 Jawaban dalam Bahasa Indonesia profesional.`;
