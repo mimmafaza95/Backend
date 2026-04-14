@@ -298,7 +298,10 @@ const buildRegistrationDescription = (data) => {
   if (data.registeredDate) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Tanggal Daftar</td><td style="padding:4px 8px;">${formatDate(data.registeredDate)}</td></tr>`);
   if (data.installationDate) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Tanggal Instalasi</td><td style="padding:4px 8px;">${formatDate(data.installationDate)}</td></tr>`);
   if (data.installationFee) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Biaya Pasang</td><td style="padding:4px 8px;">${formatPrice(data.installationFee)}</td></tr>`);
-  if (data.latitude && data.longitude) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Koordinat</td><td style="padding:4px 8px;">${data.latitude}, ${data.longitude}</td></tr>`);
+  if (data.latitude && data.longitude) {
+    const mapsLink = `https://www.google.com/maps/dir/?api=1&destination=${data.latitude},${data.longitude}`;
+    rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Koordinat</td><td style="padding:4px 8px;"><a href="${mapsLink}" target="_blank" style="color:#2563eb;text-decoration:underline;">📍 Buka Petunjuk Arah di Google Maps</a> (${data.latitude}, ${data.longitude})</td></tr>`);
+  }
   if (data.notes) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;color:#374151;">Catatan</td><td style="padding:4px 8px;">${data.notes}</td></tr>`);
 
   // Build full payload for frontend "Simpan ke Pelanggan"
