@@ -20,7 +20,6 @@ class AiCustomerAnalysisService {
   static async analyzeDisconnect(memberData, logs, odpStat, radiusLogs, paymentStatus, liveStatus, technicalData) {
     try {
       const { memberType, username, useRadius } = memberData;
-      console.log(memberData,'ini memberData')
 
       // Tentukan mode autentikasi berdasarkan useRadius
       const authMode = useRadius 
@@ -48,8 +47,11 @@ ${technicalData?.interfaces && technicalData.interfaces.length > 0 ? technicalDa
 QUEUE STATISTICS:
 ${technicalData?.queues && technicalData.queues.length > 0 ? technicalData.queues.filter(q => q.name && (q['target-addresses'] || q['bytes'])).slice(0, 5).map(q => `• ${q.name}: ${q['target-addresses'] || 'N/A'}`).join('\n') : '• Data queue tidak tersedia'}
 
-USER DETAIL (Mikrotik Local):
-${technicalData?.userDetail ? `• Profile: ${technicalData.userDetail.profile || 'N/A'}\n• Service: ${technicalData.userDetail.service || 'N/A'}\n• Remote Address: ${technicalData.userDetail['remote-address'] || 'N/A'}\n• Caller ID: ${technicalData.userDetail['caller-id'] || 'N/A'}` : '• Detail tidak tersedia'}
+DATABASE USER DI MIKROTIK:
+- Temukan di Database: ${technicalData?.userDetail ? 'YA (Terdaftar)' : 'TIDAK (Tidak Ditemukan)'}
+${technicalData?.userDetail ? `• Profile: ${technicalData.userDetail.profile || 'N/A'}
+• ${memberType === 'hotspot' ? `Uptime Terpakai: ${technicalData.userDetail.uptime || '0'}` : `Remote Address: ${technicalData.userDetail['remote-address'] || 'N/A'}`}
+• ${memberType === 'hotspot' ? `Limit Uptime: ${technicalData.userDetail['limit-uptime'] || 'Unlimited'}` : `Service: ${technicalData.userDetail.service || 'any'}`}` : '• Detail: User tidak ada di database lokal Mikrotik.'}
 
 LOG MIKROTIK (Terbaru):
 ${logs.length > 0 ? logs.map(l => `[${l.time}] ${l.message}`).join('\n') : '- Tidak ada log spesifik ditemukan-'}
@@ -138,6 +140,80 @@ Format jawaban:
       return {
         success: false,
         message: "Gagal melakukan analisa AI. Pastikan HUGGING_FACE_API_TOKEN dikonfigurasi.",
+      };
+    }
+  }
+
+  /**
+   * Menganalisa kesehatan MikroTik menggunakan AI
+   * Berdasarkan data resource, interface, dan issue detection
+   */
+  static async analyzeMikrotikHealth(healthData, mikrotikName, logs = []) {
+    try {
+      const { cpu, memory, storage, uptime, interfaces, issues, system, hardware } = healthData;
+
+      const systemPrompt = `Anda adalah teknisi jaringan ISP senior yang ahli dalam perawatan dan troubleshooting MikroTik.
+Berikan analisa masalah KESEHATAN MikroTik secara TEKNIS, PADAT, dan AKURAT.
+Analisa juga log sistem yang diberikan untuk mendeteksi anomali seperti brute force, error script, atau masalah hardware.
+
+PENTING:
+- Jika antarmuka fisik (ethernet) berstatus "Down", itu biasanya karena tidak ada kabel yang terpasang (tidak digunakan). JANGAN menganggap ini sebagai masalah atau error kabel kecuali antarmuka tersebut adalah bagian dari 'bridge' atau jalur internet utama.
+- Fokuskan analisa pada penggunaan Resource (CPU/RAM), Log sistem yang mencurigakan, dan suhu perangkat.
+- Abaikan interface ether yang tidak aktif jika tidak mengganggu layanan utama.
+
+Jawaban dalam Bahasa Indonesia profesional.`;
+
+      const userPrompt = `Analisa kesehatan MikroTik berikut:
+
+**IDENTITAS:**
+- Nama: ${mikrotikName}
+- Model: ${system?.model || '-'}
+- RouterOS: ${system?.version || '-'}
+- Uptime: ${uptime?.value || '-'}
+
+**RESOURCE:**
+- CPU Load: ${cpu?.load || 0}%
+- Memory Usage: ${memory?.percentage || 0}%
+- Storage Usage: ${storage?.percentage || 0}%
+
+**HARDWARE HEALTH (Sensors):**
+${hardware && hardware.length > 0 ? hardware.map(h => `• ${h.name}: ${h.value}${h.unit || ''}`).join('\n') : '- Data sensor tidak tersedia di model ini -'}
+
+**INTERFACE STATUS:**
+${interfaces?.map(i => `• ${i.name} (${i.type}): ${i.running ? 'Running' : 'Down'}`).join('\n') || '- Tidak ada data -'}
+
+**SYSTEM LOGS (20 Terakhir):**
+${logs.length > 0 ? logs.map(l => `[${l.time}] ${l.message}`).join('\n') : '- Tidak ada log terbaru -'}
+
+**ISSUES TERDETEKSI:**
+${issues?.length > 0 ? issues.map(i => `• [${i.severity.toUpperCase()}] ${i.title}: ${i.description}`).join('\n') : '- Tidak ada masalah terdeteksi secara otomatis -'}
+
+**Format jawaban:**
+**Status:** [Sehat/Warning/Kritis]
+**Diagnosis:** [1-2 kalimat masalah utama, termasuk dari temuan LOG]
+**Analisa:** [Penjelasan teknis temuan resource dan indikasi dari log]
+**Saran Perbaikan:** [Langkah konkret untuk memperbaiki/optimasi]
+**Catatan:** [Tips pemeliharaan]`;
+
+      const response = await hf.chatCompletion({
+        model: "Qwen/Qwen2.5-7B-Instruct",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt }
+        ],
+        max_tokens: 1024,
+        temperature: 0.4,
+      });
+
+      return {
+        success: true,
+        analysis: response.choices[0].message.content,
+      };
+    } catch (error) {
+      console.log("AI Health Analysis Error:", error);
+      return {
+        success: false,
+        message: "Gagal melakukan analisa AI.",
       };
     }
   }

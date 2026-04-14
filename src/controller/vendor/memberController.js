@@ -62,7 +62,6 @@ import UserPermissions from "../../models/UserPermissions.js";
 import RadiusAuthLog from "../../models/RadiusAuthLog.js";
 import AiCustomerAnalysisService from "../../services/AiCustomerAnalysisService.js";
 
-
 dotenv.config();
 
 const buildOrderClause = (sortKey, sortOrder, defaultBillingDate) => {
@@ -170,9 +169,11 @@ export const listMember = async (req, res) => {
       baseWhere[Op.and] = baseWhere[Op.and] || [];
       baseWhere[Op.and].push(
         Sequelize.where(
-          Sequelize.literal(`DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(member.billingDate, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(member.dueDateInterval, 0) AS SIGNED)) DAY))`),
-          dueDate
-        )
+          Sequelize.literal(
+            `DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(member.billingDate, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(member.dueDateInterval, 0) AS SIGNED)) DAY))`,
+          ),
+          dueDate,
+        ),
       );
     }
 
@@ -180,9 +181,11 @@ export const listMember = async (req, res) => {
       baseWhere[Op.and] = baseWhere[Op.and] || [];
       baseWhere[Op.and].push(
         Sequelize.where(
-          Sequelize.literal(`DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(member.billingDate, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(member.dueDateInterval, 0) AS SIGNED) + CAST(COALESCE(member.isolirInterval, 0) AS SIGNED)) DAY))`),
-          suspendDate
-        )
+          Sequelize.literal(
+            `DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(member.billingDate, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(member.dueDateInterval, 0) AS SIGNED) + CAST(COALESCE(member.isolirInterval, 0) AS SIGNED)) DAY))`,
+          ),
+          suspendDate,
+        ),
       );
     }
 
@@ -229,13 +232,15 @@ export const listMember = async (req, res) => {
       const allowedRegions = getPermission?.regionAccessList
         ? String(getPermission.regionAccessList).split(",").map(Number)
         : [0]; // Fallback ke elemen tidak valid agar tidak merusak SQL (NaN) jika tidak punya akses wilayah
-        
+
       if (baseWhere?.vendorRegionId) {
         const currentRegions = vendorRegionId.toString().split(",").map(Number);
         const intersectedRegions = currentRegions.filter((id) =>
           allowedRegions.includes(id),
         );
-        baseWhere.vendorRegionId = { [Op.in]: intersectedRegions.length > 0 ? intersectedRegions : [0] };
+        baseWhere.vendorRegionId = {
+          [Op.in]: intersectedRegions.length > 0 ? intersectedRegions : [0],
+        };
       } else {
         baseWhere.vendorRegionId = { [Op.in]: allowedRegions };
       }
@@ -1598,9 +1603,11 @@ export const updateMember = async (req, res) => {
               odpPort: odpPort,
               id: { [Op.not]: dataDetail.id },
             },
-            include: [{
-              model: Users
-            }],
+            include: [
+              {
+                model: Users,
+              },
+            ],
             transaction: transaction,
           });
 
@@ -3574,7 +3581,9 @@ export const updateMemberPort = async (req, res) => {
     });
 
     if (!member) {
-      return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Pelanggan tidak ditemukan" });
     }
 
     // Validation if port is provided
@@ -3582,7 +3591,10 @@ export const updateMemberPort = async (req, res) => {
       const ODP = await VendorOdp.findByPk(member.vendorOdpId);
       if (ODP) {
         if (odpPort < 1 || odpPort > ODP.totalPort) {
-          return res.status(400).json({ success: false, message: `Nomor port harus antara 1 sampai ${ODP.totalPort}` });
+          return res.status(400).json({
+            success: false,
+            message: `Nomor port harus antara 1 sampai ${ODP.totalPort}`,
+          });
         }
 
         const existingPortMember = await Member.findOne({
@@ -3594,9 +3606,9 @@ export const updateMemberPort = async (req, res) => {
         });
 
         if (existingPortMember) {
-          return res.status(400).json({ 
-            success: false, 
-            message: `Port ${odpPort} sudah digunakan oleh pelanggan lain` 
+          return res.status(400).json({
+            success: false,
+            message: `Port ${odpPort} sudah digunakan oleh pelanggan lain`,
           });
         }
       }
@@ -3621,34 +3633,46 @@ export const bulkUpdatePort = async (req, res) => {
 
     if (!updates || !Array.isArray(updates)) {
       await t.rollback();
-      return res.status(400).json({ success: false, message: "Data update tidak valid atau kosong" });
+      return res.status(400).json({
+        success: false,
+        message: "Data update tidak valid atau kosong",
+      });
     }
 
     for (const update of updates) {
       const { customerCode, odpPort } = update;
-      const member = await Member.findOne({ where: { customerCode }, transaction: t });
-      
+      const member = await Member.findOne({
+        where: { customerCode },
+        transaction: t,
+      });
+
       if (!member) continue;
 
       // Validation
       if (odpPort && member.vendorOdpId) {
-        const ODP = await VendorOdp.findByPk(member.vendorOdpId, { transaction: t });
+        const ODP = await VendorOdp.findByPk(member.vendorOdpId, {
+          transaction: t,
+        });
         if (ODP) {
           if (odpPort < 1 || odpPort > ODP.totalPort) {
-            throw new Error(`Pelanggan ${customerCode}: Port ${odpPort} di luar kapasitas ODP ${ODP.name}`);
+            throw new Error(
+              `Pelanggan ${customerCode}: Port ${odpPort} di luar kapasitas ODP ${ODP.name}`,
+            );
           }
 
           const existingPort = await Member.findOne({
             where: {
               vendorOdpId: member.vendorOdpId,
               odpPort: odpPort,
-              id: { [Op.not]: member.id }
+              id: { [Op.not]: member.id },
             },
-            transaction: t
+            transaction: t,
           });
 
           if (existingPort) {
-            throw new Error(`Pelanggan ${customerCode}: Port ${odpPort} sudah digunakan oleh pelanggan lain`);
+            throw new Error(
+              `Pelanggan ${customerCode}: Port ${odpPort} sudah digunakan oleh pelanggan lain`,
+            );
           }
         }
       }
@@ -3657,18 +3681,23 @@ export const bulkUpdatePort = async (req, res) => {
     }
 
     await t.commit();
-    return res.json({ success: true, message: "Semua port berhasil diperbarui" });
+    return res.json({
+      success: true,
+      message: "Semua port berhasil diperbarui",
+    });
   } catch (error) {
     await t.rollback();
     console.error(error);
-    return res.status(400).json({ success: false, message: error.message || error.toString() });
+    return res
+      .status(400)
+      .json({ success: false, message: error.message || error.toString() });
   }
 };
 
 export const listUnassignedMember = async (req, res) => {
   try {
     const getCompany = await CompanyInformation.findOne({
-      where: { userId: req.userId }
+      where: { userId: req.userId },
     });
 
     if (!getCompany) {
@@ -3677,22 +3706,22 @@ export const listUnassignedMember = async (req, res) => {
 
     const getAllVendor = await Vendor.findAll({
       where: { companyInformationId: getCompany.id },
-      attributes: ['id']
+      attributes: ["id"],
     });
 
-    const vendorIds = getAllVendor.map(item => item.id);
+    const vendorIds = getAllVendor.map((item) => item.id);
 
     const list = await Member.findAll({
       where: {
         [Op.or]: [
           { vendorOdpId: null },
           { vendorOdpId: 0 },
-          { vendorOdpId: "" }
+          { vendorOdpId: "" },
         ],
-        vendorId: { [Op.in]: vendorIds }
+        vendorId: { [Op.in]: vendorIds },
       },
       include: [{ model: Users, attributes: ["name"] }],
-      attributes: ["id", "customerCode", "username"]
+      attributes: ["id", "customerCode", "username"],
     });
 
     return res.json({ success: true, data: list });
@@ -3707,31 +3736,48 @@ export const assignMemberToOdp = async (req, res) => {
     const { customerCode, vendorOdpId, odpPort } = req.body;
 
     const member = await Member.findOne({ where: { customerCode } });
-    if (!member) return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
+    if (!member)
+      return res
+        .status(404)
+        .json({ success: false, message: "Pelanggan tidak ditemukan" });
 
     // Handle Unassign (hapus mapping)
     if (!vendorOdpId) {
       await member.update({ vendorOdpId: null, odpPort: null });
-      return res.json({ success: true, message: "Mapping pelanggan berhasil dihapus" });
+      return res.json({
+        success: true,
+        message: "Mapping pelanggan berhasil dihapus",
+      });
     }
 
     const ODP = await VendorOdp.findByPk(vendorOdpId);
-    if (!ODP) return res.status(404).json({ success: false, message: "ODP tidak ditemukan" });
+    if (!ODP)
+      return res
+        .status(404)
+        .json({ success: false, message: "ODP tidak ditemukan" });
 
     if (odpPort) {
       if (odpPort < 1 || odpPort > ODP.totalPort) {
-        return res.status(400).json({ success: false, message: `Port harus 1-${ODP.totalPort}` });
+        return res
+          .status(400)
+          .json({ success: false, message: `Port harus 1-${ODP.totalPort}` });
       }
 
       const existing = await Member.findOne({
-        where: { vendorOdpId, odpPort, id: { [Op.not]: member.id } }
+        where: { vendorOdpId, odpPort, id: { [Op.not]: member.id } },
       });
-      if (existing) return res.status(400).json({ success: false, message: `Port ${odpPort} sudah terpakai` });
+      if (existing)
+        return res
+          .status(400)
+          .json({ success: false, message: `Port ${odpPort} sudah terpakai` });
     }
 
     await member.update({ vendorOdpId, odpPort: odpPort || null });
 
-    return res.json({ success: true, message: "Pelanggan berhasil dipasangkan ke ODP" });
+    return res.json({
+      success: true,
+      message: "Pelanggan berhasil dipasangkan ke ODP",
+    });
   } catch (error) {
     console.error(error);
     return res.status(500).json({ success: false, message: error.toString() });
@@ -3748,87 +3794,195 @@ export const aiAnalyzeDisconnect = async (req, res) => {
         { model: VendorOdp, required: false },
         {
           model: Vendor,
-          include: [{ model: VendorMikrotik }]
+          include: [{ model: VendorMikrotik }],
         },
-        { model: Users, attributes: ['name', 'email'] }
+        { model: Users, attributes: ["name", "email"] },
       ],
-      attributes: { include: ['useRadius'] } // Pastikan useRadius termasuk
+      attributes: { include: ["useRadius"] }, // Pastikan useRadius termasuk
     });
 
     if (!member) {
-      return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Pelanggan tidak ditemukan" });
     }
 
     const mikrotikConfig = member.vendor?.vendor_mikrotik;
     if (!mikrotikConfig) {
-      return res.status(400).json({ success: false, message: "Konfigurasi Mikrotik tidak ditemukan" });
+      return res.status(400).json({
+        success: false,
+        message: "Konfigurasi Mikrotik tidak ditemukan",
+      });
     }
 
     // 2. Fetch specialized logs & LIVE status based on memberType
     let logs = [];
-    let liveStatus = null;
-    let technicalData = { systemResources: null, interfaces: null, queues: null, userDetail: null };
-    
+    let liveStatus = { status: "Pending", detail: null };
+    let technicalData = {
+      routerStatus: "Checking",
+      systemResources: null,
+      interfaces: null,
+      queues: null,
+      userDetail: null,
+      pingTest: null,
+      neighborInfo: null,
+      errorMessage: null,
+    };
+
     const clientMikrotik = new RouterOSAPI(paramsLogins(mikrotikConfig));
-    
+
     try {
       await clientMikrotik.connect();
-      
+      technicalData.routerStatus = "Online";
+
       // A. Ambil Logs
-      const allLogs = await clientMikrotik.write('/log/print');
-      logs = allLogs.filter(l => 
-        l.message.toLowerCase().includes(member.username.toLowerCase()) ||
-        (member.memberType === 'ppoe' && l.message.toLowerCase().includes('pppoe')) ||
-        (member.memberType === 'hotspot' && l.message.toLowerCase().includes('hotspot'))
-      ).slice(-20);
+      const allLogs = await clientMikrotik.write("/log/print");
+      logs = allLogs
+        .filter(
+          (l) =>
+            l.message.toLowerCase().includes(member.username.toLowerCase()) ||
+            (member.memberType === "ppoe" &&
+              l.message.toLowerCase().includes("pppoe")) ||
+            (member.memberType === "hotspot" &&
+              l.message.toLowerCase().includes("hotspot")),
+        )
+        .slice(-20);
 
-      // B. Ambil Status LIVE
-      if (member.memberType === 'ppoe' || member.memberType === 'ppp') {
-        const pppActive = await clientMikrotik.write('/ppp/active/print', [`?name=${member.username}`]);
-        liveStatus = pppActive.length > 0 ? { status: 'Sesi Aktif Ditemukan', detail: pppActive[0] } : { status: 'Sesi Tidak Ditemukan di Mikrotik' };
-      } else if (member.memberType === 'hotspot') {
-        const hotspotActive = await clientMikrotik.write('/ip/hotspot/active/print', [`?user=${member.username}`]);
-        liveStatus = hotspotActive.length > 0 ? { status: 'Sesi Hotspot Aktif', detail: hotspotActive[0] } : { status: 'Sesi Hotspot Tidak Ditemukan' };
-      } else if (member.memberType === 'static') {
-        const queues = await clientMikrotik.write('/queue/simple/print', [`?name=${member.username}`]);
-        const arp = await clientMikrotik.write('/ip/arp/print', [`?address=${member.username}`]); // Biasanya username static adalah IP atau ID
-        liveStatus = { 
-          status: 'Analisa Jalur Statis', 
-          queue: queues.length > 0 ? queues[0] : null,
-          arp: arp.length > 0 ? arp[0] : null,
-          message: arp.length > 0 ? 'Perangkat Terdeteksi di Jaringan (ARP OK)' : 'Perangkat Tidak Terdeteksi di Jaringan (ARP Missing)'
-        };
+      // B. Ambil Status LIVE & Identifikasi IP untuk Ping
+      let targetIp = null;
+      let activeSession = null;
+      let userListDetail = null;
+
+      if (member.memberType === "ppoe" || member.memberType === "ppp") {
+        // Fetch Active PPP Session
+        const pppActive = await clientMikrotik.write("/ppp/active/print", [
+          `?name=${member.username}`,
+        ]);
+        // Fetch PPP Secret (User List detail)
+        const pppSecrets = await clientMikrotik.write("/ppp/secret/print", [
+          `?name=${member.username}`,
+        ]);
+
+        activeSession = pppActive.length > 0 ? pppActive[0] : null;
+        userListDetail = pppSecrets.length > 0 ? pppSecrets[0] : null;
+
+        if (activeSession) {
+          liveStatus = {
+            status: "Sesi Aktif Ditemukan",
+            detail: activeSession,
+          };
+          targetIp = activeSession.address;
+        } else {
+          liveStatus = {
+            status: "Sesi Tidak Ditemukan",
+            detail: userListDetail
+              ? "User Terdaftar (Offline)"
+              : "User Tidak Terdaftar",
+          };
+        }
+      } else if (member.memberType === "hotspot") {
+        // Fetch Active Hotspot Session
+        const hotspotActive = await clientMikrotik.write(
+          "/ip/hotspot/active/print",
+          [`?user=${member.username}`],
+        );
+        // Fetch Hotspot User (User List detail)
+        const hotspotUsers = await clientMikrotik.write(
+          "/ip/hotspot/user/print",
+          [`?name=${member.username}`],
+        );
+        console.log(hotspotUsers, "ini hotspotUsers");
+        activeSession = hotspotActive.length > 0 ? hotspotActive[0] : null;
+        userListDetail = hotspotUsers.length > 0 ? hotspotUsers[0] : null;
+
+        if (activeSession) {
+          liveStatus = {
+            status: "Sesi Hotspot Aktif",
+            detail: activeSession,
+            uptime: userListDetail ? userListDetail.uptime : "",
+          };
+          targetIp = activeSession.address;
+        } else {
+          liveStatus = {
+            status: "Sesi Hotspot Tidak Aktif",
+            detail: userListDetail
+              ? "Hotspot User Terdaftar (Offline)"
+              : "Hotspot User Tidak Ditemukan",
+            uptime: userListDetail ? userListDetail.uptime : "",
+          };
+        }
+      } else if (member.memberType === "static") {
+        const arp = await clientMikrotik.write("/ip/arp/print", [
+          `?address=${member.username}`,
+        ]);
+        if (arp.length > 0) {
+          liveStatus = {
+            status: "Perangkat Terdeteksi di ARP",
+            detail: arp[0],
+          };
+          targetIp = member.username;
+        } else {
+          liveStatus = { status: "Perangkat Tidak Terdeteksi di ARP" };
+        }
       }
-      // C. Ambil System Resources
-      const systemResources = await clientMikrotik.write('/system/resource/print');
-      systemResources.length > 0 && (systemResources[0].uptime = formatUptime(systemResources[0].uptime));
 
-      // D. Ambil Interface Stats
-      const interfaces = await clientMikrotik.write('/interface/print');
-
-      // E. Ambil Queue Statistics
-      const allQueues = await clientMikrotik.write('/queue/simple/print');
-
-      // F. Ambil Detail User (sesuai tipe)
-      let userDetail = null;
-      if (member.memberType === 'ppoe' || member.memberType === 'ppp') {
-        const secrets = await clientMikrotik.write('/ppp/secret/print', [`?name=${member.username}`]);
-        userDetail = secrets.length > 0 ? secrets[0] : null;
-      } else if (member.memberType === 'hotspot') {
-        const hotspotUsers = await clientMikrotik.write('/ip/hotspot/user/print', [`?name=${member.username}`]);
-        userDetail = hotspotUsers.length > 0 ? hotspotUsers[0] : null;
+      // C. Tes Ping (Active Probing)
+      if (targetIp) {
+        try {
+          const pings = await clientMikrotik.write("/ping", [
+            `address=${targetIp}`,
+            "count=2",
+            "interval=200ms",
+            "timeout=500ms",
+          ]);
+          technicalData.pingTest = {
+            target: targetIp,
+            results: pings,
+            isReachable: pings.some((p) => parseInt(p.received) > 0),
+          };
+        } catch (pE) {
+          technicalData.pingTest = { error: "Ping command failed" };
+        }
       }
 
-      // Kumpulkan semua data teknis
-      technicalData = {
-        systemResources: systemResources.length > 0 ? systemResources[0] : null,
-        interfaces: interfaces,
-        queues: allQueues,
-        userDetail: userDetail
-      };
-      console.log(technicalData,'ini technicalData')
+      // D. Neighbor Discovery
+      try {
+        const neighbors = await clientMikrotik.write("/ip/neighbor/print");
+        technicalData.neighborInfo = neighbors
+          .filter(
+            (n) =>
+              n.address === targetIp ||
+              (n["mac-address"] &&
+                activeSession &&
+                n["mac-address"] === activeSession["mac-address"]),
+          )
+          .slice(0, 3);
+      } catch (nE) {
+        /* ignore */
+      }
+
+      // E. System Resources
+      const systemResources = await clientMikrotik.write(
+        "/system/resource/print",
+      );
+      if (systemResources.length > 0) {
+        systemResources[0].uptime = formatUptime(systemResources[0].uptime);
+        technicalData.systemResources = systemResources[0];
+      }
+
+      // F. Interface & Queues
+      technicalData.interfaces = await clientMikrotik.write("/interface/print");
+      technicalData.queues = await clientMikrotik.write("/queue/simple/print");
+
+      // G. User Detail (Summary of BOTH active and user list)
+      technicalData.activeSession = activeSession;
+      technicalData.userListEntry = userListDetail;
+      technicalData.userDetail = userListDetail; // compatibility with old structure
     } catch (err) {
       console.error("Mikrotik Diagnostic Error:", err);
+      technicalData.routerStatus = "Offline / Connection Failed";
+      technicalData.errorMessage = err.message;
+      liveStatus.status = "Error: Tidak bisa menjangkau Router Pusat";
     } finally {
       await clientMikrotik.close();
     }
@@ -3838,39 +3992,42 @@ export const aiAnalyzeDisconnect = async (req, res) => {
     if (member.vendorOdpId) {
       const odpMembers = await Member.findAll({
         where: { vendorOdpId: member.vendorOdpId },
-        attributes: ['id', 'isConnected']
+        attributes: ["id", "isConnected"],
       });
-      
+
       odpStat.totalMembers = odpMembers.length;
-      odpStat.disconnectCount = odpMembers.filter(m => !m.isConnected).length;
+      odpStat.disconnectCount = odpMembers.filter((m) => !m.isConnected).length;
       odpStat.failRate = (odpStat.disconnectCount / odpStat.totalMembers) * 100;
     }
 
     // 4. Fetch Radius Logs
     const radiusLogs = await RadiusAuthLog.findAll({
       where: { username: member.username },
-      order: [['createdAt', 'DESC']],
-      limit: 5
+      order: [["createdAt", "DESC"]],
+      limit: 5,
     });
 
     // 5. Fetch Pending Invoices (Unpaid Months)
     const pendingInvoices = await HistoryPayment.findAll({
-      where: { 
+      where: {
         memberId: member.id,
-        status: { [Op.notIn]: ['SUCCESS'] }
+        status: { [Op.notIn]: ["SUCCESS"] },
       },
-      order: [['createdAt', 'DESC']]
+      order: [["createdAt", "DESC"]],
     });
 
-    const pendingMonths = pendingInvoices.map(inv => {
+    const pendingMonths = pendingInvoices.map((inv) => {
       const date = DateTime.fromJSDate(inv.createdAt);
-      return date.setLocale('id').toFormat('MMMM yyyy');
+      return date.setLocale("id").toFormat("MMMM yyyy");
     });
 
     const paymentStatus = {
       isPaid: pendingMonths.length === 0,
       pendingMonths: pendingMonths,
-      lastInvoice: pendingInvoices.length > 0 ? `${pendingInvoices[0].invoiceId} (${pendingInvoices[0].status})` : 'N/A'
+      lastInvoice:
+        pendingInvoices.length > 0
+          ? `${pendingInvoices[0].invoiceId} (${pendingInvoices[0].status})`
+          : "N/A",
     };
 
     // 6. Call AI Analysis Service
@@ -3881,16 +4038,15 @@ export const aiAnalyzeDisconnect = async (req, res) => {
       radiusLogs,
       paymentStatus,
       liveStatus,
-      technicalData
+      technicalData,
     );
 
     return res.json(aiResult);
-
   } catch (error) {
     console.error("AI Analyze Error:", error);
     return res.status(500).json({
       success: false,
-      message: "Internal Server Error: " + error.message
+      message: "Internal Server Error: " + error.message,
     });
   }
 };

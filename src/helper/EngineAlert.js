@@ -444,7 +444,7 @@ const buildMonitoringMessage = ({
 }) => {
   const onlineStatus = log.isOnline
     ? `🟢 ONLINE (uptime ${formatDuration(log.uptimeSec)})`
-    : `🔴 OFFLINE (offline ${formatDuration(log.uptimeSec)})`;
+    : `🔴 OFFLINE`;
   const alertIcon = "🚨";
 
   const metricLabel = getMetricLabel(config.metric);

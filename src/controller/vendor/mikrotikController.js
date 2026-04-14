@@ -1,4 +1,5 @@
 import VendorMikrotik from "../../models/VendorMikrotik.js";
+import AiCustomerAnalysisService from "../../services/AiCustomerAnalysisService.js";
 import {
   cekPackagesVendors,
   decryptData,
@@ -1090,6 +1091,154 @@ export const getMikrotikSummary = async (req, res) => {
       success: false,
       message:
         "Gagal mengambil summary MikroTik. Periksa koneksi atau kredensial.",
+    });
+  } finally {
+    if (clientMikrotik) {
+      try {
+        await clientMikrotik.close();
+      } catch (_) {}
+    }
+  }
+};
+
+export const getMikrotikHealth = async (req, res) => {
+  const mikrotikId = req.params.id;
+  let clientMikrotik = null;
+
+  try {
+    const getMikrotiks = await VendorMikrotik.findByPk(mikrotikId, {
+      raw: true,
+    });
+
+    if (!getMikrotiks) {
+      return res.status(404).json({
+        success: false,
+        message: "Mikrotik tidak ditemukan",
+      });
+    }
+
+    clientMikrotik = new RouterOSAPI({
+      host: decryptData(getMikrotiks.host),
+      port: Number(decryptData(getMikrotiks.port)) || 8728,
+      user: decryptData(getMikrotiks.username),
+      password: decryptData(getMikrotiks.password),
+      timeout: 10000,
+      keepalive: false,
+      logging: false,
+    });
+
+    await clientMikrotik.connect();
+
+    // 🚀 Ambil semua data secara paralele agar cepat
+    const [identityCmd, resourceCmd, healthCmd, logsCmd, interfacesCmd] = await Promise.all([
+      clientMikrotik.write("/system/identity/print"),
+      clientMikrotik.write("/system/resource/print"),
+      clientMikrotik.write("/system/health/print").catch(() => []), 
+      clientMikrotik.write("/log/print").catch(() => []),
+      clientMikrotik.write("/interface/print").catch(() => []),
+    ]);
+
+    const identity = identityCmd[0];
+    const resource = resourceCmd[0];
+    const rawLogs = logsCmd.slice(-20); // Ambil 20 log terakhir
+    const interfaces = interfacesCmd;
+
+    // Hitung Resource
+    const freeMemory = parseInt(resource["free-memory"]) || 0;
+    const totalMemory = parseInt(resource["total-memory"]) || 0;
+    const usedMemory = totalMemory - freeMemory;
+    const memoryPercentage = totalMemory > 0 ? Math.round((usedMemory / totalMemory) * 100) : 0;
+
+    const freeHddSpace = parseInt(resource["free-hdd-space"]) || 0;
+    const totalHddSpace = parseInt(resource["total-hdd-space"]) || 0;
+    const usedHddSpace = totalHddSpace - freeHddSpace;
+    const storagePercentage = totalHddSpace > 0 ? Math.round((usedHddSpace / totalHddSpace) * 100) : 0;
+
+    const cpuLoad = parseInt(resource?.["cpu-load"]) || 0;
+    const uptime = resource?.uptime || "0s";
+
+    // Analisa Interface
+    const interfacesIssues = [];
+    for (const iface of interfaces) {
+      if (iface.type === "bridge" && (iface.disabled === "true" || iface.disabled === true)) {
+        interfacesIssues.push({
+          title: `Bridge ${iface.name} Disabled`,
+          description: "Bridge utama dalam keadaan nonaktif",
+          severity: "critical",
+        });
+      } else if ((iface.running === "false" || iface.running === false) && iface.type === "bridge") {
+        interfacesIssues.push({
+          title: `Interface ${iface.name} Tidak Running`,
+          description: "Interface bridge tidak running (cek fisik/kabel)",
+          severity: "warning",
+        });
+      }
+    }
+
+    const issues = [];
+    if (cpuLoad >= 90) issues.push({ title: "CPU Load Kritis", description: `CPU ${cpuLoad}%`, severity: "critical" });
+    else if (cpuLoad >= 75) issues.push({ title: "CPU Load Tinggi", description: `CPU ${cpuLoad}%`, severity: "warning" });
+
+    if (memoryPercentage >= 90) issues.push({ title: "Memory Hampir Habis", description: `Usage ${memoryPercentage}%`, severity: "critical" });
+    if (storagePercentage >= 90) issues.push({ title: "Storage Penuh", description: `HDD ${storagePercentage}%`, severity: "critical" });
+
+    issues.push(...interfacesIssues);
+
+    // Normalisasi Data Hardware Sensor
+    const hardwareSensors = [];
+    if (healthCmd && healthCmd.length > 0) {
+      const firstHealth = healthCmd[0];
+      Object.keys(firstHealth).forEach(key => {
+        // Abaikan kolom ID atau kolom non-sensor jika ada
+        if (key.startsWith('.')) return;
+        
+        hardwareSensors.push({
+          name: key.replace(/-/g, ' '), // Ubah cpu-temperature jadi cpu temperature
+          value: firstHealth[key],
+          unit: key.toLowerCase().includes('temp') ? '°C' : 
+                key.toLowerCase().includes('voltage') ? 'V' : 
+                key.toLowerCase().includes('current') ? 'A' : ''
+        });
+      });
+    }
+
+    const healthData = {
+      cpu: { load: cpuLoad, status: cpuLoad >= 90 ? "critical" : cpuLoad >= 75 ? "warning" : "good", model: resource?.cpu || "-" },
+      memory: { percentage: memoryPercentage, status: memoryPercentage >= 90 ? "critical" : "good", used: usedMemory, total: totalMemory },
+      storage: { percentage: storagePercentage, status: storagePercentage >= 90 ? "critical" : "good", used: usedHddSpace, total: totalHddSpace },
+      uptime: { value: uptime, status: "good" },
+      hardware: hardwareSensors.length > 0 ? hardwareSensors : [{ name: 'Sensor', value: 'Not Supported', unit: '' }], 
+      interfaces: interfaces
+        .filter(iface => {
+          // Hanya kirim interface yang AKTIF atau tipe BRIDGE
+          const isRunning = iface.running === "true" || iface.running === true;
+          return iface.type === "bridge" || isRunning;
+        })
+        .map(iface => ({ name: iface.name, type: iface.type, running: iface.running === "true" || iface.running === true, disabled: iface.disabled === "true" || iface.disabled === true })),
+      system: { version: resource?.version || "-", model: resource?.["board-name"] || "-", identity: identity?.name || "-" },
+      issues: issues,
+    };
+
+    // Call AI Analysis Service dengan tambahan LOGS
+    const aiAnalysis = await AiCustomerAnalysisService.analyzeMikrotikHealth(
+      healthData,
+      getMikrotiks.name,
+      rawLogs // Kirim log ke AI
+    );
+
+
+    return res.json({
+      success: true,
+      data: healthData,
+      logs: rawLogs, // Dikirim ke frontend untuk ditampilkan
+      aiAnalysis: aiAnalysis.success ? aiAnalysis.analysis : null,
+    });
+  } catch (error) {
+    console.error("Mikrotik health error:", error);
+    Sentry.captureException(error);
+    return res.status(400).json({
+      success: false,
+      message: "Gagal mengambil health data. Periksa koneksi atau kredensial.",
     });
   } finally {
     if (clientMikrotik) {

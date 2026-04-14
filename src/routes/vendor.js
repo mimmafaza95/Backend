@@ -33,6 +33,7 @@ import {
   testConnectionMikrotik,
   updateHostRemote,
   getMikrotikSummary,
+  getMikrotikHealth,
 } from "../controller/vendor/mikrotikController.js";
 import * as SmtpVendor from "../controller/vendor/smtpController.js";
 import * as Profile from "../controller/vendor/profileController.js";
@@ -205,6 +206,7 @@ router.delete("/mikrotik/delete/:id", deleteMikrotik);
 router.post("/mikrotik/test_connection/:id", testConnectionMikrotik);
 router.put("/mikrotik/update_remote/:id", updateHostRemote);
 router.get("/mikrotik/summary/:id", getMikrotikSummary);
+router.get("/mikrotik/health/:id", getMikrotikHealth);
 
 // LOG MIKROTIK
 router.get("/mikrotik_log/list", LogMikrotik.logActivityList);
