@@ -39,6 +39,7 @@ export const startBillingScheduler = () => {
           targetTime.plus({ hours: 2 }).toFormat("HH:mm"),
           targetTime.plus({ minutes: 30 }).toFormat("HH:mm"),
         ];
+        console.log(listTargetTime,'ini listTargetTime')
         timeConditions.push({
           billingTime: {
             [Op.in]: listTargetTime,
@@ -129,6 +130,9 @@ export const startBillingScheduler = () => {
               "status",
               "vendorId",
             ],
+            include : {
+              model : Users
+            }
           });
 
           const invoiceQueue = getInvoiceGenerateQueue(company.vendorCode);
@@ -153,6 +157,7 @@ export const startBillingScheduler = () => {
                   memberId: member.id,
                   billingUserId: billing.userId,
                   vendorId: member.vendorId,
+                  name : member.user.name,
                   targetMonthYear: billMonth.toFormat("yyyy-MM"),
                   billMonthIso: billMonth.toISO(),
                 },
