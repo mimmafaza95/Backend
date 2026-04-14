@@ -54,7 +54,7 @@ export const getRegisterConfig = async (req, res) => {
       include: [
         {
           model: CompanyInformation,
-          attributes: ['registerFormConfig', 'name', 'vendorLogo', 'bannerImage', 'whatsappNo', 'userId','companyInformationId']
+          attributes: ['registerFormConfig', 'name', 'vendorLogo', 'bannerImage', 'whatsappNo', 'userId']
         },
         {
           model: VendorMikrotik,
