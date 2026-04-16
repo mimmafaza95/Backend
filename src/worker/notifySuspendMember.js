@@ -151,28 +151,35 @@ export const startSuspendMember = (companyId) => {
             let sameDueDate = false;
             let sameIsolirDate = false;
 
-            if (hariIni >= tglIsolirPrev) {
-              sameIsolirDate = true;
-              sameDueDate = tglDuePrev.hasSame(tglIsolirPrev, "day");
-              activeDueDate = tglDuePrev;
-              activeIsolirDate = tglIsolirPrev;
-              targetMonthYear = billingDatePrev.toFormat("yyyy-MM");
-            } else if (hariIni >= tglIsolirCur) {
+            // PRIORITAS 1: Cek Siklus Bulan Ini (Current)
+            if (hariIni >= tglIsolirCur) {
               sameIsolirDate = true;
               sameDueDate = tglDueCur.hasSame(tglIsolirCur, "day");
               activeDueDate = dueDateCur;
               activeIsolirDate = isolirDateCur;
               targetMonthYear = billingDateCur.toFormat("yyyy-MM");
-            } else if (hariIni >= tglDuePrev) {
-              sameDueDate = true;
-              targetMonthYear = billingDatePrev.toFormat("yyyy-MM");
+            } 
+            // PRIORITAS 2: Cek Siklus Bulan Lalu (Prev) - Hanya jika bulan ini belum masuk tgl isolir
+            else if (hariIni >= tglIsolirPrev) {
+              sameIsolirDate = true;
+              sameDueDate = tglDuePrev.hasSame(tglIsolirPrev, "day");
               activeDueDate = tglDuePrev;
               activeIsolirDate = tglIsolirPrev;
-            } else if (hariIni >= tglDueCur) {
+              targetMonthYear = billingDatePrev.toFormat("yyyy-MM");
+            } 
+            // PRIORITAS 3: Cek Reminder Jatuh Tempo Bulan Ini
+            else if (hariIni >= tglDueCur) {
               sameDueDate = true;
               targetMonthYear = billingDateCur.toFormat("yyyy-MM");
               activeDueDate = dueDateCur;
               activeIsolirDate = isolirDateCur;
+            }
+            // PRIORITAS 4: Cek Reminder Jatuh Tempo Bulan Lalu
+            else if (hariIni >= tglDuePrev) {
+              sameDueDate = true;
+              targetMonthYear = billingDatePrev.toFormat("yyyy-MM");
+              activeDueDate = tglDuePrev;
+              activeIsolirDate = tglIsolirPrev;
             }
 
             if (sameDueDate || sameIsolirDate) {
@@ -229,12 +236,14 @@ export const startSuspendMember = (companyId) => {
               { model: VendorPackage, required: false },
             ]
           });
+          console.log(member ,'ini member nya')
           const billing = await VendorBilling.findByPk(billingId);
           const company = await CompanyInformation.findOne({ where: { vendorCode: companyId } });
 
           if (!member || !billing || !company || member.isolir) return;
 
           const getInvoice = await findInvoiceMember(memberId, targetMonthYear);
+          console.log(getInvoice,'ini invoice nya')
           if (!getInvoice || (getInvoice.status !== "PENDING" && getInvoice.status !== "FAILED")) return;
 
           // Perhitungan Replacements

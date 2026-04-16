@@ -5,7 +5,7 @@ import VendorBilling from "./src/models/VendorBilling.js";
 async function runTest() {
   try {
     // Mencari data perusahaan aktif secara otomatis untuk testing
-    const company = await CompanyInformation.findOne({ where: { status: 1 , vendorCode : '223825251'} });
+    const company = await CompanyInformation.findOne({ where: { status: 1 , vendorCode : '223813303'} });
     
     if (!company) {
       console.log("❌ Tidak ada perusahaan aktif ditemukan di database.");
