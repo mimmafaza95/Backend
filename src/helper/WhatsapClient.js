@@ -116,6 +116,7 @@ class WhatsappClient {
                 return mapped;
               }),
             },
+            timeout: 30000,
           };
 
           const response = await axios.request(options);
@@ -148,6 +149,7 @@ class WhatsappClient {
                 ...myForm.getHeaders(),
               },
               data: myForm,
+              timeout: 30000,
             };
             const sendData = await axios.request(options);
             responseRess.success = sendData.data?.status || false;
@@ -263,6 +265,7 @@ class WhatsappClient {
                   : item.number.replace(/\D/g, ""),
                 ...messageData,
               },
+              timeout: 30000,
             };
 
             const response = await axios.request(options);
@@ -428,6 +431,7 @@ class WhatsappClient {
               : item.number.replace(/\D/g, ""),
             ...messageData,
           },
+          timeout: 30000,
         };
 
         const response = await axios.request(options);
