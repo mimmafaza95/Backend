@@ -3916,9 +3916,7 @@ export const aiAnalyzeDisconnect = async (req, res) => {
         
         return matchUsername || matchCallerId || matchIp;
       }).slice(-20);
-      
-      console.log(logs, 'ini log')
-      
+    
       // B. Ambil Status LIVE & Identifikasi IP untuk Ping
       let targetIp = null;
       let activeSession = null;
@@ -3966,7 +3964,6 @@ export const aiAnalyzeDisconnect = async (req, res) => {
         userListDetail = hotspotUsers.length > 0 ? hotspotUsers[0] : null;
         
         if (activeSession) {
-          console.log(activeSession, "ini hotspotUsers");
           liveStatus = {
             status: "Sesi Hotspot Aktif",
             detail: activeSession,
