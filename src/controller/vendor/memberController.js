@@ -3872,25 +3872,59 @@ export const aiAnalyzeDisconnect = async (req, res) => {
       await clientMikrotik.connect();
       technicalData.routerStatus = "Online";
 
-      // A. Ambil Logs
+      // A. Ambil Semua Logs dulu, baru filter di Javascript
       const allLogs = await clientMikrotik.write("/log/print");
-      logs = allLogs
-        .filter(
-          (l) =>
-            l.message.toLowerCase().includes(member.username.toLowerCase()) ||
-            (member.memberType === "ppoe" &&
-              l.message.toLowerCase().includes("pppoe")) ||
-            (member.memberType === "hotspot" &&
-              l.message.toLowerCase().includes("hotspot")),
-        )
-        .slice(-20);
+      // Ambil caller-id untuk PPP
+      let callerId = null;
+      let customerIp = null
+      if (member.memberType === "ppoe") {
+        const pppActive = await clientMikrotik.write("/ppp/active/print", [
+          `?name=${member.username}`,
+        ]);
+        if (pppActive.length > 0) {
+          customerIp = pppActive[0]['address']
+          callerId = pppActive[0]['caller-id'];
+        }
+      }
 
+      if (member.memberType === "hotspot") {
+        const pppActive = await clientMikrotik.write("/ip/hotspot/active/print", [
+          `?user=${member.username}`,
+        ]);
+        if (pppActive.length > 0) {
+          customerIp = pppActive[0]['address']
+          callerId = pppActive[0]['mac-address'];
+        }
+      }
+      
+      // Filter logs - 2 step: topics dulu, lalu message
+      const topicsFilter = member.memberType === 'ppoe' ? 'pppoe' : member.memberType;
+      
+      const filteredByTopics = allLogs.filter(l => {
+        const topics = (l.topics || '').toLowerCase();
+        return topics.includes(topicsFilter);
+      });
+      
+      logs = filteredByTopics.filter(l => {
+        const message = (l.message || '').toLowerCase();
+        const username = member.username.toLowerCase();
+        
+        // Cek cocok dengan username, callerId, atau customerIp
+        const matchUsername = message.includes(username);
+        const matchCallerId = callerId && message.includes(callerId.toLowerCase());
+        const matchIp = customerIp && message.includes(customerIp);
+        
+        return matchUsername || matchCallerId || matchIp;
+      }).slice(-20);
+      
+      console.log(logs, 'ini log')
+      
       // B. Ambil Status LIVE & Identifikasi IP untuk Ping
       let targetIp = null;
       let activeSession = null;
       let userListDetail = null;
 
-      if (member.memberType === "ppoe" || member.memberType === "ppp") {
+      if (member.memberType === "ppoe") {
         // Fetch Active PPP Session
         const pppActive = await clientMikrotik.write("/ppp/active/print", [
           `?name=${member.username}`,
@@ -3928,11 +3962,11 @@ export const aiAnalyzeDisconnect = async (req, res) => {
           "/ip/hotspot/user/print",
           [`?name=${member.username}`],
         );
-        console.log(hotspotUsers, "ini hotspotUsers");
         activeSession = hotspotActive.length > 0 ? hotspotActive[0] : null;
         userListDetail = hotspotUsers.length > 0 ? hotspotUsers[0] : null;
-
+        
         if (activeSession) {
+          console.log(activeSession, "ini hotspotUsers");
           liveStatus = {
             status: "Sesi Hotspot Aktif",
             detail: activeSession,
@@ -3962,42 +3996,7 @@ export const aiAnalyzeDisconnect = async (req, res) => {
           liveStatus = { status: "Perangkat Tidak Terdeteksi di ARP" };
         }
       }
-
-      // C. Tes Ping (Active Probing)
-      if (targetIp) {
-        try {
-          const pings = await clientMikrotik.write("/ping", [
-            `address=${targetIp}`,
-            "count=2",
-            "interval=200ms",
-            "timeout=500ms",
-          ]);
-          technicalData.pingTest = {
-            target: targetIp,
-            results: pings,
-            isReachable: pings.some((p) => parseInt(p.received) > 0),
-          };
-        } catch (pE) {
-          technicalData.pingTest = { error: "Ping command failed" };
-        }
-      }
-
-      // D. Neighbor Discovery
-      try {
-        const neighbors = await clientMikrotik.write("/ip/neighbor/print");
-        technicalData.neighborInfo = neighbors
-          .filter(
-            (n) =>
-              n.address === targetIp ||
-              (n["mac-address"] &&
-                activeSession &&
-                n["mac-address"] === activeSession["mac-address"]),
-          )
-          .slice(0, 3);
-      } catch (nE) {
-        /* ignore */
-      }
-
+    
       // E. System Resources
       const systemResources = await clientMikrotik.write(
         "/system/resource/print",
