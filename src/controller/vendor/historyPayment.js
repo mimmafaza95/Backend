@@ -146,6 +146,9 @@ export const getHistoryPayment = async (req, res) => {
     amountMax = null,
     excludeType = null,
     isSettled = null,
+    billingDate = null,
+    dueDate = null,
+    suspendDate = null,
   } = req.query;
   try {
     let whereMikrotik = {
@@ -231,6 +234,78 @@ export const getHistoryPayment = async (req, res) => {
       whereCondition["status"] = status;
     }
 
+    const currentMonthYear = DateTime.now().toFormat("yyyy-MM");
+    const defaultBillingDate = getVendorBilling?.billingDate || 1;
+
+    if (billingDate) {
+      if (typeof billingDate === "string" && billingDate.includes("_")) {
+        const [start, end] = billingDate.split("_").map(Number);
+        if (start <= end) {
+          whereCondition["$member.billingDate$"] = {
+            [Op.between]: [start, end],
+          };
+        } else {
+          whereCondition["$member.billingDate$"] = {
+            [Op.or]: [{ [Op.gte]: start }, { [Op.lte]: end }],
+          };
+        }
+      } else {
+        whereCondition["$member.billingDate$"] = billingDate;
+      }
+    }
+
+    if (dueDate) {
+      whereCondition[Op.and] = whereCondition[Op.and] || [];
+      const dueDateLiteral = Sequelize.literal(
+        `DAY(DATE_ADD(STR_TO_DATE(CONCAT(\`history_payment\`.\`monthYear\`, '-01'), '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(\`member\`.\`billingDate\`, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(\`member\`.\`dueDateInterval\`, 0) AS SIGNED)) DAY))`,
+      );
+
+      if (typeof dueDate === "string" && dueDate.includes("_")) {
+        const [start, end] = dueDate.split("_").map(Number);
+        if (start <= end) {
+          whereCondition[Op.and].push(
+            Sequelize.where(dueDateLiteral, { [Op.between]: [start, end] }),
+          );
+        } else {
+          whereCondition[Op.and].push({
+            [Op.or]: [
+              Sequelize.where(dueDateLiteral, { [Op.gte]: start }),
+              Sequelize.where(dueDateLiteral, { [Op.lte]: end }),
+            ],
+          });
+        }
+      } else {
+        whereCondition[Op.and].push(Sequelize.where(dueDateLiteral, dueDate));
+      }
+    }
+
+    if (suspendDate) {
+      whereCondition[Op.and] = whereCondition[Op.and] || [];
+      const suspendDateLiteral = Sequelize.literal(
+        `DAY(DATE_ADD(STR_TO_DATE(CONCAT(\`history_payment\`.\`monthYear\`, '-01'), '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(\`member\`.\`billingDate\`, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(\`member\`.\`dueDateInterval\`, 0) AS SIGNED) + CAST(COALESCE(\`member\`.\`isolirInterval\`, 0) AS SIGNED)) DAY))`,
+      );
+
+      if (typeof suspendDate === "string" && suspendDate.includes("_")) {
+        const [start, end] = suspendDate.split("_").map(Number);
+        if (start <= end) {
+          whereCondition[Op.and].push(
+            Sequelize.where(suspendDateLiteral, { [Op.between]: [start, end] }),
+          );
+        } else {
+          whereCondition[Op.and].push({
+            [Op.or]: [
+              Sequelize.where(suspendDateLiteral, { [Op.gte]: start }),
+              Sequelize.where(suspendDateLiteral, { [Op.lte]: end }),
+            ],
+          });
+        }
+      } else {
+        whereCondition[Op.and].push(
+          Sequelize.where(suspendDateLiteral, suspendDate),
+        );
+      }
+    }
+
     if (filter["key"] && filter["value"]) {
       whereCondition[filter["key"]] = filter["value"];
     }
@@ -296,6 +371,9 @@ export const getHistoryPayment = async (req, res) => {
           model: Member,
           required:
             sortKey.includes("member.") ||
+            billingDate ||
+            dueDate ||
+            suspendDate ||
             (req.userChildId &&
               req.roleName !== "Full Admin" &&
               req.regionAccessList)
@@ -411,14 +489,24 @@ export const getHistoryPayment = async (req, res) => {
       amountMin ||
       amountMax ||
       date ||
-      approveBy
+      approveBy ||
+      billingDate ||
+      dueDate ||
+      suspendDate
     ) {
       recapData = await HistoryPayment.findAll({
         where: recapWhere,
+        include: [
+          {
+            model: Member,
+            attributes: [], // We only need it for filtering
+            required: billingDate || dueDate || suspendDate ? true : false,
+          },
+        ],
         attributes: [
           "status",
           [Sequelize.fn("SUM", Sequelize.col("amount")), "totalAmount"],
-          [Sequelize.fn("COUNT", Sequelize.col("id")), "totalCount"],
+          [Sequelize.fn("COUNT", Sequelize.col("history_payment.id")), "totalCount"],
         ],
         group: ["status"],
         raw: true,

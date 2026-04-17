@@ -4,15 +4,33 @@ import VendorBilling from "./src/models/VendorBilling.js";
 
 async function runTest() {
   try {
-    // Mencari data perusahaan aktif secara otomatis untuk testing
-    const company = await CompanyInformation.findOne({ where: { status: 1 , vendorCode : '223813303'} });
-    
-    if (!company) {
-      console.log("❌ Tidak ada perusahaan aktif ditemukan di database.");
+    // Mengambil companyId dari argumen terminal (index ke-2)
+    const inputCompanyId = process.argv[2];
+
+    if (!inputCompanyId) {
+      console.log("❌ Silakan masukkan vendorCode. Contoh: npx babel-node test_suspend.js 223813303");
       process.exit(1);
     }
 
-    const billing = await VendorBilling.findOne({ where: { userId: company.userId, isActive: true } });
+    // Mencari data perusahaan berdasarkan input
+    const company = await CompanyInformation.findOne({ 
+      where: { 
+        status: 1, 
+        vendorCode: inputCompanyId 
+      } 
+    });
+    
+    if (!company) {
+      console.log(`❌ Perusahaan dengan vendorCode ${inputCompanyId} tidak ditemukan atau tidak aktif.`);
+      process.exit(1);
+    }
+
+    const billing = await VendorBilling.findOne({ 
+      where: { 
+        userId: company.userId, 
+        isActive: true 
+      } 
+    });
     
     if (!billing) {
       console.log(`❌ Tidak ada billing aktif ditemukan untuk user ID ${company.userId}`);
@@ -26,16 +44,16 @@ async function runTest() {
       userId: company.userId,
     };
 
-    console.log(`🚀 Mengirim Job Parent untuk: ${company.name} (${company.vendorCode})`);
-    console.log(`Data: `, dataTest);
+    console.log(`\n🚀 Mengirim Job Parent untuk: ${company.name} (${company.vendorCode})`);
+    console.log(`- Billing ID: ${billing.id}`);
+    console.log(`- User ID: ${company.userId}`);
 
     await createJobsSuspendMember(dataTest);
 
-    console.log("✅ Job Parent berhasil dimasukkan ke antrean BullMQ.");
+    console.log("\n✅ Job Parent berhasil dimasukkan ke antrean BullMQ.");
     console.log("Sistem akan memecah process ke member secara otomatis.");
-    console.log("Silakan cek log di terminal 'npm run dev' untuk detail proses per member.");
+    console.log("Silakan cek log di terminal 'npm run dev' untuk detail proses per member.\n");
     
-    // Beri waktu sebentar agar job terkirim sebelum script mati
     setTimeout(() => process.exit(0), 1000);
 
   } catch (error) {

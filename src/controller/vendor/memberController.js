@@ -162,31 +162,68 @@ export const listMember = async (req, res) => {
     const baseWhere = {};
 
     if (billingDate) {
-      baseWhere.billingDate = billingDate;
+      if (typeof billingDate === "string" && billingDate.includes("_")) {
+        const [start, end] = billingDate.split("_").map(Number);
+        if (start <= end) {
+          baseWhere.billingDate = { [Op.between]: [start, end] };
+        } else {
+          baseWhere.billingDate = {
+            [Op.or]: [{ [Op.gte]: start }, { [Op.lte]: end }],
+          };
+        }
+      } else {
+        baseWhere.billingDate = billingDate;
+      }
     }
 
     if (dueDate) {
       baseWhere[Op.and] = baseWhere[Op.and] || [];
-      baseWhere[Op.and].push(
-        Sequelize.where(
-          Sequelize.literal(
-            `DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(member.billingDate, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(member.dueDateInterval, 0) AS SIGNED)) DAY))`,
-          ),
-          dueDate,
-        ),
+      const dueDateLiteral = Sequelize.literal(
+        `DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(member.billingDate, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(member.dueDateInterval, 0) AS SIGNED)) DAY))`,
       );
+
+      if (typeof dueDate === "string" && dueDate.includes("_")) {
+        const [start, end] = dueDate.split("_").map(Number);
+        if (start <= end) {
+          baseWhere[Op.and].push(
+            Sequelize.where(dueDateLiteral, { [Op.between]: [start, end] }),
+          );
+        } else {
+          baseWhere[Op.and].push({
+            [Op.or]: [
+              Sequelize.where(dueDateLiteral, { [Op.gte]: start }),
+              Sequelize.where(dueDateLiteral, { [Op.lte]: end }),
+            ],
+          });
+        }
+      } else {
+        baseWhere[Op.and].push(Sequelize.where(dueDateLiteral, dueDate));
+      }
     }
 
     if (suspendDate) {
       baseWhere[Op.and] = baseWhere[Op.and] || [];
-      baseWhere[Op.and].push(
-        Sequelize.where(
-          Sequelize.literal(
-            `DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(member.billingDate, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(member.dueDateInterval, 0) AS SIGNED) + CAST(COALESCE(member.isolirInterval, 0) AS SIGNED)) DAY))`,
-          ),
-          suspendDate,
-        ),
+      const suspendDateLiteral = Sequelize.literal(
+        `DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(member.billingDate, ''), ${defaultBillingDate}) AS SIGNED) - 1 + CAST(COALESCE(member.dueDateInterval, 0) AS SIGNED) + CAST(COALESCE(member.isolirInterval, 0) AS SIGNED)) DAY))`,
       );
+
+      if (typeof suspendDate === "string" && suspendDate.includes("_")) {
+        const [start, end] = suspendDate.split("_").map(Number);
+        if (start <= end) {
+          baseWhere[Op.and].push(
+            Sequelize.where(suspendDateLiteral, { [Op.between]: [start, end] }),
+          );
+        } else {
+          baseWhere[Op.and].push({
+            [Op.or]: [
+              Sequelize.where(suspendDateLiteral, { [Op.gte]: start }),
+              Sequelize.where(suspendDateLiteral, { [Op.lte]: end }),
+            ],
+          });
+        }
+      } else {
+        baseWhere[Op.and].push(Sequelize.where(suspendDateLiteral, suspendDate));
+      }
     }
 
     if (status !== undefined && status !== "") {
