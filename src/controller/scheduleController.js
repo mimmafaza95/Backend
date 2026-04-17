@@ -744,7 +744,7 @@ export const ResetMemberBillings = async (req, res) => {
               },
             });
 
-            let adminFee = 3000;
+            let adminFee = 0;
             if (
               cekRekening &&
               cekRekening?.["vendorPaymentType"] != "default"

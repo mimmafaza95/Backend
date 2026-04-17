@@ -70,14 +70,14 @@ export const startInvoiceGenerateQueue = (companyId) => {
         if (!existingInvoice && itemMember.status == 1) {
           const getRekening = await RekeningVendor.findOne({ where: { userId: billingUserId } });
           console.log(getRekening,'ini getRekening')
-          let initialAdminFee = 4000;
+          let initialAdminFee = 0;
           const feePolicy = getRekening?.feePolicy || "full";
           const customerAdminFee = parseFloat(getRekening?.customerAdminFee || 0);
 
           if (feePolicy === "free" || feePolicy === "subsidi") {
             initialAdminFee = 0;
           } else {
-            initialAdminFee = customerAdminFee || 4000;
+            initialAdminFee = customerAdminFee || 0;
           }
 
           const [createInvoice, created] = await HistoryPayment.findOrCreate({

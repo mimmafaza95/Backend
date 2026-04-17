@@ -632,14 +632,14 @@ export const createInvoice = async (req, res) => {
       },
     });
 
-    let initialAdminFee = 4000;
+    let initialAdminFee = 0;
     const feePolicy = getRekening?.feePolicy || "full";
     const customerAdminFee = parseFloat(getRekening?.customerAdminFee || 0);
 
     if (feePolicy === "free" || feePolicy === "subsidi") {
       initialAdminFee = 0;
     } else {
-      initialAdminFee = customerAdminFee || 4000;
+      initialAdminFee = customerAdminFee || 0;
     }
 
     // Use current month

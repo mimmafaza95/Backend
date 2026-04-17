@@ -1246,9 +1246,9 @@ export const createInvoice = async (req, res) => {
       },
     });
 
-    let adminFee = 4000;
+    let adminFee = 0;
     if (getRekening) {
-      adminFee = getRekening.customerAdminFee ?? 4000;
+      adminFee = getRekening.customerAdminFee ?? 0;
     }
 
     const getMember = await Member.findByPk(memberId, {
@@ -2179,7 +2179,7 @@ export const updateInvoice = async (req, res) => {
       dataUpdate["gatewayFee"] = 0;
       await updateInvoiceLast(getLastPayment.id);
     } else {
-      dataUpdate["adminFee"] = 4000;
+      dataUpdate["adminFee"] = 0;
       dataUpdate["gatewayFee"] = 0;
 
       await JournalVoucher.destroy({
