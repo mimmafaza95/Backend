@@ -891,6 +891,7 @@ export const getVendorCollections = async (req, res) => {
       collectorId,
       startDate,
       endDate,
+      search,
       page = 1,
       pageSize = 10,
     } = req.query;
@@ -903,6 +904,15 @@ export const getVendorCollections = async (req, res) => {
 
     if (status) where.status = status;
     if (collectorId) where.collectorId = collectorId;
+
+    if (search) {
+      where[Op.or] = [
+        { "$collector.name$": { [Op.like]: `%${search}%` } },
+        { "$member.user.name$": { [Op.like]: `%${search}%` } },
+        { "$member.customerCode$": { [Op.like]: `%${search}%` } },
+        { "$history_payment.invoiceId$": { [Op.like]: `%${search}%` } },
+      ];
+    }
 
     if (startDate && endDate) {
       where.createdAt = {
@@ -920,7 +930,7 @@ export const getVendorCollections = async (req, res) => {
         {
           model: Member,
           attributes: ["customerCode"],
-          include: [{ model: Users, attributes: ["name"] }],
+          include: [{ model: Users, as: "user", attributes: ["name"] }],
         },
         { model: HistoryPayment, attributes: ["invoiceId", "monthYear"] },
       ],
