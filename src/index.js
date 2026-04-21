@@ -25,6 +25,7 @@ import { startDbBackupScheduler } from "./services/polling/dbBackupScheduler.js"
 import { startCleanupScheduler } from "./services/polling/cleanupScheduler.js";
 import { startSettlePaymentScheduler } from "./services/polling/settlePaymentScheduler.js";
 import { startBillingScheduler } from "./services/polling/billingScheduler.js";
+import { startAutoWithdrawScheduler } from "./services/polling/autoWithdrawScheduler.js";
 import { syncOfficialWhatsapp } from "./helper/WhatsappSync.js";
 import setupCrmAssociations from "./models/CrmAssociations.js";
 
@@ -75,6 +76,7 @@ startFollowUpScheduler();
 startCrmSchedulers();
 startSettlePaymentScheduler();
 startBillingScheduler();
+// startAutoWithdrawScheduler();
 
 app.use("/admin/queues", basicAuthMiddleware, serverAdapter.getRouter());
 initActiveQueuesFromRedis();
