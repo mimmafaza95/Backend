@@ -76,7 +76,7 @@ startFollowUpScheduler();
 startCrmSchedulers();
 startSettlePaymentScheduler();
 startBillingScheduler();
-// startAutoWithdrawScheduler();
+startAutoWithdrawScheduler();
 
 app.use("/admin/queues", basicAuthMiddleware, serverAdapter.getRouter());
 initActiveQueuesFromRedis();
