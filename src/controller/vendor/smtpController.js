@@ -341,8 +341,8 @@ export const testSendEmail = async (req, res) => {
     });
 
     const mailOptions = {
-      from: `Wiku Test <${process.env.FROM_MAIL || smtp.email}>`,
-      to: targetEmail || smtp.email,
+      from: `Wiku Test <${smtp.email || process.env.FROM_MAIL}>`,
+      to: smtp.email || targetEmail,
       subject: "Test Koneksi SMTP Wiku",
       html: `
         <div style="font-family: sans-serif; padding: 20px; border: 1px solid #eee; border-radius: 10px;">
