@@ -39,19 +39,11 @@ const VendorBilling = db.define(
     },
     messageWhatsapp: {
       type: DataTypes.TEXT("long"),
-      validate: {
-        notEmpty: {
-          msg: "Isi pesan belum di tentukan",
-        },
-      },
+      allowNull: true,
     },
     messageWhatsappIsolir: {
       type: DataTypes.TEXT("long"),
-      validate: {
-        notEmpty: {
-          msg: "Isi pesan isolir belum di tentukan",
-        },
-      },
+      allowNull: true,
     },
     messageWhatsappDueDate: {
       type: DataTypes.TEXT("long"),
