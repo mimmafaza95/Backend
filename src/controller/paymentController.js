@@ -641,6 +641,39 @@ export const receiveNotif = async (req, res) => {
               );
             }
 
+            // Balance Topup for Manual Payment
+            if (getPaymentList.paymentType === "balance_topup") {
+              const rekeningVendor = await RekeningVendor.findOne({
+                where: {
+                  userId: getPaymentList.userId,
+                },
+              });
+
+              if (rekeningVendor) {
+                const originalAmount = parseFloat(getPaymentList.amount);
+                const newBalance = Number(rekeningVendor.balance) + originalAmount;
+                await rekeningVendor.update({
+                  balance: newBalance,
+                });
+
+                const eventData = {
+                  balance: newBalance,
+                  amount: originalAmount,
+                  message: `Topup saldo sebesar Rp ${originalAmount.toLocaleString('id-ID')} berhasil!`,
+                };
+
+                SocketIo.sendToUser(
+                  getPaymentList.userId,
+                  `topup_balance_success_${getPaymentList.userId}`,
+                  eventData,
+                );
+
+                console.log(
+                  `✅ Success processing balance topup for user ${getPaymentList.userId}. New balance: ${newBalance}`,
+                );
+              }
+            }
+
             if (getPaymentList.vendorId) {
               const vendor = await Vendor.findOne({
                 where: {
@@ -1168,6 +1201,13 @@ export const danaNotifListener = async (req, res) => {
         paymentType: "payment_subscription",
         [Op.and]: [db.where(db.literal("totalAmount + adminFee"), cleanAmount)]
       },
+      include: {
+        model: Vendor,
+        where: {
+          companyInformationId: company.id
+        },
+        required: true
+      }
     });
 
     if (!payment) {
@@ -1183,7 +1223,7 @@ export const danaNotifListener = async (req, res) => {
 
       return res
         .status(404)
-        .json({ success: false, message: "No matching pending payment found" });
+        .json({ success: false, message: "Invoice tidak di temukan" });
     }
 
     await payment.update({
@@ -1214,6 +1254,76 @@ export const danaNotifListener = async (req, res) => {
       memberId: payment.memberId,
       historyPayment: payment,
     });
+
+    // ===== Pengurangan Saldo Vendor (Biaya Transaksi Manual) =====
+    try {
+      if (rekening) {
+        let manualConfig = {};
+        try {
+          manualConfig = typeof rekening.manualPaymentConfig === "string" 
+            ? JSON.parse(rekening.manualPaymentConfig) 
+            : rekening.manualPaymentConfig;
+        } catch (e) {}
+
+        const transactionFee = 1000;
+
+        if (transactionFee > 0 && rekening.balance >= transactionFee) {
+          const newBalance = Number(rekening.balance) - transactionFee;
+          await rekening.update({ balance: newBalance });
+
+          // Create BussinessHistoryPayment for this transaction fee deduction
+          await BussinessHistoryPayment.create({
+            userId: company.userId,
+            paymentType: "balance_deduction",
+            invoiceId: `DEDUCT-${DateTime.now().toFormat('yyyyMMddHHmmss')}-${company.userId}`,
+            amount: transactionFee,
+            status: "SUCCESS",
+            payload: JSON.stringify({
+              type: "manual_payment_fee",
+              sourcePaymentId: payment.id,
+              sourceInvoiceId: payment.invoiceId,
+              paymentMethod: detectedPaymentMethod,
+              memberName: payment.name,
+              originalAmount: cleanAmount,
+            }),
+          });
+
+          // Send socket notification for balance update
+          SocketIo.sendToUser(
+            company.userId,
+            `balance_update_${company.userId}`,
+            {
+              balance: newBalance,
+              deduction: transactionFee,
+              message: `Biaya transaksi manual Rp ${transactionFee.toLocaleString('id-ID')} telah dipotong dari saldo Anda. Sisa saldo: Rp ${newBalance.toLocaleString('id-ID')}`,
+            },
+          );
+
+          console.log(
+            `✅ Balance deduction for manual payment | userId: ${company.userId} | fee: ${transactionFee} | remaining: ${newBalance}`,
+          );
+        } else if (transactionFee > 0 && rekening.balance < transactionFee) {
+          // Log if balance is insufficient
+          await LogActivity.create({
+            title: `Saldo Tidak Cukup`,
+            method: "SYSTEM",
+            payload: JSON.stringify({
+              paymentId: payment.id,
+              requiredFee: transactionFee,
+              currentBalance: rekening.balance,
+            }),
+            icon: "pi pi-exclamation-triangle",
+            severity: "warn",
+            message: `Saldo vendor tidak cukup untuk memotong biaya transaksi manual Rp ${transactionFee.toLocaleString('id-ID')}. Saldo saat ini: Rp ${Number(rekening.balance).toLocaleString('id-ID')}`,
+            action: "balance_insufficient",
+            userId: company.userId,
+          });
+        }
+      }
+    } catch (balanceError) {
+      console.error("Error processing balance deduction:", balanceError);
+      // Don't fail the payment if balance deduction fails
+    }
 
     await LogActivity.create({
       title: `Pembayaran Manual Berhasil`,

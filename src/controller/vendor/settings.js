@@ -981,11 +981,176 @@ export const updatePreferences = async (req, res) => {
         },
       },
     );
-
     return res.json({
       success: true,
       message: "Preferensi berhasil diperbarui",
       data: preferences,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const createBalanceTopup = async (req, res) => {
+  try {
+    const { amount, paymentMethod } = req.body;
+    
+    if (!amount || amount < 1000) {
+      return res.status(400).json({
+        success: false,
+        message: "Minimal topup Rp 1.000"
+      });
+    }
+
+    const userId = req.userId;
+    const user = await Users.findByPk(userId);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User tidak ditemukan"
+      });
+    }
+
+    const invoiceId = `TOPUP-${DateTime.now().toFormat('yyyyMMddHHmmss')}-${userId}`;
+    
+    // Create history record first for setPaymentTripayBusiness
+    const history = await BussinessHistoryPayment.create({
+      userId: userId,
+      paymentType: 'balance_topup',
+      invoiceId: invoiceId,
+      amount: parseFloat(amount),
+      status: 'PENDING',
+    });
+
+    const tripayData = await setPaymentTripayBusiness({
+      user: user,
+      amount: parseFloat(amount),
+      history: history,
+      paymentMethod: paymentMethod || 'QRIS',
+      title: 'Topup Saldo Manual Payment',
+    });
+
+    if (tripayData.success) {
+      return res.json({
+        success: true,
+        data: {
+          tripay: tripayData.data
+        },
+        message: "Topup berhasil dibuat"
+      });
+    } else {
+      // Delete history if tripay failed
+      await BussinessHistoryPayment.destroy({ where: { id: history.id } });
+      return res.status(400).json({
+        success: false,
+        message: tripayData.message || "Gagal membuat topup"
+      });
+    }
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const getTopupTransactions = async (req, res) => {
+  try {
+    const userId = req.userId;
+    const { limit = 50 } = req.query;
+
+    const transactions = await BussinessHistoryPayment.findAll({
+      where: {
+        userId: userId,
+        paymentType: 'balance_topup',
+      },
+      order: [['createdAt', 'DESC']],
+      limit: parseInt(limit),
+    });
+
+    const formattedTransactions = transactions.map((trx) => {
+      let payloadData = {};
+      try {
+        payloadData = trx.payload ? JSON.parse(trx.payload) : {};
+      } catch (e) {}
+
+      const tripayData = payloadData.tripay || {};
+      const originalAmount = payloadData.originalAmount || trx.amount;
+
+      return {
+        id: trx.id,
+        invoiceId: trx.invoiceId,
+        customerName: 'Topup Saldo',
+        amount: trx.amount,
+        originalAmount: originalAmount,
+        fee: payloadData.gatewayFee || 0,
+        status: trx.status,
+        createdAt: trx.createdAt,
+        reference: trx.paymentId,
+        qr_url: tripayData.qr_url || null,
+        pay_code: tripayData.pay_code || null,
+        checkout_url: tripayData.checkout_url || null,
+        instructions: tripayData.instructions || null,
+        expired_time: tripayData.expired_time || null,
+      };
+    });
+
+    return res.json({
+      success: true,
+      data: formattedTransactions,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const getDeductionTransactions = async (req, res) => {
+  try {
+    const userId = req.userId;
+    const { limit = 50 } = req.query;
+
+    const transactions = await BussinessHistoryPayment.findAll({
+      where: {
+        userId: userId,
+        paymentType: 'balance_deduction',
+      },
+      order: [['createdAt', 'DESC']],
+      limit: parseInt(limit),
+    });
+
+    const formattedTransactions = transactions.map((trx) => {
+      let payloadData = {};
+      try {
+        payloadData = trx.payload ? JSON.parse(trx.payload) : {};
+      } catch (e) {}
+
+      return {
+        id: trx.id,
+        invoiceId: trx.invoiceId,
+        amount: trx.amount,
+        status: trx.status,
+        createdAt: trx.createdAt,
+        sourceInvoiceId: payloadData.sourceInvoiceId || null,
+        memberName: payloadData.memberName || 'Pelanggan',
+        paymentMethod: payloadData.paymentMethod || '-',
+      };
+    });
+
+    return res.json({
+      success: true,
+      data: formattedTransactions,
     });
   } catch (error) {
     console.log(error);

@@ -611,4 +611,9 @@ router.post("/live-chat/whatsapp/:phone/mark-read", LiveChatController.markWhats
 // Webhook (Public endpoint - no auth required)
 router.post("/live-chat/webhook/whatsapp", LiveChatController.whatsappWebhook);
 
+// BALANCE TOPUP
+router.post("/topup", Settings.createBalanceTopup);
+router.get("/topup/transactions", Settings.getTopupTransactions);
+router.get("/deduction/transactions", Settings.getDeductionTransactions);
+
 export default router;
