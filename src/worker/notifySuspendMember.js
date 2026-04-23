@@ -127,7 +127,7 @@ export const startSuspendMember = (companyId) => {
             // --- Logika Tanggal (Copy dari kode asli) ---
             const dueDateInterval = Number(memberData.dueDateInterval ?? 5);
             const isolirInterval = Number(memberData.isolirInterval ?? 0);
-            const billingDay = Number(memberData.billingDate || billing.billingDate || 5);
+            const billingDay = Number(memberData.billingDate || 5);
             const maxDay = tanggalSekarang.daysInMonth;
             const safeBillingDay = Math.min(billingDay, maxDay);
 
@@ -154,7 +154,7 @@ export const startSuspendMember = (companyId) => {
             // PRIORITAS 1: Cek Siklus Bulan Ini (Current)
             if (hariIni >= tglIsolirCur) {
               sameIsolirDate = true;
-              sameDueDate = tglDueCur.hasSame(tglIsolirCur, "day");
+              sameDueDate = hariIni.hasSame(tglDueCur, "day");
               activeDueDate = dueDateCur;
               activeIsolirDate = isolirDateCur;
               targetMonthYear = billingDateCur.toFormat("yyyy-MM");
@@ -162,20 +162,20 @@ export const startSuspendMember = (companyId) => {
             // PRIORITAS 2: Cek Siklus Bulan Lalu (Prev) - Hanya jika bulan ini belum masuk tgl isolir
             else if (hariIni >= tglIsolirPrev) {
               sameIsolirDate = true;
-              sameDueDate = tglDuePrev.hasSame(tglIsolirPrev, "day");
+              sameDueDate = hariIni.hasSame(tglDuePrev, "day");
               activeDueDate = tglDuePrev;
               activeIsolirDate = tglIsolirPrev;
               targetMonthYear = billingDatePrev.toFormat("yyyy-MM");
             } 
             // PRIORITAS 3: Cek Reminder Jatuh Tempo Bulan Ini
-            else if (hariIni >= tglDueCur) {
+            else if (hariIni.hasSame(tglDueCur, "day")) {
               sameDueDate = true;
               targetMonthYear = billingDateCur.toFormat("yyyy-MM");
               activeDueDate = dueDateCur;
               activeIsolirDate = isolirDateCur;
             }
             // PRIORITAS 4: Cek Reminder Jatuh Tempo Bulan Lalu
-            else if (hariIni >= tglDuePrev) {
+            else if (hariIni.hasSame(tglDuePrev, "day")) {
               sameDueDate = true;
               targetMonthYear = billingDatePrev.toFormat("yyyy-MM");
               activeDueDate = tglDuePrev;
