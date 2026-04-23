@@ -268,7 +268,7 @@ export const listMember = async (req, res) => {
     if (req.userChildId && req.roleName != "Full Admin") {
       const allowedRegions = getPermission?.regionAccessList
         ? String(getPermission.regionAccessList).split(",").map(Number)
-        : [0]; // Fallback ke elemen tidak valid agar tidak merusak SQL (NaN) jika tidak punya akses wilayah
+        : []; // Fallback ke elemen tidak valid agar tidak merusak SQL (NaN) jika tidak punya akses wilayah
 
       if (baseWhere?.vendorRegionId) {
         const currentRegions = vendorRegionId.toString().split(",").map(Number);
