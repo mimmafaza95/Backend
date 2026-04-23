@@ -56,6 +56,9 @@ export const getPaymentSetting = async (req, res) => {
       Rekenings.paymentMethodSelected = [];
     }
 
+    // Default payment active (fallback jika field belum ada)
+    Rekenings["defaultPaymentActive"] = Rekenings?.defaultPaymentActive !== false;
+
     return res.json({
       success: true,
       data: Rekenings,
@@ -88,6 +91,7 @@ export const updatePaymentSetting = async (req, res) => {
       transactionPin,
       isWaPaymentActive,
       manualPaymentConfig,
+      defaultPaymentActive,
     } = req.body;
 
     // Cek paket user untuk fitur WhatsApp Payment
@@ -108,9 +112,11 @@ export const updatePaymentSetting = async (req, res) => {
       key2: encryptData(key2),
       accountNumber: accountNumber,
       vendorPaymentType:
-        typeof vendorPaymentType === "object"
-          ? vendorPaymentType.value
-          : vendorPaymentType,
+        vendorPaymentType === "none" || defaultPaymentActive === false
+          ? null
+          : typeof vendorPaymentType === "object"
+            ? vendorPaymentType.value
+            : vendorPaymentType,
       customerAdminFee: customerAdminFee,
       feePolicy: feePolicy,
       paymentMethodSelected: paymentMethodSelected
@@ -118,6 +124,7 @@ export const updatePaymentSetting = async (req, res) => {
         : null,
       isWaPaymentActive: isWaPaymentActive,
       manualPaymentConfig: manualPaymentConfig,
+      defaultPaymentActive: defaultPaymentActive !== false, // Default true jika tidak diisi
     };
 
     if (transactionPin) {

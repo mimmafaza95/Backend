@@ -81,6 +81,10 @@ const RekeningVendor = db.define(
       type: DataTypes.TEXT("long"),
       allowNull: true,
     },
+    defaultPaymentActive: {
+      type: DataTypes.BOOLEAN,
+      defaultValue: true,
+    },
   },
   {
     freezeTableName: true,

@@ -1104,6 +1104,19 @@ export const danaNotifListener = async (req, res) => {
     cleanAmount = parseInt(amountStr, 10);
   }
 
+  // Deteksi tipe pembayaran berdasarkan sender
+  const senderUpper = (sender || "").toUpperCase();
+  const paymentTypeMap = {
+    "DANA": "DANA_MANUAL",
+    "BCA": "BCA_MANUAL",
+    "MANDIRI": "MANDIRI_MANUAL",
+    "BNI": "BNI_MANUAL",
+    "BRI": "BRI_MANUAL",
+    "CIMB": "CIMB_MANUAL",
+    "SEABANK": "SEABANK_MANUAL",
+  };
+  const detectedPaymentMethod = paymentTypeMap[senderUpper] || "MANUAL_TRANSFER";
+
   try {
     // 1. Find Vendor & Rekening
     const company = await CompanyInformation.findOne({
@@ -1146,16 +1159,14 @@ export const danaNotifListener = async (req, res) => {
         .status(401)
         .json({ success: false, message: "Invalid security token" });
     }
-    // return res.json(amount)
-    // 3. Find Matching HistoryPayment
-    // Match by amount = totalAmount + adminFee
+
     const payment = await HistoryPayment.findOne({
       where: {
         status: {
-          [Op.in]: ["PENDING", "FAILED"],
+          [Op.in]: ["PENDING"],
         },
         paymentType: "payment_subscription",
-        [Op.and]: [db.where(db.literal("totalAmount + adminFee"), cleanAmount)],
+        [Op.and]: [db.where(db.literal("totalAmount + adminFee"), cleanAmount)]
       },
     });
 
@@ -1169,16 +1180,16 @@ export const danaNotifListener = async (req, res) => {
         action: "manual_payment_match_failed",
         userId: company.userId,
       });
+
       return res
         .status(404)
         .json({ success: false, message: "No matching pending payment found" });
     }
 
-    // 4. Update and Activate
     await payment.update({
       status: "SUCCESS",
       approveBy: "manual_system",
-      paymentMethod: "DANA_MANUAL",
+      paymentMethod: detectedPaymentMethod,
       approveDate: new Date(),
       payload: JSON.stringify({ raw_notif, sender, listener_token: token }),
     });
@@ -1210,7 +1221,7 @@ export const danaNotifListener = async (req, res) => {
       payload: JSON.stringify(req.body),
       icon: "pi pi-wallet",
       severity: "success",
-      message: `Pembayaran Rp ${amount} via DANA berhasil dikonfirmasi otomatis untuk ${payment.name}`,
+      message: `Pembayaran Rp ${amount} via ${detectedPaymentMethod} berhasil dikonfirmasi otomatis untuk ${payment.name}`,
       action: "manual_payment_success",
       userId: company.userId,
     });
@@ -1696,7 +1707,7 @@ export const checkPaymentStatus = async (req, res) => {
       isTripay:
         rekening.vendorPaymentType === "tripay" ||
         rekening.vendorPaymentType === "default",
-      isFlip: rekening.vendorPaymentType === "flip",
+      isFlip: false,
       paymentUrl: history.paymentUrl,
       vendor: {
         ...getCompany.get({ plain: true }),
