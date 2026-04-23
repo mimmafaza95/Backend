@@ -667,8 +667,7 @@ export const ResetMemberBillings = async (req, res) => {
             let listTanggal = ["01", "02", "03", "04", "05"];
             // return res.json(getMember)
             for (let mbr = 0; mbr < getMember.length; mbr++) {
-              let billingDate =
-                getMember[mbr]["billingDate"] || getBilling.billingDate;
+              let billingDate = getMember[mbr]["billingDate"];
               let cekTanggal = DateTime.fromFormat(billingDate ?? "06", "dd")
                 .minus({ days: 5 })
                 .setZone(item.timeZone)

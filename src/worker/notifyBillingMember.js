@@ -127,7 +127,6 @@ export const startBillingMember = (companyId) => {
               companyId: companyId,
               itemMember: member.get({ plain: true }),
               billingData: billing.get({ plain: true }),
-              billingDate: billing.billingDate,
             }, {
               attempts: 3,
               backoff: { type: "exponential", delay: 60000 },
@@ -274,7 +273,7 @@ export const startBillingMember = (companyId) => {
             if (taxDetail) taxAmount = Math.abs(parseFloat(taxDetail.amount));
           }
 
-          const billingDay = Number(itemMember.billingDate || getBilling.billingDate);
+          const billingDay = Number(itemMember.billingDate);
           const dueDateInterval = itemMember.dueDateInterval !== undefined && itemMember.dueDateInterval !== null ? Number(itemMember.dueDateInterval) : 5;
 
           const billingDateTime = DateTime.now().setZone(company.timeZone).set({ day: billingDay });

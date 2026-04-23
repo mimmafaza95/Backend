@@ -641,6 +641,39 @@ export const receiveNotif = async (req, res) => {
               );
             }
 
+            // Balance Topup for Manual Payment
+            if (getPaymentList.paymentType === "balance_topup") {
+              const rekeningVendor = await RekeningVendor.findOne({
+                where: {
+                  userId: getPaymentList.userId,
+                },
+              });
+
+              if (rekeningVendor) {
+                const originalAmount = parseFloat(getPaymentList.amount);
+                const newBalance = Number(rekeningVendor.balance) + originalAmount;
+                await rekeningVendor.update({
+                  balance: newBalance,
+                });
+
+                const eventData = {
+                  balance: newBalance,
+                  amount: originalAmount,
+                  message: `Topup saldo sebesar Rp ${originalAmount.toLocaleString('id-ID')} berhasil!`,
+                };
+
+                SocketIo.sendToUser(
+                  getPaymentList.userId,
+                  `topup_balance_success_${getPaymentList.userId}`,
+                  eventData,
+                );
+
+                console.log(
+                  `✅ Success processing balance topup for user ${getPaymentList.userId}. New balance: ${newBalance}`,
+                );
+              }
+            }
+
             if (getPaymentList.vendorId) {
               const vendor = await Vendor.findOne({
                 where: {
@@ -1093,6 +1126,226 @@ Selamat menggunakan internet! 😊`;
   }
 };
 
+export const danaNotifListener = async (req, res) => {
+  const { vendorCode } = req.query;
+  const { amount, token, raw_notif, sender } = req.body;
+
+  // Pastikan amount berupa angka bulat (hapus titik/koma jika ada)
+  let cleanAmount = amount;
+  if (amount !== undefined && amount !== null) {
+    const amountStr = amount.toString().replace(/[^0-9]/g, "");
+    cleanAmount = parseInt(amountStr, 10);
+  }
+
+  // Deteksi tipe pembayaran berdasarkan sender
+  const senderUpper = (sender || "").toUpperCase();
+  const paymentTypeMap = {
+    "DANA": "DANA_MANUAL",
+    "BCA": "BCA_MANUAL",
+    "MANDIRI": "MANDIRI_MANUAL",
+    "BNI": "BNI_MANUAL",
+    "BRI": "BRI_MANUAL",
+    "CIMB": "CIMB_MANUAL",
+    "SEABANK": "SEABANK_MANUAL",
+  };
+  const detectedPaymentMethod = paymentTypeMap[senderUpper] || "MANUAL_TRANSFER";
+
+  try {
+    // 1. Find Vendor & Rekening
+    const company = await CompanyInformation.findOne({
+      where: { vendorCode: vendorCode },
+    });
+
+    if (!company) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Perusahaan tidak di temukan" });
+    }
+
+    const rekening = await RekeningVendor.findOne({
+      where: { userId: company.userId },
+    });
+
+    // 2. Security Check
+    let isValidToken = false;
+    if (rekening) {
+      if (rekening.key1 === token) {
+        isValidToken = true;
+      } else if (rekening.manualPaymentConfig) {
+        try {
+          const manualConfig =
+            typeof rekening.manualPaymentConfig === "string"
+              ? JSON.parse(rekening.manualPaymentConfig)
+              : rekening.manualPaymentConfig;
+
+          if (manualConfig.listenerToken === token) {
+            isValidToken = true;
+          }
+        } catch (e) {
+          // ignore parse error
+        }
+      }
+    }
+
+    if (!isValidToken) {
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid security token" });
+    }
+
+    const payment = await HistoryPayment.findOne({
+      where: {
+        status: {
+          [Op.in]: ["PENDING"],
+        },
+        paymentType: "payment_subscription",
+        [Op.and]: [db.where(db.literal("totalAmount + adminFee"), cleanAmount)]
+      },
+      include: {
+        model: Vendor,
+        where: {
+          companyInformationId: company.id
+        },
+        required: true
+      }
+    });
+
+    if (!payment) {
+      await LogActivity.create({
+        title: `Manual Payment Match Failed`,
+        method: "POST",
+        payload: JSON.stringify(req.body),
+        severity: "warn",
+        message: `Diterima Rp ${amount}, namun tidak ada tagihan PENDING yang cocok.`,
+        action: "manual_payment_match_failed",
+        userId: company.userId,
+      });
+
+      return res
+        .status(404)
+        .json({ success: false, message: "Invoice tidak di temukan" });
+    }
+
+    await payment.update({
+      status: "SUCCESS",
+      approveBy: "manual_system",
+      paymentMethod: detectedPaymentMethod,
+      approveDate: new Date(),
+      payload: JSON.stringify({ raw_notif, sender, listener_token: token }),
+    });
+
+    const members = await Member.findByPk(payment.memberId);
+    if (members) {
+      await changeMemberActive(members);
+
+      if (members.billingType === "rolling") {
+        await Member.update(
+          {
+            billingDate: DateTime.now().setZone("Asia/Jakarta").toFormat("dd"),
+          },
+          { where: { id: members.id } },
+        );
+      }
+    }
+
+    await createJournalPaymentSubs(payment.id, "107");
+
+    sendNotifMember({
+      memberId: payment.memberId,
+      historyPayment: payment,
+    });
+
+    // ===== Pengurangan Saldo Vendor (Biaya Transaksi Manual) =====
+    try {
+      if (rekening) {
+        let manualConfig = {};
+        try {
+          manualConfig = typeof rekening.manualPaymentConfig === "string" 
+            ? JSON.parse(rekening.manualPaymentConfig) 
+            : rekening.manualPaymentConfig;
+        } catch (e) {}
+
+        const transactionFee = 1000;
+
+        if (transactionFee > 0 && rekening.balance >= transactionFee) {
+          const newBalance = Number(rekening.balance) - transactionFee;
+          await rekening.update({ balance: newBalance });
+
+          // Create BussinessHistoryPayment for this transaction fee deduction
+          await BussinessHistoryPayment.create({
+            userId: company.userId,
+            paymentType: "balance_deduction",
+            invoiceId: `DEDUCT-${DateTime.now().toFormat('yyyyMMddHHmmss')}-${company.userId}`,
+            amount: transactionFee,
+            status: "SUCCESS",
+            payload: JSON.stringify({
+              type: "manual_payment_fee",
+              sourcePaymentId: payment.id,
+              sourceInvoiceId: payment.invoiceId,
+              paymentMethod: detectedPaymentMethod,
+              memberName: payment.name,
+              originalAmount: cleanAmount,
+            }),
+          });
+
+          // Send socket notification for balance update
+          SocketIo.sendToUser(
+            company.userId,
+            `balance_update_${company.userId}`,
+            {
+              balance: newBalance,
+              deduction: transactionFee,
+              message: `Biaya transaksi manual Rp ${transactionFee.toLocaleString('id-ID')} telah dipotong dari saldo Anda. Sisa saldo: Rp ${newBalance.toLocaleString('id-ID')}`,
+            },
+          );
+
+          console.log(
+            `✅ Balance deduction for manual payment | userId: ${company.userId} | fee: ${transactionFee} | remaining: ${newBalance}`,
+          );
+        } else if (transactionFee > 0 && rekening.balance < transactionFee) {
+          // Log if balance is insufficient
+          await LogActivity.create({
+            title: `Saldo Tidak Cukup`,
+            method: "SYSTEM",
+            payload: JSON.stringify({
+              paymentId: payment.id,
+              requiredFee: transactionFee,
+              currentBalance: rekening.balance,
+            }),
+            icon: "pi pi-exclamation-triangle",
+            severity: "warn",
+            message: `Saldo vendor tidak cukup untuk memotong biaya transaksi manual Rp ${transactionFee.toLocaleString('id-ID')}. Saldo saat ini: Rp ${Number(rekening.balance).toLocaleString('id-ID')}`,
+            action: "balance_insufficient",
+            userId: company.userId,
+          });
+        }
+      }
+    } catch (balanceError) {
+      console.error("Error processing balance deduction:", balanceError);
+      // Don't fail the payment if balance deduction fails
+    }
+
+    await LogActivity.create({
+      title: `Pembayaran Manual Berhasil`,
+      method: "POST",
+      payload: JSON.stringify(req.body),
+      icon: "pi pi-wallet",
+      severity: "success",
+      message: `Pembayaran Rp ${amount} via ${detectedPaymentMethod} berhasil dikonfirmasi otomatis untuk ${payment.name}`,
+      action: "manual_payment_success",
+      userId: company.userId,
+    });
+
+    return res
+      .status(200)
+      .json({ success: true, message: "Payment confirmed" });
+  } catch (error) {
+    console.error(error);
+    Sentry.captureException(error);
+    return res.status(500).json({ success: false, message: error.toString() });
+  }
+};
+
 function generateVoucherReseller(length, combination = "3", prefix) {
   const upperCaseLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   const lowerCaseLetters = "abcdefghijklmnopqrstuvwxyz";
@@ -1378,8 +1631,6 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
 
     await sendNotifUser([getPaymentList.user.id], message);
 
-   
-
     sendNotification({
       title: "Pembayaran berhasil",
       description: `Pembayaran untuk pembelian paket ${getPackages.name} telah di terima.`,
@@ -1399,7 +1650,8 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
 
   transports.sendMail({
     from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
-    bcc: process.env.NODE_ENV == "development" ? "" : "adeabdurahman7@gmail.com",
+    bcc:
+      process.env.NODE_ENV == "development" ? "" : "adeabdurahman7@gmail.com",
     to: getPaymentList.user.email,
     subject: `${getPaymentList.title} ${getPackages.name} Berhasil`,
     context: {
@@ -1427,16 +1679,16 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
     template: "notif_pay_to_users", // html body
   });
 
-   SocketIo.sendToUser(
-      getPaymentList.user.id,
-      `payment_package_success_${getPaymentList.user.id}`,
-      {
-        invoiceId: getPaymentList.invoiceId,
-        packageName: getPackages.name,
-        amount: getPaymentList.amount,
-        message: `Pembayaran paket ${getPackages.name} berhasil!`,
-      },
-    );
+  SocketIo.sendToUser(
+    getPaymentList.user.id,
+    `payment_package_success_${getPaymentList.user.id}`,
+    {
+      invoiceId: getPaymentList.invoiceId,
+      packageName: getPackages.name,
+      amount: getPaymentList.amount,
+      message: `Pembayaran paket ${getPackages.name} berhasil!`,
+    },
+  );
 }
 
 function parseStatus(status) {
@@ -1553,8 +1805,10 @@ export const checkPaymentStatus = async (req, res) => {
 
     // Logika preview adminFee (Biaya yang dibayar pelanggan) sebelum metode dipilih
     if (!history.paymentUrl) {
-      if (rekening.feePolicy === "free" || rekening.feePolicy === "subsidi") {
+      if (rekening.feePolicy === "free" || rekening.feePolicy === "full") {
         history.setDataValue("adminFee", 0);
+      } else if (rekening.feePolicy === "subsidi") {
+        history.setDataValue("adminFee", rekening.customerAdminFee || 0);
       }
     }
 
@@ -1563,12 +1817,13 @@ export const checkPaymentStatus = async (req, res) => {
       isTripay:
         rekening.vendorPaymentType === "tripay" ||
         rekening.vendorPaymentType === "default",
-      isFlip: rekening.vendorPaymentType === "flip",
+      isFlip: false,
       paymentUrl: history.paymentUrl,
       vendor: {
         ...getCompany.get({ plain: true }),
         feePolicy: rekening.feePolicy,
         customerAdminFee: rekening.customerAdminFee,
+        manualPaymentConfig: rekening.manualPaymentConfig,
       },
       payment: history,
     });

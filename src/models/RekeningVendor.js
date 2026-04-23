@@ -44,19 +44,11 @@ const RekeningVendor = db.define(
     },
     key1: {
       type: DataTypes.TEXT,
-      validate: {
-        notEmpty: {
-          msg: "Api key wajib di isi",
-        },
-      },
+      allowNull: true,
     },
     key2: {
       type: DataTypes.TEXT,
-      validate: {
-        notEmpty: {
-          msg: "Api key wajib di isi",
-        },
-      },
+      allowNull: true,
     },
     encryptCallback: {
       type: DataTypes.TEXT,
@@ -84,6 +76,14 @@ const RekeningVendor = db.define(
     isWaPaymentActive: {
       type: DataTypes.BOOLEAN,
       defaultValue: false,
+    },
+    manualPaymentConfig: {
+      type: DataTypes.TEXT("long"),
+      allowNull: true,
+    },
+    defaultPaymentActive: {
+      type: DataTypes.BOOLEAN,
+      defaultValue: true,
     },
   },
   {

@@ -246,8 +246,14 @@ export const paymentBilling = async (req, res) => {
     // LOGIKA KEBIJAKAN BIAYA ADMIN (3 KONDISI)
     // -----------------------------------------------------------------
     const policy = getRekeneing.feePolicy || "full";
-    const adminFeeCap = parseFloat(getRekeneing.customerAdminFee || 4000);
+    const adminFeeCap = parseFloat(getRekeneing.customerAdminFee);
     let finalAdminFee = policy === "free" ? 0 : adminFeeCap;
+    
+    // Jika Bebankan Penuh, fee awalnya 0 (menunggu kalkulasi riil dari gateway).
+    // Jika Manual Payment, selalu 0 karena transfer bank manual tidak ada fee gateway.
+    if (policy === "full" || (paymentMethod && paymentMethod.startsWith("MANUAL_"))) {
+      finalAdminFee = 0;
+    }
 
     const isTripayBased = ["default", "tripay"].includes(
       getRekeneing.vendorPaymentType,
@@ -285,8 +291,9 @@ export const paymentBilling = async (req, res) => {
             if (policy === "full") {
               finalAdminFee = actualGatewayFee;
             } else if (policy === "subsidi") {
-              // Subsidi: Biaya Gateway dikurangi nilai subsidi (adminFeeCap)
-              finalAdminFee = Math.max(0, actualGatewayFee - adminFeeCap);
+              // Subsidi: Pelanggan dibebankan sebesar customerAdminFee (adminFeeCap)
+              // Namun jika biaya aktual lebih kecil, pelanggan hanya dibebankan sebesar biaya aktual
+              finalAdminFee = Math.min(actualGatewayFee, adminFeeCap);
             }
           }
         }
@@ -335,36 +342,121 @@ export const paymentBilling = async (req, res) => {
         response["success"] = true;
         response["paymentUrl"] = history.paymentUrl;
         response["data"] = payload;
+      } else if (isSameMethod && paymentMethod && paymentMethod.startsWith("MANUAL_") && payload.amount) {
+        // Reuse manual payment
+        response["success"] = true;
+        response["paymentUrl"] = null;
+        response["data"] = payload;
       } else {
         // Jika beda metode atau nominal berubah, baru create ke Gateway
-        if (getRekeneing.vendorPaymentType === "default") {
-          response = await setPaymentStepDirectApi(parmas);
-        }
-
-        if (getRekeneing.vendorPaymentType === "midtrans") {
-          response = await setPaymentMidtrans(parmas);
-        }
-
-        if (getRekeneing.vendorPaymentType === "xendit") {
-          response = await setPaymentXendit(parmas);
-        }
-
-        if (getRekeneing.vendorPaymentType === "tripay") {
-          response = await setPaymentTripay(parmas);
-        }
-
-        // Update HistoryPayment with new details if a new payment was initiated
-        if (response.success) {
+        if (paymentMethod && paymentMethod.startsWith("MANUAL_")) {
+          // Manual Payment Logic
+          let manualConfig = null;
+          try {
+            manualConfig = typeof getRekeneing.manualPaymentConfig === 'string' ? JSON.parse(getRekeneing.manualPaymentConfig) : getRekeneing.manualPaymentConfig;
+          } catch(e) {}
+          
+          let generatedVa = "";
+          let paymentName = "Transfer Manual";
+          let bankName = "";
+          
+          const parts = paymentMethod.split('_'); 
+          let subType = parts[2];
+          let mId = parts.length === 4 ? parts[3] : parts[2];
+          
+          if (manualConfig && manualConfig.methods) {
+              const matched = manualConfig.methods.find(m => String(m.id) === String(mId));
+              if (matched) {
+                  if (matched.type === 'dana') {
+                      const noHp = matched.phoneNumber;
+                      if (subType === 'DANA') { generatedVa = noHp; paymentName = "DANA App"; bankName = "DANA"; }
+                      else if (subType === 'BCA') { generatedVa = `3901${noHp}`; paymentName = "BCA (DANA VA)"; bankName = "BCA"; }
+                      else if (subType === 'MANDIRI') { generatedVa = `89508${noHp}`; paymentName = "Mandiri (DANA VA)"; bankName = "Mandiri"; }
+                      else if (subType === 'BNI') { generatedVa = `8810${noHp}`; paymentName = "BNI (DANA VA)"; bankName = "BNI"; }
+                      else if (subType === 'BRI') { generatedVa = `88810${noHp}`; paymentName = "BRI (DANA VA)"; bankName = "BRI"; }
+                  } else {
+                      generatedVa = matched.accountNumber;
+                      paymentName = `${matched.label || matched.bankName}`;
+                      bankName = matched.bankName || matched.label;
+                  }
+              }
+          }
+          
+          let uniqueCodeAdded = 0;
+          if (history.paymentMethod && history.paymentMethod.startsWith("MANUAL_") && payload.amount) {
+              uniqueCodeAdded = parseFloat(payload.amount) - currentTotalAmount;
+          }
+          if (uniqueCodeAdded <= 0 || uniqueCodeAdded > 999) {
+              uniqueCodeAdded = Math.floor(Math.random() * 899) + 100;
+          }
+          
+          const manualAmount = currentTotalAmount + uniqueCodeAdded;
+          const resPayload = {
+              payment_name: paymentName,
+              pay_code: generatedVa,
+              amount: manualAmount,
+              qr_url: null,
+              instructions: [
+                  {
+                      title: "Cara Pembayaran",
+                      steps: [
+                          `Buka aplikasi m-banking atau ATM ${bankName || 'bank Anda'}`,
+                          `Pilih menu Transfer ke ${paymentName.includes('VA') ? 'Virtual Account' : 'Rekening Bank'}`,
+                          `Masukkan nomor tujuan <b>${generatedVa}</b>`,
+                          `Masukkan nominal transfer TEPAT sebesar <b>Rp ${manualAmount.toLocaleString('id-ID')}</b> (hingga 3 digit terakhir)`,
+                          "Pembayaran akan otomatis diverifikasi oleh sistem dalam 1-5 menit."
+                      ]
+                  }
+              ]
+          };
+          
+          response = {
+              success: true,
+              paymentUrl: null,
+              data: resPayload
+          };
+          
           await HistoryPayment.update(
             {
-              adminFee: finalAdminFee,
+              adminFee: finalAdminFee + uniqueCodeAdded,
               gatewayFee: actualGatewayFee,
               paymentMethod: paymentMethod,
+              payload: JSON.stringify(resPayload)
             },
             {
               where: { id: history.id },
             },
           );
+        } else {
+          if (getRekeneing.vendorPaymentType === "default") {
+            response = await setPaymentStepDirectApi(parmas);
+          }
+  
+          if (getRekeneing.vendorPaymentType === "midtrans") {
+            response = await setPaymentMidtrans(parmas);
+          }
+  
+          if (getRekeneing.vendorPaymentType === "xendit") {
+            response = await setPaymentXendit(parmas);
+          }
+  
+          if (getRekeneing.vendorPaymentType === "tripay") {
+            response = await setPaymentTripay(parmas);
+          }
+  
+          // Update HistoryPayment with new details if a new payment was initiated
+          if (response.success) {
+            await HistoryPayment.update(
+              {
+                adminFee: finalAdminFee,
+                gatewayFee: actualGatewayFee,
+                paymentMethod: paymentMethod,
+              },
+              {
+                where: { id: history.id },
+              },
+            );
+          }
         }
       }
 
