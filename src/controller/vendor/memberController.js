@@ -276,7 +276,7 @@ export const listMember = async (req, res) => {
           allowedRegions.includes(id),
         );
         baseWhere.vendorRegionId = {
-          [Op.in]: intersectedRegions.length > 0 ? intersectedRegions : [0],
+          [Op.in]: intersectedRegions.length > 0 ? intersectedRegions : [],
         };
       } else {
         baseWhere.vendorRegionId = { [Op.in]: allowedRegions };
