@@ -115,6 +115,7 @@ const allowedOrigins = [
   "http://localhost:5173",
   "http://100.125.9.103:5173",
   "http://100.125.9.103:8080",
+  "http://localhost:5174",
   "http://localhost",
   "ionic://localhost",
   "chrome-extension://dmhljjnonlhapikmelaefohecogokhio",

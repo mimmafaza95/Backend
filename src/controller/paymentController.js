@@ -1093,6 +1093,138 @@ Selamat menggunakan internet! 😊`;
   }
 };
 
+export const danaNotifListener = async (req, res) => {
+  const { vendorCode } = req.query;
+  const { amount, token, raw_notif, sender } = req.body;
+
+  // Pastikan amount berupa angka bulat (hapus titik/koma jika ada)
+  let cleanAmount = amount;
+  if (amount !== undefined && amount !== null) {
+    const amountStr = amount.toString().replace(/[^0-9]/g, "");
+    cleanAmount = parseInt(amountStr, 10);
+  }
+
+  try {
+    // 1. Find Vendor & Rekening
+    const company = await CompanyInformation.findOne({
+      where: { vendorCode: vendorCode },
+    });
+
+    if (!company) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Perusahaan tidak di temukan" });
+    }
+
+    const rekening = await RekeningVendor.findOne({
+      where: { userId: company.userId },
+    });
+
+    // 2. Security Check
+    let isValidToken = false;
+    if (rekening) {
+      if (rekening.key1 === token) {
+        isValidToken = true;
+      } else if (rekening.manualPaymentConfig) {
+        try {
+          const manualConfig =
+            typeof rekening.manualPaymentConfig === "string"
+              ? JSON.parse(rekening.manualPaymentConfig)
+              : rekening.manualPaymentConfig;
+
+          if (manualConfig.listenerToken === token) {
+            isValidToken = true;
+          }
+        } catch (e) {
+          // ignore parse error
+        }
+      }
+    }
+
+    if (!isValidToken) {
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid security token" });
+    }
+    // return res.json(amount)
+    // 3. Find Matching HistoryPayment
+    // Match by amount = totalAmount + adminFee
+    const payment = await HistoryPayment.findOne({
+      where: {
+        status: {
+          [Op.in]: ["PENDING", "FAILED"],
+        },
+        paymentType: "payment_subscription",
+        [Op.and]: [db.where(db.literal("totalAmount + adminFee"), cleanAmount)],
+      },
+    });
+
+    if (!payment) {
+      await LogActivity.create({
+        title: `Manual Payment Match Failed`,
+        method: "POST",
+        payload: JSON.stringify(req.body),
+        severity: "warn",
+        message: `Diterima Rp ${amount}, namun tidak ada tagihan PENDING yang cocok.`,
+        action: "manual_payment_match_failed",
+        userId: company.userId,
+      });
+      return res
+        .status(404)
+        .json({ success: false, message: "No matching pending payment found" });
+    }
+
+    // 4. Update and Activate
+    await payment.update({
+      status: "SUCCESS",
+      approveBy: "manual_system",
+      paymentMethod: "DANA_MANUAL",
+      approveDate: new Date(),
+      payload: JSON.stringify({ raw_notif, sender, listener_token: token }),
+    });
+
+    const members = await Member.findByPk(payment.memberId);
+    if (members) {
+      await changeMemberActive(members);
+
+      if (members.billingType === "rolling") {
+        await Member.update(
+          {
+            billingDate: DateTime.now().setZone("Asia/Jakarta").toFormat("dd"),
+          },
+          { where: { id: members.id } },
+        );
+      }
+    }
+
+    await createJournalPaymentSubs(payment.id, "107");
+
+    sendNotifMember({
+      memberId: payment.memberId,
+      historyPayment: payment,
+    });
+
+    await LogActivity.create({
+      title: `Pembayaran Manual Berhasil`,
+      method: "POST",
+      payload: JSON.stringify(req.body),
+      icon: "pi pi-wallet",
+      severity: "success",
+      message: `Pembayaran Rp ${amount} via DANA berhasil dikonfirmasi otomatis untuk ${payment.name}`,
+      action: "manual_payment_success",
+      userId: company.userId,
+    });
+
+    return res
+      .status(200)
+      .json({ success: true, message: "Payment confirmed" });
+  } catch (error) {
+    console.error(error);
+    Sentry.captureException(error);
+    return res.status(500).json({ success: false, message: error.toString() });
+  }
+};
+
 function generateVoucherReseller(length, combination = "3", prefix) {
   const upperCaseLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   const lowerCaseLetters = "abcdefghijklmnopqrstuvwxyz";
@@ -1378,8 +1510,6 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
 
     await sendNotifUser([getPaymentList.user.id], message);
 
-   
-
     sendNotification({
       title: "Pembayaran berhasil",
       description: `Pembayaran untuk pembelian paket ${getPackages.name} telah di terima.`,
@@ -1399,7 +1529,8 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
 
   transports.sendMail({
     from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
-    bcc: process.env.NODE_ENV == "development" ? "" : "adeabdurahman7@gmail.com",
+    bcc:
+      process.env.NODE_ENV == "development" ? "" : "adeabdurahman7@gmail.com",
     to: getPaymentList.user.email,
     subject: `${getPaymentList.title} ${getPackages.name} Berhasil`,
     context: {
@@ -1427,16 +1558,16 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
     template: "notif_pay_to_users", // html body
   });
 
-   SocketIo.sendToUser(
-      getPaymentList.user.id,
-      `payment_package_success_${getPaymentList.user.id}`,
-      {
-        invoiceId: getPaymentList.invoiceId,
-        packageName: getPackages.name,
-        amount: getPaymentList.amount,
-        message: `Pembayaran paket ${getPackages.name} berhasil!`,
-      },
-    );
+  SocketIo.sendToUser(
+    getPaymentList.user.id,
+    `payment_package_success_${getPaymentList.user.id}`,
+    {
+      invoiceId: getPaymentList.invoiceId,
+      packageName: getPackages.name,
+      amount: getPaymentList.amount,
+      message: `Pembayaran paket ${getPackages.name} berhasil!`,
+    },
+  );
 }
 
 function parseStatus(status) {
@@ -1553,8 +1684,10 @@ export const checkPaymentStatus = async (req, res) => {
 
     // Logika preview adminFee (Biaya yang dibayar pelanggan) sebelum metode dipilih
     if (!history.paymentUrl) {
-      if (rekening.feePolicy === "free" || rekening.feePolicy === "subsidi") {
+      if (rekening.feePolicy === "free" || rekening.feePolicy === "full") {
         history.setDataValue("adminFee", 0);
+      } else if (rekening.feePolicy === "subsidi") {
+        history.setDataValue("adminFee", rekening.customerAdminFee || 0);
       }
     }
 
@@ -1569,6 +1702,7 @@ export const checkPaymentStatus = async (req, res) => {
         ...getCompany.get({ plain: true }),
         feePolicy: rekening.feePolicy,
         customerAdminFee: rekening.customerAdminFee,
+        manualPaymentConfig: rekening.manualPaymentConfig,
       },
       payment: history,
     });

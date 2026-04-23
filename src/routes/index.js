@@ -102,6 +102,7 @@ router.get("/update_subs", updateSubs);
 
 // OTHER
 router.post("/payment/receive_notif", Payments.receiveNotif);
+router.post("/payment/dana_notif_listener", Payments.danaNotifListener);
 
 router.post("/payment/voucher_pay", Payments.paymentVoucer);
 router.get("/package_vendor/list", getListPackages);

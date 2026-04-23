@@ -87,6 +87,7 @@ export const updatePaymentSetting = async (req, res) => {
       paymentMethodSelected,
       transactionPin,
       isWaPaymentActive,
+      manualPaymentConfig,
     } = req.body;
 
     // Cek paket user untuk fitur WhatsApp Payment
@@ -101,7 +102,7 @@ export const updatePaymentSetting = async (req, res) => {
     }
 
     let datacreate = {
-      bank: bank.value,
+      bank: typeof bank === "object" && bank !== null ? bank.value : bank,
       name: bankName,
       key1: encryptData(key1),
       key2: encryptData(key2),
@@ -116,6 +117,7 @@ export const updatePaymentSetting = async (req, res) => {
         ? JSON.stringify(paymentMethodSelected)
         : null,
       isWaPaymentActive: isWaPaymentActive,
+      manualPaymentConfig: manualPaymentConfig,
     };
 
     if (transactionPin) {
@@ -163,7 +165,7 @@ export const updatePaymentSetting = async (req, res) => {
     }
 
     await RekeningVendor.build({
-      bank: bank.value,
+      bank: typeof bank === "object" && bank !== null ? bank.value : bank,
       name: bankName,
       accountNumber: accountNumber,
     }).validate();
