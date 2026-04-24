@@ -175,7 +175,7 @@ export const listMember = async (req, res) => {
         baseWhere.billingDate = billingDate;
       }
     }
-
+    console.log(req.regionAccessList,'ini dia gaes')
     if (dueDate) {
       baseWhere[Op.and] = baseWhere[Op.and] || [];
       const dueDateLiteral = Sequelize.literal(
@@ -264,8 +264,11 @@ export const listMember = async (req, res) => {
       nest: true,
     });
 
+    const companyInfo = await CompanyInformation.findOne({ where: { userId: req.userId } });
+    const totalRegions = companyInfo ? await VendorRegion.count({ where: { companyInformationId: companyInfo.id } }) : 0;
+
     // Region Access Control for Sub-Users
-    if (req.userChildId && req.roleName != "Full Admin") {
+    if (req.userChildId && req.roleName != "Full Admin" && totalRegions > 0) {
       const allowedRegions = getPermission?.regionAccessList
         ? String(getPermission.regionAccessList).split(",").map(Number)
         : []; // Fallback ke elemen tidak valid agar tidak merusak SQL (NaN) jika tidak punya akses wilayah
@@ -279,7 +282,14 @@ export const listMember = async (req, res) => {
           [Op.in]: intersectedRegions.length > 0 ? intersectedRegions : [],
         };
       } else {
-        baseWhere.vendorRegionId = { [Op.in]: allowedRegions };
+        baseWhere.vendorRegionId = {
+          [Op.or]: [
+            { [Op.in]: allowedRegions.length > 0 ? allowedRegions : [-1] },
+            { [Op.is]: null },
+            { [Op.eq]: 0 },
+            { [Op.eq]: "" }
+          ]
+        };
       }
     }
 
@@ -516,6 +526,7 @@ export const listMember = async (req, res) => {
       countIsolir,
       countDisconnect,
       countDisable,
+      queryOptions,
       billingActive: billing?.isActive || false,
     });
   } catch (error) {
@@ -3396,8 +3407,18 @@ export const bulkIsolatePreview = async (req, res) => {
     };
 
     // Region Access Control for Sub-Users
-    if (req.userChildId && req.regionAccessList) {
-      memberWhere.vendorRegionId = { [Op.in]: req.regionAccessList.split(",") };
+    const companyInfo = await CompanyInformation.findOne({ where: { userId: req.userId } });
+    const totalRegions = companyInfo ? await VendorRegion.count({ where: { companyInformationId: companyInfo.id } }) : 0;
+
+    if (req.userChildId && req.regionAccessList && totalRegions > 0) {
+      memberWhere.vendorRegionId = {
+        [Op.or]: [
+          { [Op.in]: req.regionAccessList.split(",") },
+          { [Op.is]: null },
+          { [Op.eq]: 0 },
+          { [Op.eq]: "" }
+        ]
+      };
     }
 
     // 2. Cari invoice yang pending/failed untuk periode ini
@@ -3501,8 +3522,18 @@ export const bulkIsolateExecute = async (req, res) => {
   try {
     // 1. Ambil semua data member yang terpilih
     const memberWhere = { id: { [Op.in]: memberIds } };
-    if (req.userChildId && req.regionAccessList) {
-      memberWhere.vendorRegionId = { [Op.in]: req.regionAccessList.split(",") };
+    const companyInfo = await CompanyInformation.findOne({ where: { userId: req.userId } });
+    const totalRegions = companyInfo ? await VendorRegion.count({ where: { companyInformationId: companyInfo.id } }) : 0;
+
+    if (req.userChildId && req.regionAccessList && totalRegions > 0) {
+      memberWhere.vendorRegionId = {
+        [Op.or]: [
+          { [Op.in]: req.regionAccessList.split(",") },
+          { [Op.is]: null },
+          { [Op.eq]: 0 },
+          { [Op.eq]: "" }
+        ]
+      };
     }
 
     const members = await Member.findAll({

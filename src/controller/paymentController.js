@@ -1166,24 +1166,87 @@ export const danaNotifListener = async (req, res) => {
       where: { userId: company.userId },
     });
 
-    // 2. Security Check
-    let isValidToken = false;
-    if (rekening) {
-      if (rekening.key1 === token) {
-        isValidToken = true;
-      } else if (rekening.manualPaymentConfig) {
-        try {
-          const manualConfig =
-            typeof rekening.manualPaymentConfig === "string"
-              ? JSON.parse(rekening.manualPaymentConfig)
-              : rekening.manualPaymentConfig;
+    if (rekening?.balance < 1000) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Saldo tidak cukup" });
+    }
 
-          if (manualConfig.listenerToken === token) {
-            isValidToken = true;
-          }
-        } catch (e) {
-          // ignore parse error
+    // 2. Security Check & Balance Validation
+    let isValidToken = false;
+    if (!rekening) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Konfigurasi pembayaran manual tidak ditemukan" });
+    }
+
+    // Parse transaction fee from config
+    let manualConfig = {};
+    try {
+      manualConfig = typeof rekening.manualPaymentConfig === "string" 
+        ? JSON.parse(rekening.manualPaymentConfig) 
+        : rekening.manualPaymentConfig;
+    } catch (e) {}
+
+    const transactionFee = manualConfig.transactionFee || 1000;
+
+    // Check if balance is 0 or undefined/null (no balance at all)
+    if (!rekening.balance || rekening.balance <= 0) {
+      await LogActivity.create({
+        title: `Saldo Kosong`,
+        method: "SYSTEM",
+        payload: JSON.stringify({
+          vendorCode: vendorCode,
+          amount: cleanAmount,
+        }),
+        icon: "pi pi-wallet",
+        severity: "warn",
+        message: `Pembayaran manual Rp ${amount} ditolak - Saldo vendor kosong (Rp 0)`,
+        action: "manual_payment_no_balance",
+        userId: company.userId,
+      });
+
+      return res
+        .status(400)
+        .json({ success: false, message: "Saldo Anda kosong. Silakan topup terlebih dahulu." });
+    }
+
+    if (rekening.balance < transactionFee) {
+      await LogActivity.create({
+        title: `Saldo Tidak Cukup`,
+        method: "SYSTEM",
+        payload: JSON.stringify({
+          vendorCode: vendorCode,
+          amount: cleanAmount,
+          balance: rekening.balance,
+          requiredFee: transactionFee,
+        }),
+        icon: "pi pi-exclamation-triangle",
+        severity: "warn",
+        message: `Pembayaran manual Rp ${amount} ditolak - Saldo Rp ${rekening.balance} tidak cukup untuk biaya transaksi Rp ${transactionFee}`,
+        action: "manual_payment_insufficient_balance",
+        userId: company.userId,
+      });
+
+      return res
+        .status(400)
+        .json({ success: false, message: `Saldo Rp ${rekening.balance.toLocaleString('id-ID')} tidak cukup. Minimal saldo Rp ${transactionFee.toLocaleString('id-ID')}` });
+    }
+
+    if (rekening.key1 === token) {
+      isValidToken = true;
+    } else if (rekening.manualPaymentConfig) {
+      try {
+        const manualConfig =
+          typeof rekening.manualPaymentConfig === "string"
+            ? JSON.parse(rekening.manualPaymentConfig)
+            : rekening.manualPaymentConfig;
+
+        if (manualConfig.listenerToken === token) {
+          isValidToken = true;
         }
+      } catch (e) {
+        // ignore parse error
       }
     }
 
@@ -1191,39 +1254,6 @@ export const danaNotifListener = async (req, res) => {
       return res
         .status(401)
         .json({ success: false, message: "Invalid security token" });
-    }
-
-    const payment = await HistoryPayment.findOne({
-      where: {
-        status: {
-          [Op.in]: ["PENDING"],
-        },
-        paymentType: "payment_subscription",
-        [Op.and]: [db.where(db.literal("totalAmount + adminFee"), cleanAmount)]
-      },
-      include: {
-        model: Vendor,
-        where: {
-          companyInformationId: company.id
-        },
-        required: true
-      }
-    });
-
-    if (!payment) {
-      await LogActivity.create({
-        title: `Manual Payment Match Failed`,
-        method: "POST",
-        payload: JSON.stringify(req.body),
-        severity: "warn",
-        message: `Diterima Rp ${amount}, namun tidak ada tagihan PENDING yang cocok.`,
-        action: "manual_payment_match_failed",
-        userId: company.userId,
-      });
-
-      return res
-        .status(404)
-        .json({ success: false, message: "Invoice tidak di temukan" });
     }
 
     await payment.update({
