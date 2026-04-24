@@ -435,7 +435,7 @@ export const receiveNotif = async (req, res) => {
               const eventData = {
                 balance: newBalance,
                 amount: topUpAmount,
-                message: `Topup saldo sebesar Rp ${topUpAmount.toLocaleString('id-ID')} berhasil!`,
+                message: `Topup saldo sebesar Rp ${topUpAmount.toLocaleString("id-ID")} berhasil!`,
               };
 
               SocketIo.sendToUser(
@@ -669,8 +669,6 @@ export const receiveNotif = async (req, res) => {
                 `✅ Success processing topup for user ${getPaymentList.userId}. New balance: ${newBalance}`,
               );
             }
-
-
 
             if (getPaymentList.vendorId) {
               const vendor = await Vendor.findOne({
@@ -1138,15 +1136,16 @@ export const danaNotifListener = async (req, res) => {
   // Deteksi tipe pembayaran berdasarkan sender
   const senderUpper = (sender || "").toUpperCase();
   const paymentTypeMap = {
-    "DANA": "DANA_MANUAL",
-    "BCA": "BCA_MANUAL",
-    "MANDIRI": "MANDIRI_MANUAL",
-    "BNI": "BNI_MANUAL",
-    "BRI": "BRI_MANUAL",
-    "CIMB": "CIMB_MANUAL",
-    "SEABANK": "SEABANK_MANUAL",
+    DANA: "DANA_MANUAL",
+    BCA: "BCA_MANUAL",
+    MANDIRI: "MANDIRI_MANUAL",
+    BNI: "BNI_MANUAL",
+    BRI: "BRI_MANUAL",
+    CIMB: "CIMB_MANUAL",
+    SEABANK: "SEABANK_MANUAL",
   };
-  const detectedPaymentMethod = paymentTypeMap[senderUpper] || "MANUAL_TRANSFER";
+  const detectedPaymentMethod =
+    paymentTypeMap[senderUpper] || "MANUAL_TRANSFER";
 
   try {
     // 1. Find Vendor & Rekening
@@ -1201,20 +1200,32 @@ export const danaNotifListener = async (req, res) => {
     // Check if the amount is "flat" (no unique code, ends in 000)
     const isFlatAmount = cleanAmount % 1000 === 0;
 
+    console.log(
+      `[DanaListener] Incoming request: amount=${cleanAmount}, vendorCode=${vendorCode}, company=${company.id}`,
+    );
+
     const matchingPayments = await HistoryPayment.findAll({
       where: {
         status: "PENDING",
-        paymentType: "payment_subscription",
-        [Op.and]: [db.where(db.literal("totalAmount + adminFee"), cleanAmount)]
+        paymentType: {
+          [Op.in]: ["payment_subscription", "balance_topup", "whatsapp_topup"],
+        },
+        [Op.and]: [
+          db.where(db.literal("totalAmount + COALESCE(adminFee, 0)"), cleanAmount),
+        ],
       },
       include: {
         model: Vendor,
         where: {
-          companyInformationId: company.id
+          companyInformationId: company.id,
         },
-        required: true
-      }
+        required: true,
+      },
     });
+
+    console.log(
+      `[DanaListener] Found ${matchingPayments.length} matching payments for amount ${cleanAmount}`,
+    );
 
     if (matchingPayments.length === 0) {
       await LogActivity.create({
@@ -1222,14 +1233,17 @@ export const danaNotifListener = async (req, res) => {
         method: "POST",
         payload: JSON.stringify(req.body),
         severity: "warn",
-        message: `Diterima Rp ${amount.toLocaleString('id-ID')}, namun tidak ada tagihan PENDING yang cocok.`,
+        message: `Diterima Rp ${amount.toLocaleString("id-ID")}, namun tidak ada tagihan PENDING yang cocok.`,
         action: "manual_payment_match_failed",
         userId: company.userId,
       });
 
       return res
         .status(404)
-        .json({ success: false, message: "Tagihan tidak ditemukan atau sudah diproses" });
+        .json({
+          success: false,
+          message: "Tagihan tidak ditemukan atau sudah diproses",
+        });
     }
 
     // Jika nominal FLAT dan ada lebih dari 1 tagihan yang cocok, batalkan auto-confirm untuk menghindari salah orang
@@ -1239,17 +1253,17 @@ export const danaNotifListener = async (req, res) => {
         method: "POST",
         payload: JSON.stringify(req.body),
         severity: "error",
-        message: `Diterima Rp ${amount.toLocaleString('id-ID')} (Flat), namun ada ${matchingPayments.length} tagihan yang sama. Konfirmasi otomatis dibatalkan untuk menghindari kesalahan.`,
+        message: `Diterima Rp ${amount.toLocaleString("id-ID")} (Flat), namun ada ${matchingPayments.length} tagihan yang sama. Konfirmasi otomatis dibatalkan untuk menghindari kesalahan.`,
         action: "manual_payment_ambiguous",
         userId: company.userId,
       });
 
       return res
         .status(409) // Conflict
-        .json({ 
-          success: false, 
+        .json({
+          success: false,
           message: `Ditemukan ${matchingPayments.length} tagihan dengan nominal sama. Silakan konfirmasi manual di dashboard.`,
-          isAmbiguous: true
+          isAmbiguous: true,
         });
     }
 
@@ -1280,6 +1294,35 @@ export const danaNotifListener = async (req, res) => {
 
     await createJournalPaymentSubs(payment.id, "107");
 
+    // ✅ Logika Khusus untuk TOP UP (Balance / WhatsApp)
+    if (payment.paymentType === "balance_topup" || payment.paymentType === "whatsapp_topup") {
+      const rekeningVendor = await RekeningVendor.findOne({
+        where: { userId: company.userId },
+      });
+
+      if (rekeningVendor) {
+        const topUpAmount = parseFloat(payment.amount);
+        const newBalance = Number(rekeningVendor.balance) + topUpAmount;
+        await rekeningVendor.update({ balance: newBalance });
+
+        // Kirim notifikasi real-time ke dashboard vendor
+        SocketIo.sendToUser(
+          company.userId,
+          `topup_balance_success_${company.userId}`,
+          {
+            balance: newBalance,
+            amount: topUpAmount,
+            message: `Topup saldo sebesar Rp ${topUpAmount.toLocaleString("id-ID")} berhasil dikonfirmasi otomatis!`,
+          }
+        );
+        
+        // Juga update balance di socket umum
+        SocketIo.sendToUser(company.userId, `balance_update_${company.userId}`, {
+          balance: newBalance
+        });
+      }
+    }
+
     sendNotifMember({
       memberId: payment.memberId,
       historyPayment: payment,
@@ -1290,14 +1333,16 @@ export const danaNotifListener = async (req, res) => {
       if (rekening) {
         let manualConfig = {};
         try {
-          manualConfig = typeof rekening.manualPaymentConfig === "string" 
-            ? JSON.parse(rekening.manualPaymentConfig) 
-            : rekening.manualPaymentConfig;
+          manualConfig =
+            typeof rekening.manualPaymentConfig === "string"
+              ? JSON.parse(rekening.manualPaymentConfig)
+              : rekening.manualPaymentConfig;
         } catch (e) {}
 
         const transactionFee = 1000;
 
-        if (transactionFee > 0 && rekening.balance >= transactionFee) {
+        // ✅ JANGAN POTONG SALDO jika ini adalah TEST
+        if (!sender.toLowerCase().includes("test") && transactionFee > 0 && rekening.balance >= transactionFee) {
           const newBalance = Number(rekening.balance) - transactionFee;
           await rekening.update({ balance: newBalance });
 
@@ -1305,7 +1350,7 @@ export const danaNotifListener = async (req, res) => {
           await BussinessHistoryPayment.create({
             userId: company.userId,
             paymentType: "balance_deduction",
-            invoiceId: `DEDUCT-${DateTime.now().toFormat('yyyyMMddHHmmss')}-${company.userId}`,
+            invoiceId: `DEDUCT-${DateTime.now().toFormat("yyyyMMddHHmmss")}-${company.userId}`,
             amount: transactionFee,
             status: "SUCCESS",
             payload: JSON.stringify({
@@ -1325,14 +1370,18 @@ export const danaNotifListener = async (req, res) => {
             {
               balance: newBalance,
               deduction: transactionFee,
-              message: `Biaya transaksi manual Rp ${transactionFee.toLocaleString('id-ID')} telah dipotong dari saldo Anda. Sisa saldo: Rp ${newBalance.toLocaleString('id-ID')}`,
+              message: `Biaya transaksi manual Rp ${transactionFee.toLocaleString("id-ID")} telah dipotong dari saldo Anda. Sisa saldo: Rp ${newBalance.toLocaleString("id-ID")}`,
             },
           );
 
           console.log(
             `✅ Balance deduction for manual payment | userId: ${company.userId} | fee: ${transactionFee} | remaining: ${newBalance}`,
           );
-        } else if (transactionFee > 0 && rekening.balance < transactionFee && payment) {
+        } else if (
+          transactionFee > 0 &&
+          rekening.balance < transactionFee &&
+          payment
+        ) {
           // Log if balance is insufficient
           await LogActivity.create({
             title: `Saldo Tidak Cukup`,
@@ -1344,7 +1393,7 @@ export const danaNotifListener = async (req, res) => {
             }),
             icon: "pi pi-exclamation-triangle",
             severity: "warn",
-            message: `Saldo vendor tidak cukup untuk memotong biaya transaksi manual Rp ${transactionFee.toLocaleString('id-ID')}. Saldo saat ini: Rp ${Number(rekening.balance).toLocaleString('id-ID')}`,
+            message: `Saldo vendor tidak cukup untuk memotong biaya transaksi manual Rp ${transactionFee.toLocaleString("id-ID")}. Saldo saat ini: Rp ${Number(rekening.balance).toLocaleString("id-ID")}`,
             action: "balance_insufficient",
             userId: company.userId,
           });
@@ -1356,12 +1405,12 @@ export const danaNotifListener = async (req, res) => {
 
     // Log success
     await LogActivity.create({
-      title: `Pembayaran Manual${payment ? ' Berhasil' : ' Diterima'}`,
+      title: `Pembayaran Manual${payment ? " Berhasil" : " Diterima"}`,
       method: "POST",
       payload: JSON.stringify(req.body),
       icon: "pi pi-wallet",
       severity: payment ? "success" : "info",
-      message: payment 
+      message: payment
         ? `Pembayaran Rp ${amount} via ${detectedPaymentMethod} berhasil dikonfirmasi otomatis untuk ${payment.name}`
         : `Notifikasi pembayaran Rp ${amount} dari ${sender} diterima (tidak ada matching payment PENDING)`,
       action: payment ? "manual_payment_success" : "manual_payment_received",

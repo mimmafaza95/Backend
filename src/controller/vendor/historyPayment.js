@@ -2199,6 +2199,7 @@ export const updateInvoice = async (req, res) => {
 
     if (status == "PENDING") {
       dataUpdate["paymentUrl"] = null;
+      dataUpdate["payload"] = null;
       dataUpdate["approveDate"] = null;
     }
 
