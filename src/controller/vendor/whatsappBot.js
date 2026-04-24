@@ -797,7 +797,7 @@ export const sendMessageBot = async (req, res) => {
           return {
             number: formatNumber(item.whatsappNo),
             message: dataMessage,
-            invoiceId: item.history_payments?.[0]?.id ?? null
+            invoiceId: null
           };
         });
 
