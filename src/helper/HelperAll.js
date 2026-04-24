@@ -353,6 +353,9 @@ export const parsePaymentId = (from, body) => {
     if (invoiceId.includes("INV-WA")) {
       outputType = "whatsapp_topup";
     }
+    if (invoiceId.includes("TOPUP-")) {
+      outputType = "balance_topup";
+    }
   }
 
   if (!from) {
