@@ -71,7 +71,7 @@ export const startInvoiceGenerateQueue = (companyId) => {
         if (!existingInvoice && itemMember.status == 1) {
           const [getRekening, getBilling] = await Promise.all([
             RekeningVendor.findOne({ where: { userId: billingUserId } }),
-            VendorBilling.findOne({ where: { userId: vendorId }, attributes: ["isUniqueCode"] })
+            VendorBilling.findOne({ where: { userId: billingUserId }, attributes: ["isUniqueCode"] })
           ]);
 
           let initialAdminFee = 0;
