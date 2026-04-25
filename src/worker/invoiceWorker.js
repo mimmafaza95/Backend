@@ -84,7 +84,7 @@ export const startInvoiceGenerateQueue = (companyId) => {
             initialAdminFee = customerAdminFee || 0;
           }
           // Add 3-digit unique code if enabled
-          if (getBilling?.isUniqueCode == 'true') {
+          if (getBilling?.isUniqueCode) {
             const uniqueCode = Math.floor(Math.random() * 900) + 100; // Generates 100-999
             initialAdminFee = uniqueCode;
           }
