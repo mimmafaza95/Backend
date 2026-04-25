@@ -71,10 +71,9 @@ export const startInvoiceGenerateQueue = (companyId) => {
         if (!existingInvoice && itemMember.status == 1) {
           const [getRekening, getBilling] = await Promise.all([
             RekeningVendor.findOne({ where: { userId: billingUserId } }),
-            VendorBilling.findOne({ where: { userId: billingUserId }, attributes: ["isUniqueCode"] })
+            VendorBilling.findOne({ where: { userId: vendorId }, attributes: ["isUniqueCode"] })
           ]);
 
-          console.log(getRekening,'ini getRekening')
           let initialAdminFee = 0;
           const feePolicy = getRekening?.feePolicy || "full";
           const customerAdminFee = parseFloat(getRekening?.customerAdminFee || 0);
@@ -84,13 +83,11 @@ export const startInvoiceGenerateQueue = (companyId) => {
           } else {
             initialAdminFee = customerAdminFee || 0;
           }
-
           // Add 3-digit unique code if enabled
-          if (getBilling?.isUniqueCode) {
+          if (getBilling?.isUniqueCode == 'true') {
             const uniqueCode = Math.floor(Math.random() * 900) + 100; // Generates 100-999
             initialAdminFee += uniqueCode;
           }
-
           const [createInvoice, created] = await HistoryPayment.findOrCreate({
             where: { memberId: itemMember.id, monthYear: targetMonthYear },
             defaults: {
