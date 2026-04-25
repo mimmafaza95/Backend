@@ -86,7 +86,7 @@ export const startInvoiceGenerateQueue = (companyId) => {
           // Add 3-digit unique code if enabled
           if (getBilling?.isUniqueCode == 'true') {
             const uniqueCode = Math.floor(Math.random() * 900) + 100; // Generates 100-999
-            initialAdminFee += uniqueCode;
+            initialAdminFee = uniqueCode;
           }
           const [createInvoice, created] = await HistoryPayment.findOrCreate({
             where: { memberId: itemMember.id, monthYear: targetMonthYear },
