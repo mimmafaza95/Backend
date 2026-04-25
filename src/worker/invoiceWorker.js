@@ -14,6 +14,7 @@ import DiscountMasters from "../models/DiscountMasters.js";
 import VendorRegion from "../models/VendorRegion.js";
 import VendorOdp from "../models/vendorOdp.js";
 import VendorPackage from "../models/VendorPackage.js";
+import VendorBilling from "../models/VendorBilling.js";
 
 import { generateInvoiceIDCustomer } from "../helper/HelperAll.js";
 import dotenv from "dotenv";
@@ -68,7 +69,11 @@ export const startInvoiceGenerateQueue = (companyId) => {
         );
 
         if (!existingInvoice && itemMember.status == 1) {
-          const getRekening = await RekeningVendor.findOne({ where: { userId: billingUserId } });
+          const [getRekening, getBilling] = await Promise.all([
+            RekeningVendor.findOne({ where: { userId: billingUserId } }),
+            VendorBilling.findOne({ where: { userId: billingUserId }, attributes: ["isUniqueCode"] })
+          ]);
+
           console.log(getRekening,'ini getRekening')
           let initialAdminFee = 0;
           const feePolicy = getRekening?.feePolicy || "full";
@@ -78,6 +83,12 @@ export const startInvoiceGenerateQueue = (companyId) => {
             initialAdminFee = 0;
           } else {
             initialAdminFee = customerAdminFee || 0;
+          }
+
+          // Add 3-digit unique code if enabled
+          if (getBilling?.isUniqueCode) {
+            const uniqueCode = Math.floor(Math.random() * 900) + 100; // Generates 100-999
+            initialAdminFee += uniqueCode;
           }
 
           const [createInvoice, created] = await HistoryPayment.findOrCreate({

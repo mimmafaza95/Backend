@@ -89,6 +89,10 @@ const VendorBilling = db.define(
         },
       },
     },
+    isUniqueCode: {
+      type: DataTypes.BOOLEAN,
+      defaultValue: false,
+    },
   },
   {
     freezeTableName: true,

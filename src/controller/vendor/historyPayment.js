@@ -1240,15 +1240,24 @@ export const createInvoice = async (req, res) => {
       });
     }
 
-    const getRekening = await RekeningVendor.findOne({
-      where: {
-        userId: req.userId,
-      },
-    });
+    const [getRekening, getBilling] = await Promise.all([
+      RekeningVendor.findOne({
+        where: { userId: req.userId },
+      }),
+      VendorBilling.findOne({
+        where: { userId: req.userId },
+        attributes: ["isUniqueCode"],
+      }),
+    ]);
 
     let adminFee = 0;
     if (getRekening) {
       adminFee = getRekening.customerAdminFee ?? 0;
+    }
+
+    if (getBilling?.isUniqueCode) {
+      const uniqueCode = Math.floor(Math.random() * 900) + 100;
+      adminFee = parseFloat(adminFee) + uniqueCode;
     }
 
     const getMember = await Member.findByPk(memberId, {

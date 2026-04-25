@@ -25,6 +25,7 @@ export const billingList = async (req, res) => {
         "whatsappModuleId",
         "messageWhatsappIsolir",
         "messageWhatsappDueDate",
+        "isUniqueCode",
       ],
     });
 
@@ -127,6 +128,7 @@ export const updateBilling = async (req, res) => {
       whatsappModuleId,
       messageWhatsappIsolir,
       messageWhatsappDueDate,
+      isUniqueCode,
     } = req.body;
     if (!billingDate && isActive) {
       validateData.push({
@@ -149,6 +151,7 @@ export const updateBilling = async (req, res) => {
       whatsappModuleId,
       messageWhatsappIsolir,
       messageWhatsappDueDate,
+      isUniqueCode,
     }).validate();
     // return res.json(req.body)
     if (validateData.length > 0) {

@@ -1885,10 +1885,8 @@ export const checkPaymentStatus = async (req, res) => {
     }
 
     // Logika preview adminFee (Biaya yang dibayar pelanggan) sebelum metode dipilih
-    if (!history.paymentUrl) {
-      if (rekening.feePolicy === "free" || rekening.feePolicy === "full") {
-        history.setDataValue("adminFee", 0);
-      } else if (rekening.feePolicy === "subsidi") {
+    if (!history.paymentUrl && !history.adminFee) {
+      if (rekening.feePolicy === "subsidi") {
         history.setDataValue("adminFee", rekening.customerAdminFee || 0);
       }
     }
