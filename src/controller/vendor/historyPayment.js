@@ -1256,8 +1256,30 @@ export const createInvoice = async (req, res) => {
     }
 
     if (getBilling?.isUniqueCode) {
-      const uniqueCode = Math.floor(Math.random() * 900) + 100;
-      adminFee = parseFloat(adminFee) + uniqueCode;
+      let uniqueCode;
+      let isFound = false;
+      let attempts = 0;
+      const maxAttempts = 20;
+
+      while (!isFound && attempts < maxAttempts) {
+        uniqueCode = Math.floor(Math.random() * 999) + 1; // Range 1-999
+        
+        // Cek apakah ada invoice PENDING milik vendor ini yang punya paket & kode unik yang sama
+        const collision = await HistoryPayment.findOne({
+          where: {
+            status: 'PENDING',
+            amount: amount,
+            adminFee: uniqueCode
+          },
+          attributes: ['id']
+        });
+
+        if (!collision) {
+          isFound = true;
+        }
+        attempts++;
+      }
+      adminFee = uniqueCode;
     }
 
     const getMember = await Member.findByPk(memberId, {
@@ -1979,26 +2001,40 @@ export const updateInvoice = async (req, res) => {
       ? amount
       : getLastPayment.amount;
 
-    // 1. Konsolidasi Reference Payment (Gabungkan yang lama + baru dari req.body)
+    // 1. Konsolidasi Reference Payment (Sinkronisasi status CANCEL)
     const existingRefs = getLastPayment.referencePayment ? String(getLastPayment.referencePayment).split(",").map(id => id.trim()).filter(id => id) : [];
-    let newRefs = [...existingRefs];
     
-    if (previousInvoices && Array.isArray(previousInvoices) && previousInvoices.length > 0) {
-        const invoicesToAdd = await HistoryPayment.findAll({
+    // Validasi list previousInvoices yang baru dari request
+    let validatedNewRefs = [];
+    if (previousInvoices && Array.isArray(previousInvoices)) {
+        const invoices = await HistoryPayment.findAll({
             where: {
                 id: { [Op.in]: previousInvoices },
                 memberId: getLastPayment.memberId,
                 status: { [Op.notIn]: ["SUCCESS"] }
-            }
+            },
+            attributes: ["id"]
         });
-
-        for (const inv of invoicesToAdd) {
-            if (!newRefs.includes(String(inv.id))) {
-                newRefs.push(String(inv.id));
-                await HistoryPayment.update({ status: "CANCEL" }, { where: { id: inv.id } });
-            }
-        }
+        validatedNewRefs = invoices.map(inv => String(inv.id));
     }
+
+    // Identifikasi reference yang dihapus (ada di DB tapi tidak ada di request)
+    const removedRefs = existingRefs.filter(id => !validatedNewRefs.includes(id));
+    if (removedRefs.length > 0) {
+        await HistoryPayment.update({ status: "PENDING" }, { 
+            where: { id: { [Op.in]: removedRefs } } 
+        });
+    }
+
+    // Identifikasi reference yang baru ditambahkan (ada di request tapi belum ada di DB)
+    const addedRefs = validatedNewRefs.filter(id => !existingRefs.includes(id));
+    if (addedRefs.length > 0) {
+        await HistoryPayment.update({ status: "CANCEL" }, { 
+            where: { id: { [Op.in]: addedRefs } } 
+        });
+    }
+
+    const newRefs = validatedNewRefs;
     const finalReferencePayment = newRefs.length > 0 ? newRefs.join(",") : null;
 
     // 2. Hitung total tunggakan dari semua reference tersebut
