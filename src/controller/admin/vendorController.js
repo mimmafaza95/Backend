@@ -78,6 +78,7 @@ export const listVendor = async (req, res) => {
             "vendorLogo",
             "status",
             "whatsappNo",
+            "balance"
           ],
           required: false,
         },

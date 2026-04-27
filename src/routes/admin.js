@@ -106,6 +106,7 @@ router.post(
 router.get("/whatsapp/history", WaController.getWhatsappHistory);
 
 router.get("/history_payment/withdraw/list", Paymets.requesetWithdraw);
+router.post("/history_payment/withdraw/manual", Paymets.createManualWithdraw);
 router.put("/history_payment/withdraw/approve/:id", Paymets.approveRequest);
 router.get("/history_payment/list", Payments.getHistoryPayment);
 

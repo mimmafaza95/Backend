@@ -5,8 +5,15 @@ import { transporter } from "../../config/Mailer.js";
 import dotenv from "dotenv";
 import Users from "../../models/Users.js";
 import LogActivity from "../../models/LogActivity.js";
-import { createJournalData, sendNotification } from "../../helper/HelperAll.js";
+import { createJournalData, sendNotification, generateInvoiceVendor, generateJournalNumber } from "../../helper/HelperAll.js";
 import { sendNotifUser } from "../../helper/WebPush.js";
+import Vendor from "../../models/Vendor.js";
+import JournalVoucher from "../../models/JournalVoucher.js";
+import JournalVoucherDetail from "../../models/JournalVoucherDetail.js";
+import ChartOfAccount from "../../models/ChartOfAccount.js";
+import CompanyInformation from "../../models/CompanyInformation.js";
+import { Op } from "sequelize";
+import { DateTime } from "luxon";
 dotenv.config();
 
 export const requesetWithdraw = async (req, res) => {
@@ -204,6 +211,203 @@ export const approveRequest = async (req, res) => {
     return res.json({
       success: false,
       message: error.toString(),
+    });
+  }
+};
+
+export const createManualWithdraw = async (req, res) => {
+  try {
+    let { vendorId, amount } = req.body;
+
+    const getVendor = await Vendor.findOne({
+      where: {
+        id: vendorId,
+      },
+    });
+
+    if (!getVendor) {
+      return res.json({
+        success: false,
+        message: "Vendor tidak ditemukan",
+      });
+    }
+
+    const getCompany = await CompanyInformation.findOne({
+      where: {
+        userId: getVendor.userId,
+      },
+    });
+
+    const getRekening = await RekeningVendor.findOne({
+      where: {
+        userId: getVendor.userId,
+      },
+    });
+
+    if (!getRekening) {
+      return res.json({
+        success: false,
+        message: "Rekening vendor belum di tambahkan",
+      });
+    }
+
+    if (!amount) {
+      return res.json({
+        success: false,
+        message: "Nominal wajib di isi",
+      });
+    }
+
+    if (amount < 10000) {
+      return res.json({
+        success: false,
+        message: "Nominal tidak boleh kurang dari Rp 10.000",
+      });
+    }
+
+    if (amount > getVendor.balance) {
+      return res.json({
+        success: false,
+        message: "Nominal tidak boleh lebih dari nilai saldo vendor saat ini",
+      });
+    }
+
+    const getUser = await Users.findOne({
+      where: {
+        id: getVendor.userId,
+      },
+      raw: true,
+      nest: true,
+    });
+
+    const invoiceId = `WD-${generateInvoiceVendor()}`;
+    const adminFee = 1000;
+
+    await Vendor.update(
+      {
+        balance: getVendor.balance - amount,
+      },
+      {
+        where: {
+          id: getVendor.id,
+        },
+      }
+    );
+
+    const createHistory = await HistoryPayment.create({
+      invoiceId: invoiceId,
+      title: "Penarikan Dana (Manual Admin)",
+      name: getUser.name,
+      status: "PENDING",
+      paymentType: "withdraw",
+      paymentMethod: "Transfer",
+      amount: amount,
+      totalAmount: amount,
+      vendorId: getVendor.id,
+      adminFee: adminFee,
+      userId: getVendor.userId,
+    });
+
+    const createJournal = await JournalVoucher.create({
+      number: `WD-${generateJournalNumber()}`,
+      transactionType: "WD",
+      transactionTypeName: "Penarikan Dana",
+      referenceTable: "history_payment",
+      referenceId: createHistory.id,
+      invoiceId: createHistory.invoiceId,
+      usedFor: "transfer",
+      transDate: DateTime.now()
+        .setZone(getCompany?.timeZone || "Asia/Jakarta")
+        .toFormat("yyyy-MM-dd"),
+      totalDebit: createHistory.amount,
+      totalCredit: createHistory.amount,
+      description: "Penarikan Dana",
+      vendorId: getVendor.id,
+      journalVersion: true,
+    });
+
+    const detailJournal = [
+      {
+        journalVoucherId: createJournal.id,
+        coaId: "101",
+        debit: createHistory.amount - adminFee,
+        credit: 0,
+        amountType: "DEBIT",
+        description: "Penerimaan dari saldo penarikan",
+      },
+      {
+        journalVoucherId: createJournal.id,
+        coaId: "105",
+        credit: createHistory.amount,
+        debit: 0,
+        amountType: "CREDIT",
+        description: "Penarikan dari saldo",
+      },
+      {
+        journalVoucherId: createJournal.id,
+        coaId: "413",
+        debit: adminFee,
+        credit: 0,
+        amountType: "DEBIT",
+        description: "Biaya admin penarikan",
+      },
+    ];
+
+    const coaNumbers = [...new Set(detailJournal.map((i) => i.coaId))];
+    const coaList = await ChartOfAccount.findAll({
+      where: { accountNo: { [Op.in]: coaNumbers } },
+    });
+
+    const journalDetails = detailJournal.map((item) => {
+      const coa = coaList.find((coa) => coa.accountNo === item.coaId);
+      return {
+        ...item,
+        chartOfAccountId: coa?.id || null,
+      };
+    });
+
+    await JournalVoucherDetail.bulkCreate(journalDetails);
+
+    const message = {
+      icon: "success",
+      title: `Request Penarikan Dana`,
+      message: `Admin membuat penarikan dana manual sebesar Rp ${amount}.`,
+      type: "notif",
+      isStore: false,
+      store: [],
+    };
+
+    sendNotifUser([getVendor.userId], message);
+
+    // Also log activity for admin (req.userId)
+    await LogActivity.create({
+      title: `<span>Membuat Penarikan Dana Vendor</span>`,
+      message: `Membuat penarikan dana manual untuk vendor ${getUser.name} sebesar Rp ${amount}`,
+      method: "POST",
+      payload: JSON.stringify({
+        invoiceId: createHistory.invoiceId,
+        amount: createHistory.amount,
+        vendorId: getVendor.id
+      }),
+      icon: "pi pi-wallet",
+      severity: "success",
+      action: "withdraw_manual",
+      userId: req.userId,
+    });
+
+    return res.json({
+      success: true,
+      message: "Request penarikan berhasil dibuat",
+      data: createHistory,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error?.["response"] ? error.response.data : error.toString(),
     });
   }
 };
