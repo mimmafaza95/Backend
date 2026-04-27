@@ -1037,6 +1037,9 @@ export const createMember = async (req, res) => {
       if (uploads.success) {
         dataCreateMember["imageHome"] = uploads.url;
       }
+    } else if (req.body.imageHome && typeof req.body.imageHome === 'string' && req.body.imageHome.startsWith('http')) {
+      // Foto rumah dari konversi task → URL sudah ada, pakai langsung
+      dataCreateMember["imageHome"] = req.body.imageHome;
     }
 
     if (memberType == "static" && !vendorOdpId) {
@@ -1071,6 +1074,24 @@ export const createMember = async (req, res) => {
             { transaction },
           );
         }
+      }
+    }
+
+    // Proses dokumen berbasis URL (dari konversi task → file sudah ada di server)
+    for (let i = 0; i < documentListData.length; i++) {
+      const docMeta = documentListData[i];
+      // Hanya proses jika ada URL tapi tidak ada file upload yang sesuai
+      if (docMeta && docMeta.image && typeof docMeta.image === 'string' && docMeta.image.startsWith('http') && !documentList[i]) {
+        await MemberAttachment.create(
+          {
+            memberId: createMembers.id,
+            imagePath: docMeta.image,
+            fileName: docMeta.fileName || 'document',
+            fileSize: docMeta.fileSize || '0',
+            previewDocumentType: docMeta.previewDocumentType || 'image',
+          },
+          { transaction },
+        );
       }
     }
 
