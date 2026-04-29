@@ -2623,7 +2623,7 @@ export const approvePayment = async (req, res) => {
 
     if (req.userChildId) {
       await LogActivity.create({
-        title: `${getUser.name} - Menerima Pembayaran`,
+        title: `${getUser.name} - Menerima Pembayaran ${getHistoryPayment?.name ?? ''}`,
         message: `Invoice <b>${getHistoryPayment.invoiceId}</b> berhasil di terima oleh <b>${getUser.name}</b>`,
         logType: "receive_payment",
         method: "POST",
