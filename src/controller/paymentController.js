@@ -1221,6 +1221,22 @@ export const danaNotifListener = async (req, res) => {
           paymentType: "payment_package",
           amount: cleanAmount,
         },
+        include: [
+          {
+            model: Users,
+            include: {
+              model: Vendor,
+            },
+          },
+          {
+            model: VendorSubscription,
+            include: [
+              {
+                model: Package,
+              },
+            ],
+          },
+        ],
       });
 
       if (matchingPackagePayments.length === 0) {
@@ -1232,36 +1248,22 @@ export const danaNotifListener = async (req, res) => {
 
       // Auto-confirm logic for package purchase
       const paymentRecord = matchingPackagePayments[0];
-      const payload = typeof paymentRecord.payload === 'string' ? JSON.parse(paymentRecord.payload) : paymentRecord.payload;
       
-      await paymentRecord.update({ status: "SUCCESS" });
+      await paymentRecord.update({ 
+        status: "SUCCESS",
+        paymentMethod: detectedPaymentMethod 
+      });
       
-      // Activate Package Subscription
-      const getPackage = await Package.findByPk(payload.packageId);
-      if (getPackage) {
-        const sub = await VendorSubscription.findOne({ where: { userId: paymentRecord.userId } });
-        if (sub) {
-          const tanggalSekarang = DateTime.now().setZone("Asia/Jakarta");
-          await sub.update({
-            packageId: getPackage.id,
-            startDate: tanggalSekarang.toFormat("yyyy-LL-dd"),
-            endDate: tanggalSekarang.plus({ days: 30 }).toFormat("yyyy-LL-dd"),
-            status: "active",
-            paymentStatus: "SUCCESS",
-            maxCustomer: getPackage.maxCustomer,
-            maxDevice: getPackage.maxDevice,
-            maxRouter: getPackage.maxRouter,
-            accessRadius: getPackage.accessRadius,
-            autoSuspend: getPackage.autoSuspend,
-            maxSmtp: getPackage.maxSmtp,
-            price: getPackage.price,
-          });
-        }
-      }
+      // Call setPayPackage to handle activation & all notifications (Email, Socket, etc)
+      await setPayPackage(
+        paymentRecord,
+        "SUCCESS",
+        detectedPaymentMethod
+      );
       
       return res.json({
         success: true,
-        message: "Pembayaran paket berhasil dikonfirmasi secara otomatis",
+        message: "Pembayaran paket berhasil dikonfirmasi dan notifikasi telah dikirim",
       });
     }
 
