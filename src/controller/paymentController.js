@@ -1275,6 +1275,7 @@ export const danaNotifListener = async (req, res) => {
       approveBy: "manual_system",
       paymentMethod: detectedPaymentMethod,
       approveDate: new Date(),
+      isSettled : true,
       payload: JSON.stringify({ raw_notif, sender, listener_token: token }),
     });
 

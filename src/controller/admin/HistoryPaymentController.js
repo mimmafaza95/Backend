@@ -40,6 +40,7 @@ export const getHistoryPayment = async (req, res) => {
       where: {
         status: "SUCCESS",
         isSettled: false,
+        approveBy: "system",
         paymentType: "payment_subscription"
       },
     });
@@ -47,6 +48,7 @@ export const getHistoryPayment = async (req, res) => {
     const pendingSettlementCount = await HistoryPayment.count({
       where: {
         status: "SUCCESS",
+        approveBy: "system",
         isSettled: false,
         paymentType: "payment_subscription"
       },
