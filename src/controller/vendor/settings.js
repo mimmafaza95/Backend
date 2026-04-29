@@ -560,9 +560,28 @@ export const updatePackageVendor = async (req, res) => {
           if (!isExpired) {
             // Jika method sama dan masih pending, lanjutkan yang lama
             if (getPaymentBefore.paymentMethod === selectedMethod) {
-              const payload = typeof getPaymentBefore.payload === 'string' ? JSON.parse(getPaymentBefore.payload) : getPaymentBefore.payload;
+              let payload = typeof getPaymentBefore.payload === 'string' ? JSON.parse(getPaymentBefore.payload) : getPaymentBefore.payload;
               
               if (selectedMethod.startsWith('MANUAL_')) {
+                // Jika tagihan manual lama belum punya kode unik, generate sekarang
+                if (!payload.uniqueCode) {
+                    const uniqueCode = Math.floor(Math.random() * 900) + 100;
+                    const finalAmount = parseFloat(getPaymentBefore.amount) + uniqueCode;
+                    
+                    payload.uniqueCode = uniqueCode;
+                    payload.originalAmount = parseFloat(getPaymentBefore.amount);
+                    payload.manualBank = {
+                        bankName: "BRI",
+                        accountNumber: "135501008483509",
+                        accountHolder: "Ade Abdurahman",
+                    };
+
+                    await getPaymentBefore.update({
+                        amount: finalAmount,
+                        payload: JSON.stringify(payload)
+                    });
+                }
+
                 return res.json({
                   success: true,
                   message: "Melanjutkan pembayaran manual",
