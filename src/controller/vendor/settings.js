@@ -409,6 +409,30 @@ export const getPackageList = async (req, res) => {
       item.dataValues["paymentUrl"] = getHistoryBusinessPayment
         ? getHistoryBusinessPayment.paymentUrl
         : null;
+      item.dataValues["paymentMethod"] = getHistoryBusinessPayment
+        ? getHistoryBusinessPayment.paymentMethod
+        : null;
+      item.dataValues["amount"] = getHistoryBusinessPayment
+        ? getHistoryBusinessPayment.amount
+        : null;
+      
+      // Generate JWT for listener if it's manual
+      let listenerToken = null;
+      if (getHistoryBusinessPayment && getHistoryBusinessPayment.paymentMethod?.startsWith('MANUAL_')) {
+          listenerToken = jwt.sign(
+            { 
+              type: "package_purchase", 
+              userId: req.userId, 
+              invoiceId: getHistoryBusinessPayment.invoiceId 
+            },
+            process.env.ACCESS_TOKEN_SECRET
+          );
+      }
+      item.dataValues["listenerToken"] = listenerToken;
+
+      item.dataValues["payload"] = getHistoryBusinessPayment
+        ? getHistoryBusinessPayment.payload
+        : null;
       item.dataValues["tripay"] = getHistoryBusinessPayment?.payload
         ? JSON.parse(getHistoryBusinessPayment.payload).tripay
         : null;
@@ -513,6 +537,8 @@ export const updatePackageVendor = async (req, res) => {
           order: [["createdAt", "DESC"]],
         });
 
+        const selectedMethod = paymentMethod || "MANUAL_BRI";
+
         if (getPaymentBefore) {
           // Cek apakah payment sebelumnya sudah expired
           let isExpired = false;
@@ -532,45 +558,45 @@ export const updatePackageVendor = async (req, res) => {
           }
 
           if (!isExpired) {
-            // If we have a pending payment and NO paymentMethod is provided,
-            // return the existing pending payment info
-            if (!paymentMethod) {
-              return res.json({
-                success: true,
-                message: "Ada pembayaran tertunda",
-                data: {
-                  link_url: getPaymentBefore.paymentUrl.replace("https://", ""),
-                  link_id: getPaymentBefore.paymentId,
-                  status: getPaymentBefore.status,
-                  invoiceId: getPaymentBefore.invoiceId,
-                  tripay:
-                    typeof getPaymentBefore.payload === "string"
-                      ? JSON.parse(getPaymentBefore.payload).tripay
-                      : getPaymentBefore.payload?.tripay,
-                },
-              });
-            }
+            // Jika method sama dan masih pending, lanjutkan yang lama
+            if (getPaymentBefore.paymentMethod === selectedMethod) {
+              const payload = typeof getPaymentBefore.payload === 'string' ? JSON.parse(getPaymentBefore.payload) : getPaymentBefore.payload;
+              
+              if (selectedMethod.startsWith('MANUAL_')) {
+                return res.json({
+                  success: true,
+                  message: "Melanjutkan pembayaran manual",
+                    data: {
+                      isManual: true,
+                      amount: getPaymentBefore.amount,
+                      uniqueCode: payload.uniqueCode,
+                      originalAmount: payload.originalAmount,
+                      manualBank: payload.manualBank,
+                      listenerToken: jwt.sign(
+                        { 
+                          type: "package_purchase", 
+                          userId: req.userId, 
+                          invoiceId: getPaymentBefore.invoiceId 
+                        },
+                        process.env.ACCESS_TOKEN_SECRET
+                      ),
+                    }
+                });
+              }
 
-            // If paymentMethod is provided, we might be changing method or re-processing
-            // but first check if it's the exact same method and we already have a URL
-            if (
-              getPaymentBefore.paymentMethod === paymentMethod &&
-              getPaymentBefore.paymentUrl
-            ) {
-              return res.json({
-                success: true,
-                message: "Melanjutkan pembayaran",
-                data: {
-                  link_url: getPaymentBefore.paymentUrl.replace("https://", ""),
-                  link_id: getPaymentBefore.paymentId,
-                  status: getPaymentBefore.status,
-                  invoiceId: getPaymentBefore.invoiceId,
-                  tripay:
-                    typeof getPaymentBefore.payload === "string"
-                      ? JSON.parse(getPaymentBefore.payload).tripay
-                      : getPaymentBefore.payload?.tripay,
-                },
-              });
+              if (getPaymentBefore.paymentUrl) {
+                return res.json({
+                  success: true,
+                  message: "Melanjutkan pembayaran",
+                  data: {
+                    link_url: getPaymentBefore.paymentUrl.replace("https://", ""),
+                    link_id: getPaymentBefore.paymentId,
+                    status: getPaymentBefore.status,
+                    invoiceId: getPaymentBefore.invoiceId,
+                    tripay: payload.tripay,
+                  },
+                });
+              }
             }
           }
 
@@ -590,7 +616,7 @@ export const updatePackageVendor = async (req, res) => {
           title: paymentTitle,
           invoiceId: invoiceId,
           paymentType: "payment_package",
-          paymentMethod: paymentMethod,
+          paymentMethod: selectedMethod,
           amount: parseFloat(getPackage.price),
           status: "PENDING",
           userId: req.userId,
@@ -602,32 +628,76 @@ export const updatePackageVendor = async (req, res) => {
         });
 
         let responsePayment = { success: false };
-        const selectedMethod = paymentMethod || "QRIS2";
+        if (selectedMethod.startsWith("MANUAL_")) {
+          // Logika Pembayaran Manual
+          const uniqueCode = Math.floor(Math.random() * 900) + 100;
+          const finalAmount = parseFloat(getPackage.price) + uniqueCode;
 
-        // Use Tripay
-        const result = await setPaymentTripayBusiness({
-          user: cekUser,
-          amount: getPackage.price,
-          history: getPaymentList,
-          paymentMethod: selectedMethod,
-          title: getPaymentList.title,
-        });
+          await getPaymentList.update({
+            amount: finalAmount,
+            paymentMethod: selectedMethod,
+            payload: JSON.stringify({
+              ...JSON.parse(getPaymentList.payload || "{}"),
+              uniqueCode: uniqueCode,
+              originalAmount: parseFloat(getPackage.price),
+              manualBank: {
+                bankName: "BRI",
+                accountNumber: "135501008483509",
+                accountHolder: "Ade Abdurahman",
+              },
+            }),
+          });
 
-        if (result.success) {
+          const listenerToken = jwt.sign(
+            { 
+              type: "package_purchase", 
+              userId: req.userId, 
+              invoiceId: getPaymentList.invoiceId 
+            },
+            process.env.ACCESS_TOKEN_SECRET
+          );
+
           responsePayment = {
             success: true,
             data: {
-              link_url: result.paymentUrl.replace("https://", ""),
-              link_id: getPaymentList.paymentId,
-              tripay: result.data,
+              isManual: true,
+              amount: finalAmount,
+              uniqueCode: uniqueCode,
+              originalAmount: parseFloat(getPackage.price),
+              manualBank: {
+                bankName: "BRI",
+                accountNumber: "135501008483509",
+                accountHolder: "Ade Abdurahman",
+              },
+              listenerToken: listenerToken,
             },
-            message: "Instruksi pembayaran berhasil dibuat",
+            message: "Pesanan paket berhasil dibuat, silakan lakukan pembayaran manual",
           };
         } else {
-          return res.json({ success: false, message: result.message });
+          const result = await setPaymentTripayBusiness({
+            user: cekUser,
+            amount: getPackage.price,
+            history: getPaymentList,
+            paymentMethod: selectedMethod,
+            title: getPaymentList.title,
+          });
+
+          if (result.success) {
+            responsePayment = {
+              success: true,
+              data: {
+                link_url: result.paymentUrl.replace("https://", ""),
+                link_id: getPaymentList.paymentId,
+                tripay: result.data,
+              },
+              message: "Instruksi pembayaran berhasil dibuat",
+            };
+          } else {
+            return res.json({ success: false, message: result.message });
+          }
         }
 
-        // Send Email Notification
+        // Email Notification
         try {
           const transports = transporter(
             process.env.SMTP_HOST,
@@ -643,8 +713,7 @@ export const updatePackageVendor = async (req, res) => {
             context: {
               title: `${paymentTitle} ${getPackage.name}`,
               text: `Terima kasih telah memilih layanan kami! Kami ingin mengingatkan Anda bahwa paket yang Anda pilih masih menunggu pembayaran.`,
-              textBottom:
-                "Untuk menyelesaikan pembayaran dan mengaktifkan paket Anda, silakan klik tombol di bawah ini:",
+              textBottom: "Untuk menyelesaikan pembayaran dan mengaktifkan paket Anda, silakan klik tombol di bawah ini:",
               invoiceId: getPaymentList.invoiceId,
               name: getVendor.name,
               harga: new Intl.NumberFormat("id-ID", {
@@ -671,9 +740,7 @@ export const updatePackageVendor = async (req, res) => {
 
         return res.json({
           ...responsePayment,
-          redirect: cekUser.imageProfile
-            ? "vendor_dashboard"
-            : "register_step_tree",
+          redirect: cekUser.imageProfile ? "vendor_dashboard" : "register_step_tree",
         });
       } else {
         return res.json({ success: false, message: "Paket tidak di temukan" });
@@ -702,22 +769,13 @@ export const updatePackageVendor = async (req, res) => {
       return res.json({
         success: true,
         message: "Paket berhasil di pilih",
-        redirect: cekUser.imageProfile
-          ? "vendor_dashboard"
-          : "register_step_tree",
+        redirect: cekUser.imageProfile ? "vendor_dashboard" : "register_step_tree",
       });
     }
   } catch (error) {
-    console.log(
-      error?.["response"] ? JSON.stringify(error.response.data) : error,
-    );
-    Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error,
-    );
-    return res.json({
-      success: false,
-      message: error.toString(),
-    });
+    console.log(error?.["response"] ? JSON.stringify(error.response.data) : error);
+    Sentry.captureException(error?.["response"] ? JSON.stringify(error.response.data) : error);
+    return res.json({ success: false, message: error.toString() });
   }
 };
 

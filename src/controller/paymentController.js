@@ -28,6 +28,7 @@ import VendorSubscription from "../models/VendorSubscription.js";
 import { DateTime } from "luxon";
 import * as Sentry from "@sentry/node";
 import Member from "../models/Member.js";
+import jwt from "jsonwebtoken";
 import VendorSmtp from "../models/VendorSmtp.js";
 import VendorBilling from "../models/VendorBilling.js";
 import LogActivity from "../models/LogActivity.js";
@@ -1148,62 +1149,123 @@ export const danaNotifListener = async (req, res) => {
     paymentTypeMap[senderUpper] || "MANUAL_TRANSFER";
 
   try {
-    // 1. Find Vendor & Rekening
-    const company = await CompanyInformation.findOne({
-      where: { vendorCode: vendorCode },
-    });
-
-    if (!company) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Perusahaan tidak di temukan" });
-    }
-
-    const rekening = await RekeningVendor.findOne({
-      where: { userId: company.userId },
-    });
-
-    if (rekening?.balance < 1000) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Saldo tidak cukup" });
-    }
-
-    // 2. Security Check
+    // 1. Security Check FIRST (Differentiate between Package Purchase and Customer Payment)
     let isValidToken = false;
-    if (rekening) {
-      if (rekening.key1 === token) {
-        isValidToken = true;
-      } else if (rekening.manualPaymentConfig) {
-        try {
-          const manualConfig =
-            typeof rekening.manualPaymentConfig === "string"
-              ? JSON.parse(rekening.manualPaymentConfig)
-              : rekening.manualPaymentConfig;
+    let isPackagePurchase = false;
+    let decodedData = null;
 
-          if (manualConfig.listenerToken === token) {
+    // Try verifying as JWT first
+    try {
+      decodedData = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET);
+      if (decodedData && (decodedData.type === "package_purchase" || decodedData.type === "package_master")) {
+        isValidToken = true;
+        isPackagePurchase = true;
+      }
+    } catch (e) {
+      // Not a valid JWT or different secret
+    }
+
+    let company = null;
+    let rekening = null;
+
+    // 2. If not a package master JWT, we need vendorCode and regular token check
+    if (!isPackagePurchase || (decodedData && decodedData.type === "package_purchase")) {
+      if (!vendorCode && !isPackagePurchase) {
+        return res.status(400).json({ success: false, message: "vendorCode required" });
+      }
+
+      if (vendorCode) {
+        company = await CompanyInformation.findOne({
+          where: { vendorCode: vendorCode },
+        });
+
+        if (!company) {
+          return res.status(404).json({ success: false, message: "Perusahaan tidak ditemukan" });
+        }
+
+        rekening = await RekeningVendor.findOne({
+          where: { userId: company.userId },
+        });
+
+        // Regular token check for customer payments
+        if (!isValidToken && rekening) {
+          if (rekening.key1 === token) {
             isValidToken = true;
+          } else if (rekening.manualPaymentConfig) {
+            try {
+              const manualConfig = typeof rekening.manualPaymentConfig === "string"
+                ? JSON.parse(rekening.manualPaymentConfig)
+                : rekening.manualPaymentConfig;
+
+              if (manualConfig.listenerToken === token) {
+                isValidToken = true;
+              }
+            } catch (e) {}
           }
-        } catch (e) {
-          // ignore parse error
         }
       }
     }
 
     if (!isValidToken) {
-      return res
-        .status(401)
-        .json({ success: false, message: "Invalid security token" });
+      return res.status(401).json({ success: false, message: "Invalid security token" });
     }
 
     // 3. Find Matching Invoice
-    // Check if the amount is "flat" (no unique code, ends in 000)
     const isFlatAmount = cleanAmount % 1000 === 0;
 
-    console.log(
-      `[DanaListener] Incoming request: amount=${cleanAmount}, vendorCode=${vendorCode}, company=${company.id}`,
-    );
+    if (isPackagePurchase) {
+      // Process Package Purchase (BussinessHistoryPayment)
+      const matchingPackagePayments = await BussinessHistoryPayment.findAll({
+        where: {
+          status: "PENDING",
+          paymentType: "payment_package",
+          amount: cleanAmount,
+        },
+      });
 
+      if (matchingPackagePayments.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: "Tagihan paket tidak ditemukan atau sudah diproses",
+        });
+      }
+
+      // Auto-confirm logic for package purchase
+      const paymentRecord = matchingPackagePayments[0];
+      const payload = typeof paymentRecord.payload === 'string' ? JSON.parse(paymentRecord.payload) : paymentRecord.payload;
+      
+      await paymentRecord.update({ status: "SUCCESS" });
+      
+      // Activate Package Subscription
+      const getPackage = await Package.findByPk(payload.packageId);
+      if (getPackage) {
+        const sub = await VendorSubscription.findOne({ where: { userId: paymentRecord.userId } });
+        if (sub) {
+          const tanggalSekarang = DateTime.now().setZone("Asia/Jakarta");
+          await sub.update({
+            packageId: getPackage.id,
+            startDate: tanggalSekarang.toFormat("yyyy-LL-dd"),
+            endDate: tanggalSekarang.plus({ days: 30 }).toFormat("yyyy-LL-dd"),
+            status: "active",
+            paymentStatus: "SUCCESS",
+            maxCustomer: getPackage.maxCustomer,
+            maxDevice: getPackage.maxDevice,
+            maxRouter: getPackage.maxRouter,
+            accessRadius: getPackage.accessRadius,
+            autoSuspend: getPackage.autoSuspend,
+            maxSmtp: getPackage.maxSmtp,
+            price: getPackage.price,
+          });
+        }
+      }
+      
+      return res.json({
+        success: true,
+        message: "Pembayaran paket berhasil dikonfirmasi secara otomatis",
+      });
+    }
+
+    // Process Regular Customer Payment (HistoryPayment)
     const matchingPayments = await HistoryPayment.findAll({
       where: {
         status: "PENDING",
