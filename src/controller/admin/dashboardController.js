@@ -72,10 +72,7 @@ export const summaryCard = async (req, res) => {
 
     const sumVoucherOnline = await HistoryPayment.findOne({
       attributes: [
-        [
-          Sequelize.fn("SUM", Sequelize.literal("adminFee")),
-          "totalSales",
-        ],
+        [Sequelize.fn("SUM", Sequelize.literal("adminFee")), "totalSales"],
       ],
       where: {
         status: "SUCCESS",
@@ -84,13 +81,14 @@ export const summaryCard = async (req, res) => {
       raw: true,
     });
 
-    const currentMonthYear = new Date().toLocaleDateString('en-CA').slice(0, 7); // YYYY-MM in local time
+    const currentMonthYear = new Date().toLocaleDateString("en-CA").slice(0, 7); // YYYY-MM in local time
 
     const pendingSettlement = await HistoryPayment.sum("amount", {
       where: {
         status: "SUCCESS",
         isSettled: false,
-        paymentType: "payment_subscription"
+        approveBy: "system",
+        paymentType: "payment_subscription",
       },
     });
 
@@ -98,7 +96,8 @@ export const summaryCard = async (req, res) => {
       where: {
         status: "SUCCESS",
         isSettled: false,
-        paymentType: "payment_subscription"
+        approveBy: "system",
+        paymentType: "payment_subscription",
       },
     });
 
@@ -106,7 +105,7 @@ export const summaryCard = async (req, res) => {
       where: {
         status: "SUCCESS",
         approveBy: "system",
-        monthYear: currentMonthYear
+        monthYear: currentMonthYear,
       },
     });
 
@@ -114,7 +113,7 @@ export const summaryCard = async (req, res) => {
       where: {
         status: "SUCCESS",
         approveBy: "system",
-        monthYear: currentMonthYear
+        monthYear: currentMonthYear,
       },
     });
 
@@ -126,7 +125,7 @@ export const summaryCard = async (req, res) => {
       countTransVoucherOnline,
       getSales,
       countSales,
-      sumVoucherOnline : sumVoucherOnline.totalSales,
+      sumVoucherOnline: sumVoucherOnline.totalSales,
       pendingSettlement: {
         amount: pendingSettlement || 0,
         count: pendingSettlementCount || 0,

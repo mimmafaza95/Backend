@@ -12,6 +12,9 @@ export const getHistoryPayment = async (req, res) => {
 
     if (settled !== undefined) {
       whereCondition.isSettled = settled === "true";
+      if(settled == 'true'){
+        whereCondition.approveBy = "system"
+      }
       whereCondition.paymentType = {
         [Op.in]: ["payment_subscription"]
       }
