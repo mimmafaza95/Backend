@@ -225,6 +225,7 @@ export const collectPayment = async (req, res) => {
           .toFormat("yyyy-MM-dd"),
         adminFee: 0,
         gatewayFee: 0,
+        isSettled: true,
       });
 
       // Create Journal Data
