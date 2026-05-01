@@ -1146,7 +1146,7 @@ export const danaNotifListener = async (req, res) => {
     SEABANK: "SEABANK_MANUAL",
   };
   const detectedPaymentMethod =
-    paymentTypeMap[senderUpper] || "MANUAL_TRANSFER";
+    paymentTypeMap[senderUpper] || "MANUAL_BRI";
 
   try {
     // 1. Security Check FIRST (Differentiate between Package Purchase and Customer Payment)
