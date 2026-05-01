@@ -37,6 +37,7 @@ export const summaryCard = async (req, res) => {
     let whereSales = {
       where: {
         status: "SUCCESS",
+        paymentType: "payment_package",
         [Op.and]: [
           Sequelize.where(
             fn("MONTH", col("createdAt")),

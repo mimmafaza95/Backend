@@ -28,6 +28,7 @@ export const getFinancialOverview = async (req, res) => {
         BussinessHistoryPayment.sum("amount", {
           where: {
             status: "SUCCESS",
+            paymentType: "payment_package",
             [Op.and]: [
               Sequelize.where(fn("MONTH", col("createdAt")), currentMonth),
               Sequelize.where(fn("YEAR", col("createdAt")), currentYear),
@@ -38,6 +39,7 @@ export const getFinancialOverview = async (req, res) => {
         BussinessHistoryPayment.sum("amount", {
           where: {
             status: "SUCCESS",
+            paymentType: "payment_package",
             [Op.and]: [
               Sequelize.where(fn("MONTH", col("createdAt")), lastMonth),
               Sequelize.where(fn("YEAR", col("createdAt")), lastMonthYear),
@@ -48,6 +50,7 @@ export const getFinancialOverview = async (req, res) => {
         BussinessHistoryPayment.sum("amount", {
           where: {
             status: "SUCCESS",
+            paymentType: "payment_package",
             [Op.and]: [
               Sequelize.where(fn("YEAR", col("createdAt")), currentYear),
             ],
@@ -55,7 +58,7 @@ export const getFinancialOverview = async (req, res) => {
         }),
         // All time
         BussinessHistoryPayment.sum("amount", {
-          where: { status: "SUCCESS" },
+          where: { status: "SUCCESS", paymentType: "payment_package" },
         }),
       ]);
 
@@ -129,11 +132,27 @@ export const getFinancialOverview = async (req, res) => {
       failedTransactions,
       transactionsThisMonth,
     ] = await Promise.all([
-      BussinessHistoryPayment.count({ where: { status: "SUCCESS" } }),
-      BussinessHistoryPayment.count({ where: { status: "PENDING" } }),
-      BussinessHistoryPayment.count({ where: { status: "FAILED" } }),
       BussinessHistoryPayment.count({
         where: {
+          status: "SUCCESS",
+          paymentType: "payment_package",
+        },
+      }),
+      BussinessHistoryPayment.count({
+        where: {
+          status: "PENDING",
+          paymentType: "payment_package",
+        },
+      }),
+      BussinessHistoryPayment.count({
+        where: {
+          status: "FAILED",
+          paymentType: "payment_package",
+        },
+      }),
+      BussinessHistoryPayment.count({
+        where: {
+          paymentType: "payment_package",
           [Op.and]: [
             Sequelize.where(fn("MONTH", col("createdAt")), currentMonth),
             Sequelize.where(fn("YEAR", col("createdAt")), currentYear),
@@ -152,6 +171,7 @@ export const getFinancialOverview = async (req, res) => {
       ],
       where: {
         status: "SUCCESS",
+        paymentType: "payment_package",
         createdAt: {
           [Op.gte]: new Date(currentYear - 1, currentMonth - 1, 1),
         },
@@ -198,6 +218,7 @@ export const getFinancialOverview = async (req, res) => {
       ],
       where: {
         status: "SUCCESS",
+        paymentType: "payment_package",
         amount: { [Op.gt]: 0 }, // Menghilangkan paket gratis dari chart revenue
       },
       group: [
@@ -218,6 +239,7 @@ export const getFinancialOverview = async (req, res) => {
       ],
       where: {
         status: "SUCCESS",
+        paymentType: "payment_package",
         [Op.and]: [
           Sequelize.where(fn("MONTH", col("createdAt")), currentMonth),
           Sequelize.where(fn("YEAR", col("createdAt")), currentYear),
@@ -258,6 +280,7 @@ export const getFinancialOverview = async (req, res) => {
       ],
       where: {
         status: "SUCCESS",
+        paymentType: "payment_package",
       },
       group: [
         "userId",
@@ -380,7 +403,9 @@ export const getSubscriptionPayments = async (req, res) => {
       packageId = null,
     } = req.query;
 
-    let whereCondition = {};
+    let whereCondition = {
+      paymentType: "payment_package",
+    };
 
     if (status) {
       whereCondition.status = status;
@@ -475,7 +500,9 @@ export const exportFinancialData = async (req, res) => {
       status = null,
     } = req.query;
 
-    let whereCondition = {};
+    let whereCondition = {
+      paymentType: "payment_package",
+    };
 
     if (status) {
       whereCondition.status = status;
@@ -632,6 +659,7 @@ export const getRevenueAnalytics = async (req, res) => {
       ],
       where: {
         status: "SUCCESS",
+        paymentType: "payment_package",
         [Op.and]: [Sequelize.where(fn("YEAR", col("createdAt")), year)],
       },
       group: [

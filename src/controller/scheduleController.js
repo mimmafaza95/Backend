@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import jwt from "jsonwebtoken";
 import BussinessHistoryPayment from "../models/BussinessHistoryPayment.js";
 import Vendor from "../models/Vendor.js";
 import VendorSubscription from "../models/VendorSubscription.js";
@@ -242,77 +243,14 @@ export const reminderVendor = async (req, res) => {
             getSubscript[i].paymentStatus !== "PENDING"
           ) {
             const invoiceId = generateInvoiceID();
-            const apiKey = process.env.API_KEY_TRIPAY;
-            const privateKey = process.env.PRIVAT_KEY_TRIPAY;
-            const merchantCode = process.env.TRIPAY_MERCHANT_CODE;
+            const selectedMethod = "MANUAL_BRI";
 
-            let baseURrl =
-              process.env.NODE_ENV == "development"
-                ? "https://tripay.co.id/api-sandbox/transaction/create"
-                : "https://tripay.co.id/api/transaction/create";
+            if (selectedMethod.startsWith("MANUAL_")) {
+              const uniqueCode = Math.floor(Math.random() * 900) + 100;
+              const finalAmount =
+                parseFloat(getSubscript[i].price) + uniqueCode;
 
-            // getSubscript[i].dataValues.price = getSubscript[i].package.price;
-
-            // await VendorSubscription.update(
-            //   {
-            //     price: getSubscript[i].package.price,
-            //   },
-            //   {
-            //     where: {
-            //       id: getSubscript[i].id,
-            //     },
-            //   },
-            // );
-
-            const baseAmount = parseInt(getSubscript[i].price);
-            // Biaya admin QRIS2: flat Rp750 + 0.7%
-            const flat = 750;
-            const percentDecimal = 0.7 / 100;
-            const finalAmount = Math.ceil(
-              (baseAmount + flat) / (1 - percentDecimal),
-            );
-            const gatewayFee = finalAmount - baseAmount;
-
-            const merchantRef = invoiceId;
-            const expiryTimestamp = Math.floor(
-              tanggalSekarang.plus({ days: 30 }).toSeconds(),
-            );
-
-            const signature = crypto
-              .createHmac("sha256", privateKey)
-              .update(merchantCode + merchantRef + finalAmount)
-              .digest("hex");
-
-            const payload = {
-              method: "QRIS",
-              merchant_ref: merchantRef,
-              amount: finalAmount,
-              customer_name: getSubscript[i].user.name,
-              customer_email: getSubscript[i].user.email,
-              customer_phone: "081234567890",
-              order_items: [
-                {
-                  name: `Perpanjang Paket ${getSubscript[i].package.name}`,
-                  price: finalAmount,
-                  quantity: 1,
-                },
-              ],
-              expired_time: expiryTimestamp,
-              signature: signature,
-            };
-
-            try {
-              const response = await axios.post(baseURrl, payload, {
-                headers: {
-                  Accept: "application/json",
-                  "Content-Type": "application/json",
-                  Authorization: "Bearer " + apiKey,
-                },
-              });
-
-              if (response.data.success) {
-                const tripayData = response.data.data;
-
+              try {
                 await VendorSubscription.update(
                   {
                     paymentStatus: "PENDING",
@@ -324,20 +262,34 @@ export const reminderVendor = async (req, res) => {
                   },
                 );
 
+                const listenerToken = jwt.sign(
+                  {
+                    type: "package_purchase",
+                    userId: getSubscript[i].userId,
+                    invoiceId: invoiceId,
+                  },
+                  process.env.ACCESS_TOKEN_SECRET,
+                );
+
                 const getPaymentList = await BussinessHistoryPayment.create({
                   title: "Perpanjang Paket",
                   invoiceId: invoiceId,
-                  paymentId: tripayData.reference,
                   paymentType: "payment_package",
-                  paymentMethod: "QRIS",
-                  amount: parseFloat(tripayData.amount),
-                  paymentUrl: tripayData.checkout_url,
+                  paymentMethod: selectedMethod,
+                  amount: finalAmount,
                   status: "PENDING",
                   userId: getSubscript[i].userId,
                   payload: JSON.stringify({
                     packageName: getSubscript[i].package.name,
                     packageId: getSubscript[i].package.id,
-                    tripay: tripayData,
+                    uniqueCode: uniqueCode,
+                    originalAmount: parseFloat(getSubscript[i].price),
+                    listenerToken: listenerToken,
+                    manualBank: {
+                      bankName: "BRI",
+                      accountNumber: "135501008483509",
+                      accountHolder: "Ade Abdurahman",
+                    },
                   }),
                   vendorSubcriptionId: getSubscript[i].id,
                 });
@@ -356,7 +308,7 @@ export const reminderVendor = async (req, res) => {
                     title: `Perpanjang Paket ${getSubscript[i].package.name}`,
                     text: `Terima kasih telah memilih layanan kami! Kami ingin mengingatkan Anda bahwa paket yang Anda pilih masih menunggu pembayaran untuk melakukan perpanjangan masa aktif paket anda.`,
                     textBottom:
-                      "Untuk menyelesaikan pembayaran dan perpanjangan paket Anda, silakan klik tombol di bawah ini:",
+                      "Untuk menyelesaikan pembayaran dan perpanjangan paket Anda, silakan cek instruksi pembayaran di dashboard atau klik tombol di bawah ini:",
                     invoiceId: getPaymentList.invoiceId || null,
                     name: getSubscript[i]?.["user"]?.["name"] || null,
                     harga: new Intl.NumberFormat("id-ID", {
@@ -373,18 +325,150 @@ export const reminderVendor = async (req, res) => {
                     }).format(getPaymentList.createdAt),
                     paket: getSubscript[i]?.["package"]?.["name"],
                     status: "PENDING",
-                    paymentUrl: tripayData.checkout_url,
+                    paymentUrl: `${process.env.HOST_FRONTEND}/vendor/settings/package`,
                   },
                   template: "notif_pay_to_users", // html body
                 });
+              } catch (error) {
+                Sentry.captureException(
+                  error?.["response"]
+                    ? JSON.stringify(error.response.data)
+                    : error,
+                );
+                console.log(error?.response?.data || error);
               }
-            } catch (error) {
-              Sentry.captureException(
-                error?.["response"]
-                  ? JSON.stringify(error.response.data)
-                  : error,
+            } else {
+              // TRIPAY QRIS LOGIC
+              const apiKey = process.env.API_KEY_TRIPAY;
+              const privateKey = process.env.PRIVAT_KEY_TRIPAY;
+              const merchantCode = process.env.TRIPAY_MERCHANT_CODE;
+
+              let baseURrl =
+                process.env.NODE_ENV == "development"
+                  ? "https://tripay.co.id/api-sandbox/transaction/create"
+                  : "https://tripay.co.id/api/transaction/create";
+
+              const baseAmount = parseInt(getSubscript[i].price);
+              // Biaya admin QRIS2: flat Rp750 + 0.7%
+              const flat = 750;
+              const percentDecimal = 0.7 / 100;
+              const finalAmount = Math.ceil(
+                (baseAmount + flat) / (1 - percentDecimal),
               );
-              console.log(error?.response?.data || error);
+
+              const merchantRef = invoiceId;
+              const expiryTimestamp = Math.floor(
+                tanggalSekarang.plus({ days: 30 }).toSeconds(),
+              );
+
+              const signature = crypto
+                .createHmac("sha256", privateKey)
+                .update(merchantCode + merchantRef + finalAmount)
+                .digest("hex");
+
+              const payload = {
+                method: "QRIS",
+                merchant_ref: merchantRef,
+                amount: finalAmount,
+                customer_name: getSubscript[i].user.name,
+                customer_email: getSubscript[i].user.email,
+                customer_phone: "081234567890",
+                order_items: [
+                  {
+                    name: `Perpanjang Paket ${getSubscript[i].package.name}`,
+                    price: finalAmount,
+                    quantity: 1,
+                  },
+                ],
+                expired_time: expiryTimestamp,
+                signature: signature,
+              };
+
+              try {
+                const response = await axios.post(baseURrl, payload, {
+                  headers: {
+                    Accept: "application/json",
+                    "Content-Type": "application/json",
+                    Authorization: "Bearer " + apiKey,
+                  },
+                });
+
+                if (response.data.success) {
+                  const tripayData = response.data.data;
+
+                  await VendorSubscription.update(
+                    {
+                      paymentStatus: "PENDING",
+                    },
+                    {
+                      where: {
+                        id: getSubscript[i].id,
+                      },
+                    },
+                  );
+
+                  const getPaymentList = await BussinessHistoryPayment.create({
+                    title: "Perpanjang Paket",
+                    invoiceId: invoiceId,
+                    paymentId: tripayData.reference,
+                    paymentType: "payment_package",
+                    paymentMethod: "QRIS",
+                    amount: parseFloat(tripayData.amount),
+                    paymentUrl: tripayData.checkout_url,
+                    status: "PENDING",
+                    userId: getSubscript[i].userId,
+                    payload: JSON.stringify({
+                      packageName: getSubscript[i].package.name,
+                      packageId: getSubscript[i].package.id,
+                      tripay: tripayData,
+                    }),
+                    vendorSubcriptionId: getSubscript[i].id,
+                  });
+
+                  const transports = transporter(
+                    process.env.SMTP_HOST,
+                    process.env.SMTP_USERNAME,
+                    process.env.SMTP_PASSWORD,
+                    process.env.SMTP_PORT,
+                  );
+                  transports.sendMail({
+                    from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
+                    to: getSubscript[i].user.email, // list of receivers
+                    subject: "Perpanjang Paket Anda",
+                    context: {
+                      title: `Perpanjang Paket ${getSubscript[i].package.name}`,
+                      text: `Terima kasih telah memilih layanan kami! Kami ingin mengingatkan Anda bahwa paket yang Anda pilih masih menunggu pembayaran untuk melakukan perpanjangan masa aktif paket anda.`,
+                      textBottom:
+                        "Untuk menyelesaikan pembayaran dan perpanjangan paket Anda, silakan klik tombol di bawah ini:",
+                      invoiceId: getPaymentList.invoiceId || null,
+                      name: getSubscript[i]?.["user"]?.["name"] || null,
+                      harga: new Intl.NumberFormat("id-ID", {
+                        style: "currency",
+                        currency: "IDR",
+                        maximumFractionDigits: 0,
+                      }).format(getPaymentList.amount),
+                      tanggal: new Intl.DateTimeFormat("id-ID", {
+                        day: "numeric",
+                        month: "long",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      }).format(getPaymentList.createdAt),
+                      paket: getSubscript[i]?.["package"]?.["name"],
+                      status: "PENDING",
+                      paymentUrl: tripayData.checkout_url,
+                    },
+                    template: "notif_pay_to_users", // html body
+                  });
+                }
+              } catch (error) {
+                Sentry.captureException(
+                  error?.["response"]
+                    ? JSON.stringify(error.response.data)
+                    : error,
+                );
+                console.log(error?.response?.data || error);
+              }
             }
           }
         } catch (error) {

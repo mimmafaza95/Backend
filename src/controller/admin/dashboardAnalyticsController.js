@@ -73,6 +73,7 @@ export const getDashboardAnalytics = async (req, res) => {
         col: "userId",
         where: {
           status: "SUCCESS",
+          paymentType: "payment_package",
           [Op.and]: [
             Sequelize.where(fn("MONTH", col("createdAt")), currentMonth),
             Sequelize.where(fn("YEAR", col("createdAt")), currentYear),
@@ -86,6 +87,7 @@ export const getDashboardAnalytics = async (req, res) => {
       attributes: [[Sequelize.fn("SUM", Sequelize.col("amount")), "total"]],
       where: {
         status: "SUCCESS",
+        paymentType: "payment_package",
         [Op.and]: [
           Sequelize.where(fn("MONTH", col("createdAt")), currentMonth),
           Sequelize.where(fn("YEAR", col("createdAt")), currentYear),
@@ -102,6 +104,7 @@ export const getDashboardAnalytics = async (req, res) => {
       attributes: [[Sequelize.fn("SUM", Sequelize.col("amount")), "total"]],
       where: {
         status: "SUCCESS",
+        paymentType: "payment_package",
         [Op.and]: [
           Sequelize.where(fn("MONTH", col("createdAt")), lastMonth),
           Sequelize.where(fn("YEAR", col("createdAt")), lastMonthYear),
@@ -195,6 +198,7 @@ export const getDashboardDetails = async (req, res) => {
       ],
       where: {
         status: "SUCCESS",
+        paymentType: "payment_package",
         createdAt: {
           [Op.gte]: new Date(
             currentDate.getFullYear() - 1,
@@ -332,6 +336,7 @@ export const getDashboardDetails = async (req, res) => {
       ],
       where: {
         status: "SUCCESS",
+        paymentType: "payment_package",
       },
       group: [
         "userId",
@@ -361,6 +366,9 @@ export const getDashboardDetails = async (req, res) => {
 
     // 7. Recent Transactions (last 10)
     const recentTransactions = await BussinessHistoryPayment.findAll({
+      where : {
+        paymentType : "payment_package"
+      },
       include: [
         {
           model: Users,
@@ -385,6 +393,7 @@ export const getDashboardDetails = async (req, res) => {
       ],
       where: {
         status: "SUCCESS",
+        paymentType: "payment_package",
         [Op.and]: [
           Sequelize.where(fn("MONTH", col("createdAt")), currentMonth),
           Sequelize.where(fn("YEAR", col("createdAt")), currentYear),
@@ -492,6 +501,7 @@ export const getTransactionAnalytics = async (req, res) => {
 
     let whereCondition = {
       status: "SUCCESS",
+      paymentType: "payment_package",
     };
 
     if (startDate && endDate) {
