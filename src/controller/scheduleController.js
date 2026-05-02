@@ -248,7 +248,7 @@ export const reminderVendor = async (req, res) => {
             if (selectedMethod.startsWith("MANUAL_")) {
               const uniqueCode = Math.floor(Math.random() * 900) + 100;
               const finalAmount =
-                parseFloat(getSubscript[i].price) + uniqueCode;
+                parseFloat(getSubscript[i]?.package?.price) + uniqueCode;
 
               try {
                 await VendorSubscription.update(
