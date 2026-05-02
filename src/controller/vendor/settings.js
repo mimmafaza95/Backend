@@ -57,7 +57,8 @@ export const getPaymentSetting = async (req, res) => {
     }
 
     // Default payment active (fallback jika field belum ada)
-    Rekenings["defaultPaymentActive"] = Rekenings?.defaultPaymentActive !== false;
+    Rekenings["defaultPaymentActive"] =
+      Rekenings?.defaultPaymentActive !== false;
 
     return res.json({
       success: true,
@@ -415,18 +416,21 @@ export const getPackageList = async (req, res) => {
       item.dataValues["amount"] = getHistoryBusinessPayment
         ? getHistoryBusinessPayment.amount
         : null;
-      
+
       // Generate JWT for listener if it's manual
       let listenerToken = null;
-      if (getHistoryBusinessPayment && getHistoryBusinessPayment.paymentMethod?.startsWith('MANUAL_')) {
-          listenerToken = jwt.sign(
-            { 
-              type: "package_purchase", 
-              userId: req.userId, 
-              invoiceId: getHistoryBusinessPayment.invoiceId 
-            },
-            process.env.ACCESS_TOKEN_SECRET
-          );
+      if (
+        getHistoryBusinessPayment &&
+        getHistoryBusinessPayment.paymentMethod?.startsWith("MANUAL_")
+      ) {
+        listenerToken = jwt.sign(
+          {
+            type: "package_purchase",
+            userId: req.userId,
+            invoiceId: getHistoryBusinessPayment.invoiceId,
+          },
+          process.env.ACCESS_TOKEN_SECRET,
+        );
       }
       item.dataValues["listenerToken"] = listenerToken;
 
@@ -560,46 +564,50 @@ export const updatePackageVendor = async (req, res) => {
           if (!isExpired) {
             // Jika method sama dan masih pending, lanjutkan yang lama
             if (getPaymentBefore.paymentMethod === selectedMethod) {
-              let payload = typeof getPaymentBefore.payload === 'string' ? JSON.parse(getPaymentBefore.payload) : getPaymentBefore.payload;
-              
-              if (selectedMethod.startsWith('MANUAL_')) {
+              let payload =
+                typeof getPaymentBefore.payload === "string"
+                  ? JSON.parse(getPaymentBefore.payload)
+                  : getPaymentBefore.payload;
+
+              if (selectedMethod.startsWith("MANUAL_")) {
                 // Jika tagihan manual lama belum punya kode unik, generate sekarang
                 if (!payload.uniqueCode) {
-                    const uniqueCode = Math.floor(Math.random() * 900) + 100;
-                    const finalAmount = parseFloat(getPaymentBefore.amount) + uniqueCode;
-                    
-                    payload.uniqueCode = uniqueCode;
-                    payload.originalAmount = parseFloat(getPaymentBefore.amount);
-                    payload.manualBank = {
-                        bankName: "BRI",
-                        accountNumber: "135501008483509",
-                        accountHolder: "Ade Abdurahman",
-                    };
+                  const uniqueCode = Math.floor(Math.random() * 900) + 100;
+                  const finalAmount =
+                    parseFloat(getPaymentBefore.amount) + uniqueCode;
 
-                    await getPaymentBefore.update({
-                        amount: finalAmount,
-                        payload: JSON.stringify(payload)
-                    });
+                  payload.uniqueCode = uniqueCode;
+                  payload.originalAmount = parseFloat(getPaymentBefore.amount);
+                  payload.manualBank = {
+                    bankName: "BRI",
+                    accountNumber: "135501008583509",
+                    accountHolder: "Ade Abdurahman",
+                  };
+
+                  await getPaymentBefore.update({
+                    amount: finalAmount,
+                    payload: JSON.stringify(payload),
+                  });
                 }
 
                 return res.json({
                   success: true,
                   message: "Melanjutkan pembayaran manual",
-                    data: {
-                      isManual: true,
-                      amount: getPaymentBefore.amount,
-                      uniqueCode: payload.uniqueCode,
-                      originalAmount: payload.originalAmount,
-                      manualBank: payload.manualBank,
-                      listenerToken: jwt.sign(
-                        { 
-                          type: "package_purchase", 
-                          userId: req.userId, 
-                          invoiceId: getPaymentBefore.invoiceId 
-                        },
-                        process.env.ACCESS_TOKEN_SECRET
-                      ),
-                    }
+                  data: {
+                    isManual: true,
+                    amount: getPaymentBefore.amount,
+                    uniqueCode: payload.uniqueCode,
+                    originalAmount: payload.originalAmount,
+                    manualBank: payload.manualBank,
+                    listenerToken: jwt.sign(
+                      {
+                        type: "package_purchase",
+                        userId: req.userId,
+                        invoiceId: getPaymentBefore.invoiceId,
+                      },
+                      process.env.ACCESS_TOKEN_SECRET,
+                    ),
+                  },
                 });
               }
 
@@ -608,7 +616,10 @@ export const updatePackageVendor = async (req, res) => {
                   success: true,
                   message: "Melanjutkan pembayaran",
                   data: {
-                    link_url: getPaymentBefore.paymentUrl.replace("https://", ""),
+                    link_url: getPaymentBefore.paymentUrl.replace(
+                      "https://",
+                      "",
+                    ),
                     link_id: getPaymentBefore.paymentId,
                     status: getPaymentBefore.status,
                     invoiceId: getPaymentBefore.invoiceId,
@@ -661,19 +672,19 @@ export const updatePackageVendor = async (req, res) => {
               originalAmount: parseFloat(getPackage.price),
               manualBank: {
                 bankName: "BRI",
-                accountNumber: "135501008483509",
+                accountNumber: "135501008583509",
                 accountHolder: "Ade Abdurahman",
               },
             }),
           });
 
           const listenerToken = jwt.sign(
-            { 
-              type: "package_purchase", 
-              userId: req.userId, 
-              invoiceId: getPaymentList.invoiceId 
+            {
+              type: "package_purchase",
+              userId: req.userId,
+              invoiceId: getPaymentList.invoiceId,
             },
-            process.env.ACCESS_TOKEN_SECRET
+            process.env.ACCESS_TOKEN_SECRET,
           );
 
           responsePayment = {
@@ -685,12 +696,13 @@ export const updatePackageVendor = async (req, res) => {
               originalAmount: parseFloat(getPackage.price),
               manualBank: {
                 bankName: "BRI",
-                accountNumber: "135501008483509",
+                accountNumber: "135501008583509",
                 accountHolder: "Ade Abdurahman",
               },
               listenerToken: listenerToken,
             },
-            message: "Pesanan paket berhasil dibuat, silakan lakukan pembayaran manual",
+            message:
+              "Pesanan paket berhasil dibuat, silakan lakukan pembayaran manual",
           };
         } else {
           const result = await setPaymentTripayBusiness({
@@ -732,7 +744,8 @@ export const updatePackageVendor = async (req, res) => {
             context: {
               title: `${paymentTitle} ${getPackage.name}`,
               text: `Terima kasih telah memilih layanan kami! Kami ingin mengingatkan Anda bahwa paket yang Anda pilih masih menunggu pembayaran.`,
-              textBottom: "Untuk menyelesaikan pembayaran dan mengaktifkan paket Anda, silakan klik tombol di bawah ini:",
+              textBottom:
+                "Untuk menyelesaikan pembayaran dan mengaktifkan paket Anda, silakan klik tombol di bawah ini:",
               invoiceId: getPaymentList.invoiceId,
               name: getVendor.name,
               harga: new Intl.NumberFormat("id-ID", {
@@ -759,7 +772,9 @@ export const updatePackageVendor = async (req, res) => {
 
         return res.json({
           ...responsePayment,
-          redirect: cekUser.imageProfile ? "vendor_dashboard" : "register_step_tree",
+          redirect: cekUser.imageProfile
+            ? "vendor_dashboard"
+            : "register_step_tree",
         });
       } else {
         return res.json({ success: false, message: "Paket tidak di temukan" });
@@ -788,12 +803,18 @@ export const updatePackageVendor = async (req, res) => {
       return res.json({
         success: true,
         message: "Paket berhasil di pilih",
-        redirect: cekUser.imageProfile ? "vendor_dashboard" : "register_step_tree",
+        redirect: cekUser.imageProfile
+          ? "vendor_dashboard"
+          : "register_step_tree",
       });
     }
   } catch (error) {
-    console.log(error?.["response"] ? JSON.stringify(error.response.data) : error);
-    Sentry.captureException(error?.["response"] ? JSON.stringify(error.response.data) : error);
+    console.log(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
     return res.json({ success: false, message: error.toString() });
   }
 };
@@ -1076,11 +1097,11 @@ export const updatePreferences = async (req, res) => {
 export const createBalanceTopup = async (req, res) => {
   try {
     const { amount, paymentMethod } = req.body;
-    
+
     if (!amount || amount < 1000) {
       return res.status(400).json({
         success: false,
-        message: "Minimal topup Rp 1.000"
+        message: "Minimal topup Rp 1.000",
       });
     }
 
@@ -1089,43 +1110,43 @@ export const createBalanceTopup = async (req, res) => {
     if (!user) {
       return res.status(404).json({
         success: false,
-        message: "User tidak ditemukan"
+        message: "User tidak ditemukan",
       });
     }
 
-    const invoiceId = `TOPUP-${DateTime.now().toFormat('yyyyMMddHHmmss')}-${userId}`;
-    
+    const invoiceId = `TOPUP-${DateTime.now().toFormat("yyyyMMddHHmmss")}-${userId}`;
+
     // Create history record first for setPaymentTripayBusiness
     const history = await BussinessHistoryPayment.create({
       userId: userId,
-      paymentType: 'balance_topup',
+      paymentType: "balance_topup",
       invoiceId: invoiceId,
       amount: parseFloat(amount),
-      status: 'PENDING',
+      status: "PENDING",
     });
 
     const tripayData = await setPaymentTripayBusiness({
       user: user,
       amount: parseFloat(amount),
       history: history,
-      paymentMethod: paymentMethod || 'QRIS',
-      title: 'Topup Saldo Manual Payment',
+      paymentMethod: paymentMethod || "QRIS",
+      title: "Topup Saldo Manual Payment",
     });
 
     if (tripayData.success) {
       return res.json({
         success: true,
         data: {
-          tripay: tripayData.data
+          tripay: tripayData.data,
         },
-        message: "Topup berhasil dibuat"
+        message: "Topup berhasil dibuat",
       });
     } else {
       // Delete history if tripay failed
       await BussinessHistoryPayment.destroy({ where: { id: history.id } });
       return res.status(400).json({
         success: false,
-        message: tripayData.message || "Gagal membuat topup"
+        message: tripayData.message || "Gagal membuat topup",
       });
     }
   } catch (error) {
@@ -1146,9 +1167,9 @@ export const getTopupTransactions = async (req, res) => {
     const transactions = await BussinessHistoryPayment.findAll({
       where: {
         userId: userId,
-        paymentType: 'balance_topup',
+        paymentType: "balance_topup",
       },
-      order: [['createdAt', 'DESC']],
+      order: [["createdAt", "DESC"]],
       limit: parseInt(limit),
     });
 
@@ -1164,7 +1185,7 @@ export const getTopupTransactions = async (req, res) => {
       return {
         id: trx.id,
         invoiceId: trx.invoiceId,
-        customerName: 'Topup Saldo',
+        customerName: "Topup Saldo",
         amount: trx.amount,
         originalAmount: originalAmount,
         fee: payloadData.gatewayFee || 0,
@@ -1201,9 +1222,9 @@ export const getDeductionTransactions = async (req, res) => {
     const transactions = await BussinessHistoryPayment.findAll({
       where: {
         userId: userId,
-        paymentType: 'balance_deduction',
+        paymentType: "balance_deduction",
       },
-      order: [['createdAt', 'DESC']],
+      order: [["createdAt", "DESC"]],
       limit: parseInt(limit),
     });
 
@@ -1220,8 +1241,8 @@ export const getDeductionTransactions = async (req, res) => {
         status: trx.status,
         createdAt: trx.createdAt,
         sourceInvoiceId: payloadData.sourceInvoiceId || null,
-        memberName: payloadData.memberName || 'Pelanggan',
-        paymentMethod: payloadData.paymentMethod || '-',
+        memberName: payloadData.memberName || "Pelanggan",
+        paymentMethod: payloadData.paymentMethod || "-",
       };
     });
 

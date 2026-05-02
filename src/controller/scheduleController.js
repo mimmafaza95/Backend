@@ -287,7 +287,7 @@ export const reminderVendor = async (req, res) => {
                     listenerToken: listenerToken,
                     manualBank: {
                       bankName: "BRI",
-                      accountNumber: "135501008483509",
+                      accountNumber: "135501008583509",
                       accountHolder: "Ade Abdurahman",
                     },
                   }),
