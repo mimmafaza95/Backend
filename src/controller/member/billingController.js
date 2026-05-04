@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/node";
 import HistoryPayment from "../../models/HistoryPayment.js";
 import { DateTime } from "luxon";
 import { Op } from "sequelize";
+import db from "../../config/database.js";
 import {
   decryptData,
   generateInvoiceIDCustomer,
@@ -385,15 +386,50 @@ export const paymentBilling = async (req, res) => {
 
           const accountName = matched ? (matched.accountName || matched.ownerName || matched.accountHolder) : "";
           
+          // --- UNIQUE CODE COLLISION CHECK (Always for Manual Payments) ---
           let uniqueCodeAdded = 0;
-          if (history.paymentMethod && history.paymentMethod.startsWith("MANUAL_") && payload.amount) {
-              uniqueCodeAdded = parseFloat(payload.amount) - currentTotalAmount;
+          let isUnique = false;
+          let attempts = 0;
+          const maxAttempts = 50;
+          let manualAmount = currentTotalAmount;
+          const baseAmount = currentTotalAmount;
+
+          if (paymentMethod && paymentMethod.startsWith("MANUAL_")) {
+              while (!isUnique && attempts < maxAttempts) {
+                  // Try to reuse existing code if possible and still unique
+                  if (attempts === 0 && history.paymentMethod && history.paymentMethod.startsWith("MANUAL_") && payload.amount) {
+                      uniqueCodeAdded = parseFloat(payload.amount) - baseAmount;
+                      if (uniqueCodeAdded <= 0 || uniqueCodeAdded > 999) {
+                          uniqueCodeAdded = Math.floor(Math.random() * 899) + 100;
+                      }
+                  } else {
+                      uniqueCodeAdded = Math.floor(Math.random() * 899) + 100;
+                  }
+
+                  manualAmount = baseAmount + uniqueCodeAdded;
+
+                  // Check if this total nominal is already used by another PENDING invoice in the SAME VENDOR
+                  const checkCollision = await HistoryPayment.findOne({
+                      where: {
+                          id: { [Op.ne]: history.id },
+                          status: 'PENDING',
+                          [db.literal('1')]: db.literal(`1 AND totalAmount + adminFee = ${manualAmount}`)
+                      },
+                      include: [{
+                          model: Member,
+                          where: { vendorId: history.member.vendorId },
+                          required: true
+                      }]
+                  });
+
+                  if (!checkCollision) {
+                      isUnique = true;
+                  } else {
+                      attempts++;
+                  }
+              }
           }
-          if (uniqueCodeAdded <= 0 || uniqueCodeAdded > 999) {
-              uniqueCodeAdded = Math.floor(Math.random() * 899) + 100;
-          }
-          
-          const manualAmount = currentTotalAmount + uniqueCodeAdded;
+
           const resPayload = {
               payment_name: paymentName,
               pay_code: generatedVa,
@@ -431,6 +467,7 @@ export const paymentBilling = async (req, res) => {
               where: { id: history.id },
             },
           );
+
         } else {
           if (getRekeneing.vendorPaymentType === "default") {
             response = await setPaymentStepDirectApi(parmas);
