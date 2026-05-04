@@ -342,8 +342,8 @@ export const paymentBilling = async (req, res) => {
         response["success"] = true;
         response["paymentUrl"] = history.paymentUrl;
         response["data"] = payload;
-      } else if (isSameMethod && paymentMethod && paymentMethod.startsWith("MANUAL_") && payload.amount) {
-        // Reuse manual payment
+        // Reuse manual payment only if account_name exists in payload (to ensure latest fixes are applied)
+      } else if (isSameMethod && paymentMethod && paymentMethod.startsWith("MANUAL_") && payload.amount && payload.account_name) {
         response["success"] = true;
         response["paymentUrl"] = null;
         response["data"] = payload;
@@ -364,8 +364,9 @@ export const paymentBilling = async (req, res) => {
           let subType = parts[2];
           let mId = parts.length === 4 ? parts[3] : parts[2];
           
+          let matched = null;
           if (manualConfig && manualConfig.methods) {
-              const matched = manualConfig.methods.find(m => String(m.id) === String(mId));
+              matched = manualConfig.methods.find(m => String(m.id) === String(mId));
               if (matched) {
                   if (matched.type === 'dana') {
                       const noHp = matched.phoneNumber;
@@ -381,6 +382,8 @@ export const paymentBilling = async (req, res) => {
                   }
               }
           }
+
+          const accountName = matched ? (matched.accountName || matched.ownerName || matched.accountHolder) : "";
           
           let uniqueCodeAdded = 0;
           if (history.paymentMethod && history.paymentMethod.startsWith("MANUAL_") && payload.amount) {
@@ -394,6 +397,7 @@ export const paymentBilling = async (req, res) => {
           const resPayload = {
               payment_name: paymentName,
               pay_code: generatedVa,
+              account_name: accountName,
               amount: manualAmount,
               qr_url: null,
               instructions: [
@@ -402,7 +406,7 @@ export const paymentBilling = async (req, res) => {
                       steps: [
                           `Buka aplikasi m-banking atau ATM ${bankName || 'bank Anda'}`,
                           `Pilih menu Transfer ke ${paymentName.includes('VA') ? 'Virtual Account' : 'Rekening Bank'}`,
-                          `Masukkan nomor tujuan <b>${generatedVa}</b>`,
+                          `Masukkan nomor tujuan <b>${generatedVa}</b> ${accountName ? `(a.n. ${accountName})` : ''}`,
                           `Masukkan nominal transfer TEPAT sebesar <b>Rp ${manualAmount.toLocaleString('id-ID')}</b> (hingga 3 digit terakhir)`,
                           "Pembayaran akan otomatis diverifikasi oleh sistem dalam 1-5 menit."
                       ]

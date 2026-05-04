@@ -1126,7 +1126,7 @@ Selamat menggunakan internet! 😊`;
 export const danaNotifListener = async (req, res) => {
   const { vendorCode } = req.query;
   const { amount, token, raw_notif, sender } = req.body;
-
+  console.log(token, 'ini token nya')
   // Pastikan amount berupa angka bulat (hapus titik/koma jika ada)
   let cleanAmount = amount;
   if (amount !== undefined && amount !== null) {
@@ -1189,24 +1189,54 @@ export const danaNotifListener = async (req, res) => {
 
         // Regular token check for customer payments
         if (!isValidToken && rekening) {
-          if (rekening.key1 === token) {
-            isValidToken = true;
-          } else if (rekening.manualPaymentConfig) {
+          // 1. Check Tripay Key (Encrypted in DB, Plain in Token)
+          if (rekening.key1) {
+            try {
+              const decryptedKey = decryptData(rekening.key1);
+              if (decryptedKey === token) {
+                console.log("[DanaListener] Token valid via decrypted key1");
+                isValidToken = true;
+              }
+            } catch (e) {
+              console.log("[DanaListener] Decryption failed for key1:", e.message);
+              if (rekening.key1 === token) {
+                console.log("[DanaListener] Token valid via plain key1");
+                isValidToken = true;
+              }
+            }
+          }
+
+          // 2. Check Manual Payment Listener Token
+          if (!isValidToken && rekening.manualPaymentConfig) {
             try {
               const manualConfig = typeof rekening.manualPaymentConfig === "string"
                 ? JSON.parse(rekening.manualPaymentConfig)
                 : rekening.manualPaymentConfig;
 
               if (manualConfig.listenerToken === token) {
+                console.log("[DanaListener] Token valid via manualConfig.listenerToken");
                 isValidToken = true;
+              } else {
+                console.log("[DanaListener] Manual token mismatch:", {
+                  expected: manualConfig.listenerToken ? (manualConfig.listenerToken.substring(0, 5) + "...") : "null",
+                  received: token ? (token.substring(0, 5) + "...") : "null"
+                });
               }
-            } catch (e) {}
+            } catch (e) {
+              console.log("[DanaListener] Error parsing manualPaymentConfig:", e.message);
+            }
           }
         }
       }
     }
 
     if (!isValidToken) {
+      console.log(`[DanaListener] Unauthorized access attempt:`, {
+        vendorCode,
+        tokenReceived: token ? (token.substring(0, 5) + "...") : "null",
+        key1Stored: rekening?.key1 ? "exists" : "missing",
+        manualConfig: rekening?.manualPaymentConfig ? "exists" : "missing",
+      });
       return res.status(401).json({ success: false, message: "Invalid security token" });
     }
 
@@ -2193,6 +2223,15 @@ async function sendNotifMember(req) {
 
     await t.commit();
 
+    const getPaymentUpdate = await HistoryPayment.findOne({
+      where: { id: historyPayment.id },
+    });
+
+    console.log(`[Socket] Emitting member_payment_${historyPayment.invoiceId} with status: ${getPaymentUpdate?.status}`);
+    SocketIo.emit(`member_payment_${historyPayment.invoiceId}`, {
+      data: getPaymentUpdate,
+    });
+
     // ========== NOTIF VENDOR ==========
     const messageVendor = {
       icon: "success",
@@ -2312,15 +2351,6 @@ async function sendNotifMember(req) {
       template: "reminder_member",
     });
 
-    const getPaymentUpdate = await HistoryPayment.findOne({
-      where: {
-        id: historyPayment.id,
-      },
-    });
-
-    SocketIo.emit(`member_payment_${memberId}`, {
-      data: getPaymentUpdate,
-    });
 
     return { success: true };
   } catch (error) {

@@ -19,6 +19,7 @@ import VendorBilling from "../models/VendorBilling.js";
 import { generateInvoiceIDCustomer } from "../helper/HelperAll.js";
 import dotenv from "dotenv";
 import Vendor from "../models/Vendor.js";
+import db from "../config/database.js";
 dotenv.config();
 
 const connection = {
@@ -96,201 +97,173 @@ export const startInvoiceGenerateQueue = (companyId) => {
             }),
           ]);
 
+          // Add 3-digit unique code if enabled (Logic Pencarian Angka Unik)
+          // 1. Ambil Tunggakan jika ada
+          const lastMonthStr = billMonth.minus({ months: 1 }).toFormat("yyyy-MM");
+          const prevInvoice = await HistoryPayment.findOne({
+            where: {
+              memberId: itemMember.id,
+              monthYear: lastMonthStr,
+              status: { [Op.not]: "SUCCESS" },
+            },
+            order: [["createdAt", "DESC"]],
+          });
+
+          let baseAmount = parseFloat(itemMember.price);
+          if (prevInvoice) {
+            baseAmount += parseFloat(prevInvoice.amount);
+          }
+
+          // 2. Hitung Diskon & Pajak untuk mendapatkan "Bill Amount" (totalAmount sebelum kode unik)
+          let discountAmount = 0;
+          if (getMember?.discountMasterId && getMember?.discount_master) {
+            const discount = getMember.discount_master;
+            const discountStartDate = DateTime.fromISO(getMember.discountStartDate || "1970-01-01");
+            const invoiceDate = DateTime.fromISO(targetMonthYear + "-01");
+
+            let isValid = true;
+            if (invoiceDate < discountStartDate.startOf("month")) isValid = false;
+            if (isValid && discount.endDate) {
+              const discountEndDate = DateTime.fromISO(discount.endDate);
+              if (invoiceDate > discountEndDate.endOf("month")) isValid = false;
+            }
+            if (isValid && discount.durationMonths) {
+              const diff = invoiceDate.diff(discountStartDate, "months").months;
+              if (diff >= discount.durationMonths) isValid = false;
+            }
+
+            if (isValid && discount.isActive) {
+              let val = discount.discountType === "percentage"
+                ? baseAmount * (parseFloat(discount.discountValue) / 100)
+                : parseFloat(discount.discountValue);
+              if (val > baseAmount) val = baseAmount;
+              discountAmount = val;
+            }
+          }
+
+          let priceAfterDiscount = baseAmount - discountAmount;
+          if (priceAfterDiscount < 0) priceAfterDiscount = 0;
+
+          let expectedTotalAmount = priceAfterDiscount;
+          if (getMember.taxable && getMember.tax_master) {
+            const taxRate = getMember.tax_master.percentage / 100;
+            if (!itemMember.inclusiveTax) {
+              const taxAmount = +(priceAfterDiscount * taxRate).toFixed(2);
+              expectedTotalAmount = +(priceAfterDiscount + taxAmount).toFixed(2);
+            }
+          }
+
+          // 3. Cari Kode Unik agar (expectedTotalAmount + uniqueCode) belum ada di PENDING invoice vendor ini
           let initialAdminFee = 0;
           const feePolicy = getRekening?.feePolicy || "full";
-          const customerAdminFee = parseFloat(
-            getRekening?.customerAdminFee || 0,
-          );
+          const customerAdminFee = parseFloat(getRekening?.customerAdminFee || 0);
 
-          if (feePolicy === "free" || feePolicy === "subsidi") {
-            initialAdminFee = 0;
-          } else {
-            initialAdminFee = customerAdminFee || 0;
-          }
-          // Add 3-digit unique code if enabled (Logic Pencarian Angka Unik)
           if (getBilling?.isUniqueCode) {
             let uniqueCode;
             let isFound = false;
             let attempts = 0;
-            const maxAttempts = 20;
+            const maxAttempts = 50;
 
             while (!isFound && attempts < maxAttempts) {
-              uniqueCode = Math.floor(Math.random() * 999) + 1; // Range 1-999
+              uniqueCode = Math.floor(Math.random() * 999) + 1;
 
-              // Cek apakah ada invoice PENDING milik vendor ini yang punya paket & kode unik yang sama
+              // CEK TABRAKAN NOMINAL AKHIR (Total + Kode Unik)
               const collision = await HistoryPayment.findOne({
                 where: {
                   status: "PENDING",
-                  totalAmount: itemMember.price,
-                  adminFee: uniqueCode,
+                  [Op.and]: [
+                    db.where(
+                      db.literal('totalAmount + adminFee'),
+                      (parseFloat(expectedTotalAmount) + uniqueCode)
+                    )
+                  ]
                 },
                 attributes: ["id"],
                 include: {
                   model: Vendor,
-                  where: {
-                    userId: billingUserId,
-                  },
+                  where: { userId: billingUserId },
                   required: true
                 },
               });
 
-              if (!collision) {
-                isFound = true;
-              }
+              if (!collision) isFound = true;
               attempts++;
             }
             initialAdminFee = uniqueCode;
+          } else {
+            initialAdminFee = (feePolicy === "free" || feePolicy === "subsidi") ? 0 : customerAdminFee;
           }
 
+          // 4. Create Invoice
           const [createInvoice, created] = await HistoryPayment.findOrCreate({
             where: { memberId: itemMember.id, monthYear: targetMonthYear },
             defaults: {
               userId: itemMember.userId,
-              amount: itemMember.price,
+              amount: baseAmount, // Sudah termasuk tunggakan jika ada
               title: `Tagihan bulan ${billMonth.toLocaleString({ month: "long", year: "numeric" })}`,
               status: "PENDING",
               adminFee: initialAdminFee,
+              totalAmount: expectedTotalAmount,
               paymentType: "payment_subscription",
               name: itemMember.user.name,
               description: "Tagihan Internet " + itemMember.user.name,
               vendorId: vendorId || itemMember.vendorId,
               invoiceId: await generateInvoiceIDCustomer(),
+              referencePayment: prevInvoice?.id || null
             },
           });
 
           if (created) {
-            const twoMonthsAgo = billMonth
-              .minus({ months: 2 })
-              .toFormat("yyyy-MM");
-            const oldInvoices = await HistoryPayment.findAll({
-              where: {
-                memberId: itemMember.id,
-                monthYear: { [Op.lt]: twoMonthsAgo },
-                status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
-              },
-              attributes: ["id", "monthYear", "status"],
-            });
+            // Batalkan invoice sangat lama
+            const twoMonthsAgo = billMonth.minus({ months: 2 }).toFormat("yyyy-MM");
+            await HistoryPayment.update(
+              { status: "CANCEL" },
+              {
+                where: {
+                  memberId: itemMember.id,
+                  monthYear: { [Op.lt]: twoMonthsAgo },
+                  status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
+                }
+              }
+            );
 
-            if (oldInvoices.length > 0) {
-              await HistoryPayment.update(
-                { status: "CANCEL" },
-                {
-                  where: { id: { [Op.in]: oldInvoices.map((inv) => inv.id) } },
-                },
-              );
-            }
-
-            const lastMonthStr = billMonth
-              .minus({ months: 1 })
-              .toFormat("yyyy-MM");
-            const prevInvoice = await HistoryPayment.findOne({
-              where: {
-                memberId: itemMember.id,
-                monthYear: lastMonthStr,
-                status: { [Op.not]: "SUCCESS" },
-              },
-              order: [["createdAt", "DESC"]],
-            });
-
+            // Batalkan invoice bulan lalu jika digabung ke bulan ini
             if (prevInvoice) {
-              await createInvoice.update({
-                amount:
-                  parseFloat(prevInvoice.amount) + parseFloat(itemMember.price),
-                referencePayment: prevInvoice.id,
-              });
               await prevInvoice.update({ status: "CANCEL" });
             }
 
-            const refreshedInv = await createInvoice.reload();
-            let baseAmount = parseFloat(refreshedInv.amount);
-            let totalAmount = baseAmount;
-            let discountAmount = 0;
+            // Simpan detail (PPN/Diskon)
             let historyDetail = [];
-
-            if (getMember?.discountMasterId && getMember?.discount_master) {
-              const discount = getMember.discount_master;
-              const discountStartDate = DateTime.fromISO(
-                getMember.discountStartDate || "1970-01-01",
-              );
-              const invoiceDate = DateTime.fromISO(targetMonthYear + "-01");
-
-              let isValid = true;
-              if (invoiceDate < discountStartDate.startOf("month"))
-                isValid = false;
-              if (isValid && discount.endDate) {
-                const discountEndDate = DateTime.fromISO(discount.endDate);
-                if (invoiceDate > discountEndDate.endOf("month"))
-                  isValid = false;
-              }
-              if (isValid && discount.durationMonths) {
-                const diff = invoiceDate.diff(
-                  discountStartDate,
-                  "months",
-                ).months;
-                if (diff >= discount.durationMonths) isValid = false;
-              }
-
-              if (isValid && discount.isActive) {
-                let val =
-                  discount.discountType === "percentage"
-                    ? baseAmount * (parseFloat(discount.discountValue) / 100)
-                    : parseFloat(discount.discountValue);
-                if (val > baseAmount) val = baseAmount;
-                discountAmount = val;
-
-                historyDetail.push({
-                  title: `Diskon: ${discount.name}`,
-                  amount: -discountAmount,
-                  description: discount.description,
-                  inclusiveTax: false,
-                  showInvoice: true,
-                });
-              }
+            if (discountAmount > 0) {
+              historyDetail.push({
+                title: `Diskon: ${getMember.discount_master.name}`,
+                amount: -discountAmount,
+                description: getMember.discount_master.description,
+                inclusiveTax: false,
+                showInvoice: true,
+                historyPaymentId: createInvoice.id
+              });
             }
-
-            let priceAfterDiscount = baseAmount - discountAmount;
-            if (priceAfterDiscount < 0) priceAfterDiscount = 0;
-            totalAmount = priceAfterDiscount;
 
             if (getMember.taxable && getMember.tax_master) {
               const taxRate = getMember.tax_master.percentage / 100;
-              if (itemMember.inclusiveTax) {
-                const dpp = +(priceAfterDiscount / (1 + taxRate)).toFixed(2);
-                const taxAmount = +(priceAfterDiscount - dpp).toFixed(2);
-                historyDetail.push({
-                  title: `Termasuk PPN (${parseFloat(getMember.tax_master.percentage)}%)`,
-                  amount: taxAmount,
-                  description: getMember.tax_master.description,
-                  inclusiveTax: true,
-                  showInvoice: true,
-                });
-              } else {
-                const taxAmount = +(priceAfterDiscount * taxRate).toFixed(2);
-                totalAmount = +(priceAfterDiscount + taxAmount).toFixed(2);
-                historyDetail.push({
-                  title: `PPN (${parseFloat(getMember.tax_master.percentage)}%)`,
-                  amount: taxAmount,
-                  description: getMember.tax_master.description,
-                  inclusiveTax: false,
-                  showInvoice: true,
-                });
-              }
+              const taxAmount = itemMember.inclusiveTax 
+                ? +(priceAfterDiscount - (priceAfterDiscount / (1 + taxRate))).toFixed(2)
+                : +(priceAfterDiscount * taxRate).toFixed(2);
+
+              historyDetail.push({
+                title: `${itemMember.inclusiveTax ? 'Termasuk ' : ''}PPN (${parseFloat(getMember.tax_master.percentage)}%)`,
+                amount: taxAmount,
+                description: getMember.tax_master.description,
+                inclusiveTax: itemMember.inclusiveTax,
+                showInvoice: true,
+                historyPaymentId: createInvoice.id
+              });
             }
 
             if (historyDetail.length > 0) {
-              await HistoryPaymentDetail.bulkCreate(
-                historyDetail.map((d) => ({
-                  ...d,
-                  historyPaymentId: createInvoice.id,
-                })),
-              );
+              await HistoryPaymentDetail.bulkCreate(historyDetail);
             }
-
-            await createInvoice.update({ totalAmount });
-          } else {
-            console.log(
-              `[InvoiceWorker] Invoice for member ${memberId} ${targetMonthYear} already created (prevented double).`,
-            );
           }
         } else {
           console.log(

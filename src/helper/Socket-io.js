@@ -30,20 +30,15 @@ class SocketManager {
     // Middleware Autentikasi JWT
     this.io.use((socket, next) => {
       console.log("🔐 Socket.IO auth middleware triggered");
-      console.log("📍 Origin:", socket.handshake.headers.origin);
-      console.log("🎫 Auth token:", socket.handshake.auth.token);
-      console.log(
-        "📋 Authorization header:",
-        socket.handshake.headers["authorization"],
-      );
-
+      
       const token =
         socket.handshake.auth.token ||
         socket.handshake.headers["authorization"];
 
       if (!token) {
-        console.error("❌ No token provided");
-        return next(new Error("Authentication error: No token provided"));
+        console.log("👤 Guest connection (no token provided)");
+        socket.user = { id: 0, email: 'guest' };
+        return next();
       }
 
       console.log("✅ Token received:", token.substring(0, 20) + "...");
@@ -55,7 +50,9 @@ class SocketManager {
       jwt.verify(rawToken, process.env.ACCESS_TOKEN_SECRET, (err, decoded) => {
         if (err) {
           console.error("❌ Token verification failed:", err.message);
-          return next(new Error("Authentication error: Invalid token"));
+          // Allow connection even with invalid token as guest
+          socket.user = { id: 0, email: 'guest' };
+          return next();
         }
 
         socket.user = {
@@ -79,17 +76,19 @@ class SocketManager {
   }
 
   async handleConnection(socket) {
-    OnlineUsers.addUsers({
-      id: socket.user.id,
-      socketId: socket.id,
-    });
+    if (socket.user.id > 0) {
+      OnlineUsers.addUsers({
+        id: socket.user.id,
+        socketId: socket.id,
+      });
 
-    console.log(`📡 Socket ${socket.id} connected`);
-
-    const onlineList = await OnlineUsers.getListUser();
-    OnlineUsers.updateOnline(socket.user.id);
-    console.log(socket.user.id, "ini userId");
-    this.io.emit("user:online", onlineList);
+      console.log(`📡 Socket ${socket.id} connected for user ${socket.user.id}`);
+      OnlineUsers.updateOnline(socket.user.id);
+      const onlineList = await OnlineUsers.getListUser();
+      this.io.emit("user:online", onlineList);
+    } else {
+      console.log(`📡 Socket ${socket.id} connected as Guest`);
+    }
 
     socket.on("chat:send", (data) => this.handleChat(data));
     socket.on("traffic:join", () => {
@@ -120,10 +119,13 @@ class SocketManager {
   }
 
   async handleDisconnect(socket) {
-    OnlineUsers.removeUser(socket.id);
-    const onlineList = await OnlineUsers.getListUser();
-    OnlineUsers.updateOffline(socket.user.id);
-    this.io.emit("user:offline", onlineList);
+    if (socket.user.id > 0) {
+      OnlineUsers.removeUser(socket.id);
+      const onlineList = await OnlineUsers.getListUser();
+      OnlineUsers.updateOffline(socket.user.id);
+      this.io.emit("user:offline", onlineList);
+    }
+    console.log(`🔌 Socket ${socket.id} disconnected`);
   }
 
   /**
