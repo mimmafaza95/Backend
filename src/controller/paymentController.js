@@ -1421,6 +1421,7 @@ export const danaNotifListener = async (req, res) => {
     sendNotifMember({
       memberId: payment.memberId,
       historyPayment: payment,
+      skipBalance: true, // Manual payment: uang langsung masuk ke rekening vendor, tidak perlu increment balance_pending
     });
 
     // ===== Pengurangan Saldo Vendor (Biaya Transaksi Manual) =====
@@ -2137,7 +2138,7 @@ async function sendNotifMember(req) {
       transaction: t,
     });
 
-    if (getRekening && getRekening.vendorPaymentType === "default") {
+    if (getRekening && getRekening.vendorPaymentType === "default" && !req.skipBalance) {
       // Hitung selisih biaya admin yang ditanggung vendor
       let actualGatewayFee = 0;
       if (historyPayment.payload) {

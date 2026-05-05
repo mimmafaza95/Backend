@@ -12,6 +12,7 @@ import { RoleVendor } from "../middleware/RoleVendor.js";
 import { RoleMember } from "../middleware/RoleMember.js";
 import { RoleAdmin } from "../middleware/RolesAdmin.js";
 import { RoleReseller } from "../middleware/RoleReseller.js";
+import Sequelize from "sequelize";
 import {
   updateImageProfile,
   getNotification,
@@ -51,6 +52,9 @@ import { Op } from "sequelize";
 import Vendor from "../models/Vendor.js";
 import VendorSubscription from "../models/VendorSubscription.js";
 import Package from "../models/Package.js";
+import HistoryPayment from "../models/HistoryPayment.js";
+import RekeningVendor from "../models/RekeningVendor.js";
+import db from "../config/database.js";
 
 const router = express.Router();
 
@@ -202,44 +206,5 @@ router.post("/user_subscribe", async (req, res) => {
 
 router.get("/start/polling", SnmpMonitor.startMonitor);
 
-// router.get('/update_package',async(req,res) => {
-//   try {
-//     const vendorSubs = await VendorSubscription.findAll({
-//       attributes : ["id","price"],
-//       include : [
-//         {
-//           model : Package,
-//           attributes : ["price"],
-//           where : {
-//             slug : {
-//               [Op.not] : 'free'
-//             }
-//           }
-//         }
-//       ],
-//     })
-
-//     // for (let i = 0; i < vendorSubs.length; i++) {
-//     //   const element = vendorSubs[i];
-//     //   await VendorSubscription.update({
-//     //     price : element.package.price
-//     //   },{
-//     //     where : {
-//     //       id : element.id
-//     //     }
-//     //   })
-//     // }
-
-//     return res.json({
-//       success : true,
-//       data : vendorSubs
-//     })
-//   } catch (error) {
-//     return res.json({
-//       success: false,
-//       message: error.toString(),
-//     });
-//   }
-// })
 
 export default router;
