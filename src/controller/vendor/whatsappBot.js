@@ -725,7 +725,7 @@ export const sendMessageBot = async (req, res) => {
           const harga = parseFloat(item?.price);
           let taxAmount = 0;
           let totalAmount = 0;
-          console.log(item, "ini item");
+         
           if (item.taxable) {
             const taxRate = item.tax_master?.percentage / 100;
             if (item?.inclusiveTax) {
@@ -743,6 +743,10 @@ export const sendMessageBot = async (req, res) => {
           let suspendDays = item.dueDateInterval ?? getVendorBilling?.numberOfDaySuspend ?? 0;
           let timezone = getCompany?.timeZone || "Asia/Jakarta";
 
+          if(item.history_payments?.[0]?.adminFee){
+            totalAmount += parseFloat(item.history_payments?.[0]?.adminFee);
+          }
+          
           let now = DateTime.now().setZone(timezone);
           let dueDate = now
             .startOf("month")

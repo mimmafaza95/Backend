@@ -282,7 +282,7 @@ export const startSuspendMember = (companyId) => {
             password: member.password || "-",
             ppn: "-",
             diskon: "",
-            total: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(getInvoice.totalAmount),
+            total: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(getInvoice.totalAmount + parseFloat(getInvoice.adminFee)),
             jatuh_tempo: activeDueDate.setLocale("id").toFormat("dd MMMM yyyy"),
             tanggal_tagihan: listTanggal.join(", "),
             tanggal_isolir: activeIsolirDate.setLocale("id").toFormat("dd MMMM yyyy"),
