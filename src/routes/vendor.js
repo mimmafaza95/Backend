@@ -34,6 +34,7 @@ import {
   updateHostRemote,
   getMikrotikSummary,
   getMikrotikHealth,
+  updateLocationMikrotik,
 } from "../controller/vendor/mikrotikController.js";
 import * as SmtpVendor from "../controller/vendor/smtpController.js";
 import * as Profile from "../controller/vendor/profileController.js";
@@ -99,6 +100,7 @@ router.put("/member/assign-odp", Members.assignMemberToOdp);
 router.get("/member/detail/:id", Members.detailMember);
 router.post("/member/create", Members.createMember);
 router.put("/member/update/:id", Members.updateMember);
+router.put("/member/update-location/:id", Members.updateLocation);
 router.delete("/member/delete/:id", Members.deleteMember);
 router.put("/member/update-port/:id", Members.updateMemberPort);
 router.put("/member/bulk-update-port", Members.bulkUpdatePort);
@@ -207,6 +209,7 @@ router.post("/mikrotik/test_connection/:id", testConnectionMikrotik);
 router.put("/mikrotik/update_remote/:id", updateHostRemote);
 router.get("/mikrotik/summary/:id", getMikrotikSummary);
 router.get("/mikrotik/health/:id", getMikrotikHealth);
+router.put("/mikrotik/update-location/:id", updateLocationMikrotik);
 
 // LOG MIKROTIK
 router.get("/mikrotik_log/list", LogMikrotik.logActivityList);
@@ -345,6 +348,7 @@ router.delete("/pwa_notification/delete/:id", PwaNotification.deleteBroadcast);
 router.get("/odp/list", OdpControl.getListODp);
 router.post("/odp/create", OdpControl.createOdp);
 router.put("/odp/update/:id", OdpControl.updateOdp);
+router.put("/odp/update-location/:id", OdpControl.updateLocation);
 router.delete("/odp/delete/:id", OdpControl.deleteOdp);
 
 router.get("/region/list", regionControllers.getRegionList);

@@ -81,6 +81,14 @@ const VendorMikrotik = db.define('vendor_mikrotik', {
     host_remote_router: {
         type: DataTypes.STRING
     },
+    latitude: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
+    longitude: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
 }, {
     freezeTableName: true
 })

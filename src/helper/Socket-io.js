@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import OnlineUsers from "./UserOnline.js";
 import { Server } from "socket.io";
+import Users from "../models/Users.js";
 
 class SocketManager {
   constructor() {
@@ -101,6 +102,7 @@ class SocketManager {
     });
     
     socket.on("typing", (data) => this.handleTyping(socket, data));
+    socket.on("location:send", (data) => this.handleLocationUpdate(socket, data));
     socket.on("disconnect", () => this.handleDisconnect(socket));
   }
 
@@ -110,6 +112,62 @@ class SocketManager {
     if (targetId) {
       console.log(`📝 Typing event: ${targetId}, user: ${userId}, typing: ${typing}`);
       this.io.emit(`typing_${targetId}`, { userId, typing });
+    }
+  }
+
+  async handleLocationUpdate(socket, data) {
+    if (!socket.user || socket.user.id === 0) return;
+
+    const { latitude, longitude } = data;
+    const userId = socket.user.id;
+
+    // Cache info user di memory agar tidak query DB setiap 5 detik
+    if (!this.userInfoCache) this.userInfoCache = {};
+    
+    if (!this.userInfoCache[userId]) {
+        try {
+            const user = await Users.findByPk(userId, {
+                attributes: ['id', 'name', 'roleName', 'userId']
+            });
+            if (user) {
+                this.userInfoCache[userId] = {
+                    name: user.name,
+                    roleName: user.roleName,
+                    vendorId: user.userId
+                };
+            }
+        } catch (e) {
+            console.error("Failed to fetch user info for cache:", e);
+        }
+    }
+
+    const cached = this.userInfoCache[userId] || {};
+
+    // 1. Broadcast instan ke semua client (untuk pergerakan halus di Map)
+    this.io.emit("location:update", {
+        id: userId,
+        vendorId: cached.vendorId,
+        name: cached.name || `User #${userId}`,
+        roleName: cached.roleName || 'Staff',
+        latitude,
+        longitude,
+        lastOnline: new Date()
+    });
+
+    // 2. Simpan ke database dengan throttling (hanya jika sudah > 1 menit dari update terakhir)
+    if (!this.lastDbUpdate) this.lastDbUpdate = {};
+    
+    const now = Date.now();
+    if (!this.lastDbUpdate[userId] || (now - this.lastDbUpdate[userId] > 60000)) {
+        try {
+            await Users.update(
+                { latitude, longitude, lastOnline: new Date() },
+                { where: { id: userId } }
+            );
+            this.lastDbUpdate[userId] = now;
+        } catch (error) {
+            console.error("Failed to sync location to DB:", error);
+        }
     }
   }
 

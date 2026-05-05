@@ -172,6 +172,11 @@ const Member = db.define(
       type: DataTypes.INTEGER,
       allowNull: true,
     },
+    memberId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      comment: "ID pelanggan lain yang berelasi (khusus Hotspot)",
+    },
     odpPort: {
       type: DataTypes.INTEGER,
       allowNull: true,
@@ -228,5 +233,9 @@ TaxMasters.hasOne(Member);
 
 Member.belongsTo(DiscountMasters, { onDelete: "SET NULL" });
 DiscountMasters.hasMany(Member);
+
+// Relasi ke pelanggan lain (khusus Hotspot)
+Member.belongsTo(Member, { as: "relatedMember", foreignKey: "memberId", onDelete: "SET NULL" });
+Member.hasMany(Member, { as: "relatedMembers", foreignKey: "memberId" });
 
 export default Member;

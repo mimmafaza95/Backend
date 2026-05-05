@@ -76,6 +76,14 @@ const Users = db.define(
       allowNull: true,
       defaultValue: {},
     },
+    latitude: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    longitude: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
   },
   {
     freezeTableName: true,

@@ -1,18 +1,8 @@
-const path = require("path");
-const fs = require("fs");
-
-// Cari file config di build dulu (production), baru ke src (development)
-const configPath = fs.existsSync(
-  path.resolve(__dirname, "build/config/DatabaseMigration.cjs"),
-)
-  ? path.resolve(__dirname, "build/config/DatabaseMigration.cjs")
-  : path.resolve(__dirname, "src/config/DatabaseMigration.cjs");
-
-const rootDir = configPath.includes("build") ? "./build" : "./src";
+const path = require('path');
 
 module.exports = {
-  config: configPath,
-  "models-path": path.resolve(rootDir, "models"),
-  "seeders-path": path.resolve(rootDir, "seeders"),
-  "migrations-path": path.resolve(rootDir, "migrations"),
+  'config': path.resolve('src/config', 'DatabaseMigration.cjs'),
+  'models-path': path.resolve('src', 'models'),
+  'seeders-path': path.resolve('src', 'seeders'),
+  'migrations-path': path.resolve('src', 'migrations')
 };

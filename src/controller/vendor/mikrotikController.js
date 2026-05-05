@@ -538,6 +538,42 @@ export const mikrotikConfigUpdate = async (req, res) => {
   }
 };
 
+export const updateLocationMikrotik = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { latitude, longitude } = req.body;
+
+    if (!Object.prototype.hasOwnProperty.call(req.body, 'latitude') || !Object.prototype.hasOwnProperty.call(req.body, 'longitude')) {
+      return res.status(400).json({
+        success: false,
+        message: "Payload tidak lengkap (latitude/longitude wajib disertakan)",
+      });
+    }
+
+    const [affectedRows] = await VendorMikrotik.update(
+      { latitude, longitude },
+      { where: { id } }
+    );
+
+    if (affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Perangkat Mikrotik tidak ditemukan atau tidak ada perubahan",
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: "Lokasi server berhasil diperbarui",
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
 export const deleteMikrotik = async (req, res) => {
   const id = req.params.id;
   try {

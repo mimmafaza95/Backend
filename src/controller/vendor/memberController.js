@@ -375,6 +375,19 @@ export const listMember = async (req, res) => {
         attributes: ["name"],
       },
       {
+        model: Member,
+        as: "relatedMember",
+        required: false,
+        attributes: ["id", "customerCode", "memberId"],
+        include: [
+          {
+            model: Users,
+            as: "user",
+            attributes: ["name"],
+          },
+        ],
+      },
+      {
         model: InventoryStock,
         include: [{ model: InventoryItem }],
         required: false,
@@ -526,7 +539,6 @@ export const listMember = async (req, res) => {
       countIsolir,
       countDisconnect,
       countDisable,
-      queryOptions,
       billingActive: billing?.isActive || false,
     });
   } catch (error) {
@@ -592,6 +604,19 @@ export const detailMember = async (req, res) => {
           as: "sales",
           required: false,
           attributes: ["id", "name"],
+        },
+        {
+          model: Member,
+          as: "relatedMember",
+          required: false,
+          attributes: ["id", "customerCode", "memberId"],
+          include: [
+            {
+              model: Users,
+              as: "user",
+              attributes: ["name"],
+            },
+          ],
         },
         {
           model: InventoryStock,
@@ -675,6 +700,7 @@ export const createMember = async (req, res) => {
     coaAccountId,
     inventoryItemId,
     odpPort,
+    memberId,
   } = req.body;
 
   // Normalize booleans
@@ -1027,6 +1053,7 @@ export const createMember = async (req, res) => {
       remotePort: remotePort || "80",
       installationFee: installationFee || 0,
       coaAccountId: coaAccountId || null,
+      memberId: memberId || null,
     };
 
     if (imageHomeFile) {
@@ -1577,6 +1604,7 @@ export const updateMember = async (req, res) => {
     createInvoice,
     installationFee,
     odpPort,
+    memberId,
   } = req.body;
 
   // Normalize booleans
@@ -1856,6 +1884,7 @@ export const updateMember = async (req, res) => {
       remotePort: remotePort || "80",
       installationFee: installationFee || 0,
       coaAccountId: coaAccountId || null,
+      memberId: memberId || null,
     };
 
     if (customerCode) {
@@ -4132,6 +4161,51 @@ export const aiAnalyzeDisconnect = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal Server Error: " + error.message,
+    });
+  }
+};
+
+export const updateLocation = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { latitude, longitude, memberId } = req.body;
+
+    const updatePayload = {};
+    if (Object.prototype.hasOwnProperty.call(req.body, 'latitude')) updatePayload.latitude = latitude;
+    if (Object.prototype.hasOwnProperty.call(req.body, 'longitude')) updatePayload.longitude = longitude;
+    if (Object.prototype.hasOwnProperty.call(req.body, 'memberId')) updatePayload.memberId = memberId;
+
+    if (Object.keys(updatePayload).length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Payload tidak lengkap (latitude, longitude, atau memberId wajib disertakan)",
+      });
+    }
+
+    const [affectedRows] = await Member.update(
+      updatePayload,
+      { where: { id } }
+    );
+
+    if (affectedRows === 0) {
+      // Cek apakah data memang ada tapi tidak ada perubahan
+      const memberExists = await Member.findByPk(id);
+      if (!memberExists) {
+        return res.status(404).json({
+          success: false,
+          message: "Data pelanggan tidak ditemukan",
+        });
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: "Data pelanggan berhasil diperbarui",
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message,
     });
   }
 };

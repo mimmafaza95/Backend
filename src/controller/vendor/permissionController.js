@@ -23,30 +23,33 @@ export const permissionList = async (req, res) => {
       role = null,
       mikrotikId = null,
       reseller = "true",
+      includeSelf = "false",
     } = req.query;
 
-    let whereCondition = {
-      userId: req.userId,
-    };
+    let whereCondition = {};
+
+    if (includeSelf === "true") {
+      // Include both the admin (self) and all sub-users
+      whereCondition[Op.or] = [
+        { id: req.userId },
+        { userId: req.userId }
+      ];
+    } else {
+      whereCondition.userId = req.userId;
+    }
 
     if (search) {
-      whereCondition = {
-        userId: req.userId,
-        [Op.or]: {
-          name: {
-            [Op.like]: `%${search}%`,
-          },
-          email: {
-            [Op.like]: `%${search}%`,
-          },
-          "$user_permission.whatsappNo$": {
-            [Op.like]: `%${search}%`,
-          },
-          roleName: {
-            [Op.like]: `%${search}%`,
+      whereCondition[Op.and] = [
+        ...(whereCondition[Op.and] || []),
+        {
+          [Op.or]: {
+            name: { [Op.like]: `%${search}%` },
+            email: { [Op.like]: `%${search}%` },
+            "$user_permission.whatsappNo$": { [Op.like]: `%${search}%` },
+            roleName: { [Op.like]: `%${search}%` },
           },
         },
-      };
+      ];
     }
 
     if (reseller == "false") {
@@ -69,7 +72,7 @@ export const permissionList = async (req, res) => {
       where: whereCondition,
       include: {
         model: UserPermissions,
-        required: true,
+        required: includeSelf !== "true",
       },
       order: [["createdAt", "DESC"]],
     };
@@ -80,6 +83,7 @@ export const permissionList = async (req, res) => {
     }
 
     const usersList = await Users.findAndCountAll(whereAll);
+    console.log(`[Staff Map API] req.userId=${req.userId}, includeSelf=${includeSelf}, total=${usersList.count}, withCoords=${usersList.rows.filter(u => u.latitude && u.longitude).length}`);
     return res.json({
       success: true,
       data: usersList,
@@ -343,7 +347,6 @@ export const updateUser = async (req, res) => {
     whatsappNo,
     salaryType,
     feeAmount,
-    canSendWa,
   } = req.body;
   const salt = await bcrypt.genSalt();
   try {

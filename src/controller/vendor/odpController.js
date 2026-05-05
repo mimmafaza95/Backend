@@ -6,6 +6,7 @@ import Member from "../../models/Member.js";
 import Users from "../../models/Users.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import { uploadToGallery, deleteFromGallery } from "../../helper/GalleryHelper.js";
+import Vendor from "../../models/Vendor.js";
 import UserPermissions from "../../models/UserPermissions.js";
 import db from "../../config/database.js";
 
@@ -46,6 +47,7 @@ export const getListODp = async (req, res) => {
         {
           model: Member,
           attributes: [
+            "id",
             "customerCode",
             "latitude",
             "longitude",
@@ -56,6 +58,7 @@ export const getListODp = async (req, res) => {
             "isolir",
             "isConnected",
             "odpPort",
+            "memberId",
           ],
           required: false,
           include: {
@@ -108,9 +111,33 @@ export const getListODp = async (req, res) => {
       data["rows"] = await VendorOdp.findAll(whereCondition);
     }
 
+    // NEW: Fetch independent members (Hotspot/Parallel) who have coordinates
+    // but are NOT linked to any ODP, or have a parent member relation
+    const independentMembers = await Member.findAll({
+      where: {
+        vendorOdpId: null,
+        latitude: { [Op.not]: null },
+        longitude: { [Op.not]: null },
+      },
+      include: [
+        {
+          model: Users,
+          as: "user",
+          attributes: ["name", "email", "imageProfile"],
+        },
+        {
+          model: Vendor,
+          required: true,
+          attributes: [],
+          where: whereMikrotik,
+        },
+      ],
+    });
+
     return res.json({
       success: true,
       data: data,
+      independentMembers: independentMembers,
     });
   } catch (error) {
     console.log(error);
@@ -442,6 +469,46 @@ export const deleteOdp = async (req, res) => {
     return res.json({
       success: false,
       error: error.toString(),
+    });
+  }
+};
+
+export const updateLocation = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { latitude, longitude } = req.body;
+
+    if (!req.body.hasOwnProperty('latitude') || !req.body.hasOwnProperty('longitude')) {
+      return res.status(400).json({
+        success: false,
+        message: "Payload tidak lengkap (latitude/longitude wajib disertakan)",
+      });
+    }
+
+    console.log(`[UpdateLocation] ODP ID: ${id}, Lat: ${latitude}, Lng: ${longitude}`);
+
+    const [affectedRows] = await VendorOdp.update(
+      { latitude, longitude },
+      { where: { id } }
+    );
+
+    console.log(`[UpdateLocation] Result: ${affectedRows} row(s) updated`);
+
+    if (affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Data ODP/ODC tidak ditemukan atau tidak ada perubahan",
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: "Lokasi ODP/ODC berhasil diperbarui",
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message,
     });
   }
 };
