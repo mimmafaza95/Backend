@@ -94,11 +94,11 @@ export const getdeviceMember = async (req, res) => {
       JSON.stringify({ _id: getDevice.deviceId }),
     );
 
-    let lanDevice = getAcsDevice[0].InternetGatewayDevice["LANDevice"]?.["1"];
+    let lanDevice = getAcsDevice[0].InternetGatewayDevice?.["LANDevice"]?.["1"];
 
     let tampungLan = [];
     Object.keys(lanDevice["WLANConfiguration"]).forEach((item, s) => {
-      if (lanDevice["WLANConfiguration"][item]["SSID"]) {
+      if (lanDevice?.["WLANConfiguration"][item]["SSID"]) {
         let dataLan = {
           ParameterSSID: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${s+1}.SSID`,
           ParameterPassword: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${s+1}.PreSharedKey.1.KeyPassphrase`,
