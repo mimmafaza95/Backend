@@ -97,7 +97,7 @@ export const getdeviceMember = async (req, res) => {
     let lanDevice = getAcsDevice[0].InternetGatewayDevice?.["LANDevice"]?.["1"];
 
     let tampungLan = [];
-    Object.keys(lanDevice["WLANConfiguration"]).forEach((item, s) => {
+    Object.keys(lanDevice?.["WLANConfiguration"] || []).forEach((item, s) => {
       if (lanDevice?.["WLANConfiguration"][item]["SSID"]) {
         let dataLan = {
           ParameterSSID: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${s+1}.SSID`,
