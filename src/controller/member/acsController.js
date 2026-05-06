@@ -94,7 +94,7 @@ export const getdeviceMember = async (req, res) => {
       JSON.stringify({ _id: getDevice.deviceId }),
     );
 
-    let lanDevice = getAcsDevice[0].InternetGatewayDevice["LANDevice"]["1"];
+    let lanDevice = getAcsDevice[0].InternetGatewayDevice["LANDevice"]?.["1"];
 
     let tampungLan = [];
     Object.keys(lanDevice["WLANConfiguration"]).forEach((item, s) => {
