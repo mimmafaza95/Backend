@@ -27,6 +27,7 @@ export const verifyToken = (req, res, next) => {
       req.memberId = decoded["memberId"] ?? null;
       req.userChildId = decoded["userChildId"] ?? null;
       req.vendorId = decoded["vendorId"] ?? null;
+      req.vendorCode = decoded["vendorCode"] ?? null;
       next();
     });
   } catch (error) {

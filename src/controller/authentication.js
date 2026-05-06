@@ -120,6 +120,10 @@ export const Login = async (req, res) => {
         where: {
           userId: cekUser.userId || cekUser.id,
         },
+        include: {
+          model: CompanyInformation,
+          attributes: ["vendorCode"],
+        },
       });
     }
 
@@ -168,6 +172,7 @@ export const Login = async (req, res) => {
       role: cekUser.role,
       roleName: cekUser.roleName,
       companyId: vendorData?.companyInformationId || null,
+      vendorCode: vendorData?.company_information?.vendorCode || null,
       vendorId: vendorid,
       userChildId: cekUser.userId ? cekUser.id : null,
       regionAccessList: regionAccessList, // Sertakan di sini

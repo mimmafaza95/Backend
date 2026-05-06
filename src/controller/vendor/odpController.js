@@ -27,16 +27,22 @@ export const getListODp = async (req, res) => {
     });
 
     let whereMikrotik = {};
+    const authorizedMikrotiks = getPermission?.mikrotikAccessList
+      ? getPermission.mikrotikAccessList.split(",").map((item) => Number(item))
+      : [];
 
     if (mikrotikId) {
-      whereMikrotik["vendorMikrotikId"] = mikrotikId;
+      const requestedId = Number(mikrotikId);
+      if (authorizedMikrotiks.includes(requestedId)) {
+        whereMikrotik["vendorMikrotikId"] = requestedId;
+      } else {
+        // Requested an ID that they don't have access to
+        console.warn(`[ODP Security] User ${req.userId} attempted to access unauthorized Mikrotik ID: ${requestedId}`);
+        whereMikrotik["vendorMikrotikId"] = -1; // Force empty result
+      }
     } else {
       whereMikrotik["vendorMikrotikId"] = {
-        [Op.in]: getPermission.mikrotikAccessList
-          ? getPermission.mikrotikAccessList
-              .split(",")
-              .map((item) => Number(item))
-          : [0],
+        [Op.in]: authorizedMikrotiks.length > 0 ? authorizedMikrotiks : [0],
       };
     }
 
@@ -129,7 +135,10 @@ export const getListODp = async (req, res) => {
           model: Vendor,
           required: true,
           attributes: [],
-          where: whereMikrotik,
+          where: {
+            ...whereMikrotik,
+            userId: req.userId // 🛡️ CRITICAL: Strict scoping to current company's root vendor ID
+          },
         },
       ],
     });
@@ -167,6 +176,23 @@ export const createOdp = async (req, res) => {
     } = req.body;
     const files = req.files || {};
     const { imageOdpFile } = files;
+
+    const getPermission = await UserPermissions.findOne({
+      where: {
+        userId: req?.["userChildId"] ? req.userChildId : req.userId,
+      },
+    });
+
+    const authorizedMikrotiks = getPermission?.mikrotikAccessList
+      ? getPermission.mikrotikAccessList.split(",").map((item) => Number(item))
+      : [];
+
+    if (!authorizedMikrotiks.includes(Number(mikrotikId))) {
+      return res.status(403).json({
+        success: false,
+        message: "Anda tidak memiliki akses ke server Mikrotik ini"
+      });
+    }
 
     await VendorOdp.build({
       name,
@@ -274,6 +300,24 @@ export const updateOdp = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "Data tidak ditemukan",
+      });
+    }
+
+    const getPermission = await UserPermissions.findOne({
+      where: {
+        userId: req?.["userChildId"] ? req.userChildId : req.userId,
+      },
+    });
+
+    const authorizedMikrotiks = getPermission?.mikrotikAccessList
+      ? getPermission.mikrotikAccessList.split(",").map((item) => Number(item))
+      : [];
+
+    if (!authorizedMikrotiks.includes(Number(getOdp.vendorMikrotikId)) || (mikrotikId && !authorizedMikrotiks.includes(Number(mikrotikId)))) {
+      await transaction.rollback();
+      return res.status(403).json({
+        success: false,
+        message: "Anda tidak memiliki akses untuk mengubah data ini"
       });
     }
 
@@ -424,11 +468,21 @@ export const deleteOdp = async (req, res) => {
     const odpId = req.params.id;
 
     const getOdp = await VendorOdp.findByPk(odpId, { transaction });
-    if (!getOdp) {
+    const getPermission = await UserPermissions.findOne({
+      where: {
+        userId: req?.["userChildId"] ? req.userChildId : req.userId,
+      },
+    });
+
+    const authorizedMikrotiks = getPermission?.mikrotikAccessList
+      ? getPermission.mikrotikAccessList.split(",").map((item) => Number(item))
+      : [];
+
+    if (!getOdp || !authorizedMikrotiks.includes(Number(getOdp.vendorMikrotikId))) {
       await transaction.rollback();
-      return res.status(404).json({
+      return res.status(403).json({
         success: false,
-        message: "Data tidak ditemukan",
+        message: "Data tidak ditemukan atau Anda tidak memiliki akses",
       });
     }
 
@@ -485,7 +539,23 @@ export const updateLocation = async (req, res) => {
       });
     }
 
-    console.log(`[UpdateLocation] ODP ID: ${id}, Lat: ${latitude}, Lng: ${longitude}`);
+    const getOdp = await VendorOdp.findByPk(id);
+    const getPermission = await UserPermissions.findOne({
+      where: {
+        userId: req?.["userChildId"] ? req.userChildId : req.userId,
+      },
+    });
+
+    const authorizedMikrotiks = getPermission?.mikrotikAccessList
+      ? getPermission.mikrotikAccessList.split(",").map((item) => Number(item))
+      : [];
+
+    if (!getOdp || !authorizedMikrotiks.includes(Number(getOdp.vendorMikrotikId))) {
+      return res.status(403).json({
+        success: false,
+        message: "Data tidak ditemukan atau Anda tidak memiliki akses",
+      });
+    }
 
     const [affectedRows] = await VendorOdp.update(
       { latitude, longitude },

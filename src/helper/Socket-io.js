@@ -61,9 +61,11 @@ class SocketManager {
             ? Number(decoded["userChildId"])
             : Number(decoded["userId"]),
           email: decoded.email,
+          rootVendorId: Number(decoded["userId"]),
+          vendorCode: decoded["vendorCode"] || null
         };
 
-        console.log("✅ Auth successful, user ID:", socket.user.id);
+        console.log("✅ Auth successful, user ID:", socket.user.id, "Root Vendor ID:", socket.user.rootVendorId);
         next();
       });
     });
@@ -84,9 +86,16 @@ class SocketManager {
       });
 
       console.log(`📡 Socket ${socket.id} connected for user ${socket.user.id}`);
+      
+      // Join company room for scoped broadcasting
+      // Menggunakan rootVendorId sebagai identifier room utama agar kompatibel dengan token lama
+      const roomIdentifier = `company_${socket.user.rootVendorId}`;
+      socket.join(roomIdentifier);
+      console.log(`🏠 User ${socket.user.id} joined room ${roomIdentifier}`);
+
       OnlineUsers.updateOnline(socket.user.id);
-      const onlineList = await OnlineUsers.getListUser();
-      this.io.emit("user:online", onlineList);
+      const onlineList = await OnlineUsers.getListUser(socket.user.rootVendorId);
+      this.io.to(roomIdentifier).emit("user:online", onlineList);
     } else {
       console.log(`📡 Socket ${socket.id} connected as Guest`);
     }
@@ -143,10 +152,12 @@ class SocketManager {
 
     const cached = this.userInfoCache[userId] || {};
 
-    // 1. Broadcast instan ke semua client (untuk pergerakan halus di Map)
-    this.io.emit("location:update", {
+    // 1. Broadcast ke room company saja (agar tidak bocor ke vendor lain)
+    const roomIdentifier = `company_${socket.user.rootVendorId}`;
+    this.io.to(roomIdentifier).emit("location:update", {
         id: userId,
-        vendorId: cached.vendorId,
+        vendorId: socket.user.rootVendorId,
+        vendorCode: socket.user.vendorCode,
         name: cached.name || `User #${userId}`,
         roleName: cached.roleName || 'Staff',
         latitude,
@@ -177,12 +188,14 @@ class SocketManager {
   }
 
   async handleDisconnect(socket) {
-    if (socket.user.id > 0) {
-      OnlineUsers.removeUser(socket.id);
-      const onlineList = await OnlineUsers.getListUser();
-      OnlineUsers.updateOffline(socket.user.id);
-      this.io.emit("user:offline", onlineList);
-    }
+      if (socket.user) {
+        OnlineUsers.updateOffline(socket.user.id);
+        OnlineUsers.removeUser(socket.id);
+        
+        const roomIdentifier = `company_${socket.user.rootVendorId}`;
+        const onlineList = await OnlineUsers.getListUser(socket.user.rootVendorId);
+        this.io.to(roomIdentifier).emit("user:online", onlineList);
+      }
     console.log(`🔌 Socket ${socket.id} disconnected`);
   }
 

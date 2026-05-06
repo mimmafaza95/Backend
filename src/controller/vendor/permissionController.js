@@ -27,15 +27,23 @@ export const permissionList = async (req, res) => {
     } = req.query;
 
     let whereCondition = {};
+    const rootVendorId = req.userId;
+
+    if (!rootVendorId) {
+      return res.json({
+        success: true,
+        data: { rows: [], count: 0 },
+      });
+    }
 
     if (includeSelf === "true") {
       // Include both the admin (self) and all sub-users
       whereCondition[Op.or] = [
-        { id: req.userId },
-        { userId: req.userId }
+        { id: rootVendorId },
+        { userId: rootVendorId }
       ];
     } else {
-      whereCondition.userId = req.userId;
+      whereCondition.userId = rootVendorId;
     }
 
     if (search) {
@@ -70,10 +78,17 @@ export const permissionList = async (req, res) => {
 
     let whereAll = {
       where: whereCondition,
-      include: {
-        model: UserPermissions,
-        required: includeSelf !== "true",
-      },
+      include: [
+        {
+          model: UserPermissions,
+          required: false,
+        },
+        {
+          model: CompanyInformation,
+          required: false,
+          where: includeSelf === "true" ? { userId: rootVendorId } : undefined
+        }
+      ],
       order: [["createdAt", "DESC"]],
     };
 

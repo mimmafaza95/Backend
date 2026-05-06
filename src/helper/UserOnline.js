@@ -4,18 +4,30 @@ import { Op } from "sequelize";
 class OnlineUsers {
   static listUser = [];
 
-  static async getListUser() {
-    let useOnline = await Users.findAndCountAll({
-      where: {
-        id: {
-          [Op.in]:
-            this.listUser.length > 0
-              ? this.listUser
-                  .map((item) => Number(item.id))
-                  .filter((item) => !isNaN(item))
-              : [],
-        },
+  static async getListUser(companyId = null) {
+    let whereCondition = {
+      id: {
+        [Op.in]:
+          this.listUser.length > 0
+            ? this.listUser
+                .map((item) => Number(item.id))
+                .filter((item) => !isNaN(item))
+            : [],
       },
+    };
+
+    if (companyId) {
+      // Filter agar hanya mengembalikan user dalam company yang sama
+      // User di company tersebut adalah root vendor sendiri (id = companyId)
+      // atau staff (userId = companyId)
+      whereCondition[Op.or] = [
+        { id: companyId },
+        { userId: companyId }
+      ];
+    }
+
+    let useOnline = await Users.findAndCountAll({
+      where: whereCondition,
     });
     return useOnline;
   }
