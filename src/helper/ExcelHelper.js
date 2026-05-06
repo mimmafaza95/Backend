@@ -434,7 +434,7 @@ export async function getVendorPackageIdByProfile(
     const companyInformationId = vendor.companyInformationId;
 
     // 2. Cari mapping profile berdasarkan nama profile
-    const mappingProfile = await MappingProfile.findOne({
+    let mappingProfile = await MappingProfile.findOne({
       where: {
         profile: profileName,
         vendorMikrotikId: mikrotikId,
@@ -452,6 +452,16 @@ export async function getVendorPackageIdByProfile(
         },
       ],
     });
+
+    if (memberType == 'static') {
+      mappingProfile.vendor_package = await VendorPackage.findOne({
+        where: {
+          packageType: 'static',
+          companyInformationId,
+          name : profileName
+        },
+      });
+    }
 
     if (!mappingProfile && memberType != 'static') {
       return {
