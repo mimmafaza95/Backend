@@ -267,6 +267,8 @@ export const startSuspendMember = (companyId) => {
             DateTime.fromISO(m).setLocale("id").setZone(company.timeZone).toFormat("MMMM yyyy")
           );
 
+          const finalTotal = parseFloat(getInvoice.totalAmount || 0) + parseFloat(getInvoice.adminFee || 0) + parseFloat(getInvoice.uniqueCode || 0);
+
           const replacements = {
             nama_pelanggan: member.user?.name || "-",
             id_pelanggan: member.customerCode || "-",
@@ -274,7 +276,7 @@ export const startSuspendMember = (companyId) => {
             odp: member.vendorOdp?.name || "-",
             paket: member.vendorPackage?.name || "-",
             harga_paket: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(member.price),
-            jumlah_tagihan: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(getInvoice.totalAmount),
+            jumlah_tagihan: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(finalTotal),
             company_email: company.email || "-",
             company_whatsapp: company.whatsappNo || "-",
             company_name: company.name || "-",
@@ -282,7 +284,7 @@ export const startSuspendMember = (companyId) => {
             password: member.password || "-",
             ppn: "-",
             diskon: "",
-            total: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(getInvoice.totalAmount + parseFloat(getInvoice.adminFee)),
+            total: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(finalTotal),
             jatuh_tempo: activeDueDate.setLocale("id").toFormat("dd MMMM yyyy"),
             tanggal_tagihan: listTanggal.join(", "),
             tanggal_isolir: activeIsolirDate.setLocale("id").toFormat("dd MMMM yyyy"),

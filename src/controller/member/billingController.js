@@ -64,6 +64,12 @@ export const getBilling = async (req, res) => {
       const cap = parseFloat(getRekening?.customerAdminFee || 0);
       const gFee = parseFloat(billings.gatewayFee || 0);
 
+      // Legacy split for manual payments
+      if (billings.uniqueCode === 0 && billings.paymentMethod && billings.paymentMethod.startsWith("MANUAL_") && billings.adminFee > 0 && billings.adminFee < 1000) {
+          billings.setDataValue("uniqueCode", billings.adminFee);
+          billings.adminFee = 0;
+      }
+
       let realAdminFee = 0;
       if (policy === "free") {
         realAdminFee = 0;
@@ -79,13 +85,14 @@ export const getBilling = async (req, res) => {
       billings.setDataValue("adminFee", realAdminFee);
       billings.setDataValue(
         "payableAmount",
-        parseFloat(billings.totalAmount || 0) + realAdminFee,
+        parseFloat(billings.totalAmount || 0) + realAdminFee + parseFloat(billings.uniqueCode || 0),
       );
     } else if (billings) {
       billings.setDataValue(
         "payableAmount",
         parseFloat(billings.totalAmount || 0) +
-          parseFloat(billings.adminFee || 0),
+          parseFloat(billings.adminFee || 0) +
+          parseFloat(billings.uniqueCode || 0),
       );
     }
 
@@ -303,8 +310,14 @@ export const paymentBilling = async (req, res) => {
       }
     }
 
+    // ✅ Kode Unik hanya berlaku untuk pembayaran MANUAL. 
+    // Jika ganti ke Tripay, kode unik harus 0 agar nominal sinkron.
+    const activeUniqueCode = (paymentMethod && paymentMethod.startsWith("MANUAL_")) 
+      ? parseFloat(history.uniqueCode || 0) 
+      : 0;
+
     const currentTotalAmount = Math.round(
-      parseFloat(history.totalAmount || 0) + parseFloat(finalAdminFee || 0),
+      parseFloat(history.totalAmount || 0) + parseFloat(finalAdminFee || 0) + activeUniqueCode,
     );
 
     const parmas = {
@@ -347,6 +360,15 @@ export const paymentBilling = async (req, res) => {
       } else if (isSameMethod && paymentMethod && paymentMethod.startsWith("MANUAL_") && payload.amount && payload.account_name) {
         response["success"] = true;
         response["paymentUrl"] = null;
+        // Inject uniqueCode to data for frontend reactive update if it exists in history or payload
+        const baseNominal = parseFloat(history.totalAmount || 0);
+        const currentUnique = parseFloat(history.uniqueCode || 0);
+        const payloadAmount = parseFloat(payload.amount || 0);
+        
+        // If uniqueCode is missing in DB but present in payload (legacy)
+        const finalUnique = currentUnique > 0 ? currentUnique : Math.max(0, payloadAmount - baseNominal);
+        payload.uniqueCode = finalUnique;
+        
         response["data"] = payload;
       } else {
         // Jika beda metode atau nominal berubah, baru create ke Gateway
@@ -398,7 +420,7 @@ export const paymentBilling = async (req, res) => {
               while (!isUnique && attempts < maxAttempts) {
                   // Try to reuse existing code if possible and still unique
                   if (attempts === 0 && history.paymentMethod && history.paymentMethod.startsWith("MANUAL_") && payload.amount) {
-                      uniqueCodeAdded = parseFloat(payload.amount) - baseAmount;
+                      uniqueCodeAdded = parseFloat(history.uniqueCode) || (parseFloat(payload.amount) - baseAmount);
                       if (uniqueCodeAdded <= 0 || uniqueCodeAdded > 999) {
                           uniqueCodeAdded = Math.floor(Math.random() * 899) + 100;
                       }
@@ -413,7 +435,7 @@ export const paymentBilling = async (req, res) => {
                       where: {
                           id: { [Op.ne]: history.id },
                           status: 'PENDING',
-                          [db.literal('1')]: db.literal(`1 AND totalAmount + adminFee = ${manualAmount}`)
+                          [db.literal('1')]: db.literal(`1 AND totalAmount + adminFee + uniqueCode = ${manualAmount}`)
                       },
                       include: [{
                           model: Member,
@@ -435,6 +457,7 @@ export const paymentBilling = async (req, res) => {
               pay_code: generatedVa,
               account_name: accountName,
               amount: manualAmount,
+              uniqueCode: uniqueCodeAdded,
               qr_url: null,
               instructions: [
                   {
@@ -458,7 +481,8 @@ export const paymentBilling = async (req, res) => {
           
           await HistoryPayment.update(
             {
-              adminFee: finalAdminFee + uniqueCodeAdded,
+              adminFee: finalAdminFee,
+              uniqueCode: uniqueCodeAdded,
               gatewayFee: actualGatewayFee,
               paymentMethod: paymentMethod,
               payload: JSON.stringify(resPayload)
@@ -765,15 +789,7 @@ export const createInvoice = async (req, res) => {
       },
     });
 
-    let initialAdminFee = 0;
-    const feePolicy = getRekening?.feePolicy || "full";
-    const customerAdminFee = parseFloat(getRekening?.customerAdminFee || 0);
-
-    if (feePolicy === "free" || feePolicy === "subsidi") {
-      initialAdminFee = 0;
-    } else {
-      initialAdminFee = customerAdminFee || 0;
-    }
+    let initialAdminFee = 0; // Admin fee 0 dulu sesuai request
 
     // Use current month
     const dt = DateTime.now().setZone("Asia/Jakarta").setLocale("id");
@@ -855,6 +871,7 @@ export const createInvoice = async (req, res) => {
       memberId: getMember.id,
       vendorId: Number(getMember.vendorId),
       adminFee: initialAdminFee,
+      uniqueCode: 0,
       monthYear: monthYearDb,
       status: "PENDING",
     };

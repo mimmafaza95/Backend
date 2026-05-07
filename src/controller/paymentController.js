@@ -17,6 +17,7 @@ import {
   parseTypePaymentStatus,
   sendNotification,
   parsePaymentId,
+  formatPaymentSuccessMessage,
 } from "../helper/HelperAll.js";
 import dotenv from "dotenv";
 import axios from "axios";
@@ -47,6 +48,10 @@ import HistoryPaymentDetail from "../models/HistoryPaymentDetail.js";
 import SocketIo from "../helper/Socket-io.js";
 import Notification from "../models/Notification.js";
 import WhatsappBalanceHistory from "../models/WhatsappBalanceHistory.js";
+import VendorRegion from "../models/VendorRegion.js";
+import VendorOdp from "../models/vendorOdp.js";
+import VendorPackage from "../models/VendorPackage.js";
+import DiscountMasters from "../models/DiscountMasters.js";
 
 dotenv.config();
 
@@ -1305,7 +1310,7 @@ export const danaNotifListener = async (req, res) => {
           [Op.in]: ["payment_subscription", "balance_topup", "whatsapp_topup"],
         },
         [Op.and]: [
-          db.where(db.literal("totalAmount + COALESCE(adminFee, 0)"), cleanAmount),
+          db.where(db.literal("totalAmount + COALESCE(adminFee, 0) + COALESCE(uniqueCode, 0)"), cleanAmount),
         ],
       },
       include: {
@@ -1363,6 +1368,23 @@ export const danaNotifListener = async (req, res) => {
 
     // Ambil tagihan pertama (jika unik atau sdh terfilter)
     const payment = matchingPayments[0];
+
+    // ✅ PROTEKSI MODE TEST: Untuk pembayaran pelanggan biasa, jangan update DB jika sender = "Test"
+    // Kecuali untuk pembelian paket (isPackagePurchase) yang valid via JWT
+    const isTestMode = (sender || "").toLowerCase().includes("test");
+    if (isTestMode && !isPackagePurchase) {
+      console.log(`[DanaListener] [TEST MODE] Skipping update for ${payment.invoiceId} (${payment.name})`);
+      return res.json({
+        success: true,
+        isTest: true,
+        message: `[TEST MODE] Tagihan ditemukan untuk ${payment.name} (ID: ${payment.invoiceId}). Listener Anda berfungsi dengan baik.`,
+        data: {
+          invoiceId: payment.invoiceId,
+          customerName: payment.name,
+          amount: cleanAmount
+        }
+      });
+    }
 
     await payment.update({
       status: "SUCCESS",
@@ -1893,15 +1915,32 @@ export const checkPaymentStatus = async (req, res) => {
         {
           model: Member,
           required: true,
-          attributes: ["customerCode", "id", "vendorId"],
-          include: {
-            model: Users,
-            required: true,
-            attributes: ["id", "name", "email"],
-          },
+          attributes: ["customerCode", "id", "vendorId", "address", "whatsappNo", "vendorRegionId", "vendorOdpId", "billingDate", "vendorPackageId"],
+          include: [
+            {
+              model: Users,
+              required: true,
+              attributes: ["id", "name", "email"],
+            },
+            {
+                model: VendorRegion,
+                as: "vendorRegion",
+            },
+            {
+                model: VendorOdp,
+                as: "vendor_odp",
+            },
+            {
+                model: VendorPackage,
+            }
+          ],
         },
         {
           model: HistoryPaymentDetail,
+        },
+        {
+          model: DiscountMasters,
+          as: "discount_master",
         },
       ],
     });
@@ -1980,12 +2019,25 @@ export const checkPaymentStatus = async (req, res) => {
       );
     }
 
+    // Handle split of uniqueCode for display and legacy records
+    if (history.uniqueCode === 0 && history.paymentMethod && history.paymentMethod.startsWith("MANUAL_") && history.adminFee > 0 && history.adminFee < 1000) {
+        history.setDataValue("uniqueCode", history.adminFee);
+        history.setDataValue("adminFee", 0);
+    }
+
     // Logika preview adminFee (Biaya yang dibayar pelanggan) sebelum metode dipilih
     if (!history.paymentUrl && !history.adminFee) {
       if (rekening.feePolicy === "subsidi") {
         history.setDataValue("adminFee", rekening.customerAdminFee || 0);
       }
     }
+
+    // Ambil billing config untuk custom invoice
+    const billingConfig = await VendorBilling.findOne({
+      where: { userId: vendor.userId },
+      attributes: ["invoiceNote", "invoiceFooter", "invoiceTitle", "successMessage", "invoiceConfig"],
+      raw: true,
+    });
 
     return res.json({
       success: true,
@@ -1999,6 +2051,11 @@ export const checkPaymentStatus = async (req, res) => {
         feePolicy: rekening.feePolicy,
         customerAdminFee: rekening.customerAdminFee,
         manualPaymentConfig: rekening.manualPaymentConfig,
+        invoiceNote: billingConfig?.invoiceNote || null,
+        invoiceFooter: billingConfig?.invoiceFooter || null,
+        invoiceTitle: billingConfig?.invoiceTitle || null,
+        successMessage: billingConfig?.successMessage || null,
+        vendor_billings: [billingConfig],
       },
       payment: history,
     });
@@ -2116,14 +2173,18 @@ async function sendNotifMember(req) {
   try {
     const member = await Member.findOne({
       where: { id: memberId },
-      include: { model: Users, required: true },
+      include: [
+        { model: Users, required: true },
+        { model: VendorRegion, as: 'vendorRegion' },
+        { model: VendorOdp, as: 'vendor_odp' },
+        { model: VendorPackage, as: 'vendor_package' }
+      ],
       raw: true,
       nest: true,
       transaction: t,
     });
 
     if (!member) throw new Error("Member tidak ditemukan");
-
     const vendor = await Vendor.findOne({
       where: { id: member.vendorId },
       raw: true,
@@ -2132,6 +2193,11 @@ async function sendNotifMember(req) {
     });
 
     if (!vendor) throw new Error("Vendor tidak ditemukan");
+
+    const getCompany = await CompanyInformation.findOne({
+      where: { userId: vendor.userId },
+      transaction: t,
+    });
 
     const getRekening = await RekeningVendor.findOne({
       where: { userId: vendor.userId },
@@ -2289,20 +2355,34 @@ async function sendNotifMember(req) {
     });
 
     if (!vendorBillings) return { success: true };
-    if (historyPayment.isPaymentWa && vendorBillings.whatsappModuleId) {
-      const getModule = await WhatsappModule.findOne({
-        where: { id: vendorBillings.whatsappModuleId },
-        raw: true,
-      });
-      let messageWa = `Terima kasih pembayaran telah di terima dengan invoice ${historyPayment.invoiceId}.`;
-      let target = [
-        {
-          number: member.whatsappNo,
-          message: messageWa,
-        },
-      ];
-      if (member.whatsappNo) {
-        await WhatsappClient.sendMessage(target, getModule.token);
+
+    if (vendorBillings.whatsappModuleId) {
+      // Trigger if auto-success is enabled OR if it was manually triggered from checkout (isPaymentWa)
+      if (vendorBillings.isWhatsappSuccess || historyPayment.isPaymentWa) {
+        const getModule = await WhatsappModule.findOne({
+          where: { id: vendorBillings.whatsappModuleId },
+          raw: true,
+        });
+
+        if (getModule) {
+          let messageWa = `Terima kasih pembayaran telah di terima dengan invoice ${historyPayment.invoiceId}.`;
+
+          // Use template if auto-success is enabled
+          if (vendorBillings.isWhatsappSuccess && vendorBillings.messageWhatsappSuccess) {
+            messageWa = formatPaymentSuccessMessage(vendorBillings.messageWhatsappSuccess, member, historyPayment, getCompany);
+          }
+
+          let target = [
+            {
+              number: member.whatsappNo,
+              message: messageWa,
+            },
+          ];
+
+          if (member.whatsappNo) {
+            await WhatsappClient.sendMessage(target, getModule.token);
+          }
+        }
       }
     }
 

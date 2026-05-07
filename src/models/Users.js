@@ -1,6 +1,5 @@
 import db from "../config/database.js";
 import { DataTypes } from "sequelize";
-
 const Users = db.define(
   "users",
   {
@@ -91,4 +90,5 @@ const Users = db.define(
 );
 
 Users.belongsTo(Users, { onDelete: "CASCADE", onUpdate: "CASCADE" });
+
 export default Users;

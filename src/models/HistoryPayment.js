@@ -76,6 +76,10 @@ const HistoryPayment = db.define(
     adminFee: {
       type: DataTypes.FLOAT,
     },
+    uniqueCode: {
+      type: DataTypes.FLOAT,
+      defaultValue: 0,
+    },
     gatewayFee: {
       type: DataTypes.FLOAT,
       allowNull: true,

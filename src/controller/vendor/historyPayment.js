@@ -9,6 +9,7 @@ import {
   decryptData,
   generateInvoiceIDCustomer,
   sendNotification,
+  formatPaymentSuccessMessage,
 } from "../../helper/HelperAll.js";
 import { RouterOSAPI } from "node-routeros";
 import RekeningVendor from "../../models/RekeningVendor.js";
@@ -347,8 +348,8 @@ export const getHistoryPayment = async (req, res) => {
     }
 
     if (approveBy) {
-      if (approveBy === 'manual_system') {
-        whereCondition["approveBy"] = 'manual_system';
+      if (approveBy === "manual_system") {
+        whereCondition["approveBy"] = "manual_system";
       } else {
         whereCondition["approveBy"] = approveBy;
       }
@@ -423,12 +424,36 @@ export const getHistoryPayment = async (req, res) => {
           model: HistoryPaymentDetail,
         },
         {
+          model: Vendor,
+          include: [
+            {
+              model: CompanyInformation,
+              attributes: ["vendorLogo"],
+              include: [
+                {
+                  model: Users,
+                  include: [
+                    {
+                      model: VendorBilling,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        {
           model: Users,
           as: "approveByUser",
         },
         {
           model: DiscountMasters,
           as: "discount_master",
+          required: false,
+        },
+        {
+          model: AccountList,
+          as: "voucher",
           required: false,
         },
       ],
@@ -515,8 +540,16 @@ export const getHistoryPayment = async (req, res) => {
         ],
         attributes: [
           "status",
-          [Sequelize.fn("SUM", Sequelize.col("amount")), "totalAmount"],
-          [Sequelize.fn("COUNT", Sequelize.col("history_payment.id")), "totalCount"],
+          [
+            Sequelize.literal(
+              "SUM(totalAmount + COALESCE(adminFee, 0) + COALESCE(uniqueCode, 0))",
+            ),
+            "totalAmount",
+          ],
+          [
+            Sequelize.fn("COUNT", Sequelize.col("history_payment.id")),
+            "totalCount",
+          ],
         ],
         group: ["status"],
         raw: true,
@@ -537,7 +570,9 @@ export const getHistoryPayment = async (req, res) => {
       ).padStart(2, "0");
       const dateString = `${monthYear}-${day}`;
 
-      const suspendDays = getHistory.rows[i].dataValues["member"]?.["dueDateInterval"] ?? getVendorBilling.numberOfDaySuspend;
+      const suspendDays =
+        getHistory.rows[i].dataValues["member"]?.["dueDateInterval"] ??
+        getVendorBilling.numberOfDaySuspend;
 
       getHistory.rows[i].dataValues["numberOfDaySuspend"] = DateTime.fromISO(
         dateString,
@@ -546,7 +581,8 @@ export const getHistoryPayment = async (req, res) => {
         .plus({ days: Number(suspendDays) })
         .toFormat("dd MMMM");
 
-      const isolirDays = getHistory.rows[i].dataValues["member"]?.["isolirInterval"] ?? 0;
+      const isolirDays =
+        getHistory.rows[i].dataValues["member"]?.["isolirInterval"] ?? 0;
       getHistory.rows[i].dataValues["expired_date"] = DateTime.fromISO(
         dateString,
       )
@@ -859,7 +895,7 @@ export const getHistoryPaymentByMember = async (req, res) => {
 
     if (status) {
       whereCondition["status"] = {
-        [Op.in] : String(status).split(',')
+        [Op.in]: String(status).split(","),
       };
     }
 
@@ -1005,21 +1041,6 @@ export const detailInvoice = async (req, res) => {
             attributes: ["imageProfile", "id", "name", "email"],
           },
           {
-            model: VendorPackage,
-          },
-          {
-            model: Vendor,
-            attributes: ["id", "name", "vendorMikrotikId", "vendorCode"],
-            include: {
-              model: VendorMikrotik,
-              attributes: ["name"],
-            },
-          },
-          {
-            model: AccountList,
-            required: false,
-          },
-          {
             model: MemberAttachment,
             required: false,
           },
@@ -1041,6 +1062,31 @@ export const detailInvoice = async (req, res) => {
             required: false,
           },
         ],
+      },
+      {
+        model: Vendor,
+        include: [
+          {
+            model: CompanyInformation,
+            attributes: ["vendorLogo"],
+            include: [
+              {
+                model: Users,
+                include: [
+                  {
+                    model: VendorBilling,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+
+      {
+        model: AccountList,
+        as: "voucher",
+        required: false,
       },
       {
         model: HistoryPaymentDetail,
@@ -1070,7 +1116,9 @@ export const detailInvoice = async (req, res) => {
       ).padStart(2, "0");
       const dateString = `${detailTrans.dataValues["monthYear"]}-${day}`;
 
-      const suspendDays = detailTrans.dataValues["member"]?.["dueDateInterval"] ?? getVendorBilling.numberOfDaySuspend;
+      const suspendDays =
+        detailTrans.dataValues["member"]?.["dueDateInterval"] ??
+        getVendorBilling.numberOfDaySuspend;
 
       detailTrans.dataValues["numberOfDaySuspend"] = DateTime.fromISO(
         dateString,
@@ -1079,10 +1127,9 @@ export const detailInvoice = async (req, res) => {
         .plus({ days: Number(suspendDays) })
         .toFormat("dd MMMM yyyy");
 
-      const isolirDays = detailTrans.dataValues["member"]?.["isolirInterval"] ?? 0;
-      detailTrans.dataValues["expired_date"] = DateTime.fromISO(
-        dateString,
-      )
+      const isolirDays =
+        detailTrans.dataValues["member"]?.["isolirInterval"] ?? 0;
+      detailTrans.dataValues["expired_date"] = DateTime.fromISO(dateString)
         .setLocale("id")
         .plus({ days: Number(suspendDays) + Number(isolirDays) })
         .toFormat("dd MMMM yyyy");
@@ -1260,8 +1307,6 @@ export const createInvoice = async (req, res) => {
       }),
     ]);
 
-
-
     let defaultAdminFee = 0;
     if (getRekening) {
       defaultAdminFee = getRekening.customerAdminFee ?? 0;
@@ -1328,7 +1373,7 @@ export const createInvoice = async (req, res) => {
           referencePayment = getHistorys.id;
           await HistoryPayment.update(
             { status: "CANCEL" },
-            { where: { id: getHistorys.id } }
+            { where: { id: getHistorys.id } },
           );
         }
 
@@ -1341,19 +1386,31 @@ export const createInvoice = async (req, res) => {
         // 1. Discount
         if (member.discountMasterId && member.discount_master) {
           const discount = member.discount_master;
-          const discountStartDate = DateTime.fromISO(member.discountStartDate || "1970-01-01");
+          const discountStartDate = DateTime.fromISO(
+            member.discountStartDate || "1970-01-01",
+          );
           const invoiceDate = DateTime.fromISO(monthsYears + "-01");
           let isValid = true;
           if (invoiceDate < discountStartDate.startOf("month")) isValid = false;
           if (isValid) {
-            if (discount.endDate && invoiceDate > DateTime.fromISO(discount.endDate).endOf("month")) isValid = false;
-            if (discount.durationMonths && invoiceDate.diff(discountStartDate, "months").months >= discount.durationMonths) isValid = false;
+            if (
+              discount.endDate &&
+              invoiceDate > DateTime.fromISO(discount.endDate).endOf("month")
+            )
+              isValid = false;
+            if (
+              discount.durationMonths &&
+              invoiceDate.diff(discountStartDate, "months").months >=
+                discount.durationMonths
+            )
+              isValid = false;
           }
 
           if (isValid && discount.isActive) {
-            discountAmount = discount.discountType === "percentage" 
-              ? basePrice * (parseFloat(discount.discountValue) / 100) 
-              : parseFloat(discount.discountValue);
+            discountAmount =
+              discount.discountType === "percentage"
+                ? basePrice * (parseFloat(discount.discountValue) / 100)
+                : parseFloat(discount.discountValue);
             if (discountAmount > basePrice) discountAmount = basePrice;
             historyDetail.push({
               title: `Diskon: ${discount.name}`,
@@ -1375,13 +1432,18 @@ export const createInvoice = async (req, res) => {
           if (getTax) {
             const taxRate = getTax.percentage / 100;
             if (member.inclusiveTax) {
-              taxAmount = +(priceAfterDiscount - (priceAfterDiscount / (1 + taxRate))).toFixed(2);
+              taxAmount = +(
+                priceAfterDiscount -
+                priceAfterDiscount / (1 + taxRate)
+              ).toFixed(2);
             } else {
               taxAmount = +(priceAfterDiscount * taxRate).toFixed(2);
               totalAmountWithoutFee += taxAmount;
             }
             historyDetail.push({
-              title: member.inclusiveTax ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)` : `PPN (${parseFloat(getTax.percentage)}%)`,
+              title: member.inclusiveTax
+                ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
+                : `PPN (${parseFloat(getTax.percentage)}%)`,
               amount: taxAmount,
               description: getTax.description,
               inclusiveTax: member.inclusiveTax,
@@ -1394,29 +1456,34 @@ export const createInvoice = async (req, res) => {
         const finalBaseNominal = totalAmountWithoutFee + arrearsAmount;
 
         // --- UNIQUE CODE GENERATION PER MEMBER ---
-        let adminFee = defaultAdminFee;
+        let initialAdminFee = 0; // Admin fee 0 dulu sesuai request
+        let initialUniqueCode = 0;
+
         if (getBilling?.isUniqueCode) {
           let isUnique = false;
           let attempts = 0;
           const maxAttempts = 50;
           while (!isUnique && attempts < maxAttempts) {
-            const uniqueCode = Math.floor(Math.random() * 899) + 100;
-            const testTotal = finalBaseNominal + uniqueCode;
-            
+            const uniqueCodeVal = Math.floor(Math.random() * 899) + 100;
+
             const collision = await HistoryPayment.findOne({
               where: {
-                status: 'PENDING',
-                [db.literal('1')]: db.literal(`1 AND totalAmount + adminFee = ${testTotal}`)
+                status: "PENDING",
+                [db.literal("1")]: db.literal(
+                  `1 AND totalAmount + adminFee + uniqueCode = ${finalBaseNominal + initialAdminFee + uniqueCodeVal}`,
+                ),
               },
-              include: [{
-                model: Member,
-                where: { vendorId: member.vendorId },
-                required: true
-              }]
+              include: [
+                {
+                  model: Member,
+                  where: { vendorId: member.vendorId },
+                  required: true,
+                },
+              ],
             });
 
             if (!collision) {
-              adminFee = uniqueCode;
+              initialUniqueCode = uniqueCodeVal;
               isUnique = true;
             }
             attempts++;
@@ -1433,10 +1500,11 @@ export const createInvoice = async (req, res) => {
           totalAmount: finalBaseNominal,
           memberId: member.id,
           vendorId: Number(member.vendorId),
-          adminFee: adminFee,
+          adminFee: initialAdminFee,
+          uniqueCode: initialUniqueCode,
           monthYear: monthsYears,
           status: "PENDING",
-          referencePayment: referencePayment
+          referencePayment: referencePayment,
         };
 
         const create = await HistoryPayment.create(body);
@@ -1449,7 +1517,6 @@ export const createInvoice = async (req, res) => {
         }
       }
     } else {
-
       const getHistory = await HistoryPayment.findOne({
         where: {
           memberId: memberId,
@@ -1472,7 +1539,7 @@ export const createInvoice = async (req, res) => {
           where: {
             memberId: memberId,
             monthYear: monthYearBefore,
-            status: { [Op.notIn]: ["SUCCESS", "CANCEL"] }
+            status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
           },
         });
         if (getInvoiceBefore) {
@@ -1480,28 +1547,36 @@ export const createInvoice = async (req, res) => {
           totalArrears += parseFloat(getInvoiceBefore.amount);
           await HistoryPayment.update(
             { status: "CANCEL" },
-            { where: { id: getInvoiceBefore.id } }
+            { where: { id: getInvoiceBefore.id } },
           );
         }
       }
 
       // 2. Logic custom previousInvoices (Multiple months)
-      if (previousInvoices && Array.isArray(previousInvoices) && previousInvoices.length > 0) {
+      if (
+        previousInvoices &&
+        Array.isArray(previousInvoices) &&
+        previousInvoices.length > 0
+      ) {
         const invoices = await HistoryPayment.findAll({
           where: {
             id: { [Op.in]: previousInvoices },
             memberId: memberId,
-            status: { [Op.notIn]: ["SUCCESS"] }
-          }
+            status: { [Op.notIn]: ["SUCCESS"] },
+          },
         });
 
-        console.log("FOUND Invoices:", invoices.map(i=>i.id)); for (const inv of invoices) {
+        console.log(
+          "FOUND Invoices:",
+          invoices.map((i) => i.id),
+        );
+        for (const inv of invoices) {
           if (!referenceInvoiceIds.includes(inv.id)) {
             referenceInvoiceIds.push(inv.id);
             totalArrears += parseFloat(inv.amount);
             await HistoryPayment.update(
               { status: "CANCEL" },
-              { where: { id: inv.id } }
+              { where: { id: inv.id } },
             );
           }
         }
@@ -1523,22 +1598,34 @@ export const createInvoice = async (req, res) => {
         }
 
         if (discountUsed && discountUsed.isActive) {
-          const discountStartDate = getMember.discountMasterId === discountUsed.id 
-            ? DateTime.fromISO(getMember.discountStartDate || "1970-01-01") 
-            : DateTime.fromISO(monthsYears + "-01");
+          const discountStartDate =
+            getMember.discountMasterId === discountUsed.id
+              ? DateTime.fromISO(getMember.discountStartDate || "1970-01-01")
+              : DateTime.fromISO(monthsYears + "-01");
           const invoiceDate = DateTime.fromISO(monthsYears + "-01");
-          
+
           let isValid = true;
           if (invoiceDate < discountStartDate.startOf("month")) isValid = false;
           if (isValid) {
-            if (discountUsed.endDate && invoiceDate > DateTime.fromISO(discountUsed.endDate).endOf("month")) isValid = false;
-            if (discountUsed.durationMonths && invoiceDate.diff(discountStartDate, "months").months >= discountUsed.durationMonths) isValid = false;
+            if (
+              discountUsed.endDate &&
+              invoiceDate >
+                DateTime.fromISO(discountUsed.endDate).endOf("month")
+            )
+              isValid = false;
+            if (
+              discountUsed.durationMonths &&
+              invoiceDate.diff(discountStartDate, "months").months >=
+                discountUsed.durationMonths
+            )
+              isValid = false;
           }
 
           if (isValid) {
-            discountAmount = discountUsed.discountType === "percentage" 
-              ? basePrice * (parseFloat(discountUsed.discountValue) / 100) 
-              : parseFloat(discountUsed.discountValue);
+            discountAmount =
+              discountUsed.discountType === "percentage"
+                ? basePrice * (parseFloat(discountUsed.discountValue) / 100)
+                : parseFloat(discountUsed.discountValue);
             if (discountAmount > basePrice) discountAmount = basePrice;
             historyDetail.push({
               title: `Diskon: ${discountUsed.name}`,
@@ -1563,13 +1650,18 @@ export const createInvoice = async (req, res) => {
         if (getTax) {
           const taxRate = getTax.percentage / 100;
           if (getMember.inclusiveTax) {
-            taxAmount = +(priceAfterDiscount - (priceAfterDiscount / (1 + taxRate))).toFixed(2);
+            taxAmount = +(
+              priceAfterDiscount -
+              priceAfterDiscount / (1 + taxRate)
+            ).toFixed(2);
           } else {
             taxAmount = +(priceAfterDiscount * taxRate).toFixed(2);
             totalAmountWithoutFee += taxAmount;
           }
           historyDetail.push({
-            title: getMember.inclusiveTax ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)` : `PPN (${parseFloat(getTax.percentage)}%)`,
+            title: getMember.inclusiveTax
+              ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
+              : `PPN (${parseFloat(getTax.percentage)}%)`,
             amount: taxAmount,
             description: getTax.description,
             inclusiveTax: getMember.inclusiveTax,
@@ -1581,29 +1673,34 @@ export const createInvoice = async (req, res) => {
       const finalBaseNominal = totalAmountWithoutFee + totalArrears;
 
       // --- UNIQUE CODE GENERATION ---
-      let adminFee = defaultAdminFee;
+      let initialAdminFee = 0; // Admin fee 0 dulu sesuai request
+      let initialUniqueCode = 0;
+
       if (getBilling?.isUniqueCode) {
         let isUnique = false;
         let attempts = 0;
         const maxAttempts = 50;
         while (!isUnique && attempts < maxAttempts) {
-          const uniqueCode = Math.floor(Math.random() * 899) + 100;
-          const testTotal = finalBaseNominal + uniqueCode;
-          
+          const uniqueCodeVal = Math.floor(Math.random() * 899) + 100;
+
           const collision = await HistoryPayment.findOne({
             where: {
-              status: 'PENDING',
-              [db.literal('1')]: db.literal(`1 AND totalAmount + adminFee = ${testTotal}`)
+              status: "PENDING",
+              [db.literal("1")]: db.literal(
+                `1 AND totalAmount + adminFee + uniqueCode = ${finalBaseNominal + initialAdminFee + uniqueCodeVal}`,
+              ),
             },
-            include: [{
-              model: Member,
-              where: { vendorId: getMember.vendorId },
-              required: true
-            }]
+            include: [
+              {
+                model: Member,
+                where: { vendorId: getMember.vendorId },
+                required: true,
+              },
+            ],
           });
 
           if (!collision) {
-            adminFee = uniqueCode;
+            initialUniqueCode = uniqueCodeVal;
             isUnique = true;
           }
           attempts++;
@@ -1620,13 +1717,15 @@ export const createInvoice = async (req, res) => {
         amount: basePrice + totalArrears,
         totalAmount: finalBaseNominal,
         memberId,
-        adminFee: adminFee,
+        adminFee: initialAdminFee,
+        uniqueCode: initialUniqueCode,
         vendorId: Number(getMember.vendorId),
         monthYear: DateTime.fromISO(monthYear).toFormat("yyyy-MM"),
         status: "PENDING",
         skipDiscount,
         discountMasterId: discountUsed?.id ?? null,
-        referencePayment: referenceInvoiceIds.length > 0 ? referenceInvoiceIds.join(",") : null,
+        referencePayment:
+          referenceInvoiceIds.length > 0 ? referenceInvoiceIds.join(",") : null,
       });
 
       if (historyDetail.length > 0) {
@@ -1635,7 +1734,6 @@ export const createInvoice = async (req, res) => {
         });
         await HistoryPaymentDetail.bulkCreate(bodyDetail);
       }
-
     }
 
     return res.json({
@@ -1689,8 +1787,8 @@ const updateInvoiceLast = async (id) => {
         { referencePayment: String(id) },
         { referencePayment: { [Op.like]: `${id},%` } },
         { referencePayment: { [Op.like]: `%,${id}` } },
-        { referencePayment: { [Op.like]: `%,${id},%` } }
-      ]
+        { referencePayment: { [Op.like]: `%,${id},%` } },
+      ],
     },
   });
 
@@ -1914,36 +2012,51 @@ export const updateInvoice = async (req, res) => {
       : getLastPayment.amount;
 
     // 1. Konsolidasi Reference Payment (Sinkronisasi status CANCEL)
-    const existingRefs = getLastPayment.referencePayment ? String(getLastPayment.referencePayment).split(",").map(id => id.trim()).filter(id => id) : [];
-    
+    const existingRefs = getLastPayment.referencePayment
+      ? String(getLastPayment.referencePayment)
+          .split(",")
+          .map((id) => id.trim())
+          .filter((id) => id)
+      : [];
+
     // Validasi list previousInvoices yang baru dari request
     let validatedNewRefs = [];
     if (previousInvoices && Array.isArray(previousInvoices)) {
-        const invoices = await HistoryPayment.findAll({
-            where: {
-                id: { [Op.in]: previousInvoices },
-                memberId: getLastPayment.memberId,
-                status: { [Op.notIn]: ["SUCCESS"] }
-            },
-            attributes: ["id"]
-        });
-        validatedNewRefs = invoices.map(inv => String(inv.id));
+      const invoices = await HistoryPayment.findAll({
+        where: {
+          id: { [Op.in]: previousInvoices },
+          memberId: getLastPayment.memberId,
+          status: { [Op.notIn]: ["SUCCESS"] },
+        },
+        attributes: ["id"],
+      });
+      validatedNewRefs = invoices.map((inv) => String(inv.id));
     }
 
     // Identifikasi reference yang dihapus (ada di DB tapi tidak ada di request)
-    const removedRefs = existingRefs.filter(id => !validatedNewRefs.includes(id));
+    const removedRefs = existingRefs.filter(
+      (id) => !validatedNewRefs.includes(id),
+    );
     if (removedRefs.length > 0) {
-        await HistoryPayment.update({ status: "PENDING" }, { 
-            where: { id: { [Op.in]: removedRefs } } 
-        });
+      await HistoryPayment.update(
+        { status: "PENDING" },
+        {
+          where: { id: { [Op.in]: removedRefs } },
+        },
+      );
     }
 
     // Identifikasi reference yang baru ditambahkan (ada di request tapi belum ada di DB)
-    const addedRefs = validatedNewRefs.filter(id => !existingRefs.includes(id));
+    const addedRefs = validatedNewRefs.filter(
+      (id) => !existingRefs.includes(id),
+    );
     if (addedRefs.length > 0) {
-        await HistoryPayment.update({ status: "CANCEL" }, { 
-            where: { id: { [Op.in]: addedRefs } } 
-        });
+      await HistoryPayment.update(
+        { status: "CANCEL" },
+        {
+          where: { id: { [Op.in]: addedRefs } },
+        },
+      );
     }
 
     const newRefs = validatedNewRefs;
@@ -1955,9 +2068,11 @@ export const updateInvoice = async (req, res) => {
       const allRefs = await HistoryPayment.findAll({
         where: { id: { [Op.in]: newRefs } },
         attributes: ["amount"],
-        raw: true
+        raw: true,
       });
-      allRefs.forEach(r => { totalArrears += parseFloat(r.amount || 0); });
+      allRefs.forEach((r) => {
+        totalArrears += parseFloat(r.amount || 0);
+      });
     }
 
     if (getLastPayment.monthYear !== monthsYears) {
@@ -1985,14 +2100,14 @@ export const updateInvoice = async (req, res) => {
       include: [{ model: TaxMasters }, { model: DiscountMasters }],
     });
 
-    // Gunakan basePrice: 
+    // Gunakan basePrice:
     // - Jika ada di req.body: anggap itu harga baru (Raw) yang dikirim frontend
     // - Jika tidak ada: ambil dari DB dan kurangi tunggakan agar dapat harga bersihnya.
-    let basePrice = req.body.hasOwnProperty("amount") 
-        ? parseFloat(amount) 
-        : (parseFloat(finalAmount) - totalArrears);
-    
-    if (basePrice < 0) basePrice = 0; 
+    let basePrice = req.body.hasOwnProperty("amount")
+      ? parseFloat(amount)
+      : parseFloat(finalAmount) - totalArrears;
+
+    if (basePrice < 0) basePrice = 0;
 
     let totalAmount = basePrice + totalArrears;
     let historyDetail = [];
@@ -2080,9 +2195,11 @@ export const updateInvoice = async (req, res) => {
           totalAmount = priceAfterDiscount + totalArrears;
         } else {
           taxAmount = +(harga * taxRate).toFixed(2);
-          totalAmount = +(priceAfterDiscount + taxAmount + totalArrears).toFixed(
-            2,
-          );
+          totalAmount = +(
+            priceAfterDiscount +
+            taxAmount +
+            totalArrears
+          ).toFixed(2);
         }
 
         historyDetail.push({
@@ -2128,7 +2245,7 @@ export const updateInvoice = async (req, res) => {
       approveBy: getUser ? getUser.name : "admin",
       skipDiscount: skipDiscount,
       discountMasterId: discount?.id ?? null,
-      referencePayment: finalReferencePayment
+      referencePayment: finalReferencePayment,
     };
 
     if (status == "SUCCESS") {
@@ -2313,7 +2430,6 @@ export const sendWhatsappCustomer = async (req, res) => {
 
 export const deleteInvoice = async (req, res) => {
   try {
-
     const getInvoice = await HistoryPayment.findOne({
       where: {
         id: req.params.id,
@@ -2355,9 +2471,6 @@ export const deleteInvoice = async (req, res) => {
         referenceId: req.params.id,
       },
     });
-
-    
-    
 
     return res.json({
       success: true,
@@ -2422,6 +2535,9 @@ export const approvePayment = async (req, res) => {
           {
             model: Users,
           },
+          { model: VendorRegion, as: "vendorRegion" },
+          { model: VendorOdp, as: "vendor_odp" },
+          { model: VendorPackage, as: "vendor_package" },
         ],
       });
 
@@ -2460,16 +2576,44 @@ export const approvePayment = async (req, res) => {
         },
       });
 
-      if (sendMessage && getMember && getMember?.["whatsappNo"]) {
-        const getDevice = await WhatsappModule.findByPk(whatsappDeviceId);
-        if (getDevice) {
-          let target = [
-            {
-              number: getMember.whatsappNo,
-              message: message,
-            },
-          ];
-          WhatsappClient.sendMessage(target, getDevice.token);
+      const vendorBilling = await VendorBilling.findOne({
+        where: { userId: req.userId },
+        raw: true,
+      });
+
+      if (
+        (sendMessage || vendorBilling?.isWhatsappSuccess) &&
+        getMember &&
+        getMember?.["whatsappNo"]
+      ) {
+        const whatsappId = whatsappDeviceId || vendorBilling?.whatsappModuleId;
+        if (whatsappId) {
+          const getDevice = await WhatsappModule.findByPk(whatsappId);
+          if (getDevice) {
+            let messageWa = message;
+
+            // If automatic success is enabled and no custom message provided, use template
+            if (
+              vendorBilling?.isWhatsappSuccess &&
+              vendorBilling?.messageWhatsappSuccess &&
+              !message
+            ) {
+              messageWa = formatPaymentSuccessMessage(
+                vendorBilling.messageWhatsappSuccess,
+                getMember,
+                getHistoryPayment,
+                getCompany,
+              );
+            }
+
+            let target = [
+              {
+                number: getMember.whatsappNo,
+                message: messageWa,
+              },
+            ];
+            WhatsappClient.sendMessage(target, getDevice.token);
+          }
         }
       }
       getHistoryPayment.dataValues["adminFee"] = 0;
@@ -2536,7 +2680,7 @@ export const approvePayment = async (req, res) => {
 
     if (req.userChildId) {
       await LogActivity.create({
-        title: `${getUser.name} - Menerima Pembayaran ${getHistoryPayment?.name ?? ''}`,
+        title: `${getUser.name} - Menerima Pembayaran ${getHistoryPayment?.name ?? ""}`,
         message: `Invoice <b>${getHistoryPayment.invoiceId}</b> berhasil di terima oleh <b>${getUser.name}</b>`,
         logType: "receive_payment",
         method: "POST",

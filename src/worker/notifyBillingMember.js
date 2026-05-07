@@ -239,9 +239,7 @@ export const startBillingMember = (companyId) => {
         if (currentInvoice && currentInvoice.status == "PENDING") {
           let baseAmount = parseFloat(currentInvoice.amount || price);
           let totalAmount = parseFloat(currentInvoice.totalAmount || baseAmount);
-          if (currentInvoice.adminFee) {
-            totalAmount += parseFloat(currentInvoice.adminFee);
-          }
+
           if (!currentInvoice.totalAmount) {
             let discountAmount = 0;
             const details = await HistoryPaymentDetail.findAll({
@@ -263,14 +261,20 @@ export const startBillingMember = (companyId) => {
             } else {
               totalAmount = priceAfterDiscount;
             }
-
-            
           } else {
             const details = await HistoryPaymentDetail.findAll({
               where: { historyPaymentId: currentInvoice.id },
             });
             const taxDetail = details.find((d) => d.title.includes("PPN"));
             if (taxDetail) taxAmount = Math.abs(parseFloat(taxDetail.amount));
+          }
+
+          // Always add fees at the end
+          if (currentInvoice.adminFee) {
+            totalAmount += parseFloat(currentInvoice.adminFee);
+          }
+          if (currentInvoice.uniqueCode) {
+            totalAmount += parseFloat(currentInvoice.uniqueCode);
           }
 
           const billingDay = Number(itemMember.billingDate);

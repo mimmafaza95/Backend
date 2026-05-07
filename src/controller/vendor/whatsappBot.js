@@ -724,7 +724,7 @@ export const sendMessageBot = async (req, res) => {
         .map((item) => {
           const harga = parseFloat(item?.price);
           let taxAmount = 0;
-          let totalAmount = 0;
+          let totalAmount = harga;
          
           if (item.taxable) {
             const taxRate = item.tax_master?.percentage / 100;
@@ -745,6 +745,10 @@ export const sendMessageBot = async (req, res) => {
 
           if(item.history_payments?.[0]?.adminFee){
             totalAmount += parseFloat(item.history_payments?.[0]?.adminFee);
+          }
+
+          if(item.history_payments?.[0]?.uniqueCode){
+            totalAmount += parseFloat(item.history_payments?.[0]?.uniqueCode);
           }
           
           let now = DateTime.now().setZone(timezone);
@@ -788,7 +792,7 @@ export const sendMessageBot = async (req, res) => {
             jumlah_tagihan: Intl.NumberFormat("id-ID", {
               style: "currency",
               currency: "IDR",
-            }).format(item.history_payments?.[0]?.totalAmount || totalAmount),
+            }).format(totalAmount),
             contact: getCompany?.whatsappNo || "-",
             payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${item.history_payments?.[0]?.invoiceId}`,
           };

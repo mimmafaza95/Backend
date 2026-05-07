@@ -93,6 +93,34 @@ const VendorBilling = db.define(
       type: DataTypes.BOOLEAN,
       defaultValue: false,
     },
+    isWhatsappSuccess: {
+      type: DataTypes.BOOLEAN,
+      defaultValue: false,
+    },
+    messageWhatsappSuccess: {
+      type: DataTypes.TEXT("long"),
+      allowNull: true,
+    },
+    invoiceFooter: {
+      type: DataTypes.TEXT("long"),
+      allowNull: true,
+    },
+    invoiceNote: {
+      type: DataTypes.TEXT("long"),
+      allowNull: true,
+    },
+    invoiceTitle: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    successMessage: {
+      type: DataTypes.TEXT("long"),
+      allowNull: true,
+    },
+    invoiceConfig: {
+      type: DataTypes.TEXT("long"),
+      allowNull: true,
+    },
   },
   {
     freezeTableName: true,
@@ -100,9 +128,12 @@ const VendorBilling = db.define(
 );
 
 VendorBilling.belongsTo(Vendor, { onDelete: "cascade" });
+Vendor.hasMany(VendorBilling);
 VendorBilling.belongsTo(VendorSmtp, { onDelete: "SET NULL" });
 VendorSmtp.hasMany(VendorBilling);
 VendorBilling.belongsTo(Users, { onDelete: "CASCADE" });
+Users.hasOne(VendorBilling);
+
 VendorBilling.belongsTo(WhatsappModule, { onDelete: "SET NULL" });
 WhatsappModule.hasOne(VendorBilling);
 export default VendorBilling;

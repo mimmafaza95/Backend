@@ -1369,10 +1369,11 @@ export const createJournalPaymentSubs = async (historyPaymentId, coaDebit) => {
     // 2. SISI DEBIT (KAS & BEBAN GATEWAY)
     // ==========================================
     const custAdminFee = parseFloat(historyPayment.adminFee || 0);
+    const uniqueCode = parseFloat(historyPayment.uniqueCode || 0);
     const realGateFee = parseFloat(historyPayment.gatewayFee || 0);
-    // Net Receive = (totalAmount + adminFee) - gatewayFee
+    // Net Receive = (totalAmount + adminFee + uniqueCode) - gatewayFee
     const netCash =
-      parseFloat(historyPayment.totalAmount || 0) + custAdminFee - realGateFee;
+      parseFloat(historyPayment.totalAmount || 0) + custAdminFee + uniqueCode - realGateFee;
 
     journalDetails.push({
       accountNo: coaSaldo,
@@ -1380,7 +1381,7 @@ export const createJournalPaymentSubs = async (historyPaymentId, coaDebit) => {
       amount: Number(netCash.toFixed(2)),
     });
 
-    const totalRevenue = Number((Number(baseRevenue.toFixed(2)) + (custAdminFee || 0)).toFixed(2));
+    const totalRevenue = Number((Number(baseRevenue.toFixed(2)) + (custAdminFee || 0) + (uniqueCode || 0)).toFixed(2));
 
     if (baseRevenue > 0) {
       journalDetails.push({
@@ -1787,5 +1788,46 @@ export const formatWhatsAppNumber = (number) => {
   }
 
   return formatted;
+};
+
+export const formatPaymentSuccessMessage = (template, member, historyPayment, companyInfo) => {
+  if (!template) return "";
+  
+  const totalAmount = parseFloat(historyPayment.totalAmount || 0) +
+    parseFloat(historyPayment.adminFee || 0) +
+    parseFloat(historyPayment.uniqueCode || 0);
+
+  const replacements = {
+    nama_pelanggan: member.user?.name || member.name,
+    id_pelanggan: member.customerCode,
+    wilayah: member.vendorRegion?.name || member.vendor_region?.name || "-",
+    odp: member.vendor_odp?.name || "-",
+    paket: member.vendor_package?.name || "-",
+    harga_paket: Intl.NumberFormat("id-ID", {
+      style: "currency",
+      currency: "IDR",
+      maximumFractionDigits: 0
+    }).format(member.price || 0),
+    company_email: companyInfo?.email || "-",
+    company_whatsapp: companyInfo?.whatsappNo || "-",
+    company_name: companyInfo?.name || "-",
+    total: Intl.NumberFormat("id-ID", {
+      style: "currency",
+      currency: "IDR",
+      maximumFractionDigits: 0
+    }).format(totalAmount),
+    invoice_id: historyPayment.invoiceId,
+    payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${historyPayment.invoiceId}`,
+    contact: companyInfo?.whatsappNo || "-",
+    jumlah_tagihan: Intl.NumberFormat("id-ID", {
+      style: "currency",
+      currency: "IDR",
+      maximumFractionDigits: 0
+    }).format(totalAmount),
+  };
+
+  return template.replace(/\[([^\]]+)\]/g, (match, key) => {
+    return replacements[key] ?? match;
+  });
 };
 

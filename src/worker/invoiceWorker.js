@@ -153,28 +153,28 @@ export const startInvoiceGenerateQueue = (companyId) => {
             }
           }
 
-          // 3. Cari Kode Unik agar (expectedTotalAmount + uniqueCode) belum ada di PENDING invoice vendor ini
-          let initialAdminFee = 0;
+          // 3. Cari Kode Unik & Biaya Admin (Admin fee diisi 0 dulu sesuai request)
           const feePolicy = getRekening?.feePolicy || "full";
-          const customerAdminFee = 0;
+          let initialAdminFee = 0;
+          let initialUniqueCode = 0;
 
           if (getBilling?.isUniqueCode) {
-            let uniqueCode;
+            let uniqueCodeVal;
             let isFound = false;
             let attempts = 0;
             const maxAttempts = 50;
 
             while (!isFound && attempts < maxAttempts) {
-              uniqueCode = Math.floor(Math.random() * 999) + 1;
+              uniqueCodeVal = Math.floor(Math.random() * 999) + 1;
 
-              // CEK TABRAKAN NOMINAL AKHIR (Total + Kode Unik)
+              // CEK TABRAKAN NOMINAL AKHIR (Total + Admin + Kode Unik) agar tidak ada yang sama persis untuk vendor ini
               const collision = await HistoryPayment.findOne({
                 where: {
                   status: "PENDING",
                   [Op.and]: [
                     db.where(
-                      db.literal('totalAmount + adminFee'),
-                      (parseFloat(expectedTotalAmount) + uniqueCode)
+                      db.literal('totalAmount + adminFee + uniqueCode'),
+                      (parseFloat(expectedTotalAmount) + parseFloat(initialAdminFee) + uniqueCodeVal)
                     )
                   ]
                 },
@@ -189,9 +189,7 @@ export const startInvoiceGenerateQueue = (companyId) => {
               if (!collision) isFound = true;
               attempts++;
             }
-            initialAdminFee = uniqueCode;
-          } else {
-            initialAdminFee = (feePolicy === "free" || feePolicy === "subsidi") ? 0 : customerAdminFee;
+            initialUniqueCode = uniqueCodeVal;
           }
 
           // 4. Create Invoice
@@ -203,6 +201,7 @@ export const startInvoiceGenerateQueue = (companyId) => {
               title: `Tagihan bulan ${billMonth.toLocaleString({ month: "long", year: "numeric" })}`,
               status: "PENDING",
               adminFee: initialAdminFee,
+              uniqueCode: initialUniqueCode,
               totalAmount: expectedTotalAmount,
               paymentType: "payment_subscription",
               name: itemMember.user.name,

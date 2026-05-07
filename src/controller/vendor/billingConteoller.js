@@ -23,9 +23,15 @@ export const billingList = async (req, res) => {
         "numberOfDaySuspend",
         "vendorSmtpId",
         "whatsappModuleId",
-        "messageWhatsappIsolir",
         "messageWhatsappDueDate",
         "isUniqueCode",
+        "isWhatsappSuccess",
+        "messageWhatsappSuccess",
+        "invoiceFooter",
+        "invoiceNote",
+        "invoiceTitle",
+        "successMessage",
+        "invoiceConfig",
       ],
     });
 
@@ -129,6 +135,12 @@ export const updateBilling = async (req, res) => {
       messageWhatsappIsolir,
       messageWhatsappDueDate,
       isUniqueCode,
+      isWhatsappSuccess,
+      messageWhatsappSuccess,
+      invoiceFooter,
+      invoiceNote,
+      invoiceTitle,
+      successMessage,
     } = req.body;
     if (!billingDate && isActive) {
       validateData.push({
@@ -152,6 +164,12 @@ export const updateBilling = async (req, res) => {
       messageWhatsappIsolir,
       messageWhatsappDueDate,
       isUniqueCode,
+      isWhatsappSuccess,
+      messageWhatsappSuccess,
+      invoiceFooter,
+      invoiceNote,
+      invoiceTitle,
+      successMessage,
     }).validate();
     // return res.json(req.body)
     if (validateData.length > 0) {
