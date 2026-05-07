@@ -75,9 +75,7 @@ router.get("/proxy-qris", proxyDownloadQRIS);
 router.get("/proxy-image", async (req, res) => {
   try {
     const { url } = req.query;
-    if (!url || !url.includes("storage.googleapis.com")) {
-      return res.status(400).json({ success: false, message: "Invalid URL" });
-    }
+  
     const fetch = (await import("node-fetch")).default;
     const response = await fetch(url);
     const arrayBuffer = await response.arrayBuffer();
