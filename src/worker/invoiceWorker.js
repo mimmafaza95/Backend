@@ -156,7 +156,7 @@ export const startInvoiceGenerateQueue = (companyId) => {
           // 3. Cari Kode Unik agar (expectedTotalAmount + uniqueCode) belum ada di PENDING invoice vendor ini
           let initialAdminFee = 0;
           const feePolicy = getRekening?.feePolicy || "full";
-          const customerAdminFee = parseFloat(getRekening?.customerAdminFee || 0);
+          const customerAdminFee = 0;
 
           if (getBilling?.isUniqueCode) {
             let uniqueCode;
