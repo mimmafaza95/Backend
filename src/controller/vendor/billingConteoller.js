@@ -23,6 +23,7 @@ export const billingList = async (req, res) => {
         "numberOfDaySuspend",
         "vendorSmtpId",
         "whatsappModuleId",
+        "messageWhatsappIsolir",
         "messageWhatsappDueDate",
         "isUniqueCode",
         "isWhatsappSuccess",
@@ -180,7 +181,28 @@ export const updateBilling = async (req, res) => {
       });
     }
 
-    await VendorBilling.update(req.body, {
+    await VendorBilling.update({
+      isActive,
+      billingDate,
+      type,
+      messageWhatsapp,
+      messageEmail,
+      isEmail,
+      autoSuspend,
+      numberOfDaySuspend,
+      isWhatsapp,
+      vendorSmtpId,
+      whatsappModuleId,
+      messageWhatsappIsolir,
+      messageWhatsappDueDate,
+      isUniqueCode,
+      isWhatsappSuccess,
+      messageWhatsappSuccess,
+      invoiceFooter,
+      invoiceNote,
+      invoiceTitle,
+      successMessage,
+    }, {
       where: {
         userId: req.userId,
       },

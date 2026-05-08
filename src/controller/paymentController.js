@@ -1154,7 +1154,7 @@ export const danaNotifListener = async (req, res) => {
     paymentTypeMap[senderUpper] || "MANUAL_BRI";
 
   try {
-    // 1. Security Check FIRST (Differentiate between Package Purchase and Customer Payment)
+    // 1. Authenticate Request
     let isValidToken = false;
     let isPackagePurchase = false;
     let decodedData = null;
@@ -1165,6 +1165,7 @@ export const danaNotifListener = async (req, res) => {
       if (decodedData && (decodedData.type === "package_purchase" || decodedData.type === "package_master")) {
         isValidToken = true;
         isPackagePurchase = true;
+        console.log("[DanaListener] Token valid via JWT:", decodedData.type);
       }
     } catch (e) {
       // Not a valid JWT or different secret
@@ -1176,6 +1177,7 @@ export const danaNotifListener = async (req, res) => {
     // 2. If not a package master JWT, we need vendorCode and regular token check
     if (!isPackagePurchase || (decodedData && decodedData.type === "package_purchase")) {
       if (!vendorCode && !isPackagePurchase) {
+        console.log("[DanaListener] Error: vendorCode missing for non-package JWT");
         return res.status(400).json({ success: false, message: "vendorCode required" });
       }
 
@@ -1185,6 +1187,7 @@ export const danaNotifListener = async (req, res) => {
         });
 
         if (!company) {
+          console.log("[DanaListener] Error: Company not found for vendorCode:", vendorCode);
           return res.status(404).json({ success: false, message: "Perusahaan tidak ditemukan" });
         }
 
@@ -1192,22 +1195,22 @@ export const danaNotifListener = async (req, res) => {
           where: { userId: company.userId },
         });
 
-        // Regular token check for customer payments
         if (!isValidToken && rekening) {
-          // 1. Check Tripay Key (Encrypted in DB, Plain in Token)
+          // 1. Check Gateway Key (Optional, legacy)
           if (rekening.key1) {
             try {
               const decryptedKey = decryptData(rekening.key1);
-              if (decryptedKey === token) {
+              if (decryptedKey && decryptedKey.trim() === token.trim()) {
                 console.log("[DanaListener] Token valid via decrypted key1");
                 isValidToken = true;
               }
-            } catch (e) {
-              console.log("[DanaListener] Decryption failed for key1:", e.message);
-              if (rekening.key1 === token) {
-                console.log("[DanaListener] Token valid via plain key1");
+              
+              if (!isValidToken && rekening.key1.trim() === token.trim()) {
+                console.log("[DanaListener] Token valid via raw key1");
                 isValidToken = true;
               }
+            } catch (e) {
+              console.log("[DanaListener] Error decrypting key1:", e.message);
             }
           }
 
@@ -1218,19 +1221,27 @@ export const danaNotifListener = async (req, res) => {
                 ? JSON.parse(rekening.manualPaymentConfig)
                 : rekening.manualPaymentConfig;
 
-              if (manualConfig.listenerToken === token) {
-                console.log("[DanaListener] Token valid via manualConfig.listenerToken");
-                isValidToken = true;
-              } else {
-                console.log("[DanaListener] Manual token mismatch:", {
-                  expected: manualConfig.listenerToken ? (manualConfig.listenerToken.substring(0, 5) + "...") : "null",
-                  received: token ? (token.substring(0, 5) + "...") : "null"
-                });
+              if (manualConfig && manualConfig.listenerToken) {
+                const storedToken = manualConfig.listenerToken.trim();
+                const receivedToken = token.trim();
+                
+                if (storedToken === receivedToken) {
+                  console.log("[DanaListener] Token valid via manualConfig.listenerToken");
+                  isValidToken = true;
+                } else {
+                  console.log("[DanaListener] Manual token mismatch:", {
+                    expected: storedToken.substring(0, 5) + "...",
+                    received: receivedToken.substring(0, 5) + "...",
+                    equal: storedToken === receivedToken
+                  });
+                }
               }
             } catch (e) {
               console.log("[DanaListener] Error parsing manualPaymentConfig:", e.message);
             }
           }
+        } else if (!rekening) {
+            console.log("[DanaListener] Error: Rekening not found for userId:", company.userId);
         }
       }
     }
@@ -1239,7 +1250,8 @@ export const danaNotifListener = async (req, res) => {
       console.log(`[DanaListener] Unauthorized access attempt:`, {
         vendorCode,
         tokenReceived: token ? (token.substring(0, 5) + "...") : "null",
-        key1Stored: rekening?.key1 ? "exists" : "missing",
+        companyFound: !!company,
+        rekeningFound: !!rekening,
         manualConfig: rekening?.manualPaymentConfig ? "exists" : "missing",
       });
       return res.status(401).json({ success: false, message: "Invalid security token" });
