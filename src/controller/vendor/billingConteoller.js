@@ -142,6 +142,7 @@ export const updateBilling = async (req, res) => {
       invoiceNote,
       invoiceTitle,
       successMessage,
+      invoiceConfig,
     } = req.body;
     if (!billingDate && isActive) {
       validateData.push({
@@ -171,6 +172,7 @@ export const updateBilling = async (req, res) => {
       invoiceNote,
       invoiceTitle,
       successMessage,
+      invoiceConfig,
     }).validate();
     // return res.json(req.body)
     if (validateData.length > 0) {
@@ -202,6 +204,7 @@ export const updateBilling = async (req, res) => {
       invoiceNote,
       invoiceTitle,
       successMessage,
+      invoiceConfig,
     }, {
       where: {
         userId: req.userId,
