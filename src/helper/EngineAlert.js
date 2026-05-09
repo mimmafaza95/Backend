@@ -83,7 +83,7 @@ export const runMemberAlertEngine = async (logs, vendorId) => {
 
           if (isMatch) {
             // duration check
-            if (config.thresholdType === "duration" && config.durationSec) {
+            if (config.durationSec > 0) {
               const durationOk = await checkDuration(log.memberId, config, log);
               if (!durationOk) continue;
             }
@@ -281,10 +281,12 @@ const triggerAlert = async (log, config, value) => {
     },
   });
 
-  const listUserId = [...new Set([
-    ...getUserConfig.map((item) => item.userId),
-    getCompany.userId,
-  ])];
+  const listUserId = [
+    ...new Set([
+      ...getUserConfig.map((item) => item.userId),
+      getCompany.userId,
+    ]),
+  ];
 
   const getListUser = await Users.findAll({
     where: {
@@ -300,12 +302,14 @@ const triggerAlert = async (log, config, value) => {
   });
 
   const listEmail = getListUser.map((item) => item.email).filter(Boolean);
-  const listWa = [...new Set([
-    ...getListUser
-      .map((item) => item.user_permission?.whatsappNo)
-      .filter(Boolean),
-    getCompany.whatsappNo,
-  ])].filter(Boolean);
+  const listWa = [
+    ...new Set([
+      ...getListUser
+        .map((item) => item.user_permission?.whatsappNo)
+        .filter(Boolean),
+      getCompany.whatsappNo,
+    ]),
+  ].filter(Boolean);
   let dataMessage = buildMonitoringMessage({
     company: getCompany,
     log,
@@ -320,7 +324,6 @@ const triggerAlert = async (log, config, value) => {
     config,
     metricValue: value,
   });
-
 
   if (config.sendWhatsapp && getConfigGlobal.whatsappModuleId) {
     sendWhatsappUser(
@@ -366,7 +369,7 @@ const triggerAlert = async (log, config, value) => {
         userId: item,
         vendorId: getMember.vendorId, // ID Vendor utama pemilk pelanggan ini
       };
-    })
+    }),
   });
 
   // update jadi sent, TAPI TETAP AKTIF
@@ -770,7 +773,7 @@ const resolveAlert = async (log, config, existingAlert) => {
     const getCompany = await CompanyInformation.findByPk(
       config.companyInformationId,
       {
-        attributes: ["id", "vendorCode", "name"],
+        attributes: ["id", "vendorCode", "name", "userId", "whatsappNo"],
       },
     );
 
@@ -788,7 +791,10 @@ const resolveAlert = async (log, config, existingAlert) => {
         memberAlertConfigId: config.id,
       },
     });
-    const listUserId = getUserConfig.map((item) => item.userId);
+    const listUserId = [...new Set([
+      ...getUserConfig.map((item) => item.userId),
+      getCompany.userId,
+    ])];
     const getListUser = await Users.findAll({
       where: {
         id: {
@@ -803,9 +809,12 @@ const resolveAlert = async (log, config, existingAlert) => {
     });
 
     const listEmail = getListUser.map((item) => item.email).filter(Boolean);
-    const listWa = getListUser
-      .map((item) => item.user_permission?.whatsappNo)
-      .filter(Boolean);
+    const listWa = [...new Set([
+      ...getListUser
+        .map((item) => item.user_permission?.whatsappNo)
+        .filter(Boolean),
+      getCompany.whatsappNo,
+    ])].filter(Boolean);
 
     // 4. Build Messages
     const metricValue = resolveMetricValue(config.metric, log);
