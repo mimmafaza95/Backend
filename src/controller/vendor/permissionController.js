@@ -362,6 +362,7 @@ export const updateUser = async (req, res) => {
     whatsappNo,
     salaryType,
     feeAmount,
+    canSendWa,
   } = req.body;
   const salt = await bcrypt.genSalt();
   try {
