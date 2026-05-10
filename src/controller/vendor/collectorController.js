@@ -271,7 +271,7 @@ export const collectPayment = async (req, res) => {
       if (req.userChildId) {
         await LogActivity.create({
           title: `${approveByName} - Menerima Pembayaran`,
-          message: `Invoice <b>${invoice.invoiceId}</b> berhasil diterima oleh <b>${approveByName}</b>`,
+          message: `Invoice <b>${invoice.invoiceId} (${member?.user?.name ?? '-' })</b> berhasil diterima oleh <b>${approveByName}</b>`,
           logType: "receive_payment",
           method: "POST",
           payload: JSON.stringify({
