@@ -66,18 +66,21 @@ export const getCollectionList = async (req, res) => {
       vendorId: {
         [Op.in]: getListVendor.map((item) => item.id),
       },
-      [Op.or]: [
+    };
+
+    if (search) {
+      whereMember[Op.or] = [
         { "$user.name$": { [Op.like]: `%${search}%` } },
         { customerCode: { [Op.like]: `%${search}%` } },
         { hotspotId: { [Op.like]: `%${search}%` } },
         { whatsappNo: { [Op.like]: `%${search}%` } },
         { "$vendor_package.name$": { [Op.like]: `%${search}%` } },
-      ],
-    };
+      ];
+    }
 
     // If region access is restricted
     if (permission.regionAccessList) {
-      const regions = permission.regionAccessList.split(",");
+      const regions = permission.regionAccessList.split(",").map(r => r.trim());
       whereMember.vendorRegionId = { [Op.in]: regions };
     }
 
@@ -476,6 +479,13 @@ export const getCollectorSummary = async (req, res) => {
       },
     });
 
+    const collectedCount = await CollectorCollection.count({
+      where: {
+        collectorId: collectorId,
+        status: 1,
+      },
+    });
+
     const totalCommission = await CollectorCollection.sum("commissionEarned", {
       where: {
         collectorId: collectorId,
@@ -553,6 +563,7 @@ export const getCollectorSummary = async (req, res) => {
       success: true,
       data: {
         unpaidAmount: collected || 0,
+        collectedCount: collectedCount || 0,
         pendingCommission: totalCommission || 0,
         pendingInvoicesCount,
         totalPendingAmount,

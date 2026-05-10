@@ -194,7 +194,7 @@ export const getHistoryPayment = async (req, res) => {
       req.regionAccessList
     ) {
       whereCondition["$member.vendorRegionId$"] = {
-        [Op.in]: req.regionAccessList.split(","),
+        [Op.in]: req.regionAccessList.split(",").map((r) => r.trim()),
       };
     }
 
