@@ -48,11 +48,12 @@ export const billingList = async (req, res) => {
       },
     });
 
-    if (whatsAppDevice) {
-      billing.dataValues["vendorWhatsapp"] = true;
-    } else {
-      billing.dataValues["vendorWhatsapp"] = false;
-      // billing.dataValues.isWhatsapp = false
+    if (billing) {
+      if (whatsAppDevice) {
+        billing.dataValues["vendorWhatsapp"] = true;
+      } else {
+        billing.dataValues["vendorWhatsapp"] = false;
+      }
     }
 
     return res.json({
@@ -143,11 +144,20 @@ export const updateBilling = async (req, res) => {
       invoiceTitle,
       successMessage,
       invoiceConfig,
+      billingTime,
+      pushNotification,
     } = req.body;
     if (!billingDate && isActive) {
       validateData.push({
         path: "billingDate",
         message: "Tanggal Penagihan wajib di isi",
+      });
+    }
+
+    if (!billingTime && isActive) {
+      validateData.push({
+        path: "billingTime",
+        message: "Jam Penagihan wajib di isi",
       });
     }
 
@@ -173,6 +183,8 @@ export const updateBilling = async (req, res) => {
       invoiceTitle,
       successMessage,
       invoiceConfig,
+      billingTime,
+      pushNotification,
     }).validate();
     // return res.json(req.body)
     if (validateData.length > 0) {
@@ -205,6 +217,8 @@ export const updateBilling = async (req, res) => {
       invoiceTitle,
       successMessage,
       invoiceConfig,
+      billingTime,
+      pushNotification,
     }, {
       where: {
         userId: req.userId,
