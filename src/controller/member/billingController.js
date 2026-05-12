@@ -280,7 +280,7 @@ export const paymentBilling = async (req, res) => {
             : "https://tripay.co.id/api/merchant/payment-channel";
 
         const channels = await axios.get(channelUrl, {
-          headers: { Authorization: `Bearer ${apiKey}` },
+          headers: { Authorization: `Bearer ${apiKey}`, "Accept-Encoding": "gzip, deflate" },
           timeout: 5000,
         });
 
@@ -573,6 +573,7 @@ export const getListPaymentChannel = async (req, res) => {
     const getList = await axios.get(baseURrl, {
       headers: {
         Accept: "application/json",
+        "Accept-Encoding": "gzip, deflate",
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
