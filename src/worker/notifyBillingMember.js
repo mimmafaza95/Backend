@@ -269,13 +269,33 @@ export const startBillingMember = (companyId) => {
             if (taxDetail) taxAmount = Math.abs(parseFloat(taxDetail.amount));
           }
 
-          // Always add fees at the end
-          if (currentInvoice.adminFee) {
-            totalAmount += parseFloat(currentInvoice.adminFee);
+          // LOGIKA KEBIJAKAN BIAYA ADMIN (Sesuai getBilling)
+          const getRekening = await RekeningVendor.findOne({
+            where: { userId: company.userId },
+          });
+
+          const policy = getRekening?.feePolicy || "full";
+          const cap = parseFloat(getRekening?.customerAdminFee || 0);
+          
+          // Tentukan apakah ini dianggap manual (untuk tujuan tampilan biaya admin)
+          const isManual = currentInvoice.paymentMethod 
+            ? currentInvoice.paymentMethod.startsWith("MANUAL_") 
+            : (parseFloat(currentInvoice.uniqueCode || 0) > 0);
+
+          let realAdminFee = 0;
+          if (policy === "free" || isManual) {
+            // Jika manual, gunakan adminFee dari DB (biasanya 0)
+            realAdminFee = parseFloat(currentInvoice.adminFee || 0);
+          } else if (policy === "subsidi") {
+            // Jika belum ada link pembayaran, anggap cap (Preview)
+            // Jika sudah ada link (Tripay), biasanya gFee sudah tersimpan di gatewayFee atau adminFee
+            realAdminFee = currentInvoice.paymentUrl ? parseFloat(currentInvoice.adminFee || 0) : cap;
+          } else {
+            // Full: Ambil yang ada di DB atau cap jika baru
+            realAdminFee = currentInvoice.paymentUrl ? parseFloat(currentInvoice.adminFee || 0) : cap;
           }
-          if (currentInvoice.uniqueCode) {
-            totalAmount += parseFloat(currentInvoice.uniqueCode);
-          }
+
+          totalAmount = parseFloat(currentInvoice.totalAmount || baseAmount) + realAdminFee + parseFloat(currentInvoice.uniqueCode || 0);
 
           const billingDay = Number(itemMember.billingDate);
           const dueDateInterval = itemMember.dueDateInterval !== undefined && itemMember.dueDateInterval !== null ? Number(itemMember.dueDateInterval) : 5;

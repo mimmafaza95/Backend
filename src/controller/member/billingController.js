@@ -64,7 +64,9 @@ export const getBilling = async (req, res) => {
       const cap = parseFloat(getRekening?.customerAdminFee || 0);
       const gFee = parseFloat(billings.gatewayFee || 0);
 
-      const isManual = billings.paymentMethod && billings.paymentMethod.startsWith("MANUAL_");
+      const isManual = billings.paymentMethod 
+        ? billings.paymentMethod.startsWith("MANUAL_") 
+        : (parseFloat(billings.uniqueCode || 0) > 0);
 
       // Legacy split for manual payments
       if (billings.uniqueCode === 0 && isManual && billings.adminFee > 0 && billings.adminFee < 1000) {
@@ -77,8 +79,8 @@ export const getBilling = async (req, res) => {
         realAdminFee = isManual ? (billings.adminFee || 0) : 0;
       } else if (policy === "subsidi") {
         // Jika sudah ada link pembayaran, hitung selisihnya
-        // Jika belum ada link, anggap 0 (Preview)
-        realAdminFee = billings.paymentUrl ? Math.max(0, gFee - cap) : 0;
+        // Jika belum ada link, anggap cap (Preview)
+        realAdminFee = billings.paymentUrl ? Math.max(0, gFee - cap) : cap;
       } else {
         // Full: Ambil yang ada di DB (atau gFee jika sudah ada)
         realAdminFee = billings.paymentUrl ? gFee || billings.adminFee : cap;
