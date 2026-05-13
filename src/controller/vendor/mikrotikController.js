@@ -469,7 +469,7 @@ export const mikrotikConfigUpdate = async (req, res) => {
     }
 
     let payload = {
-      name: name || identity[0]?.["name"] || "Mikrotik",
+      name: identity[0]?.["name"] || name || "Mikrotik",
       host: encryptData(host),
       port: encryptData(port),
       accessType,
