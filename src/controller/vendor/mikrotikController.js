@@ -181,6 +181,11 @@ export const mikrotikCreate = async (req, res) => {
 
       if (createUSer.success) {
         host = createUSer.data.host;
+      } else {
+        return res.status(400).json({
+          success: false,
+          message: `Gagal membuat VPN user: ${createUSer.message || 'Terjadi kesalahan pada server VPN'}`,
+        });
       }
     }
 
@@ -483,7 +488,7 @@ export const mikrotikConfigUpdate = async (req, res) => {
           username: usernameVpn,
           password: passwordVpn,
         });
-        payload["host"] = createUSer.data.host;
+        payload["host"] = encryptData(createUSer.data.host);
         payload["usernameVpn"] = encryptData(usernameVpn);
         payload["passwordVpn"] = encryptData(passwordVpn);
       } else {
