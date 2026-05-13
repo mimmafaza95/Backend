@@ -2038,8 +2038,11 @@ export const checkPaymentStatus = async (req, res) => {
     }
 
     // Logika preview adminFee (Biaya yang dibayar pelanggan) sebelum metode dipilih
-    if (!history.paymentUrl && !history.adminFee) {
-      if (rekening.feePolicy === "subsidi") {
+    // Jika invoice sudah punya uniqueCode > 0, berarti ditujukan untuk manual payment → adminFee = 0
+    const hasUniqueCode = parseFloat(history.uniqueCode || 0) > 0;
+    const isManualMethod = history.paymentMethod && history.paymentMethod.startsWith("MANUAL_");
+    if (!history.paymentUrl && !history.adminFee && !hasUniqueCode && !isManualMethod) {
+      if (rekening.feePolicy === "subsidi" || rekening.feePolicy === "full") {
         history.setDataValue("adminFee", rekening.customerAdminFee || 0);
       }
     }

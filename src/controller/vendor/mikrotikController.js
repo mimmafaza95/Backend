@@ -190,12 +190,19 @@ export const mikrotikCreate = async (req, res) => {
       },
     });
 
-    await VendorMikrotik.build({
+    // Untuk VPN (privat), host sudah otomatis terisi dari createUserSecret
+    // Jadi validasi model tidak perlu menyertakan host jika accessType privat
+    const buildData = {
       name: name || identity[0]?.["name"] || "Mikrotik",
-      host,
       username,
       password,
-    }).validate();
+    };
+    if (accessType !== "privat") {
+      buildData.host = host;
+    } else {
+      buildData.host = host || "vpn-pending"; // placeholder, akan di-overwrite saat create
+    }
+    await VendorMikrotik.build(buildData).validate();
 
     const createMikrotiks = await VendorMikrotik.create({
       name: identity[0]?.["name"] || "Mikrotik",
@@ -414,7 +421,8 @@ export const mikrotikConfigUpdate = async (req, res) => {
   const mikrotikId = req.params.id;
   try {
     let validate = [];
-    if (!host) {
+    // Host tidak wajib jika accessType 'privat' (VPN Wiku), karena host otomatis dari L2TP
+    if (!host && accessType !== "privat") {
       validate.push({
         path: "host",
         message: "Host / IP wajib di isi",
