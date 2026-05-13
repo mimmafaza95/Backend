@@ -64,15 +64,17 @@ export const getBilling = async (req, res) => {
       const cap = parseFloat(getRekening?.customerAdminFee || 0);
       const gFee = parseFloat(billings.gatewayFee || 0);
 
+      const isManual = billings.paymentMethod && billings.paymentMethod.startsWith("MANUAL_");
+
       // Legacy split for manual payments
-      if (billings.uniqueCode === 0 && billings.paymentMethod && billings.paymentMethod.startsWith("MANUAL_") && billings.adminFee > 0 && billings.adminFee < 1000) {
+      if (billings.uniqueCode === 0 && isManual && billings.adminFee > 0 && billings.adminFee < 1000) {
           billings.setDataValue("uniqueCode", billings.adminFee);
           billings.adminFee = 0;
       }
 
       let realAdminFee = 0;
-      if (policy === "free") {
-        realAdminFee = 0;
+      if (policy === "free" || isManual) {
+        realAdminFee = isManual ? (billings.adminFee || 0) : 0;
       } else if (policy === "subsidi") {
         // Jika sudah ada link pembayaran, hitung selisihnya
         // Jika belum ada link, anggap 0 (Preview)
@@ -254,12 +256,14 @@ export const paymentBilling = async (req, res) => {
     // LOGIKA KEBIJAKAN BIAYA ADMIN (3 KONDISI)
     // -----------------------------------------------------------------
     const policy = getRekeneing.feePolicy || "full";
-    const adminFeeCap = parseFloat(getRekeneing.customerAdminFee);
-    let finalAdminFee = policy === "free" ? 0 : adminFeeCap;
+    const adminFeeCap = parseFloat(getRekeneing.customerAdminFee || 0);
+    const isManual = (paymentMethod && paymentMethod.startsWith("MANUAL_"));
+    
+    // Manual Payment selalu 0 admin fee
+    let finalAdminFee = (policy === "free" || isManual) ? 0 : adminFeeCap;
     
     // Jika Bebankan Penuh, fee awalnya 0 (menunggu kalkulasi riil dari gateway).
-    // Jika Manual Payment, selalu 0 karena transfer bank manual tidak ada fee gateway.
-    if (policy === "full" || (paymentMethod && paymentMethod.startsWith("MANUAL_"))) {
+    if (policy === "full" && !isManual) {
       finalAdminFee = 0;
     }
 
@@ -267,7 +271,7 @@ export const paymentBilling = async (req, res) => {
       getRekeneing.vendorPaymentType,
     );
     let actualGatewayFee = 0;
-    if (isTripayBased && paymentMethod && policy !== "free") {
+    if (isTripayBased && paymentMethod && !isManual && policy !== "free") {
       try {
         let apiKey =
           getRekeneing.vendorPaymentType === "default"
@@ -316,9 +320,11 @@ export const paymentBilling = async (req, res) => {
       ? parseFloat(history.uniqueCode || 0) 
       : 0;
 
-    const currentTotalAmount = Math.round(
-      parseFloat(history.totalAmount || 0) + parseFloat(finalAdminFee || 0) + activeUniqueCode,
+    const baseAmountBeforeUnique = Math.round(
+      parseFloat(history.totalAmount || 0) + parseFloat(finalAdminFee || 0)
     );
+
+    const currentTotalAmount = baseAmountBeforeUnique + activeUniqueCode;
 
     const parmas = {
       vendor: vendor,
@@ -356,8 +362,8 @@ export const paymentBilling = async (req, res) => {
         response["success"] = true;
         response["paymentUrl"] = history.paymentUrl;
         response["data"] = payload;
-        // Reuse manual payment only if account_name exists in payload (to ensure latest fixes are applied)
-      } else if (isSameMethod && paymentMethod && paymentMethod.startsWith("MANUAL_") && payload.amount && payload.account_name) {
+        // Reuse manual payment only if amount exists in payload
+      } else if (isSameMethod && paymentMethod && paymentMethod.startsWith("MANUAL_") && payload.amount) {
         response["success"] = true;
         response["paymentUrl"] = null;
         // Inject uniqueCode to data for frontend reactive update if it exists in history or payload
@@ -414,17 +420,22 @@ export const paymentBilling = async (req, res) => {
           let attempts = 0;
           const maxAttempts = 50;
           let manualAmount = currentTotalAmount;
-          const baseAmount = currentTotalAmount;
+          const baseAmount = baseAmountBeforeUnique;
 
           if (paymentMethod && paymentMethod.startsWith("MANUAL_")) {
               while (!isUnique && attempts < maxAttempts) {
-                  // Try to reuse existing code if possible and still unique
-                  if (attempts === 0 && history.paymentMethod && history.paymentMethod.startsWith("MANUAL_") && payload.amount) {
-                      uniqueCodeAdded = parseFloat(history.uniqueCode) || (parseFloat(payload.amount) - baseAmount);
-                      if (uniqueCodeAdded <= 0 || uniqueCodeAdded > 999) {
-                          uniqueCodeAdded = Math.floor(Math.random() * 899) + 100;
+                  if (attempts === 0) {
+                      // Prioritaskan reuse kode unik yang sudah ada di database (history.uniqueCode)
+                      if (history.uniqueCode > 0) {
+                          uniqueCodeAdded = parseFloat(history.uniqueCode);
+                      } else if (history.paymentMethod && history.paymentMethod.startsWith("MANUAL_") && payload.amount) {
+                          // Fallback legacy: hitung dari payload jika field uniqueCode di DB masih 0
+                          uniqueCodeAdded = parseFloat(payload.amount) - baseAmount;
                       }
-                  } else {
+                  }
+
+                  // Jika belum ada kode unik valid atau terjadi tabrakan (attempts > 0), generate baru
+                  if (uniqueCodeAdded <= 0 || uniqueCodeAdded > 999 || attempts > 0) {
                       uniqueCodeAdded = Math.floor(Math.random() * 899) + 100;
                   }
 
@@ -516,6 +527,7 @@ export const paymentBilling = async (req, res) => {
                 adminFee: finalAdminFee,
                 gatewayFee: actualGatewayFee,
                 paymentMethod: paymentMethod,
+                uniqueCode: 0, // Reset kode unik jika pindah dari manual ke gateway
               },
               {
                 where: { id: history.id },
