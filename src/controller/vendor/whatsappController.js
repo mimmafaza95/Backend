@@ -664,9 +664,24 @@ export const testSendWhatsapp = async (req, res) => {
     }
 
     const isOfficial = device.deviceType === 'official';
+    
+    // Format nomor: hilangkan '+', spasi, dan karakter non-angka
+    let formattedNumber = targetNumber.toString().replace(/[^0-9]/g, '');
+    
+    // Jika dimulai dengan '08...', ubah jadi '628...'
+    if (formattedNumber.startsWith('0')) {
+      formattedNumber = '62' + formattedNumber.slice(1);
+    } 
+    // Jika dimulai langsung dengan '8...', tambahkan '62' di depannya
+    else if (formattedNumber.startsWith('8')) {
+      formattedNumber = '62' + formattedNumber;
+    }
+
+    console.log("DEBUG: Mengirim pesan ke nomor:", formattedNumber);
+
     const target = [
       {
-        number: targetNumber.toString(),
+        number: formattedNumber,
         message:
           "*Wiku Test Message*\n\nHalo, ini adalah pesan percobaan untuk memastikan koneksi WhatsApp Anda di Wiku sudah aktif dan berjalan dengan baik. \n\n✅ Koneksi Berhasil!",
         template: null

@@ -157,7 +157,7 @@ export const handleFacebookCallback = async (req, res) => {
 
     // 1. Jika menerima 'code' (dari response_type: code), tukar dulu menjadi access_token
     if (code) {
-      const exchangeResponse = await axios.get(`https://graph.facebook.com/v20.0/oauth/access_token`, {
+      const exchangeResponse = await axios.get(`https://graph.facebook.com/v22.0/oauth/access_token`, {
         params: {
           client_id: process.env.FB_APP_ID,
           client_secret: process.env.FB_APP_SECRET,
@@ -171,34 +171,79 @@ export const handleFacebookCallback = async (req, res) => {
         return res.status(400).json({ success: false, message: "Akses token atau kode tidak valid" });
     }
 
-    // 2. Ambil detail WABA dari token user
-    const wabaResponse = await axios.get(`https://graph.facebook.com/v20.0/me/whatsapp_business_accounts`, {
-      headers: { Authorization: `Bearer ${accessToken}` }
-    });
+    // DEBUG: Cek izin (scopes) yang ada di token ini
+    try {
+        const debugToken = await axios.get(`https://graph.facebook.com/debug_token`, {
+            params: {
+                input_token: accessToken,
+                access_token: `${process.env.FB_APP_ID}|${process.env.FB_APP_SECRET}`
+            }
+        });
+        console.log("Token Scopes:", debugToken.data.data.scopes);
+    } catch (e) {
+        console.log("Gagal debug token:", e.message);
+    }
 
-    if (wabaResponse.data.data && wabaResponse.data.data.length > 0) {
-      const wabaId = wabaResponse.data.data[0].id;
-      
-      // 3. Ambil Phone Number ID yang terhubung ke WABA tersebut
-      const phoneResponse = await axios.get(`https://graph.facebook.com/v20.0/${wabaId}/phone_numbers`, {
+    // 2. Ambil detail WABA dari token user
+    let wabaId = req.body.wabaId;
+    let phoneNumberId = req.body.phoneNumberId;
+    let phoneNumber = null;
+
+    // Jika ID tidak dikirim dari frontend, baru kita cari (Discovery)
+    if (!wabaId || !phoneNumberId) {
+        try {
+            const wabaResponse = await axios.get(`https://graph.facebook.com/v22.0/me`, {
+                params: {
+                    fields: 'id,name,whatsapp_business_accounts,businesses{id,name,whatsapp_business_accounts}',
+                    access_token: accessToken
+                }
+            });
+
+            let wabaAccounts = wabaResponse.data.whatsapp_business_accounts?.data;
+            if (!wabaAccounts && wabaResponse.data.businesses?.data) {
+                for (const biz of wabaResponse.data.businesses.data) {
+                    if (biz.whatsapp_business_accounts?.data) {
+                        wabaAccounts = biz.whatsapp_business_accounts.data;
+                        break;
+                    }
+                }
+            }
+
+            if (wabaAccounts && wabaAccounts.length > 0) {
+                wabaId = wabaAccounts[0].id;
+            }
+        } catch (error) {
+            console.log("Discovery failed, but checking if we can proceed with manual IDs...");
+        }
+    }
+
+    if (wabaId) {
+      // 3. Ambil Phone Number ID jika belum ada, atau ambil detail nomor jika sudah ada
+      const phoneResponse = await axios.get(`https://graph.facebook.com/v22.0/${wabaId}/phone_numbers`, {
         headers: { Authorization: `Bearer ${accessToken}` }
       });
 
-      if (!phoneResponse.data.data || phoneResponse.data.data.length === 0) {
-        return res.status(400).json({ success: false, message: "Tidak ada nomor WhatsApp ditemukan di akun WABA ini" });
+      if (phoneResponse.data.data && phoneResponse.data.data.length > 0) {
+        // Jika phoneNumberId sudah ada dari frontend, cari data spesifik nomor itu
+        const targetPhone = phoneNumberId 
+            ? phoneResponse.data.data.find(p => p.id === phoneNumberId) 
+            : phoneResponse.data.data[0];
+            
+        if (targetPhone) {
+            phoneNumberId = targetPhone.id;
+            phoneNumber = targetPhone.display_phone_number;
+        }
       }
+    }
 
-      const phoneData = phoneResponse.data.data[0];
-      const phoneNumberId = phoneData.id;
-      const phoneNumber = phoneData.display_phone_number;
-
+    if (wabaId && phoneNumberId) {
       // 4. Update data ke database (gunakan ID device jika ada)
       const updateData = {
         token: accessToken,
         wabaId,
         phoneNumberId,
         number: phoneNumber,
-        status: 1
+        status: 1 // Paksa status Connect
       };
 
       if (deviceId) {
@@ -212,21 +257,16 @@ export const handleFacebookCallback = async (req, res) => {
       });
     }
 
-    res.status(400).json({ success: false, message: "Tidak ada akun WABA ditemukan. Pastikan Anda sudah membuat akun WABA di Facebook." });
+    res.status(400).json({ success: false, message: "Gagal mendapatkan detail WABA. Pastikan Anda sudah memilih nomor di popup Meta." });
 
   } catch (error) {
     const errorData = error.response?.data || error;
-    console.error("FB Callback Error:", errorData);
+    console.error("FB Callback Error Final:", errorData);
     
-    let message = "Terjadi kesalahan saat sinkronisasi dengan Facebook";
-    if (errorData.error?.message) {
-      message = `Facebook Error: ${errorData.error.message}`;
-    }
-
     res.status(500).json({ 
       success: false, 
-      message,
-      detail: errorData
+      message: "Terjadi kesalahan saat sinkronisasi. Silakan coba lagi.",
+      error: errorData
     });
   }
 };

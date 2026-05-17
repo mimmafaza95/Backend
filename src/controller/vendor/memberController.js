@@ -64,6 +64,20 @@ import AiCustomerAnalysisService from "../../services/AiCustomerAnalysisService.
 
 dotenv.config();
 
+const formatToDate = (val) => {
+  if (!val || val === "0000-00-00" || val === "Invalid DateTime" || val === "Invalid Date") return null;
+  // Try ISO first
+  let dt = DateTime.fromISO(val);
+  if (!dt.isValid) {
+    // Fallback to JS Date parsing for strings like "Sun May 17 2026..."
+    const d = new Date(val);
+    if (!isNaN(d.getTime())) {
+      dt = DateTime.fromJSDate(d);
+    }
+  }
+  return dt.isValid ? dt.toFormat("yyyy-MM-dd") : null;
+};
+
 const buildOrderClause = (sortKey, sortOrder, defaultBillingDate) => {
   // Jika sortKey mengandung titik (.), berarti sorting dari tabel relasi
   if (sortKey.includes(".")) {
@@ -1042,12 +1056,8 @@ export const createMember = async (req, res) => {
       isolirInterval: isolirInterval || 3,
       discountMasterId: discountMasterId ? Number(discountMasterId) : null,
       discountStartDate: discountStartDate || null,
-      registeredDate: registeredDate
-        ? DateTime.fromISO(registeredDate).toFormat("yyyy-MM-dd")
-        : null,
-      installationDate: installationDate
-        ? DateTime.fromISO(installationDate).toFormat("yyyy-MM-dd")
-        : null,
+      registeredDate: formatToDate(registeredDate),
+      installationDate: formatToDate(installationDate),
       customerType: customerType || "personal",
       salesId: salesId || null,
       remotePort: remotePort || "80",
@@ -1873,12 +1883,8 @@ export const updateMember = async (req, res) => {
       isolirInterval: isolirInterval || 3,
       discountMasterId: discountMasterId ? Number(discountMasterId) : null,
       discountStartDate: discountStartDate || null,
-      registeredDate: registeredDate
-        ? DateTime.fromISO(registeredDate).toFormat("yyyy-MM-dd")
-        : null,
-      installationDate: installationDate
-        ? DateTime.fromISO(installationDate).toFormat("yyyy-MM-dd")
-        : null,
+      registeredDate: formatToDate(registeredDate),
+      installationDate: formatToDate(installationDate),
       customerType: customerType || "personal",
       salesId: salesId || null,
       remotePort: remotePort || "80",
