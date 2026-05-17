@@ -808,9 +808,7 @@ export const getBalanceVoucher = async (req, res) => {
     // Inisialisasi kondisi default
     let whereCondition = {
       status: "SUCCESS",
-      paymentType: {
-        [Op.in]: ["generate_voucher_reseller", "purchase_voucher_generator"],
-      },
+      paymentType: "purchase_voucher_generator",
       userId: {
         [Op.in]: resellerIds,
       },
@@ -907,9 +905,7 @@ export const getIncomeReseller = async (req, res) => {
     // Inisialisasi kondisi default
     let whereCondition = {
       status: "SUCCESS",
-      paymentType: {
-        [Op.in]: ["purchase_voucher_generator", "generate_voucher_reseller"],
-      },
+      paymentType: "purchase_voucher_generator",
       vendorId: targetVendorId,
       userId: {
         [Op.in]: selectedResellerId ? [selectedResellerId] : resellerIds,
@@ -972,14 +968,20 @@ export const getIncomeReseller = async (req, res) => {
       },
     });
 
-    // Hitung pendapatan
+    // Hitung pendapatan riil (hanya ketika voucher diaktifkan/terjual)
     let income = await HistoryPayment.sum("amount", {
       where: whereCondition,
+    });
+
+    // Hitung estimasi pendapatan (total nilai bundle voucher yang dicetak)
+    let estimatedIncome = await VoucherGenerator.sum("totalPrice", {
+      where: whereUser,
     });
 
     return res.json({
       success: true,
       income: income ?? 0,
+      estimatedIncome: estimatedIncome ?? 0,
       totalPurchaseVoucher,
       totalVoucher,
     });
