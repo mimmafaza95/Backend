@@ -215,7 +215,25 @@ export const generateVoucher = async (req, res) => {
       vendorId: getVendor.id,
     });
 
-
+    // Create OFFLINE HistoryPayment record if generated directly for a reseller
+    if (userId && userId !== "") {
+      const invoiceId = `TICKET-${ticketCode}`;
+      await HistoryPayment.create({
+        invoiceId: invoiceId,
+        title: "Voucher Reseller (Approved)",
+        name: getUser?.name || "Reseller",
+        status: "SUCCESS",
+        paymentType: "generate_voucher_reseller",
+        paymentMethod: "OFFLINE",
+        approveBy: "vendor",
+        amount: totalPrice,
+        totalAmount: totalPrice,
+        adminFee: 0,
+        referenceId: create.id,
+        userId: userId,
+        vendorId: getVendor.id,
+      });
+    }
 
     res.json({
       success: true,
@@ -944,6 +962,9 @@ export const getIncomeReseller = async (req, res) => {
     });
 
     let totalVoucher = await AccountList.count({
+      where: {
+        status: { [Op.in]: [1, "1"] }
+      },
       include: {
         model: VoucherGenerator,
         required: true,
