@@ -316,6 +316,9 @@ export const startBillingMember = (companyId) => {
             company_name: company.name || "-",
             ppn: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(taxAmount),
             expired_date: dueDate.setLocale("id").toFormat("dd MMMM yyyy"),
+            jatuh_tempo: dueDate.setLocale("id").toFormat("dd MMMM yyyy"),
+            jatuhtempo: dueDate.setLocale("id").toFormat("dd MMMM yyyy"),
+            jatuhTempo: dueDate.setLocale("id").toFormat("dd MMMM yyyy"),
             tanggal_tagihan: listTanggal.join(", "),
             payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${currentInvoice.invoiceId}`,
             contact: company.email,
@@ -324,13 +327,13 @@ export const startBillingMember = (companyId) => {
           };
 
           let dataMessageMobile = getBilling.messageWhatsapp?.toString();
-          dataMessageMobile = dataMessageMobile.replace(/\[([^\]]+)\]/g, (match, key) => replacements[key] || match);
+          dataMessageMobile = dataMessageMobile.replace(/\[([^\]]+)\]/g, (match, key) => replacements[key.trim().toLowerCase()] || match);
 
           if (getBilling.isEmail) {
             const smtpData = await VendorSmtp.findOne({ where: { id: (job.data.billingData.vendorSmtpId || getBilling.vendorSmtpId) }, raw: true });
             if (smtpData) {
               let dataMessageEmail = `${job.data.billingData.messageEmail || getBilling.messageEmail}`;
-              dataMessageEmail = dataMessageEmail.replace(/\[([^\]]+)\]/g, (match, key) => replacements[key] || match);
+              dataMessageEmail = dataMessageEmail.replace(/\[([^\]]+)\]/g, (match, key) => replacements[key.trim().toLowerCase()] || match);
               const transports = transporter(smtpData.host, smtpData.email, smtpData.password, smtpData.port);
               transports.sendMail({
                 from: `${company.name} <${smtpData.email}>`,
@@ -344,7 +347,7 @@ export const startBillingMember = (companyId) => {
 
           if (getBilling.isWhatsapp && getBilling.messageWhatsapp && getDevice) {
             let dataMessage = getBilling.messageWhatsapp?.toString();
-            dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, (match, key) => replacements[key] || match);
+            dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, (match, key) => replacements[key.trim().toLowerCase()] || match);
             if (itemMember.whatsappNo && dataMessage && dataMessage != "null") {
               await WhatsappClient.sendMessage([{ number: formatWhatsAppNumber(itemMember.whatsappNo), message: dataMessage }], getDevice.token);
             }
