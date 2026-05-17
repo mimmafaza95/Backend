@@ -611,6 +611,7 @@ export const resellerTransactionsList = async (req, res) => {
       status = null,
       date = null,
       mikrotikId = null,
+      resellerId = null,
     } = req.query;
 
     const getReseller = await Users.findAll({
@@ -640,6 +641,17 @@ export const resellerTransactionsList = async (req, res) => {
       ? getReseller.map((item) => item.id)
       : [];
     resellerIds = resellerIds.concat([Number(req.userId)]);
+
+    let targetResellerIds = resellerIds;
+    if (resellerId) {
+      const selectedId = Number(resellerId);
+      if (resellerIds.includes(selectedId)) {
+        targetResellerIds = [selectedId];
+      } else {
+        targetResellerIds = [];
+      }
+    }
+
     let whereCondition = {
       vendorId: {
         [Op.in]: getVendor.map((item) => item.id),
@@ -648,7 +660,7 @@ export const resellerTransactionsList = async (req, res) => {
         [Op.in]: ["generate_voucher_reseller", "purchase_voucher_generator"],
       },
       userId: {
-        [Op.in]: resellerIds,
+        [Op.in]: targetResellerIds,
       },
     };
 
@@ -658,7 +670,7 @@ export const resellerTransactionsList = async (req, res) => {
           [Op.in]: ["generate_voucher_reseller", "purchase_voucher_generator"],
         },
         userId: {
-          [Op.in]: resellerIds,
+          [Op.in]: targetResellerIds,
         },
         [Op.or]: {
           invoiceId: {

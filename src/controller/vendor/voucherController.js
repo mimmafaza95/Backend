@@ -1209,7 +1209,7 @@ export const getVoucherSummaryByMikrotik = async (req, res) => {
 export const getVoucherActiveByMikrotik = async (req, res) => {
   try {
     const { mikrotikId } = req.params;
-    const { page = 1, limit = 50, filter = "all", search = "" } = req.query;
+    const { page = 1, limit = 50, filter = "all", search = "", resellerId = null } = req.query;
 
     const pageNum = parseInt(page);
     const limitNum = parseInt(limit);
@@ -1359,8 +1359,27 @@ export const getVoucherActiveByMikrotik = async (req, res) => {
         vendorId: getVendor.id,
       }));
 
+      let targetUsernames = null;
+      if (resellerId) {
+        const resellerAccounts = await AccountList.findAll({
+          attributes: ["username"],
+          include: {
+            model: VoucherGenerator,
+            attributes: [],
+            required: true,
+            where: {
+              resellerId: resellerId,
+            },
+          },
+        });
+        targetUsernames = resellerAccounts.map((a) => a.username);
+      }
+
       // All users combined
       let allUsers = [...hotspotUsersWithIds, ...radiusUsersWithIds];
+      if (targetUsernames) {
+        allUsers = allUsers.filter((u) => targetUsernames.includes(u.name));
+      }
 
       // Active users set from hotspot active
       const activeUsernames = getHotspotActive.map((item) => item.user);
