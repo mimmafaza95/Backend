@@ -800,7 +800,7 @@ export const sendMessageBot = async (req, res) => {
           let dataMessage = String(getBot?.message ?? "");
 
           dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, (match, key) => {
-            return replacements[key] ?? match;
+            return replacements[key.trim().toLowerCase()] ?? match;
           });
           return {
             number: formatNumber(item.whatsappNo),

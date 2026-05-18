@@ -1827,7 +1827,7 @@ export const formatPaymentSuccessMessage = (template, member, historyPayment, co
   };
 
   return template.replace(/\[([^\]]+)\]/g, (match, key) => {
-    return replacements[key] ?? match;
+    return replacements[key.trim().toLowerCase()] ?? match;
   });
 };
 

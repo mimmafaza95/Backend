@@ -263,9 +263,16 @@ export const startSuspendMember = (companyId) => {
             currentRefId = ref.referencePayment;
           }
 
-          let listTanggal = [...rawDates].sort().map((m) =>
-            DateTime.fromISO(m).setLocale("id").setZone(company.timeZone).toFormat("MMMM yyyy")
-          );
+          const billingDay = Number(member.billingDate || 5);
+          let listTanggal = [...rawDates]
+            .sort()
+            .map((m) => {
+              const dateObj = DateTime.fromISO(m).setZone(company.timeZone);
+              const safeDay = Math.min(billingDay, dateObj.daysInMonth);
+              return dateObj.set({ day: safeDay })
+                .setLocale("id")
+                .toFormat("dd MMMM yyyy");
+            });
 
           const finalTotal = parseFloat(getInvoice.totalAmount || 0) + parseFloat(getInvoice.adminFee || 0) + parseFloat(getInvoice.uniqueCode || 0);
 
@@ -286,8 +293,13 @@ export const startSuspendMember = (companyId) => {
             diskon: "",
             total: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(finalTotal),
             jatuh_tempo: activeDueDate.setLocale("id").toFormat("dd MMMM yyyy"),
+            jatuhtempo: activeDueDate.setLocale("id").toFormat("dd MMMM yyyy"),
+            jatuhTempo: activeDueDate.setLocale("id").toFormat("dd MMMM yyyy"),
             tanggal_tagihan: listTanggal.join(", "),
             tanggal_isolir: activeIsolirDate.setLocale("id").toFormat("dd MMMM yyyy"),
+            expired_date: activeIsolirDate.setLocale("id").toFormat("dd MMMM yyyy"),
+            expireddate: activeIsolirDate.setLocale("id").toFormat("dd MMMM yyyy"),
+            expiredDate: activeIsolirDate.setLocale("id").toFormat("dd MMMM yyyy"),
             payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${getInvoice.invoiceId}`,
             contact: company.email,
             company_vendor_code: company.vendorCode,
@@ -305,8 +317,8 @@ export const startSuspendMember = (companyId) => {
             }
           }
 
-          const messageWhatsappIsolir = String(billingData.messageWhatsappIsolir).replace(/\[([^\]]+)\]/g, (m, k) => replacements[k] || m);
-          const messageWhatsappDueDate = String(billingData.messageWhatsappDueDate).replace(/\[([^\]]+)\]/g, (m, k) => replacements[k] || m);
+          const messageWhatsappIsolir = String(billingData.messageWhatsappIsolir).replace(/\[([^\]]+)\]/g, (m, k) => replacements[k.trim().toLowerCase()] || m);
+          const messageWhatsappDueDate = String(billingData.messageWhatsappDueDate).replace(/\[([^\]]+)\]/g, (m, k) => replacements[k.trim().toLowerCase()] || m);
 
           // Pengerjaan Per Member
           if (activeDueDate.hasSame(activeIsolirDate, "day")) {

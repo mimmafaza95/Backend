@@ -211,14 +211,16 @@ export const startBillingMember = (companyId) => {
           await processReferences(mainInvoice.referencePayment);
         }
 
+        const billingDay = Number(itemMember.billingDate);
         let listTanggal = [...rawDates]
           .sort()
-          .map((m) =>
-            DateTime.fromISO(m)
+          .map((m) => {
+            const dateObj = DateTime.fromISO(m).setZone(company.timeZone);
+            const safeDay = Math.min(billingDay, dateObj.daysInMonth);
+            return dateObj.set({ day: safeDay })
               .setLocale("id")
-              .setZone(company.timeZone)
-              .toFormat("MMMM yyyy"),
-          );
+              .toFormat("dd MMMM yyyy");
+          });
 
         const getInvoice = await HistoryPayment.findOne({
           where: {
