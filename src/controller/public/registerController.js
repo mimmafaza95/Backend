@@ -40,7 +40,8 @@ const defaultConfig = {
     notifyAdminWhatsapp: true,
     autoCreateMember: false,
     defaultMemberType: 'hotspot',
-    useRadius: false
+    useRadius: false,
+    excludedPackages: []
   }
 };
 
@@ -86,9 +87,28 @@ export const getRegisterConfig = async (req, res) => {
       });
     }
 
+    // Merge fields carefully to not restore deleted optional fields, while keeping mandatory ones
+    let finalFields = {};
+    if (vendor.company_information?.registerFormConfig) {
+      finalFields = { ...configFields };
+      
+      // Enforce truly mandatory fields
+      const mandatoryKeys = ['name', 'whatsappNo', 'email', 'address'];
+      mandatoryKeys.forEach(key => {
+        if (!finalFields[key]) {
+          finalFields[key] = defaultConfig.fields[key] || { enabled: true, required: true, label: key };
+        } else {
+          finalFields[key].enabled = true;
+          finalFields[key].required = true;
+        }
+      });
+    } else {
+      finalFields = { ...defaultConfig.fields };
+    }
+
     const config = {
       enabled: isEnabled,
-      fields: { ...defaultConfig.fields, ...configFields },
+      fields: finalFields,
       settings: { ...defaultConfig.settings, ...configSettings }
     };
 
@@ -120,7 +140,13 @@ export const getPublicPackages = async (req, res) => {
 
     const vendor = await Vendor.findOne({
       where: { vendorCode },
-      attributes: ['id', 'companyInformationId', 'vendorMikrotikId']
+      attributes: ['id', 'companyInformationId', 'vendorMikrotikId'],
+      include: [
+        {
+          model: CompanyInformation,
+          attributes: ['registerFormConfig']
+        }
+      ]
     });
 
     if (!vendor) {
@@ -130,6 +156,19 @@ export const getPublicPackages = async (req, res) => {
       });
     }
 
+    // Filter packages based on excludedPackages configuration if exists
+    let excludedPackageIds = null;
+    if (vendor.company_information?.registerFormConfig) {
+      try {
+        const parsed = JSON.parse(vendor.company_information.registerFormConfig);
+        if (parsed.settings && Array.isArray(parsed.settings.excludedPackages) && parsed.settings.excludedPackages.length > 0) {
+          excludedPackageIds = parsed.settings.excludedPackages;
+        }
+      } catch (e) {
+        console.log('Error parsing registerFormConfig in getPublicPackages:', e);
+      }
+    }
+
     const whereCondition = {
       companyInformationId: vendor.companyInformationId,
       type: 'monthly'
@@ -137,6 +176,12 @@ export const getPublicPackages = async (req, res) => {
 
     if (packageType) {
       whereCondition.packageType = packageType;
+    }
+
+    if (excludedPackageIds) {
+      whereCondition.id = {
+        [Op.notIn]: excludedPackageIds
+      };
     }
 
     const packages = await VendorPackage.findAll({

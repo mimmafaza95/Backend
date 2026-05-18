@@ -547,14 +547,19 @@ export const deleteDevice = async (req, res) => {
     const getWa = await WhatsappModule.findByPk(waId);
 
     if (getWa.deviceType == "wiku") {
-      const options = {
-        method: "DELETE",
-        url: `${process.env.HOST_BACKEND_WHATSAPP}/device_delete/${getWa.token}`,
-        headers: {
-          "Content-Type": "application/json",
-        },
-      };
-      await axios.request(options);
+      try {
+        const options = {
+          method: "DELETE",
+          url: `${process.env.HOST_BACKEND_WHATSAPP}/device_delete/${getWa.token}`,
+          headers: {
+            "Content-Type": "application/json",
+          },
+          timeout: 7000,
+        };
+        await axios.request(options);
+      } catch (err) {
+        console.error("Failed to delete device from remote WhatsApp API server (continuing anyway):", err.message);
+      }
     }
 
     await WhatsappModule.destroy({
