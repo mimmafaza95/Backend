@@ -30,6 +30,7 @@ export const getItems = async (req, res) => {
 
     const { count, rows } = await InventoryItem.findAndCountAll({
       where,
+      distinct: true,
       include: [
         { model: ChartOfAccount, attributes: ["accountNo", "accountName"] },
         {
