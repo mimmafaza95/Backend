@@ -765,5 +765,86 @@ Silakan cek menu Manajemen Tugas → Instalasi Pelanggan.`;
   }
 };
 
+export const seoFormPage = async (req, res) => {
+  try {
+    const vendorCode = req.query.code || req.query.vendorCode;
+    const frontendUrl = process.env.FRONTEND_URL || "https://wiku.app";
+
+    if (!vendorCode) {
+      return res.redirect(frontendUrl);
+    }
+
+    const vendor = await Vendor.findOne({
+      where: { vendorCode },
+      include: [
+        {
+          model: CompanyInformation,
+          attributes: ["name", "vendorLogo", "bannerImage"],
+        },
+      ],
+    });
+
+    if (!vendor) {
+      return res.redirect(frontendUrl);
+    }
+
+    const companyName = vendor.company_information?.name || "Wiku";
+    const vendorLogo = vendor.company_information?.vendorLogo || `${frontendUrl}/img/wiku.png`;
+    const description = `Pendaftaran Layanan Internet ${companyName}. Silakan isi form pendaftaran online untuk berlangganan layanan internet cepat, stabil, dan terjangkau.`;
+
+    const pageUrl = `${frontendUrl}/register/${vendorCode}`;
+
+    const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Form Pendaftaran Layanan Internet - ${companyName}</title>
+    
+    <!-- SEO Meta Tags -->
+    <meta name="description" content="${description}">
+    <meta name="robots" content="index, follow">
+    
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="${pageUrl}">
+    <meta property="og:title" content="Form Pendaftaran Layanan Internet - ${companyName}">
+    <meta property="og:description" content="${description}">
+    <meta property="og:image" content="${vendorLogo}">
+    <meta property="og:image:width" content="200">
+    <meta property="og:image:height" content="200">
+    
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:url" content="${pageUrl}">
+    <meta name="twitter:title" content="Form Pendaftaran Layanan Internet - ${companyName}">
+    <meta name="twitter:description" content="${description}">
+    <meta name="twitter:image" content="${vendorLogo}">
+    
+    <!-- Favicon -->
+    <link rel="icon" href="${vendorLogo}">
+    <link rel="apple-touch-icon" href="${vendorLogo}">
+    
+    <!-- Redirect to actual page -->
+    <meta http-equiv="refresh" content="0; url=${pageUrl}">
+</head>
+<body>
+    <p>Redirecting to <a href="${pageUrl}">${companyName}</a>...</p>
+</body>
+</html>`;
+
+    res.set("Content-Type", "text/html");
+    return res.send(html);
+  } catch (error) {
+    console.error("SEO Form Page Error:", error);
+    const frontendUrl = process.env.FRONTEND_URL || "https://wiku.app";
+    const vendorCode = req.query.code || req.query.vendorCode || "";
+    return res.redirect(
+      vendorCode ? `${frontendUrl}/register/${vendorCode}` : frontendUrl
+    );
+  }
+};
+
 export default router;
+
 

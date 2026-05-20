@@ -90,6 +90,7 @@ router.get("/proxy-image", async (req, res) => {
   }
 });
 router.get("/seo/payment", Payments.seoPaymentPage);
+router.get("/seo/form", PublicRegister.seoFormPage);
 router.get("/checkout_status", getCheckoutStatus);
 router.get("/member/payment_method_list", getListPaymentChannel);
 router.get("/member/flip_payment_channel", getFlipPaymentChannel);
