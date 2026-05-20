@@ -4,6 +4,7 @@ import routeVendor from "./vendor.js";
 import routerAdmin from "./admin.js";
 import VoucherRoute from "./voucher.js";
 import ResellerRoute from "./reseller.js";
+import AffiliateRoute from "./affiliate.js";
 import Auth from "./auth.js";
 import routerWa from "./whatsapp.js";
 import * as SmtpVendor from "../controller/vendor/smtpController.js";
@@ -12,6 +13,7 @@ import { RoleVendor } from "../middleware/RoleVendor.js";
 import { RoleMember } from "../middleware/RoleMember.js";
 import { RoleAdmin } from "../middleware/RolesAdmin.js";
 import { RoleReseller } from "../middleware/RoleReseller.js";
+import { RoleAffiliate } from "../middleware/RoleAffiliate.js";
 import Sequelize from "sequelize";
 import {
   updateImageProfile,
@@ -98,6 +100,8 @@ router.use("/admin", RoleAdmin, routerAdmin);
 // MEMBER
 router.use("/member", RoleMember, routerMember);
 router.use("/reseller", RoleReseller, ResellerRoute);
+// AFFILIATE
+router.use("/affiliate", verifyToken, RoleAffiliate, AffiliateRoute);
 // VENDOR
 router.get("/vendor/smtp/google/callback", SmtpVendor.googleCallback);
 router.use("/vendor", verifyToken, RoleVendor, routeVendor);

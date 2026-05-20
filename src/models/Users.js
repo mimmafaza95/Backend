@@ -83,12 +83,25 @@ const Users = db.define(
       type: DataTypes.STRING,
       allowNull: true,
     },
+    referralCode: {
+      type: DataTypes.STRING,
+      allowNull: true,
+      unique: true,
+    },
+    referredBy: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    userId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
   },
   {
     freezeTableName: true,
   },
 );
 
-Users.belongsTo(Users, { onDelete: "CASCADE", onUpdate: "CASCADE" });
+Users.belongsTo(Users, { as: "referrer", foreignKey: "referredBy", onDelete: "SET NULL", onUpdate: "CASCADE" });
 
 export default Users;

@@ -2590,7 +2590,7 @@ export const approvePayment = async (req, res) => {
         if (whatsappId) {
           const getDevice = await WhatsappModule.findByPk(whatsappId);
           if (getDevice) {
-            let messageWa = message;
+            let messageWa = message || `Terima kasih pembayaran telah di terima dengan invoice ${getHistoryPayment.invoiceId}.`;
 
             // If automatic success is enabled and no custom message provided, use template
             if (

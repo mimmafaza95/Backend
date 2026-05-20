@@ -65,6 +65,10 @@ const RekeningVendor = db.define(
       type: DataTypes.FLOAT,
       defaultValue: 0,
     },
+    referralBalance: {
+      type: DataTypes.FLOAT,
+      defaultValue: 0,
+    },
     paymentMethodSelected: {
       type: DataTypes.TEXT,
       allowNull: true,

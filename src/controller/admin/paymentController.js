@@ -26,11 +26,11 @@ export const requesetWithdraw = async (req, res) => {
     } = req.query;
 
     let whereCondition = {
-      paymentType: "withdraw",
+      paymentType: { [Op.in]: ["withdraw", "withdraw_affiliate"] },
     };
     if (search) {
       whereCondition = {
-        paymentType: "withdraw",
+        paymentType: { [Op.in]: ["withdraw", "withdraw_affiliate"] },
         [Op.or]: {
           title: {
             [Op.like]: `%${search}%`,
@@ -58,14 +58,23 @@ export const requesetWithdraw = async (req, res) => {
 
     for (let i = 0; i < history.rows.length; i++) {
       const item = history.rows[i];
-      const getRekening = await RekeningVendor.findOne({
-        where: {
-          userId: item.userId,
-        },
-      });
+      if (item.paymentType === "withdraw_affiliate" && item.description) {
+        const parts = item.description.split(" | ");
+        item.dataValues["rekening"] = {
+          bank: parts[0] || "-",
+          accountNumber: parts[1] || "-",
+          name: parts[2] || "-",
+        };
+      } else {
+        const getRekening = await RekeningVendor.findOne({
+          where: {
+            userId: item.userId,
+          },
+        });
 
-      if (getRekening) {
-        item.dataValues["rekening"] = getRekening;
+        if (getRekening) {
+          item.dataValues["rekening"] = getRekening;
+        }
       }
     }
 
@@ -150,47 +159,90 @@ export const approveRequest = async (req, res) => {
           template: "reminder_member", // html body
         });
 
-        sendNotification({
-          title: "Penarikan Dana Berhasil",
-          description: `Penarikan dana dari akun Anda dengan invoice ${getHistory.invoiceId} telah berhasil diproses`,
-          slug: "withdraw",
-          payload: JSON.stringify({
-            invoiceId: getHistory.invoiceId,
-            amount: getHistory.amount,
-          }),
-          route: "/vendor/withdraw/" + getHistory.invoiceId,
-          userId: getUser.id,
-        });
+        if (getHistory.paymentType === "withdraw_affiliate") {
+          sendNotification({
+            title: "Penarikan Komisi Afiliasi Berhasil",
+            description: `Penarikan komisi kemitraan Anda dengan invoice ${getHistory.invoiceId} telah berhasil diproses`,
+            slug: "withdraw_affiliate",
+            payload: JSON.stringify({
+              invoiceId: getHistory.invoiceId,
+              amount: getHistory.amount,
+            }),
+            route: "/affiliate/payouts",
+            userId: getUser.id,
+          });
 
-        await LogActivity.create({
-          title: `<span>Penarikan Dana Berhasil</span>`,
-          message: `Penarikan dana dari akun Anda dengan invoice ${getHistory.invoiceId} telah berhasil diproses`,
-          method: "GET",
-          payload: JSON.stringify({
-            invoiceId: getHistory.invoiceId,
-            amount: getHistory.amount,
-          }),
-          icon: "pi pi-wallet",
-          severity: "success",
-          action: "withdraw",
-          userId: getUser.id,
-        });
+          await LogActivity.create({
+            title: `<span>Penarikan Komisi Afiliasi Berhasil</span>`,
+            message: `Penarikan komisi kemitraan Anda dengan invoice ${getHistory.invoiceId} telah berhasil diproses`,
+            method: "GET",
+            payload: JSON.stringify({
+              invoiceId: getHistory.invoiceId,
+              amount: getHistory.amount,
+            }),
+            icon: "pi pi-wallet",
+            severity: "success",
+            action: "withdraw_affiliate",
+            userId: getUser.id,
+          });
 
-        const message = {
-          icon: "success",
-          title: `Penarikan Dana Berhasil`,
-          message: `${getHistory.invoiceId} Berhasil di proses.`,
-          type: "notif",
-          isStore: true,
-          store: [
-            "vendor/getLogActivity",
-            "checkAuth",
-            "vendor/getHistoryPayment",
-            "vendor/getSummaryData",
-          ],
-        };
+          const message = {
+            icon: "success",
+            title: `Penarikan Komisi Afiliasi Berhasil`,
+            message: `${getHistory.invoiceId} Berhasil di proses.`,
+            type: "notif",
+            isStore: true,
+            store: [
+              "checkAuth",
+              "affiliate/dashboard",
+              "affiliate/withdraw_history",
+            ],
+          };
 
-        sendNotifUser([getUser.id], message);
+          sendNotifUser([getUser.id], message);
+        } else {
+          sendNotification({
+            title: "Penarikan Dana Berhasil",
+            description: `Penarikan dana dari akun Anda dengan invoice ${getHistory.invoiceId} telah berhasil diproses`,
+            slug: "withdraw",
+            payload: JSON.stringify({
+              invoiceId: getHistory.invoiceId,
+              amount: getHistory.amount,
+            }),
+            route: "/vendor/withdraw/" + getHistory.invoiceId,
+            userId: getUser.id,
+          });
+
+          await LogActivity.create({
+            title: `<span>Penarikan Dana Berhasil</span>`,
+            message: `Penarikan dana dari akun Anda dengan invoice ${getHistory.invoiceId} telah berhasil diproses`,
+            method: "GET",
+            payload: JSON.stringify({
+              invoiceId: getHistory.invoiceId,
+              amount: getHistory.amount,
+            }),
+            icon: "pi pi-wallet",
+            severity: "success",
+            action: "withdraw",
+            userId: getUser.id,
+          });
+
+          const message = {
+            icon: "success",
+            title: `Penarikan Dana Berhasil`,
+            message: `${getHistory.invoiceId} Berhasil di proses.`,
+            type: "notif",
+            isStore: true,
+            store: [
+              "vendor/getLogActivity",
+              "checkAuth",
+              "vendor/getHistoryPayment",
+              "vendor/getSummaryData",
+            ],
+          };
+
+          sendNotifUser([getUser.id], message);
+        }
       }
 
       return res.json({

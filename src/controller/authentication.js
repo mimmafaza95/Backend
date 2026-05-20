@@ -201,7 +201,9 @@ export const Login = async (req, res) => {
 
     let redirect = "member_dashboard";
 
-    if (cekUser.role == "vendor") {
+    if (cekUser.role == "affiliate") {
+      redirect = "affiliate_dashboard";
+    } else if (cekUser.role == "vendor") {
       const getPermission = await UserPermissions.findOne({
         where: {
           userId: cekUser.id,
@@ -418,6 +420,7 @@ export const Login = async (req, res) => {
       redirect: redirect,
       message: "Login berhasil",
       userId: cekUser.id,
+      userChildId: cekUser.userId ? cekUser.id : null,
       accessToken: accessToken,
     };
 
@@ -630,7 +633,7 @@ export const checkVerified = async (req, res) => {
       nest: true,
     });
 
-    let redirect = "register_step_one";
+    let redirect = getUser.role === "affiliate" ? "affiliate_dashboard" : "register_step_one";
     if (getPermission) {
       let tampungData = [];
       let dataPermission = dataPermissionLogin();
@@ -690,6 +693,8 @@ export const Register = async (req, res) => {
     whatsappNo = null,
     select_by,
     credential,
+    role = "vendor",
+    refCode = null,
   } = req.body;
   let errorsAll = [];
   const salt = await bcrypt.genSalt();
@@ -714,21 +719,43 @@ export const Register = async (req, res) => {
       });
     }
 
+    let referredByUserId = null;
+    if (refCode) {
+      let referrer = await Users.findOne({
+        where: { referralCode: refCode },
+      });
+      if (!referrer) {
+        const company = await CompanyInformation.findOne({
+          where: { vendorCode: refCode },
+        });
+        if (company && company.userId) {
+          referrer = await Users.findByPk(company.userId);
+        }
+      }
+      if (referrer) {
+        referredByUserId = referrer.id;
+      }
+    }
+
     if (select_by === "input") {
       await Users.build({ name, email, password }).validate();
+
+      let vendorCode = role === 'affiliate' ? generateCodeOTP(5) : generateCodeCustomer(5);
 
       const userCreate = await Users.create({
         name: name,
         email: email,
         password: await bcrypt.hash(password, salt),
-        role: "vendor",
-        roleName: "Full Admin",
+        role: role,
+        roleName: role === "affiliate" ? "Affiliate Partner" : "Full Admin",
+        referralCode: vendorCode,
+        referredBy: referredByUserId,
       });
 
       userId = userCreate.id;
 
       await UserPermissions.create({
-        name: listPermission.toString(),
+        name: role === "affiliate" ? "affiliate_dashboard" : listPermission.toString(),
         userId: userCreate.id,
       });
 
@@ -738,22 +765,23 @@ export const Register = async (req, res) => {
         userId: userCreate.id,
       });
 
-      let vendorCode = generateCodeCustomer(5);
-
-      const createCompany = await CompanyInformation.create({
-        userId: userCreate.id,
-        email: email,
-        vendorCode: vendorCode,
-        whatsappNo: whatsappNo,
-        status: 1,
-      });
+      let createCompany = null;
+      if (role !== "affiliate") {
+        createCompany = await CompanyInformation.create({
+          userId: userCreate.id,
+          email: email,
+          vendorCode: vendorCode,
+          whatsappNo: whatsappNo,
+          status: 1,
+        });
+      }
 
       let dataSecret = {
         userId: userCreate.id,
-        companyId: createCompany.id,
+        companyId: createCompany ? createCompany.id : null,
         name,
         email,
-        role: "vendor",
+        role: role,
         password,
       };
 
@@ -819,18 +847,23 @@ export const Register = async (req, res) => {
         audience: process.env.APP_GOOGLE_CLIENT_ID,
       });
       let payloadUser = ticket.getPayload();
+
+      let vendorCode = role === 'affiliate' ? generateCodeOTP(5) : generateCodeCustomer(5);
+
       const userCreate = await Users.create({
         name: payloadUser.name,
         email: payloadUser.email,
         verifiedAt: new Date(),
         imageProfile: payloadUser.picture,
         password: await bcrypt.hash("tYh&)Wm1g#@!Rk3S2K4", salt),
-        role: "vendor",
-        roleName: "Full Admin",
+        role: role,
+        roleName: role === "affiliate" ? "Affiliate Partner" : "Full Admin",
+        referralCode: vendorCode,
+        referredBy: referredByUserId,
       });
 
       await UserPermissions.create({
-        name: listPermission.toString(),
+        name: role === "affiliate" ? "affiliate_dashboard" : listPermission.toString(),
         userId: userCreate.id,
       });
 
@@ -842,9 +875,9 @@ export const Register = async (req, res) => {
 
       let dataSecret = {
         userId: userCreate.id,
-        name,
-        email,
-        role: "vendor",
+        name: payloadUser.name,
+        email: payloadUser.email,
+        role: role,
       };
 
       const accessToken = jwt.sign(dataSecret, process.env.ACCESS_TOKEN_SECRET);
@@ -860,13 +893,15 @@ export const Register = async (req, res) => {
         },
       );
 
-      await CompanyInformation.create({
-        userId: userCreate.id,
-        email: email,
-        vendorCode: vendorCode,
-        whatsappNo: whatsappNo,
-        status: 1,
-      });
+      if (role !== "affiliate") {
+        await CompanyInformation.create({
+          userId: userCreate.id,
+          email: payloadUser.email,
+          vendorCode: vendorCode,
+          whatsappNo: whatsappNo,
+          status: 1,
+        });
+      }
 
       return res.status(201).json({
         success: true,
@@ -1147,6 +1182,42 @@ export const refreshTokenData = async (req, res) => {
       });
     }
 
+    if (req.role == "affiliate") {
+      redirect = "affiliate_dashboard";
+      const getUser = await Users.findOne({
+        where: {
+          id: req.userId,
+        },
+        attributes: [
+          "name",
+          "email",
+          "role",
+          "roleName",
+          "imageProfile",
+          "id",
+          "preferences",
+          "referralCode",
+        ],
+        raw: true,
+        nest: true,
+      });
+
+      const CekRekening = await RekeningVendor.findOne({
+        where: {
+          userId: req.userId,
+        },
+      });
+
+      dataUser = {
+        id: req.userId,
+        vendorCode: getUser ? getUser.referralCode : null,
+        name: getUser ? getUser.name : "",
+        email: getUser ? getUser.email : "",
+        balance: CekRekening?.["balance"] || 0,
+        user: getUser,
+      };
+    }
+
     if (req.role == "vendor") {
       redirect = "vendor_dashboard";
       // const routerSession = JSON.parse(decryptSession(req.headers['session']));
@@ -1188,6 +1259,7 @@ export const refreshTokenData = async (req, res) => {
           "imageProfile",
           "id",
           "preferences",
+          "referralCode",
         ],
         raw: true,
         nest: true,
@@ -1423,6 +1495,7 @@ export const refreshTokenData = async (req, res) => {
           "imageProfile",
           "userId",
           "preferences",
+          "referralCode",
         ],
       });
 
@@ -1545,7 +1618,7 @@ export const verifyOTp = async (req, res) => {
               },
             );
 
-            let redirect = "register_step_one";
+            let redirect = getUser.role === "affiliate" ? "affiliate_dashboard" : "register_step_one";
             if (req.userChildId) {
               const getPermission = await UserPermissions.findOne({
                 where: {
