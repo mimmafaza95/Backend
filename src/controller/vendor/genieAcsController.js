@@ -495,6 +495,13 @@ export const mappingRouterAcs = async (req, res) => {
         }),
       );
     }
+    if (filterDevice.length == 0) {
+      filterDevice = await acsModule.getDevices(
+        JSON.stringify({
+          "_deviceId._SerialNumber": macAddress,
+        }),
+      );
+    }
     // return res.json(filterDevice)
     if (filterDevice.length > 0) {
       const getMember = await Member.findOne({
