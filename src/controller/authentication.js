@@ -1423,7 +1423,7 @@ export const refreshTokenData = async (req, res) => {
         }
       }
     }
-
+    // return res.json(dataUser)
     if (req.role == "member") {
       dataUser = await Users.findOne({
         where: {
