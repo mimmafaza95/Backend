@@ -61,7 +61,7 @@ export const getStatusDevice = async (req, res) => {
 
 export const createDevice = async (req, res) => {
   try {
-    const { name, number, token, deviceType = "wiku", phoneNumberId, wabaId } = req.body;
+    let { name, number, token, deviceType = "wiku", phoneNumberId, wabaId } = req.body;
 
     const exist = await WhatsappModule.findOne({ where: { token } });
     if (exist) {
@@ -69,6 +69,34 @@ export const createDevice = async (req, res) => {
         success: false,
         message: "Token sudah digunakan",
       });
+    }
+
+    // Jalankan di whatsapp_api hanya untuk device wiku
+    if (deviceType === 'wiku') {
+      try {
+        await axios.post(`${process.env.HOST_BACKEND_WHATSAPP}/device_create`, {
+          name,
+          number,
+          token,
+        });
+      } catch (remoteErr) {
+        console.log(`Remote device_create gagal: ${remoteErr?.response?.data?.message || remoteErr.message}. Mengecek apakah nomor sudah ada di remote...`);
+        let synced = false;
+        try {
+          const listResp = await axios.get(`${process.env.HOST_BACKEND_WHATSAPP}/device_list`);
+          const existing = listResp.data?.data?.find(d => d.number === number);
+          if (existing) {
+            token = existing.token;
+            synced = true;
+            console.log(`Sinkron: nomor ${number} sudah ada di remote, gunakan token ${token}`);
+          }
+        } catch (listErr) {
+          console.log("Gagal mengambil device list dari remote:", listErr.message);
+        }
+        if (!synced) {
+          throw remoteErr;
+        }
+      }
     }
 
     const device = await WhatsappModule.create({
@@ -81,15 +109,6 @@ export const createDevice = async (req, res) => {
       wabaId,
       clientId: deviceType === 'official' || deviceType === 'fonnte' ? token : null
     });
-
-    // Jalankan di whatsapp_api hanya untuk device non-official/non-api
-    if (deviceType === 'wiku') {
-      await axios.post(`${process.env.HOST_BACKEND_WHATSAPP}/device_create`, {
-        name,
-        number,
-        token,
-      });
-    }
 
     return res.json({
       success: true,
@@ -117,9 +136,27 @@ export const deleteDevice = async (req, res) => {
     }
 
     // Hapus di whatsapp_api juga
-    await axios.delete(
-      `${process.env.HOST_BACKEND_WHATSAPP}/device_delete/${device.token}`,
-    );
+    if (device.deviceType === 'wiku') {
+      let remoteDeleted = false;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          await axios.delete(
+            `${process.env.HOST_BACKEND_WHATSAPP}/device_delete/${device.token}`,
+            { timeout: 7000 },
+          );
+          remoteDeleted = true;
+          break;
+        } catch (err) {
+          console.error(`Gagal hapus device dari remote (percobaan ${attempt}/2):`, err.message);
+          if (attempt === 1) {
+            await new Promise(r => setTimeout(r, 1000));
+          }
+        }
+      }
+      if (!remoteDeleted) {
+        console.error(`Device ${device.token} gagal dihapus dari remote. Data lokal tetap dihapus. Saat tambah ulang, sistem akan auto-sync.`);
+      }
+    }
 
     await device.destroy();
 
