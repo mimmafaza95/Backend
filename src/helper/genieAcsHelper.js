@@ -19,10 +19,17 @@ class GenieACSHelper {
     }
 
     // Get all devices
-    async getDevices(query = null) {
+    async getDevices(query = null, fields = null) {
         let url = '/devices';
+        const params = [];
         if (query) {
-            url = '/devices/?query=' + encodeURIComponent(query);
+            params.push('query=' + encodeURIComponent(query));
+        }
+        if (fields) {
+            params.push('fields=' + encodeURIComponent(fields));
+        }
+        if (params.length > 0) {
+            url += '/?' + params.join('&');
         }
         const res = await this.client.get(url);
         return res.data;

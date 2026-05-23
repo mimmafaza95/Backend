@@ -202,7 +202,10 @@ export const deviceList = async (req, res) => {
         } else {
           acsModule = new GenieACSHelper();
         }
-        const allAcsDevices = await acsModule.getDevices();
+        const allAcsDevices = await acsModule.getDevices(
+          null,
+          "_id,_deviceId._Manufacturer,_deviceId._ProductClass,VirtualParameters",
+        );
         const acsMap = {};
         for (const d of allAcsDevices) {
           acsMap[d._id] = d;
