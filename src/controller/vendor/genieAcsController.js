@@ -133,26 +133,12 @@ export const deviceList = async (req, res) => {
       };
     }
 
-    const getAcsVendor = await VendorConfigAcs.findOne({
-      where: {
-        companyInformationId: getCompany.id,
-      },
-    });
-
-    let acsModule = null;
-    if (getAcsVendor?.url) {
-      acsModule = new GenieACSHelper(
-        getAcsVendor?.["url"],
-        getAcsVendor?.["jwtToken"],
-      );
-    } else {
-      acsModule = new GenieACSHelper();
-    }
-
     // Mapping sortField to DeviceAcs model columns only
     const sortFieldMapping = {
       'SSID': 'SSID',
+      'serialNumber': 'serialNumber',
       'getSerialNumber': 'serialNumber',
+      'macAddress': 'macAddress',
       'PonMac': 'macAddress',
       'createdAt': 'createdAt',
     };
@@ -198,29 +184,61 @@ export const deviceList = async (req, res) => {
       },
     });
 
-    await Promise.all(
-      getDevice.rows.map(async (row) => {
-        try {
-          const getAcs = await acsModule.getDevices(
-            JSON.stringify({ _id: row.deviceId }),
-          );
-          if (getAcs.length > 0) {
-            let acsDetail = getAcs[0];
-            row.dataValues = {
-              ...row.dataValues,
-              ...{
-                ...{ _id: acsDetail["_id"] },
-                ...parseParameterValues(acsDetail["VirtualParameters"]),
-                ...acsDetail["_deviceId"],
-              },
-            };
-          }
-          // await new Promise(resolve => setTimeout(resolve, 300))
-        } catch (error) {
-          row.dataValues["errorMessage"] = error.toString();
-        }
-      }),
+    // Backfill parameters for devices that have NULL parameters
+    const needSync = getDevice.rows.filter(
+      (r) => !r.parameters && r.deviceId,
     );
+    if (needSync.length > 0) {
+      try {
+        const getAcsVendor = await VendorConfigAcs.findOne({
+          where: { companyInformationId: getCompany.id },
+        });
+        let acsModule = null;
+        if (getAcsVendor?.url) {
+          acsModule = new GenieACSHelper(
+            getAcsVendor.url,
+            getAcsVendor.jwtToken || "",
+          );
+        } else {
+          acsModule = new GenieACSHelper();
+        }
+        const allAcsDevices = await acsModule.getDevices();
+        const acsMap = {};
+        for (const d of allAcsDevices) {
+          acsMap[d._id] = d;
+        }
+        for (const row of needSync) {
+          const acsDevice = acsMap[row.deviceId];
+          if (acsDevice) {
+            const params = JSON.stringify(extractAcsParameters(acsDevice));
+            await DeviceAcs.update(
+              { parameters: params },
+              { where: { id: row.id } },
+            );
+            row.parameters = params;
+          }
+        }
+      } catch (err) {
+        console.log("Backfill ACS parameters error:", err);
+      }
+    }
+
+    getDevice.rows = getDevice.rows.map((row) => {
+      const data = row.toJSON ? row.toJSON() : row;
+      const hasAcsData = !!data.parameters;
+      if (data.parameters) {
+        try {
+          const parsed = JSON.parse(data.parameters);
+          delete data.parameters;
+          return { ...data, ...parsed, hasAcsData };
+        } catch {
+          delete data.parameters;
+          return { ...data, hasAcsData: false };
+        }
+      }
+      return { ...data, hasAcsData: false };
+    });
+
     return res.json({
       success: true,
       data: getDevice,
@@ -537,6 +555,7 @@ export const mappingRouterAcs = async (req, res) => {
           vendorId: getMember.vendorId ?? null,
           deviceId: filterDevice[0]["_id"],
           companyInformationId: getCompany.id,
+          parameters: JSON.stringify(extractAcsParameters(filterDevice[0])),
         });
       } else {
         await DeviceAcs.update(
@@ -555,6 +574,7 @@ export const mappingRouterAcs = async (req, res) => {
             vendorId: getMember.vendorId ?? null,
             deviceId: filterDevice[0]["_id"],
             companyInformationId: getCompany.id,
+            parameters: JSON.stringify(extractAcsParameters(filterDevice[0])),
           },
           {
             where: {
@@ -678,6 +698,7 @@ export const syncAcsDevices = async (req, res) => {
         vendorId: matchedMember?.vendorId || null,
         deviceId: acsDevice._id,
         companyInformationId: getCompany.id,
+        parameters: JSON.stringify(extractAcsParameters(acsDevice)),
       });
       addedDevices.push(newDevice);
       addedCount++;
@@ -833,6 +854,26 @@ export const deleteDevice = async (req, res) => {
     });
   }
 };
+
+function extractAcsParameters(acsDevice) {
+  if (!acsDevice) return null;
+
+  const virtualParams = parseParameterValues(
+    acsDevice.VirtualParameters || {},
+  );
+  const deviceIdObj = acsDevice._deviceId || {};
+
+  return {
+    Manufacturer: deviceIdObj._Manufacturer || null,
+    ProductClass: deviceIdObj._ProductClass || null,
+    activedevices: virtualParams["activedevices"] || null,
+    RXPower: virtualParams["RXPower"] || null,
+    pppoeIP: virtualParams["pppoeIP"] || null,
+    pppoeUsername: virtualParams["pppoeUsername"] || null,
+    pppoePassword: virtualParams["pppoePassword"] || null,
+    getponmode: virtualParams["getponmode"] || null,
+  };
+}
 
 function parseParameterValues(parameter) {
   const result = {};
@@ -1000,6 +1041,7 @@ export const saveConfig = async (req, res) => {
                 null,
               deviceId: item["_id"],
               companyInformationId: getCompany.id,
+              parameters: JSON.stringify(extractAcsParameters(item)),
             };
 
             if (!getBefore) {

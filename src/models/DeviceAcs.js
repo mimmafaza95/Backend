@@ -39,6 +39,10 @@ const DeviceAcs = db.define('device_acs', {
     vendorId : {
         type : DataTypes.INTEGER,
         allowNull: true
+    },
+    parameters : {
+        type : DataTypes.TEXT('long'),
+        allowNull: true
     }
 })
 
