@@ -470,11 +470,35 @@ async function checkMemberDuedateWithSuspend(data) {
       }];
 
       if (target[0].message && target[0].message !== "null") {
+        const waType = target[0].type;
+        const invoiceIdPattern = `%"invoiceId":${getInvoice.id},%`;
+        const invoiceIdEndPattern = `%"invoiceId":${getInvoice.id}}%`;
+        const alreadySent = await LogActivity.findOne({
+          where: {
+            action: `wa_${waType}_sent`,
+            [Op.or]: [
+              { payload: { [Op.like]: invoiceIdPattern } },
+              { payload: { [Op.like]: invoiceIdEndPattern } },
+            ],
+          },
+        });
+        if (alreadySent) return true;
+
         if (whatsappModule.deviceType === "official") {
           await WhatsappClient.sendMessage(target, whatsappModule.token);
         } else {
           await createJobsWhatsappSuspend({ companyId: company.vendorCode, token: whatsappModule.token, body: target, invoiceId: getInvoice.id });
         }
+        await LogActivity.create({
+          title: `WA ${waType} terkirim ke ${memberData.user?.name || memberData.customerCode}`,
+          method: "WHATSAPP",
+          payload: JSON.stringify({ memberId: memberData.id, invoiceId: getInvoice.id, type: waType }),
+          icon: waType === "isolir" ? "pi pi-user-minus" : "pi pi-calendar",
+          severity: "info",
+          message: `Notifikasi ${waType} untuk invoice ${getInvoice.id}`,
+          action: `wa_${waType}_sent`,
+          userId: company.userId,
+        });
         sendNotifUser([memberData.userId], { type: "notif_billing", title: "Tagihan Masuk", message: target[0].message, url: `${process.env.HOST_FRONTEND}/member_payment?code=${getInvoice.invoiceId}` });
         sendNotification({ userId: memberData.userId, title: "Tagihan Masuk", description: target[0].message, slug: "payment_subscription", payload: JSON.stringify({ type: "whatsapp", data: { memberId: memberData.id }, invoiceId: getInvoice.id }) });
       }
@@ -495,11 +519,34 @@ async function checkMemberDuedate(data) {
         type: "duedate",
       }];
       if (target[0].message && target[0].message !== "null") {
+        const invoiceIdPattern = `%"invoiceId":${getInvoice.id},%`;
+        const invoiceIdEndPattern = `%"invoiceId":${getInvoice.id}}%`;
+        const alreadySent = await LogActivity.findOne({
+          where: {
+            action: "wa_duedate_sent",
+            [Op.or]: [
+              { payload: { [Op.like]: invoiceIdPattern } },
+              { payload: { [Op.like]: invoiceIdEndPattern } },
+            ],
+          },
+        });
+        if (alreadySent) return true;
+
         if (whatsappModule.deviceType === "official") {
           await WhatsappClient.sendMessage(target, whatsappModule.token);
         } else {
           await createJobsWhatsappSuspend({ companyId: company.vendorCode, token: whatsappModule.token, body: target, invoiceId: getInvoice.id });
         }
+        await LogActivity.create({
+          title: `WA duedate terkirim ke ${memberData.user?.name || memberData.customerCode}`,
+          method: "WHATSAPP",
+          payload: JSON.stringify({ memberId: memberData.id, invoiceId: getInvoice.id, type: "duedate" }),
+          icon: "pi pi-calendar",
+          severity: "info",
+          message: `Notifikasi duedate untuk invoice ${getInvoice.id}`,
+          action: "wa_duedate_sent",
+          userId: company.userId,
+        });
         sendNotifUser([memberData.userId], { type: "notif_billing", title: "Tagihan Jatuh Tempo", message: messageWhatsappDueDate, url: `${process.env.HOST_FRONTEND}/member_payment?code=${getInvoice.invoiceId}` });
         sendNotification({ userId: memberData.userId, title: "Tagihan Jatuh Tempo", description: messageWhatsappDueDate, slug: "payment_subscription", payload: JSON.stringify({ type: "whatsapp", data: { memberId: memberData.id }, invoiceId: getInvoice.id }) });
       }
@@ -520,11 +567,34 @@ async function checkMemberSuspend(data) {
         type: "isolir",
       }];
       if (target[0].message && target[0].message !== "null") {
+        const invoiceIdPattern = `%"invoiceId":${getInvoice.id},%`;
+        const invoiceIdEndPattern = `%"invoiceId":${getInvoice.id}}%`;
+        const alreadySent = await LogActivity.findOne({
+          where: {
+            action: "wa_isolir_sent",
+            [Op.or]: [
+              { payload: { [Op.like]: invoiceIdPattern } },
+              { payload: { [Op.like]: invoiceIdEndPattern } },
+            ],
+          },
+        });
+        if (alreadySent) return true;
+
         if (whatsappModule.deviceType === "official") {
           await WhatsappClient.sendMessage(target, whatsappModule.token);
         } else {
           await createJobsWhatsappSuspend({ companyId: company.vendorCode, token: whatsappModule.token, body: target, invoiceId: getInvoice.id });
         }
+        await LogActivity.create({
+          title: `WA isolir terkirim ke ${memberData.user?.name || memberData.customerCode}`,
+          method: "WHATSAPP",
+          payload: JSON.stringify({ memberId: memberData.id, invoiceId: getInvoice.id, type: "isolir" }),
+          icon: "pi pi-user-minus",
+          severity: "info",
+          message: `Notifikasi isolir untuk invoice ${getInvoice.id}`,
+          action: "wa_isolir_sent",
+          userId: company.userId,
+        });
         sendNotifUser([memberData.userId], { type: "notif_billing", title: "Layanan Terisolir", message: messageWhatsappIsolir, url: `${process.env.HOST_FRONTEND}/member_payment?code=${getInvoice.invoiceId}` });
         sendNotification({ userId: memberData.userId, title: "Layanan Terisolir", description: messageWhatsappIsolir, slug: "payment_subscription", payload: JSON.stringify({ type: "whatsapp", data: { memberId: memberData.id }, invoiceId: getInvoice.id }) });
       }
