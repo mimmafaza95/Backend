@@ -13,60 +13,27 @@ export const listAffiliates = async (req, res) => {
         const limit = parseInt(pageSize);
         const offset = (parseInt(page) - 1) * limit;
 
-        // Find users who have referred at least one person OR have a referralCode
-        let whereCondition = {
-            [Op.or]: [
-                { referredBy: { [Op.ne]: null } },
-                { referralCode: { [Op.ne]: null } },
-            ],
-        };
-
-        if (search) {
-            whereCondition[Op.and] = [
-                {
-                    [Op.or]: [
-                        { referredBy: { [Op.ne]: null } },
-                        { referralCode: { [Op.ne]: null } },
-                    ],
-                },
-                {
-                    [Op.or]: [
-                        { name: { [Op.like]: `%${search}%` } },
-                        { email: { [Op.like]: `%${search}%` } },
-                        { referralCode: { [Op.like]: `%${search}%` } },
-                        { '$company_information.name$': { [Op.like]: `%${search}%` } },
-                    ],
-                },
-            ];
-        }
-
-        // First get distinct users who have been referred by someone (to find affiliate IDs)
+        // Source 1: Users who have referred at least one person (any role)
         const referredByUsers = await Users.findAll({
             attributes: ["referredBy"],
-            where: {
-                referredBy: { [Op.ne]: null },
-            },
+            where: { referredBy: { [Op.ne]: null } },
             group: ["referredBy"],
         });
-
-        const affiliateIdsFromReferrals = referredByUsers
+        const idsFromReferrals = referredByUsers
             .map((u) => u.referredBy)
             .filter(Boolean);
 
-        // Also get users who have referralCode set
-        const usersWithReferralCode = await Users.findAll({
+        // Source 2: Users whose role is 'affiliate' (even with 0 referrals)
+        const affiliateRoleUsers = await Users.findAll({
             attributes: ["id"],
-            where: {
-                referralCode: { [Op.ne]: null },
-            },
+            where: { role: "affiliate" },
         });
-
-        const affiliateIdsFromCode = usersWithReferralCode.map((u) => u.id);
+        const idsFromRole = affiliateRoleUsers.map((u) => u.id);
 
         // Combine and deduplicate
-        const allAffiliateIds = [...new Set([...affiliateIdsFromReferrals, ...affiliateIdsFromCode])];
+        let affiliateIds = [...new Set([...idsFromReferrals, ...idsFromRole])];
 
-        if (allAffiliateIds.length === 0) {
+        if (affiliateIds.length === 0) {
             return res.json({
                 success: true,
                 data: { rows: [], count: 0 },
@@ -79,23 +46,23 @@ export const listAffiliates = async (req, res) => {
             });
         }
 
-        // Get affiliate users with their company info
-        let userWhere = { id: { [Op.in]: allAffiliateIds } };
+        // Load all matching users
+        let userWhere = { id: { [Op.in]: affiliateIds } };
         if (search) {
             userWhere[Op.or] = [
                 { name: { [Op.like]: `%${search}%` } },
                 { email: { [Op.like]: `%${search}%` } },
-                { referralCode: { [Op.like]: `%${search}%` } },
+                { "$company_information.name$": { [Op.like]: `%${search}%` } },
             ];
         }
 
-        const { count, rows: affiliateUsers } = await Users.findAndCountAll({
+        const allAffiliateUsers = await Users.findAll({
             where: userWhere,
-            attributes: ["id", "name", "email", "referralCode", "createdAt"],
+            attributes: ["id", "name", "email", "referralCode", "role", "createdAt"],
             include: [
                 {
                     model: CompanyInformation,
-                    attributes: ["name", "whatsappNo"],
+                    attributes: ["name", "whatsappNo", "vendorCode"],
                     required: false,
                 },
                 {
@@ -105,109 +72,100 @@ export const listAffiliates = async (req, res) => {
                 },
             ],
             order: [["createdAt", "DESC"]],
-            limit,
-            offset,
         });
 
-        // Get referral count and total commission for each affiliate
-        const affiliateData = await Promise.all(
-            affiliateUsers.map(async (user) => {
-                const referredUsers = await Users.findAll({
-                    where: { referredBy: user.id },
-                    attributes: ["id"],
-                });
+        // Verify which IDs actually exist (for summary count)
+        const existingIds = allAffiliateUsers.map((u) => u.id);
 
-                const referredUserIds = referredUsers.map((u) => u.id);
-                const totalReferrals = referredUserIds.length;
+        // Batch: all referred users
+        const allReferred = await Users.findAll({
+            attributes: ["referredBy", "id"],
+            where: { referredBy: { [Op.in]: existingIds } },
+        });
 
-                let totalCommission = 0;
-                if (referredUserIds.length > 0) {
-                    const allPayments = await BussinessHistoryPayment.findAll({
-                        where: {
-                            userId: { [Op.in]: referredUserIds },
-                            status: "SUCCESS",
-                        },
-                        attributes: ["amount"],
-                    });
-                    totalCommission = allPayments.reduce(
-                        (sum, p) => sum + Math.floor((p.amount || 0) * 0.1),
-                        0
-                    );
-                }
+        const referralCountMap = {};
+        for (const r of allReferred) {
+            if (!referralCountMap[r.referredBy]) referralCountMap[r.referredBy] = [];
+            referralCountMap[r.referredBy].push(r.id);
+        }
 
-                const rekening = user.rekening_vendor;
-                const balance = rekening?.referralBalance || 0;
+        // Batch: all payments
+        const allReferredIds = allReferred.map((r) => r.id);
+        let allPayments = [];
+        if (allReferredIds.length > 0) {
+            allPayments = await BussinessHistoryPayment.findAll({
+                where: { userId: { [Op.in]: allReferredIds }, status: "SUCCESS" },
+                attributes: ["userId", "amount"],
+            });
+        }
 
-                return {
-                    id: user.id,
-                    name: user.name,
-                    email: user.email,
-                    referralCode: user.referralCode || "-",
-                    companyName: user.company_information?.name || "-",
-                    whatsappNo: user.company_information?.whatsappNo || "-",
-                    totalReferrals,
-                    balance,
-                    totalCommission,
-                    joinedAt: new Date(user.createdAt).toLocaleDateString("id-ID", {
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
-                    }),
-                };
-            })
-        );
+        const commissionMap = {};
+        for (const p of allPayments) {
+            if (!commissionMap[p.userId]) commissionMap[p.userId] = 0;
+            commissionMap[p.userId] += Math.floor((p.amount || 0) * 0.1);
+        }
+
+        // Build affiliate data
+        const affiliateData = allAffiliateUsers.map((user) => {
+            const referredIds = referralCountMap[user.id] || [];
+            const totalReferrals = referredIds.length;
+
+            let totalCommission = 0;
+            for (const rid of referredIds) {
+                totalCommission += commissionMap[rid] || 0;
+            }
+
+            const rekening = user.rekening_vendor;
+            const balance = rekening?.referralBalance || 0;
+            const vendorCode = user.company_information?.vendorCode;
+
+            return {
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                role: user.role || "-",
+                referralCode: vendorCode || user.referralCode || "-",
+                companyName: user.company_information?.name || "-",
+                whatsappNo: user.company_information?.whatsappNo || "-",
+                totalReferrals,
+                balance,
+                totalCommission,
+                joinedAt: new Date(user.createdAt).toLocaleDateString("id-ID", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                }),
+            };
+        });
+
+        // Sort: users with referrals come first
+        affiliateData.sort((a, b) => b.totalReferrals - a.totalReferrals);
+
+        // Pagination
+        const totalFiltered = affiliateData.length;
+        const pagedData = affiliateData.slice(offset, offset + limit);
 
         // Calculate summary
-        const allAffiliateUsers = await Users.findAll({
-            where: { id: { [Op.in]: allAffiliateIds } },
-            attributes: ["id"],
-            include: [
-                {
-                    model: RekeningVendor,
-                    attributes: ["referralBalance"],
-                    required: false,
-                },
-            ],
-        });
-
-        let totalCommissionGenerated = 0;
         let totalReferralsAll = 0;
-        for (const user of allAffiliateUsers) {
-            const referredIds = await Users.findAll({
-                where: { referredBy: user.id },
-                attributes: ["id"],
-            });
-            const ids = referredIds.map((u) => u.id);
+        let totalCommissionGenerated = 0;
+        for (const id of existingIds) {
+            const ids = referralCountMap[id] || [];
             totalReferralsAll += ids.length;
-
-            if (ids.length > 0) {
-                const payments = await BussinessHistoryPayment.findAll({
-                    where: { userId: { [Op.in]: ids }, status: "SUCCESS" },
-                    attributes: ["amount"],
-                });
-                totalCommissionGenerated += payments.reduce(
-                    (sum, p) => sum + Math.floor((p.amount || 0) * 0.1),
-                    0
-                );
+            for (const rid of ids) {
+                totalCommissionGenerated += commissionMap[rid] || 0;
             }
         }
 
         const totalPayoutProcessed =
             (await HistoryPayment.sum("amount", {
-                where: {
-                    paymentType: "withdraw_affiliate",
-                    status: "SUCCESS",
-                },
+                where: { paymentType: "withdraw_affiliate", status: "SUCCESS" },
             })) || 0;
 
         return res.json({
             success: true,
-            data: {
-                count,
-                rows: affiliateData,
-            },
+            data: { count: totalFiltered, rows: pagedData },
             summary: {
-                totalAffiliates: allAffiliateIds.length,
+                totalAffiliates: existingIds.length,
                 totalCommissionGenerated,
                 totalPayoutProcessed,
                 totalReferralsAll,
@@ -295,6 +253,7 @@ export const getAffiliateDetail = async (req, res) => {
             })) || 0;
 
         const rekening = user.rekening_vendor;
+        const vendorCode = user.company_information?.vendorCode;
 
         return res.json({
             success: true,
@@ -302,7 +261,7 @@ export const getAffiliateDetail = async (req, res) => {
                 id: user.id,
                 name: user.name,
                 email: user.email,
-                referralCode: user.referralCode || "-",
+                referralCode: vendorCode || user.referralCode || "-",
                 companyName: user.company_information?.name || "-",
                 whatsappNo: user.company_information?.whatsappNo || "-",
                 joinedAt: new Date(user.createdAt).toLocaleDateString("id-ID", {
