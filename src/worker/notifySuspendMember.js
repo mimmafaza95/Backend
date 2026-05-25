@@ -336,6 +336,19 @@ export const startSuspendMember = (companyId) => {
               if (billingData.autoSuspend && member.autoSuspend) {
                 await processIsolir(member, company, getInvoice);
               }
+            } else if (sameIsolirDate) {
+              await checkMemberSuspend({
+                memberData: member.get({ plain: true }),
+                company: company.get({ plain: true }),
+                billingData,
+                messageWhatsappIsolir,
+                getInvoice,
+                replacements,
+                whatsappModule,
+              });
+              if (billingData.autoSuspend && member.autoSuspend) {
+                await processIsolir(member, company, getInvoice);
+              }
             }
           } else {
             if (sameDueDate) {
