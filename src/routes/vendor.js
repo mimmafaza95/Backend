@@ -331,6 +331,7 @@ router.get("/whatsapp_bot/list", WhatsappBot.getListBot);
 router.get("/whatsapp_bot/queues/list", WhatsappBot.getAllQueuesStatus);
 router.get("/whatsapp_bot/queue-status/:id", WhatsappBot.getQueueStatus);
 router.post("/whatsapp_bot/queue/retry/:id", WhatsappBot.retryFailedJobs);
+router.post("/whatsapp_bot/queue/retry-completed/:id/:jobId", WhatsappBot.retryCompletedJob);
 router.post("/whatsapp_bot/queue/pause/:id", WhatsappBot.pauseQueue);
 router.delete("/whatsapp_bot/queue/job/:id/:jobId", WhatsappBot.removeJob);
 router.delete("/whatsapp_bot/queue/clear/:id", WhatsappBot.clearQueue);

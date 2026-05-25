@@ -889,6 +889,44 @@ export const sendMessageBot = async (req, res) => {
   }
 };
 
+export const retryCompletedJob = async (req, res) => {
+  try {
+    const { id: queueName, jobId } = req.params;
+    const getCompany = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+    });
+
+    let queue;
+    if (isNaN(queueName) || queueName.includes("-") || queueName.includes("ListQueue")) {
+      const allQueues = getAllQueues();
+      queue = allQueues.find((q) => q.name === queueName);
+    } else {
+      queue = getWhatsappQueue(`${getCompany.vendorCode}-${queueName}`);
+    }
+
+    if (!queue) throw new Error("Antrean tidak ditemukan");
+
+    const job = await queue.getJob(jobId);
+    if (!job) throw new Error("Pekerjaan tidak ditemukan");
+
+    await queue.add(job.name || "whatsapp-broadcast", job.data, {
+      delay: 1000,
+      attempts: 3,
+      backoff: { type: "exponential", delay: 60000 },
+    });
+
+    return res.json({
+      success: true,
+      message: "Pekerjaan berhasil dikirim ulang",
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
 function formatNumber(number) {
   if (!number) return null; // ⬅️ PENTING
 
