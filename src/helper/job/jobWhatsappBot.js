@@ -90,7 +90,6 @@ export const createJobsWhatsappSuspend = async (body) => {
         type: "exponential",
         delay: 60000,
       },
-      removeOnComplete: { count: 50 },
       removeOnFail: { count: 20 },
     });
 

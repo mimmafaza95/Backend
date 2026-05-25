@@ -312,23 +312,19 @@ export const deviceDetail = async (req, res) => {
       };
 
       overviewData = {
-        Manufacturer: acsDetail["_deviceId"]["_Manufacturer"],
-        Model: acsDetail["_deviceId"]["_ProductClass"],
-        "Serial Number": acsDetail["_deviceId"]["_SerialNumber"],
+        Manufacturer: acsDetail?.["_deviceId"]?.["_Manufacturer"],
+        Model: acsDetail?.["_deviceId"]?.["_ProductClass"],
+        "Serial Number": acsDetail?.["_deviceId"]?.["_SerialNumber"],
         "Firmware Version":
-          acsDetail.InternetGatewayDevice.DeviceInfo.SoftwareVersion["_value"],
+          acsDetail?.InternetGatewayDevice?.DeviceInfo?.SoftwareVersion?.["_value"] || acsDetail?.Device?.DeviceInfo?.SoftwareVersion?.["_value"],
         "Device Uptime":
-          acsDetail.VirtualParameters["getdeviceuptime"]?.["_value"],
+          acsDetail?.VirtualParameters?.["getdeviceuptime"]?.["_value"],
       };
 
-      // let ObjectActiveList = acsDetail.InternetGatewayDevice.LANDevice['1']['Hosts']['Host']
       let ObjectActiveList =
-        acsDetail.InternetGatewayDevice.LANDevice["1"].WLANConfiguration["1"]
-          .AssociatedDevice;
-      Object.keys(
-        acsDetail.InternetGatewayDevice.LANDevice["1"].WLANConfiguration["1"]
-          .AssociatedDevice,
-      ).forEach((item) => {
+        acsDetail?.InternetGatewayDevice?.LANDevice?.["1"]?.WLANConfiguration?.["1"]?.AssociatedDevice || {};
+      
+      Object.keys(ObjectActiveList).forEach((item) => {
         if (ObjectActiveList[item]?.["X_HW_AssociatedDevicedescriptions"]) {
           tampungActive.push({
             HostName:
@@ -336,19 +332,18 @@ export const deviceDetail = async (req, res) => {
                 "_value"
               ],
             IPAddress:
-              ObjectActiveList[item]["AssociatedDeviceIPAddress"]?.["_value"],
+              ObjectActiveList[item]?.["AssociatedDeviceIPAddress"]?.["_value"],
             MACAddress:
-              ObjectActiveList[item]["AssociatedDeviceMACAddress"]?.["_value"],
+              ObjectActiveList[item]?.["AssociatedDeviceMACAddress"]?.["_value"],
             InterfaceType: "",
           });
-          console.log(ObjectActiveList[item], "ini gaes");
         }
       });
 
-      let lanDevice = acsDetail.InternetGatewayDevice["LANDevice"]["1"];
+      let lanDevice = acsDetail?.InternetGatewayDevice?.["LANDevice"]?.["1"]?.["WLANConfiguration"] || {};
 
-      Object.keys(lanDevice["WLANConfiguration"]).forEach((item, s) => {
-        if (lanDevice["WLANConfiguration"][item]["SSID"]) {
+      Object.keys(lanDevice).forEach((item, s) => {
+        if (lanDevice[item]?.["SSID"]) {
           let dataLan = {
             ParameterSSID: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${
               s + 1
@@ -356,10 +351,10 @@ export const deviceDetail = async (req, res) => {
             ParameterPassword: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${
               s + 1
             }.PreSharedKey.1.KeyPassphrase`,
-            SSID: lanDevice["WLANConfiguration"][item]["SSID"]?.["_value"],
-            enable: lanDevice["WLANConfiguration"][item]["Enable"]?.["_value"],
+            SSID: lanDevice[item]["SSID"]?.["_value"],
+            enable: lanDevice[item]["Enable"]?.["_value"],
             password:
-              lanDevice?.["WLANConfiguration"]?.[item]?.["PreSharedKey"]?.[
+              lanDevice[item]?.["PreSharedKey"]?.[
                 "1"
               ]?.["KeyPassphrase"]?.["_value"] || "",
           };
@@ -368,14 +363,14 @@ export const deviceDetail = async (req, res) => {
       });
 
       networkList = {
-        "IP Address": acsDetail.VirtualParameters["pppoeIP"]?.["_value"],
+        "IP Address": acsDetail?.VirtualParameters?.["pppoeIP"]?.["_value"],
         "MAC Address":
-          acsDetail.VirtualParameters["pppoeMac"]?.["_value"]?.toUpperCase(),
-        Uptime: acsDetail.VirtualParameters["getpppuptime"]?.["_value"],
+          acsDetail?.VirtualParameters?.["pppoeMac"]?.["_value"]?.toUpperCase(),
+        Uptime: acsDetail?.VirtualParameters?.["getpppuptime"]?.["_value"],
         "PPP Username":
-          acsDetail.VirtualParameters["pppoeUsername"]?.["_value"],
+          acsDetail?.VirtualParameters?.["pppoeUsername"]?.["_value"],
         "PPP Password":
-          acsDetail.VirtualParameters["pppoePassword"]?.["_value"],
+          acsDetail?.VirtualParameters?.["pppoePassword"]?.["_value"],
         parameterUsernamePPP: "VirtualParameters.pppoeUsername",
         parameterPasswordPPP: "VirtualParameters.pppoePassword",
       };
@@ -467,6 +462,7 @@ export const rebootDevices = async (req, res) => {
 export const mappingRouterAcs = async (req, res) => {
   const { macAddress, memberId } = req.body;
   let acsUrl = null;
+  let jwtToken = null;
   try {
     const getCompany = await CompanyInformation.findOne({
       where: {
@@ -480,8 +476,12 @@ export const mappingRouterAcs = async (req, res) => {
       },
     });
 
-    if (getAcsVendor) {
-      acsUrl = getAcsVendor?.["url"];
+    if (getAcsVendor && getAcsVendor.url) {
+      acsUrl = getAcsVendor.url;
+      jwtToken = getAcsVendor.jwtToken || null;
+    } else {
+      acsUrl = process.env.GENIEACS_URL;
+      jwtToken = process.env.JWT_ACS;
     }
 
     if (!macAddress) {
@@ -497,29 +497,42 @@ export const mappingRouterAcs = async (req, res) => {
       });
     }
 
-    let acsModule = null;
-    if (acsUrl) {
-      acsModule = new GenieACSHelper(acsUrl);
-    } else {
-      acsModule = new GenieACSHelper();
-    }
+    const cleanMac = macAddress.trim();
+    const cleanMacUpper = cleanMac.toUpperCase();
+
+    let acsModule = new GenieACSHelper(acsUrl, jwtToken);
 
     let filterDevice = await acsModule.getDevices(
       JSON.stringify({
-        "VirtualParameters.PonMac": macAddress,
+        "VirtualParameters.PonMac": cleanMac,
       }),
     );
+    console.log("Filter Device by PonMac:", filterDevice);
     if (filterDevice.length == 0) {
       filterDevice = await acsModule.getDevices(
         JSON.stringify({
-          "VirtualParameters.getSerialNumber": macAddress,
+          "VirtualParameters.getSerialNumber": cleanMac,
         }),
       );
     }
     if (filterDevice.length == 0) {
       filterDevice = await acsModule.getDevices(
         JSON.stringify({
-          "_deviceId._SerialNumber": macAddress,
+          "_deviceId._SerialNumber": cleanMac,
+        }),
+      );
+    }
+    if (filterDevice.length == 0) {
+      filterDevice = await acsModule.getDevices(
+        JSON.stringify({
+          "VirtualParameters.getSerialNumber": cleanMacUpper,
+        }),
+      );
+    }
+    if (filterDevice.length == 0) {
+      filterDevice = await acsModule.getDevices(
+        JSON.stringify({
+          "_deviceId._SerialNumber": cleanMacUpper,
         }),
       );
     }
@@ -546,16 +559,13 @@ export const mappingRouterAcs = async (req, res) => {
         getAcsOld = await DeviceAcs.create({
           SSID:
             memberName ??
-            filterDevice[0]["InternetGatewayDevice"]["LANDevice"]["1"][
-              "WLANConfiguration"
-            ]["1"]["SSID"]?.["_value"],
+            filterDevice[0]?.["InternetGatewayDevice"]?.["LANDevice"]?.["1"]?.["WLANConfiguration"]?.["1"]?.["SSID"]?.["_value"],
           macAddress,
           serialNumber:
             filterDevice[0]?.["VirtualParameters"]?.["getSerialNumber"]?.[
               "_value"
             ] ?? filterDevice[0]?.["_deviceId"]?.["_SerialNumber"],
           memberId: memberId,
-          vendorId: getMember.vendorId ?? null,
           deviceId: filterDevice[0]["_id"],
           companyInformationId: getCompany.id,
           parameters: JSON.stringify(extractAcsParameters(filterDevice[0])),
@@ -565,16 +575,13 @@ export const mappingRouterAcs = async (req, res) => {
           {
             SSID:
               memberName ??
-              filterDevice[0]["InternetGatewayDevice"]["LANDevice"]["1"][
-                "WLANConfiguration"
-              ]["1"]["SSID"]?.["_value"],
+              filterDevice[0]?.["InternetGatewayDevice"]?.["LANDevice"]?.["1"]?.["WLANConfiguration"]?.["1"]?.["SSID"]?.["_value"],
             macAddress,
             serialNumber:
               filterDevice[0]?.["VirtualParameters"]?.["getSerialNumber"]?.[
                 "_value"
               ] ?? filterDevice[0]?.["_deviceId"]?.["_SerialNumber"],
             memberId: memberId,
-            vendorId: getMember.vendorId ?? null,
             deviceId: filterDevice[0]["_id"],
             companyInformationId: getCompany.id,
             parameters: JSON.stringify(extractAcsParameters(filterDevice[0])),

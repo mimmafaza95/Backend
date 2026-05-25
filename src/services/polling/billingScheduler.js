@@ -165,7 +165,6 @@ export const startBillingScheduler = () => {
                   jobId: `invoice-${member.id}-${billMonth.toFormat("yyyy-MM")}`,
                   attempts: 3,
                   backoff: { type: "exponential", delay: 1000 },
-                  removeOnComplete: { count: 100 },
                   removeOnFail: { count: 100 },
                 },
               );

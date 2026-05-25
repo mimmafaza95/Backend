@@ -196,7 +196,6 @@ export const startSuspendMember = (companyId) => {
                 sameIsolirDate,
                 whatsappModule: whatsappModule ? whatsappModule.get({ plain: true }) : null,
               }, {
-                removeOnComplete: true,
                 removeOnFail: { count: 10 }
               });
             }
