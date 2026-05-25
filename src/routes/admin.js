@@ -136,6 +136,7 @@ router.post("/users/admin/create", UsersAdmin.createAdmin);
 router.get("/users/admin/detail/:id", UsersAdmin.getAdminDetail);
 router.put("/users/admin/update/:id", UsersAdmin.updateAdmin);
 router.delete("/users/admin/delete/:id", UsersAdmin.deleteAdmin);
+router.get("/users/map-locations", UsersAdmin.getMapLocations);
 
 // Communication Tools Routes
 router.get("/communication/broadcast/list", Broadcast.listBroadcasts);

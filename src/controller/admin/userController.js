@@ -3,6 +3,7 @@ import Users from "../../models/Users.js";
 import UserPermissions from "../../models/UserPermissions.js";
 import { Op } from "sequelize";
 import bcrypt from "bcryptjs";
+import CompanyInformation from "../../models/CompanyInformation.js";
 import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
 dotenv.config();
@@ -286,3 +287,74 @@ export const deleteAdmin = async (req, res) => {
     });
   }
 };
+
+/**
+ * Get users map locations (Vendor & Affiliate)
+ */
+export const getMapLocations = async (req, res) => {
+  try {
+    const { roles, isRoot } = req.query;
+    
+    let whereCondition = {};
+    
+    // Set roles filter: try matching both roleName and role fields
+    let roleArray = ['vendor', 'affiliate', 'affiliat'];
+    if (roles) {
+      roleArray = roles.split(',').map(r => r.trim());
+      if (roleArray.includes('affiliat') && !roleArray.includes('affiliate')) {
+        roleArray.push('affiliate');
+      }
+    }
+    
+    whereCondition[Op.or] = [
+      { roleName: { [Op.in]: roleArray } },
+      { role: { [Op.in]: roleArray } }
+    ];
+
+    if (isRoot === 'true') {
+      whereCondition.userId = null;
+    }
+
+    // Only get users with valid coordinates
+    whereCondition.latitude = { [Op.not]: null, [Op.ne]: "" };
+    whereCondition.longitude = { [Op.not]: null, [Op.ne]: "" };
+
+    const users = await Users.findAll({
+      where: whereCondition,
+      attributes: [
+        "id", "name", "email", "imageProfile", "role", "roleName", 
+        "latitude", "longitude", "isOnline", "lastOnline"
+      ],
+      include: [
+        {
+          model: CompanyInformation,
+          attributes: ["name", "whatsappNo", "vendorCode"],
+          required: false,
+        }
+      ]
+    });
+
+    const formattedUsers = users.map(u => {
+        const userObj = u.toJSON();
+        if (!userObj.roleName) {
+            userObj.roleName = userObj.role || 'vendor';
+        }
+        userObj.companyName = userObj.company_information?.name || null;
+        userObj.whatsappNo = userObj.company_information?.whatsappNo || userObj.whatsappNo || null;
+        return userObj;
+    });
+
+    return res.json({
+      success: true,
+      data: formattedUsers,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
