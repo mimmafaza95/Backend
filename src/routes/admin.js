@@ -22,6 +22,7 @@ import * as Support from "../controller/admin/supportController.js";
 import * as VpnController from "../controller/admin/vpnController.js";
 import * as FirewallController from "../controller/admin/firewallController.js";
 import * as SnmpOid from "../controller/admin/snmpOidController.js";
+import * as AffiliateController from "../controller/admin/affiliateController.js";
 import * as CrmController from "../controller/admin/crmController.js";
 import { runSettlePayment } from "../controller/scheduleController.js";
 
@@ -208,6 +209,12 @@ router.get("/snmp/oid/list", SnmpOid.listOids);
 router.post("/snmp/oid/create", SnmpOid.createOid);
 router.put("/snmp/oid/update/:id", SnmpOid.updateOid);
 router.delete("/snmp/oid/delete/:id", SnmpOid.deleteOid);
+
+// Affiliate Management Routes
+router.get("/affiliate/list", AffiliateController.listAffiliates);
+router.get("/affiliate/detail/:id", AffiliateController.getAffiliateDetail);
+router.get("/affiliate/referrals/:id", AffiliateController.getAffiliateReferrals);
+router.get("/affiliate/payouts/:id", AffiliateController.getAffiliatePayouts);
 
 // ====== CRM Management Routes ======
 
