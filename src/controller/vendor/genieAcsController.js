@@ -311,6 +311,8 @@ export const deviceDetail = async (req, res) => {
         },
       };
 
+      const vendorParams = parseParameterValues(acsDetail?.VirtualParameters || {});
+
       overviewData = {
         Manufacturer: acsDetail?.["_deviceId"]?.["_Manufacturer"],
         Model: acsDetail?.["_deviceId"]?.["_ProductClass"],
@@ -318,59 +320,45 @@ export const deviceDetail = async (req, res) => {
         "Firmware Version":
           acsDetail?.InternetGatewayDevice?.DeviceInfo?.SoftwareVersion?.["_value"] || acsDetail?.Device?.DeviceInfo?.SoftwareVersion?.["_value"],
         "Device Uptime":
-          acsDetail?.VirtualParameters?.["getdeviceuptime"]?.["_value"],
+          vendorParams["getdeviceuptime"] || acsDetail?.VirtualParameters?.["getdeviceuptime"]?.["_value"],
       };
 
+      // Active WiFi clients (only for devices with LAN)
       let ObjectActiveList =
         acsDetail?.InternetGatewayDevice?.LANDevice?.["1"]?.WLANConfiguration?.["1"]?.AssociatedDevice || {};
-      
       Object.keys(ObjectActiveList).forEach((item) => {
         if (ObjectActiveList[item]?.["X_HW_AssociatedDevicedescriptions"]) {
           tampungActive.push({
-            HostName:
-              ObjectActiveList[item]?.["X_HW_AssociatedDevicedescriptions"]?.[
-                "_value"
-              ],
-            IPAddress:
-              ObjectActiveList[item]?.["AssociatedDeviceIPAddress"]?.["_value"],
-            MACAddress:
-              ObjectActiveList[item]?.["AssociatedDeviceMACAddress"]?.["_value"],
+            HostName: ObjectActiveList[item]?.["X_HW_AssociatedDevicedescriptions"]?.["_value"],
+            IPAddress: ObjectActiveList[item]?.["AssociatedDeviceIPAddress"]?.["_value"],
+            MACAddress: ObjectActiveList[item]?.["AssociatedDeviceMACAddress"]?.["_value"],
             InterfaceType: "",
           });
         }
       });
 
+      // SSID / WiFi config
       let lanDevice = acsDetail?.InternetGatewayDevice?.["LANDevice"]?.["1"]?.["WLANConfiguration"] || {};
-
       Object.keys(lanDevice).forEach((item, s) => {
         if (lanDevice[item]?.["SSID"]) {
-          let dataLan = {
-            ParameterSSID: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${
-              s + 1
-            }.SSID`,
-            ParameterPassword: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${
-              s + 1
-            }.PreSharedKey.1.KeyPassphrase`,
+          tampungLan.push({
+            ParameterSSID: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${s + 1}.SSID`,
+            ParameterPassword: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${s + 1}.PreSharedKey.1.KeyPassphrase`,
             SSID: lanDevice[item]["SSID"]?.["_value"],
             enable: lanDevice[item]["Enable"]?.["_value"],
-            password:
-              lanDevice[item]?.["PreSharedKey"]?.[
-                "1"
-              ]?.["KeyPassphrase"]?.["_value"] || "",
-          };
-          tampungLan.push(dataLan);
+            password: lanDevice[item]?.["PreSharedKey"]?.["1"]?.["KeyPassphrase"]?.["_value"] || "",
+          });
         }
       });
 
+      // WAN / PPPoE connection info
+      const wanPppConn = acsDetail?.InternetGatewayDevice?.WANDevice?.["1"]?.WANConnectionDevice?.["1"]?.WANPPPConnection?.["1"] || {};
       networkList = {
-        "IP Address": acsDetail?.VirtualParameters?.["pppoeIP"]?.["_value"],
-        "MAC Address":
-          acsDetail?.VirtualParameters?.["pppoeMac"]?.["_value"]?.toUpperCase(),
-        Uptime: acsDetail?.VirtualParameters?.["getpppuptime"]?.["_value"],
-        "PPP Username":
-          acsDetail?.VirtualParameters?.["pppoeUsername"]?.["_value"],
-        "PPP Password":
-          acsDetail?.VirtualParameters?.["pppoePassword"]?.["_value"],
+        "IP Address": vendorParams["pppoeIP"] || wanPppConn?.ExternalIPAddress?.["_value"],
+        "MAC Address": (vendorParams["pppoeMac"] || wanPppConn?.MACAddress?.["_value"])?.toUpperCase(),
+        Uptime: vendorParams["getpppuptime"],
+        "PPP Username": vendorParams["pppoeUsername"] || wanPppConn?.ExternalIPAddress?.["_value"],
+        "PPP Password": vendorParams["pppoePassword"] || "",
         parameterUsernamePPP: "VirtualParameters.pppoeUsername",
         parameterPasswordPPP: "VirtualParameters.pppoePassword",
       };
@@ -868,17 +856,20 @@ export const deleteDevice = async (req, res) => {
 function extractAcsParameters(acsDevice) {
   if (!acsDevice) return null;
 
-  const virtualParams = parseParameterValues(
-    acsDevice.VirtualParameters || {},
-  );
+  const virtualParams = parseParameterValues(acsDevice.VirtualParameters || {});
   const deviceIdObj = acsDevice._deviceId || {};
+  const deviceInfo = acsDevice?.InternetGatewayDevice?.DeviceInfo || acsDevice?.Device?.DeviceInfo || {};
+  const wanDevice = acsDevice?.InternetGatewayDevice?.WANDevice?.["1"]?.WANConnectionDevice?.["1"]?.WANPPPConnection || {};
 
   return {
     Manufacturer: deviceIdObj._Manufacturer || null,
     ProductClass: deviceIdObj._ProductClass || null,
+    serialNumber: acsDevice._deviceId?._SerialNumber || null,
+    HardwareVersion: deviceInfo?.HardwareVersion?.["_value"] || null,
+    SoftwareVersion: deviceInfo?.SoftwareVersion?.["_value"] || null,
     activedevices: virtualParams["activedevices"] || null,
     RXPower: virtualParams["RXPower"] || null,
-    pppoeIP: virtualParams["pppoeIP"] || null,
+    pppoeIP: wanDevice?.ExternalIPAddress?.["_value"] || null,
     pppoeUsername: virtualParams["pppoeUsername"] || null,
     pppoePassword: virtualParams["pppoePassword"] || null,
     getponmode: virtualParams["getponmode"] || null,
@@ -886,10 +877,11 @@ function extractAcsParameters(acsDevice) {
 }
 
 function parseParameterValues(parameter) {
+  if (!parameter || typeof parameter !== "object") return {};
+
   const result = {};
 
   for (const [key, value] of Object.entries(parameter)) {
-    // Skip jika key adalah "_object" atau jika value bukan objek yang punya _value
     if (key === "_object" || typeof value !== "object" || !("_value" in value))
       continue;
 
