@@ -2251,6 +2251,12 @@ export const updateInvoice = async (req, res) => {
     if (status == "SUCCESS") {
       dataUpdate["adminFee"] = 0;
       dataUpdate["gatewayFee"] = 0;
+
+      const journalResult = await createJournalPaymentSubs(getLastPayment.id, "101");
+      if (!journalResult.success) {
+        return res.json({ success: false, message: `Gagal membuat jurnal: ${journalResult.message}` });
+      }
+
       await updateInvoiceLast(getLastPayment.id);
     } else {
       dataUpdate["adminFee"] = 0;
@@ -2288,10 +2294,6 @@ export const updateInvoice = async (req, res) => {
         where: { historyPaymentId: paymentId },
       });
       await HistoryPaymentDetail.bulkCreate(historyDetail);
-    }
-
-    if (status == "SUCCESS") {
-      await createJournalPaymentSubs(getLastPayment.id, "101");
     }
 
     if (req.userChildId) {
@@ -2655,6 +2657,15 @@ export const approvePayment = async (req, res) => {
       getUser = await Users.findByPk(req.userChildId);
     }
 
+    const coaDebit = await ChartOfAccount.findByPk(Number(chartOfAccountId));
+    if (!coaDebit) {
+      return res.json({ success: false, message: "Akun perkiraan tidak ditemukan" });
+    }
+    const journalResult = await createJournalPaymentSubs(getHistoryPayment.id, coaDebit.accountNo);
+    if (!journalResult.success) {
+      return res.json({ success: false, message: `Gagal membuat jurnal: ${journalResult.message}` });
+    }
+
     await HistoryPayment.update(
       {
         status: "SUCCESS",
@@ -2674,9 +2685,6 @@ export const approvePayment = async (req, res) => {
         },
       },
     );
-
-    const coaDebit = await ChartOfAccount.findByPk(Number(chartOfAccountId));
-    await createJournalPaymentSubs(getHistoryPayment.id, coaDebit.accountNo);
 
     if (req.userChildId) {
       await LogActivity.create({
@@ -2786,25 +2794,11 @@ export const approveMultipleInvoice = async (req, res) => {
       where: { userId: req.userId },
     });
 
-    await HistoryPayment.update(
-      {
-        status: "SUCCESS",
-        approveBy: getUser ? getUser.name : "admin",
-        adminFee: 0,
-        gatewayFee: 0,
-        paymentUrl: null,
-        approveDate: DateTime.now()
-          .setZone(getCompany.timeZone || "Asia/Jakarta")
-          .toFormat("yyyy-MM-dd HH:mm:ss"),
-      },
-      {
-        where: {
-          id: {
-            [Op.in]: invoiceIds,
-          },
-        },
-      },
-    );
+    // Get COA for journal FIRST
+    const coaDebit = await ChartOfAccount.findByPk(chartOfAccountId);
+    if (!coaDebit) {
+      return res.json({ success: false, message: "Akun perkiraan tidak ditemukan" });
+    }
 
     // Get all invoices with details
     const getAllInvoice = await HistoryPayment.findAll({
@@ -2843,15 +2837,18 @@ export const approveMultipleInvoice = async (req, res) => {
       memberMap[member.id] = member;
     });
 
-    // Get COA for journal
-    const coaDebit = await ChartOfAccount.findByPk(chartOfAccountId);
-
     // Process each invoice
     for (let i = 0; i < getAllInvoice.length; i++) {
       const invoice = getAllInvoice[i];
       const getMember = memberMap[invoice.memberId];
 
       if (getMember) {
+        // Create journal FIRST, before any side effects
+        const journalResult = await createJournalPaymentSubs(invoice.id, coaDebit.accountNo);
+        if (!journalResult.success) {
+          return res.json({ success: false, message: `Gagal membuat jurnal untuk ${invoice.invoiceId}: ${journalResult.message}` });
+        }
+
         // Send push notification to member
         const messageMember = {
           icon: "success",
@@ -2985,10 +2982,29 @@ export const approveMultipleInvoice = async (req, res) => {
             id: getMember.id,
           },
         });
-
-        await createJournalPaymentSubs(invoice.id, coaDebit.accountNo);
       }
     }
+
+    // All journals created - update status SUCCESS
+    await HistoryPayment.update(
+      {
+        status: "SUCCESS",
+        approveBy: getUser ? getUser.name : "admin",
+        adminFee: 0,
+        gatewayFee: 0,
+        paymentUrl: null,
+        approveDate: DateTime.now()
+          .setZone(getCompany.timeZone || "Asia/Jakarta")
+          .toFormat("yyyy-MM-dd HH:mm:ss"),
+      },
+      {
+        where: {
+          id: {
+            [Op.in]: invoiceIds,
+          },
+        },
+      },
+    );
 
     return res.json({
       success: true,

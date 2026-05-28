@@ -217,6 +217,16 @@ export const collectPayment = async (req, res) => {
       });
       if (!invoice) continue;
 
+      // Create Journal FIRST before updating status
+      const journalResult = await createJournalPaymentSubs(invoice.id, getCoaCollector?.accountNo);
+      if (!journalResult.success) {
+        Sentry.captureException(new Error(`Gagal buat jurnal kolektor: ${journalResult.message}`));
+        return res.json({
+          success: false,
+          message: `Gagal membuat jurnal: ${journalResult.message}`,
+        });
+      }
+
       // Update HistoryPayment status
       await invoice.update({
         status: "SUCCESS",
@@ -230,9 +240,6 @@ export const collectPayment = async (req, res) => {
         gatewayFee: 0,
         isSettled: true,
       });
-
-      // Create Journal Data
-      await createJournalPaymentSubs(invoice.id, getCoaCollector?.accountNo);
 
       // Record in collector_collections
       const collection = await CollectorCollection.create({

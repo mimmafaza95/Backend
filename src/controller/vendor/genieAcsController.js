@@ -883,9 +883,34 @@ function countActiveWifi(acsDetail) {
 
 function findRxPower(acsDetail) {
   try {
-    return acsDetail?.InternetGatewayDevice?.WANDevice?.["1"]?.X_HW_Optical?.RXPower?.["_value"] ||
+    const wan = acsDetail?.InternetGatewayDevice?.WANDevice?.["1"] || {};
+    return wan?.X_HW_Optical?.RXPower?.["_value"] ||
            acsDetail?.Device?.X_HW_Optical?.RXPower?.["_value"] ||
-           acsDetail?.InternetGatewayDevice?.WANDevice?.["1"]?.X_FT_Optical?.RXPower?.["_value"] ||
+           wan?.X_FT_Optical?.RXPower?.["_value"] ||
+           wan?.X_CT-COM_EponInterfaceConfig?.RXPower?.["_value"] ||
+           null;
+  } catch (e) { return null; }
+}
+
+function findTxPower(acsDetail) {
+  try {
+    const wan = acsDetail?.InternetGatewayDevice?.WANDevice?.["1"] || {};
+    return wan?.X_HW_Optical?.TXPower?.["_value"] ||
+           acsDetail?.Device?.X_HW_Optical?.TXPower?.["_value"] ||
+           wan?.X_FT_Optical?.TXPower?.["_value"] ||
+           wan?.X_CT-COM_EponInterfaceConfig?.TXPower?.["_value"] ||
+           null;
+  } catch (e) { return null; }
+}
+
+function findTemperature(acsDetail) {
+  try {
+    const wan = acsDetail?.InternetGatewayDevice?.WANDevice?.["1"] || {};
+    const info = acsDetail?.InternetGatewayDevice?.DeviceInfo || acsDetail?.Device?.DeviceInfo || {};
+    return wan?.X_HW_Optical?.Temperature?.["_value"] ||
+           acsDetail?.Device?.X_HW_Optical?.Temperature?.["_value"] ||
+           wan?.X_CT-COM_EponInterfaceConfig?.TransceiverTemperature?.["_value"] ||
+           info?.TemperatureStatus?.["_value"] ||
            null;
   } catch (e) { return null; }
 }
@@ -913,12 +938,16 @@ function extractAcsParameters(acsDevice) {
     SoftwareVersion: deviceInfo?.SoftwareVersion?.["_value"] || null,
     activedevices: countActiveWifi(acsDevice),
     RXPower: findRxPower(acsDevice),
+    TXPower: findTxPower(acsDevice),
+    Temperature: findTemperature(acsDevice),
     pppoeIP: pppConn?.ExternalIPAddress?.["_value"] || null,
     pppoeUsername: pppConn?.Username?.["_value"] || null,
     pppoePassword: pppConn?.Password?.["_value"] || null,
     getponmode: findPonMode(acsDevice),
-  };
-}
+      };
+    } else {
+      getDevice.dataValues["device"] = { _lastInform: getDevice.updatedAt || getDevice.createdAt };
+    }
 
 export const getConfig = async (req, res) => {
   try {

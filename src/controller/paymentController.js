@@ -580,6 +580,18 @@ export const receiveNotif = async (req, res) => {
               dataUpdate["paymentMethod"] = parseDataPayment?.["paymentMethod"];
             }
 
+            // For payment_subscription, create journal BEFORE updating status
+            if (getPaymentList.paymentType === "payment_subscription") {
+              const journalResult = await createJournalPaymentSubs(getPaymentList.id, "107");
+              if (!journalResult.success) {
+                Sentry.captureException(new Error(`Gagal buat jurnal: ${journalResult.message}`));
+                return res.json({
+                  success: false,
+                  message: `Gagal membuat jurnal: ${journalResult.message}`,
+                });
+              }
+            }
+
             // Use instance update to keep the object in sync including computed fields
             await getPaymentList.update(dataUpdate);
 
@@ -1029,8 +1041,6 @@ Selamat menggunakan internet! 😊`;
                   );
                 }
 
-                await createJournalPaymentSubs(getPaymentList.id, "107");
-
                 sendNotifMember({
                   memberId: getPaymentList.memberId,
                   historyPayment: getPaymentList,
@@ -1398,6 +1408,16 @@ export const danaNotifListener = async (req, res) => {
       });
     }
 
+    // Create journal BEFORE updating status
+    const journalResult = await createJournalPaymentSubs(payment.id, "107");
+    if (!journalResult.success) {
+      Sentry.captureException(new Error(`Gagal buat jurnal: ${journalResult.message}`));
+      return res.json({
+        success: false,
+        message: `Gagal membuat jurnal: ${journalResult.message}`,
+      });
+    }
+
     await payment.update({
       status: "SUCCESS",
       approveBy: "manual_system",
@@ -1420,8 +1440,6 @@ export const danaNotifListener = async (req, res) => {
         );
       }
     }
-
-    await createJournalPaymentSubs(payment.id, "107");
 
     // ✅ Logika Khusus untuk TOP UP (Balance / WhatsApp)
     if (payment.paymentType === "balance_topup" || payment.paymentType === "whatsapp_topup") {

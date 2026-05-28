@@ -1287,7 +1287,11 @@ export const handleError = (res, error) => {
   });
 };
 
-export const createJournalPaymentSubs = async (historyPaymentId, coaDebit) => {
+export const createJournalPaymentSubs = async (
+  historyPaymentId,
+  coaDebit,
+  customTransDate = null,
+) => {
   try {
     const historyPayment = await HistoryPayment.findOne({
       where: { id: historyPaymentId },
@@ -1455,9 +1459,13 @@ export const createJournalPaymentSubs = async (historyPaymentId, coaDebit) => {
       referenceId: historyPayment.id,
       invoiceId: historyPayment.invoiceId,
       usedFor: "in",
-      transDate: DateTime.now()
-        .setZone(getCompany.timeZone)
-        .toFormat("yyyy-MM-dd"),
+      transDate: customTransDate
+        ? DateTime.fromISO(customTransDate)
+            .setZone(getCompany.timeZone)
+            .toFormat("yyyy-MM-dd")
+        : DateTime.now()
+            .setZone(getCompany.timeZone)
+            .toFormat("yyyy-MM-dd"),
       totalDebit,
       totalCredit,
       description:
