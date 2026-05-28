@@ -14,6 +14,7 @@ import { RoleMember } from "../middleware/RoleMember.js";
 import { RoleAdmin } from "../middleware/RolesAdmin.js";
 import { RoleReseller } from "../middleware/RoleReseller.js";
 import { RoleAffiliate } from "../middleware/RoleAffiliate.js";
+import { RoleIsp } from "../middleware/RoleIsp.js";
 import Sequelize from "sequelize";
 import {
   updateImageProfile,
@@ -37,6 +38,18 @@ import {
   getCompanyInfo,
   getListCompanySubs,
 } from "../controller/index.js";
+import {
+  getIspPackages,
+} from "../controller/ispPackageController.js";
+import {
+  getDashboardAnalytics,
+} from "../controller/isp/dashboardController.js";
+import {
+  getMitraList,
+  getMitraDetail,
+  getMitraStats,
+  getMitraCustomers,
+} from "../controller/isp/mitraController.js";
 import {
   paymentBilling,
   getListPaymentChannel,
@@ -106,6 +119,15 @@ router.use("/affiliate", verifyToken, RoleAffiliate, AffiliateRoute);
 // VENDOR
 router.get("/vendor/smtp/google/callback", SmtpVendor.googleCallback);
 router.use("/vendor", verifyToken, RoleVendor, routeVendor);
+
+// ISP
+router.use("/isp", verifyToken, RoleIsp);
+router.get("/isp/dashboard/analytics", getDashboardAnalytics);
+router.get("/isp/mitra/list", getMitraList);
+router.get("/isp/mitra/detail/:id", getMitraDetail);
+router.get("/isp/mitra/stats/:id", getMitraStats);
+router.get("/isp/mitra/customer/:id", getMitraCustomers);
+
 router.post("/update_image_profile", verifyToken, updateImageProfile);
 router.get("/update_subs", updateSubs);
 
@@ -127,6 +149,7 @@ router.delete("/notification/delete/:id", verifyToken, deleteNotification);
 
 router.get("/payment_method_list", getPaymentMethodList);
 
+router.get("/isp_package/list", getIspPackages);
 router.get("/vendor_list", getListVendor);
 router.get("/account_list/:id", getVoucherList);
 router.post("/voucher_checkout", checkoutVoucher);

@@ -244,6 +244,12 @@ export const receiveUpdateDevice = async (req, res) => {
         status: type == "connected" ? 1 : 0,
       });
 
+      SocketManager.emit(`whatsapp:device-status:${getDevice.id}`, {
+        type,
+        deviceToken,
+        status: type == "connected" ? 1 : 0,
+      });
+
       const message = {
         icon: type == "connected" ? "success" : "error",
         title: type == "connected" ? "Berhasil" : "Whatsapp Disconnect",

@@ -80,6 +80,10 @@ const CompanyInformation = db.define(
       allowNull: false,
       defaultValue: 0.00
     },
+    ispId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
   },
   {
     freezeTableName: true,
@@ -88,5 +92,8 @@ const CompanyInformation = db.define(
 
 CompanyInformation.belongsTo(Users, { onDelete: "cascade" });
 Users.hasOne(CompanyInformation);
+
+CompanyInformation.belongsTo(Users, { as: "isp", foreignKey: "ispId", onDelete: "SET NULL" });
+Users.hasMany(CompanyInformation, { as: "mitra", foreignKey: "ispId" });
 
 export default CompanyInformation;

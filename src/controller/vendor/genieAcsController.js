@@ -89,9 +89,17 @@ export const getListAcs = async (req, res) => {
     return res.json({
       success: true,
       data: getDevice.map((item) => {
+        const pppConn = findWanPppConn(item);
+        const devInfo = item?.InternetGatewayDevice?.DeviceInfo || item?.Device?.DeviceInfo || {};
         return {
-          ...{ id: item["_id"] },
-          ...parseParameterValues(item["VirtualParameters"]),
+          id: item["_id"],
+          serialNumber: item._deviceId?._SerialNumber,
+          Manufacturer: item._deviceId?._Manufacturer,
+          ProductClass: item._deviceId?._ProductClass,
+          HardwareVersion: devInfo?.HardwareVersion?.["_value"],
+          SoftwareVersion: devInfo?.SoftwareVersion?.["_value"],
+          pppoeIP: pppConn?.ExternalIPAddress?.["_value"],
+          pppoeUsername: pppConn?.Username?.["_value"],
         };
       }),
     });
@@ -204,7 +212,7 @@ export const deviceList = async (req, res) => {
         }
         const allAcsDevices = await acsModule.getDevices(
           null,
-          "_id,_deviceId._Manufacturer,_deviceId._ProductClass,VirtualParameters",
+          "_id,_deviceId._Manufacturer,_deviceId._ProductClass,_deviceId._SerialNumber,InternetGatewayDevice.DeviceInfo.HardwareVersion,InternetGatewayDevice.DeviceInfo.SoftwareVersion,InternetGatewayDevice.WANDevice",
         );
         const acsMap = {};
         for (const d of allAcsDevices) {
@@ -302,25 +310,19 @@ export const deviceDetail = async (req, res) => {
     );
     if (getAcs.length > 0) {
       let acsDetail = getAcs[0];
-      getDevice.dataValues["device"] = {
-        ...acsDetail,
-        ...{
-          VirtualParameters: parseParameterValues(
-            acsDetail["VirtualParameters"],
-          ),
-        },
-      };
+      getDevice.dataValues["device"] = acsDetail;
 
-      const vendorParams = parseParameterValues(acsDetail?.VirtualParameters || {});
+      const detailDeviceInfo = acsDetail?.InternetGatewayDevice?.DeviceInfo ||
+        acsDetail?.Device?.DeviceInfo || {};
 
       overviewData = {
         Manufacturer: acsDetail?.["_deviceId"]?.["_Manufacturer"],
         Model: acsDetail?.["_deviceId"]?.["_ProductClass"],
         "Serial Number": acsDetail?.["_deviceId"]?.["_SerialNumber"],
         "Firmware Version":
-          acsDetail?.InternetGatewayDevice?.DeviceInfo?.SoftwareVersion?.["_value"] || acsDetail?.Device?.DeviceInfo?.SoftwareVersion?.["_value"],
+          detailDeviceInfo?.SoftwareVersion?.["_value"],
         "Device Uptime":
-          vendorParams["getdeviceuptime"] || acsDetail?.VirtualParameters?.["getdeviceuptime"]?.["_value"],
+          detailDeviceInfo?.UpTime?.["_value"],
       };
 
       // Active WiFi clients (only for devices with LAN)
@@ -352,15 +354,15 @@ export const deviceDetail = async (req, res) => {
       });
 
       // WAN / PPPoE connection info
-      const wanPppConn = acsDetail?.InternetGatewayDevice?.WANDevice?.["1"]?.WANConnectionDevice?.["1"]?.WANPPPConnection?.["1"] || {};
+      const wanPppConn = findWanPppConn(acsDetail);
       networkList = {
-        "IP Address": vendorParams["pppoeIP"] || wanPppConn?.ExternalIPAddress?.["_value"],
-        "MAC Address": (vendorParams["pppoeMac"] || wanPppConn?.MACAddress?.["_value"])?.toUpperCase(),
-        Uptime: vendorParams["getpppuptime"],
-        "PPP Username": vendorParams["pppoeUsername"] || wanPppConn?.ExternalIPAddress?.["_value"],
-        "PPP Password": vendorParams["pppoePassword"] || "",
-        parameterUsernamePPP: "VirtualParameters.pppoeUsername",
-        parameterPasswordPPP: "VirtualParameters.pppoePassword",
+        "IP Address": wanPppConn?.ExternalIPAddress?.["_value"],
+        "MAC Address": (wanPppConn?.MACAddress?.["_value"] || acsDetail?.InternetGatewayDevice?.LANDevice?.["1"]?.LANEthernetInterfaceConfig?.["1"]?.MACAddress?.["_value"] || "")?.toUpperCase(),
+        Uptime: wanPppConn?.Uptime?.["_value"],
+        "PPP Username": wanPppConn?.Username?.["_value"],
+        "PPP Password": wanPppConn?.Password?.["_value"] || "",
+        parameterUsernamePPP: "InternetGatewayDevice.WANDevice.1.WANConnectionDevice.{i}.WANPPPConnection.1.Username",
+        parameterPasswordPPP: "InternetGatewayDevice.WANDevice.1.WANConnectionDevice.{i}.WANPPPConnection.1.Password",
       };
     }
 
@@ -476,7 +478,7 @@ export const mappingRouterAcs = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Validasi gagal",
-        error: [
+        errors: [
           {
             path: "macAddress",
             message: "Mac Address / Serial Number wajib di isi",
@@ -492,35 +494,42 @@ export const mappingRouterAcs = async (req, res) => {
 
     let filterDevice = await acsModule.getDevices(
       JSON.stringify({
-        "VirtualParameters.PonMac": cleanMac,
+        "_deviceId._SerialNumber": cleanMac,
       }),
     );
-    console.log("Filter Device by PonMac:", filterDevice);
-    if (filterDevice.length == 0) {
-      filterDevice = await acsModule.getDevices(
-        JSON.stringify({
-          "VirtualParameters.getSerialNumber": cleanMac,
-        }),
-      );
-    }
-    if (filterDevice.length == 0) {
-      filterDevice = await acsModule.getDevices(
-        JSON.stringify({
-          "_deviceId._SerialNumber": cleanMac,
-        }),
-      );
-    }
-    if (filterDevice.length == 0) {
-      filterDevice = await acsModule.getDevices(
-        JSON.stringify({
-          "VirtualParameters.getSerialNumber": cleanMacUpper,
-        }),
-      );
-    }
+    console.log("Filter Device by _SerialNumber:", filterDevice);
     if (filterDevice.length == 0) {
       filterDevice = await acsModule.getDevices(
         JSON.stringify({
           "_deviceId._SerialNumber": cleanMacUpper,
+        }),
+      );
+    }
+    if (filterDevice.length == 0) {
+      filterDevice = await acsModule.getDevices(
+        JSON.stringify({
+          "InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.1.MACAddress": cleanMac,
+        }),
+      );
+    }
+    if (filterDevice.length == 0) {
+      filterDevice = await acsModule.getDevices(
+        JSON.stringify({
+          "InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.1.MACAddress": cleanMacUpper,
+        }),
+      );
+    }
+    if (filterDevice.length == 0) {
+      filterDevice = await acsModule.getDevices(
+        JSON.stringify({
+          "Device.Ethernet.Interface.1.MACAddress": cleanMac,
+        }),
+      );
+    }
+    if (filterDevice.length == 0) {
+      filterDevice = await acsModule.getDevices(
+        JSON.stringify({
+          "Device.Ethernet.Interface.1.MACAddress": cleanMacUpper,
         }),
       );
     }
@@ -547,12 +556,10 @@ export const mappingRouterAcs = async (req, res) => {
         getAcsOld = await DeviceAcs.create({
           SSID:
             memberName ??
-            filterDevice[0]?.["InternetGatewayDevice"]?.["LANDevice"]?.["1"]?.["WLANConfiguration"]?.["1"]?.["SSID"]?.["_value"],
+            filterDevice[0]?.["InternetGatewayDevice"]?.["LANDevice"]?.["1"]?.["WLANConfiguration"]?.["1"]?.["SSID"]?.["_value"] ??
+            filterDevice[0]?.["_deviceId"]?.["_SerialNumber"],
           macAddress,
-          serialNumber:
-            filterDevice[0]?.["VirtualParameters"]?.["getSerialNumber"]?.[
-              "_value"
-            ] ?? filterDevice[0]?.["_deviceId"]?.["_SerialNumber"],
+          serialNumber: filterDevice[0]?.["_deviceId"]?.["_SerialNumber"],
           memberId: memberId,
           deviceId: filterDevice[0]["_id"],
           companyInformationId: getCompany.id,
@@ -563,12 +570,10 @@ export const mappingRouterAcs = async (req, res) => {
           {
             SSID:
               memberName ??
-              filterDevice[0]?.["InternetGatewayDevice"]?.["LANDevice"]?.["1"]?.["WLANConfiguration"]?.["1"]?.["SSID"]?.["_value"],
+              filterDevice[0]?.["InternetGatewayDevice"]?.["LANDevice"]?.["1"]?.["WLANConfiguration"]?.["1"]?.["SSID"]?.["_value"] ??
+              filterDevice[0]?.["_deviceId"]?.["_SerialNumber"],
             macAddress,
-            serialNumber:
-              filterDevice[0]?.["VirtualParameters"]?.["getSerialNumber"]?.[
-                "_value"
-              ] ?? filterDevice[0]?.["_deviceId"]?.["_SerialNumber"],
+            serialNumber: filterDevice[0]?.["_deviceId"]?.["_SerialNumber"],
             memberId: memberId,
             deviceId: filterDevice[0]["_id"],
             companyInformationId: getCompany.id,
@@ -598,7 +603,7 @@ export const mappingRouterAcs = async (req, res) => {
     Sentry.captureException(
       error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
-    return res.status(401).json({
+    return res.status(400).json({
       success: false,
       message: error.toString(),
     });
@@ -665,31 +670,26 @@ export const syncAcsDevices = async (req, res) => {
       // Skip if already mapped
       if (mappedAcsIds.includes(acsDevice._id)) continue;
 
-      const virtualParams = parseParameterValues(
-        acsDevice.VirtualParameters || {},
-      );
-
-      // Attempt matching to member but not required
-      const pppoeUsername =
-        virtualParams["pppoeUsername"] || virtualParams["PPPUsername"];
+      const pppConn = findWanPppConn(acsDevice);
+      const pppoeUsername = pppConn?.Username?.["_value"] || null;
       const matchedMember = pppoeUsername
         ? allMembers.find((m) => m.username === pppoeUsername)
         : null;
+
+      const devInfo = acsDevice?.InternetGatewayDevice?.DeviceInfo ||
+        acsDevice?.Device?.DeviceInfo || {};
 
       // Auto-add device from GenieACS
       const newDevice = await DeviceAcs.create({
         SSID:
           matchedMember?.user?.name ||
-          virtualParams["SSID"] ||
-          acsDevice._deviceId?._ProductClass ||
+          acsDevice?._deviceId?._ProductClass ||
           "ONU",
         macAddress:
-          virtualParams["PonMac"] ||
-          virtualParams["MACAddress"] ||
-          "00:00:00:00:00:00",
+          (acsDevice?.InternetGatewayDevice?.LANDevice?.["1"]?.LANEthernetInterfaceConfig?.["1"]?.MACAddress?.["_value"] ||
+           acsDevice?.Device?.Ethernet?.Interface?.["1"]?.MACAddress?.["_value"] ||
+           "00:00:00:00:00:00"),
         serialNumber:
-          virtualParams["getSerialNumber"] ||
-          virtualParams["SerialNumber"] ||
           acsDevice._deviceId?._SerialNumber ||
           "SN-UNKNOWN",
         memberId: matchedMember?.id || null,
@@ -853,42 +853,71 @@ export const deleteDevice = async (req, res) => {
   }
 };
 
+function findWanPppConn(acsDetail) {
+  const wanDevice = acsDetail?.InternetGatewayDevice?.WANDevice?.["1"] ||
+                    acsDetail?.Device?.WANDevice?.["1"] || {};
+  const connDevices = wanDevice.WANConnectionDevice || {};
+  for (const key of Object.keys(connDevices)) {
+    if (key === "_object") continue;
+    const pppConns = connDevices[key]?.WANPPPConnection || {};
+    for (const pppKey of Object.keys(pppConns)) {
+      if (pppKey === "_object") continue;
+      return pppConns[pppKey];
+    }
+  }
+  return {};
+}
+
+function countActiveWifi(acsDetail) {
+  try {
+    const lanWifi = acsDetail?.InternetGatewayDevice?.LANDevice?.["1"]?.WLANConfiguration || {};
+    let total = 0;
+    for (const key of Object.keys(lanWifi)) {
+      if (key === "_object") continue;
+      const associated = lanWifi[key]?.AssociatedDevice || {};
+      total += Object.keys(associated).filter(k => k !== "_object").length;
+    }
+    return total || null;
+  } catch (e) { return null; }
+}
+
+function findRxPower(acsDetail) {
+  try {
+    return acsDetail?.InternetGatewayDevice?.WANDevice?.["1"]?.X_HW_Optical?.RXPower?.["_value"] ||
+           acsDetail?.Device?.X_HW_Optical?.RXPower?.["_value"] ||
+           acsDetail?.InternetGatewayDevice?.WANDevice?.["1"]?.X_FT_Optical?.RXPower?.["_value"] ||
+           null;
+  } catch (e) { return null; }
+}
+
+function findPonMode(acsDetail) {
+  try {
+    return acsDetail?.InternetGatewayDevice?.WANDevice?.["1"]?.X_HW_SFP?.GPONMode?.["_value"] ||
+           acsDetail?.InternetGatewayDevice?.WANDevice?.["1"]?.X_HW_Optical?.GPONMode?.["_value"] ||
+           null;
+  } catch (e) { return null; }
+}
+
 function extractAcsParameters(acsDevice) {
   if (!acsDevice) return null;
 
-  const virtualParams = parseParameterValues(acsDevice.VirtualParameters || {});
   const deviceIdObj = acsDevice._deviceId || {};
   const deviceInfo = acsDevice?.InternetGatewayDevice?.DeviceInfo || acsDevice?.Device?.DeviceInfo || {};
-  const wanDevice = acsDevice?.InternetGatewayDevice?.WANDevice?.["1"]?.WANConnectionDevice?.["1"]?.WANPPPConnection || {};
+  const pppConn = findWanPppConn(acsDevice);
 
   return {
     Manufacturer: deviceIdObj._Manufacturer || null,
     ProductClass: deviceIdObj._ProductClass || null,
-    serialNumber: acsDevice._deviceId?._SerialNumber || null,
+    serialNumber: deviceIdObj._SerialNumber || null,
     HardwareVersion: deviceInfo?.HardwareVersion?.["_value"] || null,
     SoftwareVersion: deviceInfo?.SoftwareVersion?.["_value"] || null,
-    activedevices: virtualParams["activedevices"] || null,
-    RXPower: virtualParams["RXPower"] || null,
-    pppoeIP: wanDevice?.ExternalIPAddress?.["_value"] || null,
-    pppoeUsername: virtualParams["pppoeUsername"] || null,
-    pppoePassword: virtualParams["pppoePassword"] || null,
-    getponmode: virtualParams["getponmode"] || null,
+    activedevices: countActiveWifi(acsDevice),
+    RXPower: findRxPower(acsDevice),
+    pppoeIP: pppConn?.ExternalIPAddress?.["_value"] || null,
+    pppoeUsername: pppConn?.Username?.["_value"] || null,
+    pppoePassword: pppConn?.Password?.["_value"] || null,
+    getponmode: findPonMode(acsDevice),
   };
-}
-
-function parseParameterValues(parameter) {
-  if (!parameter || typeof parameter !== "object") return {};
-
-  const result = {};
-
-  for (const [key, value] of Object.entries(parameter)) {
-    if (key === "_object" || typeof value !== "object" || !("_value" in value))
-      continue;
-
-    result[key] = value._value;
-  }
-
-  return result;
 }
 
 export const getConfig = async (req, res) => {
@@ -1032,15 +1061,14 @@ export const saveConfig = async (req, res) => {
               },
             });
 
+            const macAddr = item?.InternetGatewayDevice?.LANDevice?.["1"]?.LANEthernetInterfaceConfig?.["1"]?.MACAddress?.["_value"] ||
+              item?.Device?.Ethernet?.Interface?.["1"]?.MACAddress?.["_value"]
             const deviceData = {
               SSID: item["InternetGatewayDevice"]?.["LANDevice"]?.["1"]?.[
                 "WLANConfiguration"
               ]?.["1"]?.["SSID"]?.["_value"],
-              macAddress:
-                item["VirtualParameters"]?.["PonMac"]?.["_value"] || null,
-              serialNumber:
-                item["VirtualParameters"]?.["getSerialNumber"]?.["_value"] ||
-                null,
+              macAddress: macAddr || null,
+              serialNumber: item?.["_deviceId"]?.["_SerialNumber"] || null,
               deviceId: item["_id"],
               companyInformationId: getCompany.id,
               parameters: JSON.stringify(extractAcsParameters(item)),
