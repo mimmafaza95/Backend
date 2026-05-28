@@ -2373,7 +2373,7 @@ async function sendNotifMember(req) {
 
     if (vendorBillings.isWhatsapp && vendorBillings.whatsappModuleId) {
       // Trigger if auto-success is enabled OR if it was manually triggered from checkout (isPaymentWa)
-      if (vendorBillings.isWhatsappSuccess || historyPayment.isPaymentWa) {
+      if (vendorBillings.isWhatsappSuccess) {
         const getModule = await WhatsappModule.findOne({
           where: { id: vendorBillings.whatsappModuleId },
           raw: true,
