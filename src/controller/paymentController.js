@@ -2371,9 +2371,9 @@ async function sendNotifMember(req) {
 
     if (!vendorBillings) return { success: true };
 
-    if (vendorBillings.whatsappModuleId) {
-      // Trigger if auto-success is enabled OR if it was manually triggered from checkout (isPaymentWa) OR approved via manual_system
-      if (vendorBillings.isWhatsappSuccess || historyPayment.approveBy === "manual_system") {
+    if (vendorBillings.isWhatsapp && vendorBillings.whatsappModuleId) {
+      // Trigger if auto-success is enabled OR if it was manually triggered from checkout (isPaymentWa)
+      if (vendorBillings.isWhatsappSuccess || historyPayment.isPaymentWa) {
         const getModule = await WhatsappModule.findOne({
           where: { id: vendorBillings.whatsappModuleId },
           raw: true,
@@ -2382,8 +2382,8 @@ async function sendNotifMember(req) {
         if (getModule) {
           let messageWa = `Terima kasih pembayaran telah di terima dengan invoice ${historyPayment.invoiceId}.`;
 
-          // Use template if auto-success is enabled
-          if (vendorBillings.isWhatsappSuccess && vendorBillings.messageWhatsappSuccess) {
+          // Use template if custom message is set
+          if (vendorBillings.messageWhatsappSuccess) {
             messageWa = formatPaymentSuccessMessage(vendorBillings.messageWhatsappSuccess, member, historyPayment, getCompany);
           }
 
