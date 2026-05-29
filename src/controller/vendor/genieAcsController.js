@@ -325,27 +325,36 @@ export const deviceDetail = async (req, res) => {
           detailDeviceInfo?.UpTime?.["_value"],
       };
 
-      // Active WiFi clients (only for devices with LAN)
-      let ObjectActiveList =
-        acsDetail?.InternetGatewayDevice?.LANDevice?.["1"]?.WLANConfiguration?.["1"]?.AssociatedDevice || {};
+      // Active WiFi clients (support all vendor devices)
+      const ObjectActiveList =
+        acsDetail?.InternetGatewayDevice?.LANDevice?.["1"]?.WLANConfiguration?.["1"]?.AssociatedDevice ||
+        acsDetail?.Device?.LANDevice?.["1"]?.WLANConfiguration?.["1"]?.AssociatedDevice || {};
       Object.keys(ObjectActiveList).forEach((item) => {
-        if (ObjectActiveList[item]?.["X_HW_AssociatedDevicedescriptions"]) {
-          tampungActive.push({
-            HostName: ObjectActiveList[item]?.["X_HW_AssociatedDevicedescriptions"]?.["_value"],
-            IPAddress: ObjectActiveList[item]?.["AssociatedDeviceIPAddress"]?.["_value"],
-            MACAddress: ObjectActiveList[item]?.["AssociatedDeviceMACAddress"]?.["_value"],
-            InterfaceType: "",
-          });
-        }
+        if (item === "_object") return;
+        const client = ObjectActiveList[item];
+        if (!client) return;
+        // Use MACAddress as primary identifier — all vendors expose this
+        const mac = client?.["AssociatedDeviceMACAddress"]?.["_value"];
+        if (!mac) return;
+        tampungActive.push({
+          HostName: client?.["X_HW_AssociatedDevicedescriptions"]?.["_value"] ||
+                    client?.["AssociatedDeviceName"]?.["_value"] ||
+                    client?.["HostName"]?.["_value"] || "",
+          IPAddress: client?.["AssociatedDeviceIPAddress"]?.["_value"] || "",
+          MACAddress: mac,
+          InterfaceType: client?.["X_HW_AssociatedDeviceInterfaceType"]?.["_value"] || "",
+        });
       });
 
-      // SSID / WiFi config
-      let lanDevice = acsDetail?.InternetGatewayDevice?.["LANDevice"]?.["1"]?.["WLANConfiguration"] || {};
-      Object.keys(lanDevice).forEach((item, s) => {
+      // SSID / WiFi config — use actual key for parameter path
+      let lanDevice = acsDetail?.InternetGatewayDevice?.["LANDevice"]?.["1"]?.["WLANConfiguration"] ||
+                      acsDetail?.Device?.["LANDevice"]?.["1"]?.["WLANConfiguration"] || {};
+      Object.keys(lanDevice).forEach((item) => {
+        if (item === "_object") return;
         if (lanDevice[item]?.["SSID"]) {
           tampungLan.push({
-            ParameterSSID: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${s + 1}.SSID`,
-            ParameterPassword: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${s + 1}.PreSharedKey.1.KeyPassphrase`,
+            ParameterSSID: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${item}.SSID`,
+            ParameterPassword: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${item}.PreSharedKey.1.KeyPassphrase`,
             SSID: lanDevice[item]["SSID"]?.["_value"],
             enable: lanDevice[item]["Enable"]?.["_value"],
             password: lanDevice[item]?.["PreSharedKey"]?.["1"]?.["KeyPassphrase"]?.["_value"] || "",
@@ -353,16 +362,31 @@ export const deviceDetail = async (req, res) => {
         }
       });
 
-      // WAN / PPPoE connection info
+      // WAN / WAN connection info (support PPPoE, IPoE, Bridge)
       const wanPppConn = findWanPppConn(acsDetail);
+
+      // Determine the actual connection type for parameter paths
+      let wanConnType = "WANPPPConnection";
+      let wanConnIndex = "1";
+      const wanDevice = acsDetail?.InternetGatewayDevice?.WANDevice?.["1"] ||
+                        acsDetail?.Device?.WANDevice?.["1"] || {};
+      const connDevices = wanDevice.WANConnectionDevice || {};
+      for (const key of Object.keys(connDevices)) {
+        if (key === "_object") continue;
+        const connDevice = connDevices[key];
+        if (connDevice?.WANPPPConnection) { wanConnType = "WANPPPConnection"; wanConnIndex = Object.keys(connDevice.WANPPPConnection).find(k => k !== "_object") || "1"; break; }
+        if (connDevice?.WANIPConnection) { wanConnType = "WANIPConnection"; wanConnIndex = Object.keys(connDevice.WANIPConnection).find(k => k !== "_object") || "1"; break; }
+        if (connDevice?.WANPPPoE) { wanConnType = "WANPPPoE"; wanConnIndex = Object.keys(connDevice.WANPPPoE).find(k => k !== "_object") || "1"; break; }
+      }
+
       networkList = {
         "IP Address": wanPppConn?.ExternalIPAddress?.["_value"],
         "MAC Address": (wanPppConn?.MACAddress?.["_value"] || acsDetail?.InternetGatewayDevice?.LANDevice?.["1"]?.LANEthernetInterfaceConfig?.["1"]?.MACAddress?.["_value"] || "")?.toUpperCase(),
         Uptime: wanPppConn?.Uptime?.["_value"],
         "PPP Username": wanPppConn?.Username?.["_value"],
         "PPP Password": wanPppConn?.Password?.["_value"] || "",
-        parameterUsernamePPP: "InternetGatewayDevice.WANDevice.1.WANConnectionDevice.{i}.WANPPPConnection.1.Username",
-        parameterPasswordPPP: "InternetGatewayDevice.WANDevice.1.WANConnectionDevice.{i}.WANPPPConnection.1.Password",
+        parameterUsernamePPP: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.{i}.${wanConnType}.${wanConnIndex}.Username`,
+        parameterPasswordPPP: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.{i}.${wanConnType}.${wanConnIndex}.Password`,
       };
     }
 
@@ -859,10 +883,19 @@ function findWanPppConn(acsDetail) {
   const connDevices = wanDevice.WANConnectionDevice || {};
   for (const key of Object.keys(connDevices)) {
     if (key === "_object") continue;
-    const pppConns = connDevices[key]?.WANPPPConnection || {};
-    for (const pppKey of Object.keys(pppConns)) {
-      if (pppKey === "_object") continue;
-      return pppConns[pppKey];
+    const connDevice = connDevices[key];
+    // Try WANPPPConnection first, then WANIPConnection, then WANPPPoE
+    const connTypes = ["WANPPPConnection", "WANIPConnection", "WANPPPoE"];
+    for (const connType of connTypes) {
+      const conn = connDevice?.[connType] || {};
+      for (const connKey of Object.keys(conn)) {
+        if (connKey === "_object") continue;
+        return conn[connKey];
+      }
+    }
+    // Fallback: if the connection device itself has IP/PPP fields, return it directly
+    if (connDevice?.ExternalIPAddress?.["_value"] || connDevice?.MACAddress?.["_value"]) {
+      return connDevice;
     }
   }
   return {};
@@ -884,10 +917,19 @@ function countActiveWifi(acsDetail) {
 function findRxPower(acsDetail) {
   try {
     const wan = acsDetail?.InternetGatewayDevice?.WANDevice?.["1"] || {};
+    const dev = acsDetail?.Device || {};
+    const devWan = dev?.WANDevice?.["1"] || {};
     return wan?.X_HW_Optical?.RXPower?.["_value"] ||
-           acsDetail?.Device?.X_HW_Optical?.RXPower?.["_value"] ||
+           dev?.X_HW_Optical?.RXPower?.["_value"] ||
            wan?.X_FT_Optical?.RXPower?.["_value"] ||
+           devWan?.X_FT_Optical?.RXPower?.["_value"] ||
            wan?.X_CT-COM_EponInterfaceConfig?.RXPower?.["_value"] ||
+           wan?.X_CT-COM_GponInterfaceConfig?.RXPower?.["_value"] ||
+           wan?.["X_ZTE-COM_Optical"]?.RXPower?.["_value"] ||
+           devWan?.["X_ZTE-COM_Optical"]?.RXPower?.["_value"] ||
+           wan?.["X_ZTE_Optical"]?.RXPower?.["_value"] ||
+           devWan?.["X_ZTE_Optical"]?.RXPower?.["_value"] ||
+           dev?.Optical?.RXPower?.["_value"] ||
            null;
   } catch (e) { return null; }
 }
@@ -895,10 +937,19 @@ function findRxPower(acsDetail) {
 function findTxPower(acsDetail) {
   try {
     const wan = acsDetail?.InternetGatewayDevice?.WANDevice?.["1"] || {};
+    const dev = acsDetail?.Device || {};
+    const devWan = dev?.WANDevice?.["1"] || {};
     return wan?.X_HW_Optical?.TXPower?.["_value"] ||
-           acsDetail?.Device?.X_HW_Optical?.TXPower?.["_value"] ||
+           dev?.X_HW_Optical?.TXPower?.["_value"] ||
            wan?.X_FT_Optical?.TXPower?.["_value"] ||
+           devWan?.X_FT_Optical?.TXPower?.["_value"] ||
            wan?.X_CT-COM_EponInterfaceConfig?.TXPower?.["_value"] ||
+           wan?.X_CT-COM_GponInterfaceConfig?.TXPower?.["_value"] ||
+           wan?.["X_ZTE-COM_Optical"]?.TXPower?.["_value"] ||
+           devWan?.["X_ZTE-COM_Optical"]?.TXPower?.["_value"] ||
+           wan?.["X_ZTE_Optical"]?.TXPower?.["_value"] ||
+           devWan?.["X_ZTE_Optical"]?.TXPower?.["_value"] ||
+           dev?.Optical?.TXPower?.["_value"] ||
            null;
   } catch (e) { return null; }
 }
@@ -906,10 +957,18 @@ function findTxPower(acsDetail) {
 function findTemperature(acsDetail) {
   try {
     const wan = acsDetail?.InternetGatewayDevice?.WANDevice?.["1"] || {};
-    const info = acsDetail?.InternetGatewayDevice?.DeviceInfo || acsDetail?.Device?.DeviceInfo || {};
+    const dev = acsDetail?.Device || {};
+    const devWan = dev?.WANDevice?.["1"] || {};
+    const info = acsDetail?.InternetGatewayDevice?.DeviceInfo || dev?.DeviceInfo || {};
     return wan?.X_HW_Optical?.Temperature?.["_value"] ||
-           acsDetail?.Device?.X_HW_Optical?.Temperature?.["_value"] ||
+           dev?.X_HW_Optical?.Temperature?.["_value"] ||
            wan?.X_CT-COM_EponInterfaceConfig?.TransceiverTemperature?.["_value"] ||
+           wan?.X_CT-COM_GponInterfaceConfig?.TransceiverTemperature?.["_value"] ||
+           wan?.["X_ZTE-COM_Optical"]?.Temperature?.["_value"] ||
+           devWan?.["X_ZTE-COM_Optical"]?.Temperature?.["_value"] ||
+           wan?.["X_ZTE_Optical"]?.Temperature?.["_value"] ||
+           devWan?.["X_ZTE_Optical"]?.Temperature?.["_value"] ||
+           dev?.Optical?.Temperature?.["_value"] ||
            info?.TemperatureStatus?.["_value"] ||
            null;
   } catch (e) { return null; }
@@ -944,10 +1003,8 @@ function extractAcsParameters(acsDevice) {
     pppoeUsername: pppConn?.Username?.["_value"] || null,
     pppoePassword: pppConn?.Password?.["_value"] || null,
     getponmode: findPonMode(acsDevice),
-      };
-    } else {
-      getDevice.dataValues["device"] = { _lastInform: getDevice.updatedAt || getDevice.createdAt };
-    }
+  };
+}
 
 export const getConfig = async (req, res) => {
   try {
