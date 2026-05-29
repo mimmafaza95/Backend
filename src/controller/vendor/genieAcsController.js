@@ -186,7 +186,7 @@ export const deviceList = async (req, res) => {
         include: [
           {
             model: Member,
-            attributes: ["id"],
+            attributes: ["id", "username", "password"],
             include: [
               {
                 model: Users,
@@ -240,6 +240,27 @@ export const deviceList = async (req, res) => {
       console.log("Backfill ACS parameters error:", err);
     }
 
+    // Lookup members by username (not memberId) for password fallback
+    const memberByUsername = {};
+    try {
+      const vendorRec = await Vendor.findOne({
+        where: { companyInformationId: getCompany.id },
+      });
+      if (vendorRec) {
+        const allMembers = await Member.findAll({
+          where: { vendorId: vendorRec.id },
+          attributes: ["username", "password"],
+        });
+        for (const m of allMembers) {
+          if (m.username) {
+            memberByUsername[m.username.toUpperCase()] = m.password;
+          }
+        }
+      }
+    } catch (e) {
+      console.log("Member lookup error:", e);
+    }
+
     getDevice.rows = getDevice.rows.map((row) => {
       const data = row.toJSON ? row.toJSON() : row;
       const hasAcsData = !!data.parameters;
@@ -249,14 +270,16 @@ export const deviceList = async (req, res) => {
         try {
           const parsed = JSON.parse(data.parameters);
           delete data.parameters;
+          const acsUsername = parsed.pppoeUsername || null;
+          const memberPw = acsUsername ? memberByUsername[acsUsername.toUpperCase()] : null;
           return {
             ...data,
             ...parsed,
             hasAcsData,
             member,
             pppoeIP: parsed.pppoeIP || null,
-            pppoeUsername: parsed.pppoeUsername || null,
-            pppoePassword: parsed.pppoePassword || null,
+            pppoeUsername: acsUsername || member?.username || null,
+            pppoePassword: parsed.pppoePassword || member?.password || memberPw || null,
             RXPower: parsed.RXPower || null,
           };
         } catch {
@@ -266,8 +289,8 @@ export const deviceList = async (req, res) => {
             hasAcsData: false,
             member,
             pppoeIP: null,
-            pppoeUsername: null,
-            pppoePassword: null,
+            pppoeUsername: member?.username || null,
+            pppoePassword: member?.password || null,
             RXPower: null,
           };
         }
@@ -277,8 +300,8 @@ export const deviceList = async (req, res) => {
         hasAcsData: false,
         member,
         pppoeIP: null,
-        pppoeUsername: null,
-        pppoePassword: null,
+        pppoeUsername: member?.username || null,
+        pppoePassword: member?.password || null,
         RXPower: null,
       };
     });
@@ -401,17 +424,18 @@ export const deviceDetail = async (req, res) => {
       let acsDetail = getAcs[0];
       getDevice.dataValues["device"] = acsDetail;
 
+      const vp = acsDetail?.VirtualParameters || {};
       const detailDeviceInfo = acsDetail?.InternetGatewayDevice?.DeviceInfo ||
         acsDetail?.Device?.DeviceInfo || {};
 
       overviewData = {
         Manufacturer: acsDetail?.["_deviceId"]?.["_Manufacturer"],
         Model: acsDetail?.["_deviceId"]?.["_ProductClass"],
-        "Serial Number": acsDetail?.["_deviceId"]?.["_SerialNumber"],
+        "Serial Number": vp?.getSerialNumber?._value || acsDetail?.["_deviceId"]?.["_SerialNumber"],
         "Firmware Version":
           detailDeviceInfo?.SoftwareVersion?.["_value"],
         "Device Uptime":
-          detailDeviceInfo?.UpTime?.["_value"],
+          vp?.getdeviceuptime?._value || detailDeviceInfo?.UpTime?.["_value"],
       };
 
       // Active WiFi clients (support all vendor devices)
@@ -438,14 +462,18 @@ export const deviceDetail = async (req, res) => {
       // SSID / WiFi config — use actual key for parameter path
       let lanDevice = acsDetail?.InternetGatewayDevice?.["LANDevice"]?.["1"]?.["WLANConfiguration"] ||
                       acsDetail?.Device?.["LANDevice"]?.["1"]?.["WLANConfiguration"] || {};
+      const dbSsid = getDevice.SSID || "";
       Object.keys(lanDevice).forEach((item) => {
         if (item === "_object") return;
         if (lanDevice[item]?.["SSID"]) {
+          const rawSsid = lanDevice[item]["SSID"]?.["_value"];
+          const rawName = lanDevice[item]["Name"]?.["_value"];
+          const ssidValue = rawSsid || rawName || (item === "1" ? dbSsid : `${dbSsid} ${item}`);
           tampungLan.push({
             ParameterSSID: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${item}.SSID`,
             ParameterPassword: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${item}.PreSharedKey.1.KeyPassphrase`,
-            SSID: lanDevice[item]["SSID"]?.["_value"],
-            enable: lanDevice[item]["Enable"]?.["_value"],
+            SSID: ssidValue,
+            enable: lanDevice[item]["Enable"]?.["_value"] ?? null,
             password: lanDevice[item]?.["PreSharedKey"]?.["1"]?.["KeyPassphrase"]?.["_value"] || "",
           });
         }
@@ -469,11 +497,11 @@ export const deviceDetail = async (req, res) => {
       }
 
       networkList = {
-        "IP Address": wanPppConn?.ExternalIPAddress?.["_value"],
-        "MAC Address": (wanPppConn?.MACAddress?.["_value"] || acsDetail?.InternetGatewayDevice?.LANDevice?.["1"]?.LANEthernetInterfaceConfig?.["1"]?.MACAddress?.["_value"] || "")?.toUpperCase(),
-        Uptime: wanPppConn?.Uptime?.["_value"],
-        "PPP Username": wanPppConn?.Username?.["_value"],
-        "PPP Password": wanPppConn?.Password?.["_value"] || "",
+        "IP Address": vp?.AddressWanPPP?._value || vp?.AddressWanIP?._value || wanPppConn?.ExternalIPAddress?.["_value"],
+        "MAC Address": (vp?.MacWAN?._value || vp?.MacDevice?._value || wanPppConn?.MACAddress?.["_value"] || acsDetail?.InternetGatewayDevice?.LANDevice?.["1"]?.LANEthernetInterfaceConfig?.["1"]?.MACAddress?.["_value"] || "")?.toUpperCase(),
+        Uptime: vp?.getdeviceuptime?._value || vp?.getpppuptime?._value || wanPppConn?.Uptime?.["_value"],
+        "PPP Username": vp?.pppoeUsername?._value || wanPppConn?.Username?.["_value"],
+        "PPP Password": vp?.pppoePassword?._value || wanPppConn?.Password?.["_value"] || "",
         parameterUsernamePPP: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.{i}.${wanConnType}.${wanConnIndex}.Username`,
         parameterPasswordPPP: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.{i}.${wanConnType}.${wanConnIndex}.Password`,
       };
@@ -665,14 +693,20 @@ export const mappingRouterAcs = async (req, res) => {
         },
       });
 
+      const vpMap = filterDevice[0]?.VirtualParameters || {};
+
       if (!getAcsOld) {
         getAcsOld = await DeviceAcs.create({
           SSID:
             memberName ??
             filterDevice[0]?.["InternetGatewayDevice"]?.["LANDevice"]?.["1"]?.["WLANConfiguration"]?.["1"]?.["SSID"]?.["_value"] ??
+            vpMap?.getSerialNumber?._value ??
             filterDevice[0]?.["_deviceId"]?.["_SerialNumber"],
-          macAddress,
-          serialNumber: filterDevice[0]?.["_deviceId"]?.["_SerialNumber"],
+          macAddress:
+            vpMap?.MacDevice?._value ||
+            vpMap?.MacWAN?._value ||
+            macAddress,
+          serialNumber: vpMap?.getSerialNumber?._value || filterDevice[0]?.["_deviceId"]?.["_SerialNumber"],
           memberId: memberId,
           deviceId: filterDevice[0]["_id"],
           companyInformationId: getCompany.id,
@@ -684,9 +718,13 @@ export const mappingRouterAcs = async (req, res) => {
             SSID:
               memberName ??
               filterDevice[0]?.["InternetGatewayDevice"]?.["LANDevice"]?.["1"]?.["WLANConfiguration"]?.["1"]?.["SSID"]?.["_value"] ??
+              vpMap?.getSerialNumber?._value ??
               filterDevice[0]?.["_deviceId"]?.["_SerialNumber"],
-            macAddress,
-            serialNumber: filterDevice[0]?.["_deviceId"]?.["_SerialNumber"],
+            macAddress:
+              vpMap?.MacDevice?._value ||
+              vpMap?.MacWAN?._value ||
+              macAddress,
+            serialNumber: vpMap?.getSerialNumber?._value || filterDevice[0]?.["_deviceId"]?.["_SerialNumber"],
             memberId: memberId,
             deviceId: filterDevice[0]["_id"],
             companyInformationId: getCompany.id,
@@ -792,17 +830,23 @@ export const syncAcsDevices = async (req, res) => {
       const devInfo = acsDevice?.InternetGatewayDevice?.DeviceInfo ||
         acsDevice?.Device?.DeviceInfo || {};
 
+      const vpSync = acsDevice?.VirtualParameters || {};
+
       // Auto-add device from GenieACS
       const newDevice = await DeviceAcs.create({
         SSID:
           matchedMember?.user?.name ||
+          acsDevice?.["InternetGatewayDevice"]?.["LANDevice"]?.["1"]?.["WLANConfiguration"]?.["1"]?.["SSID"]?.["_value"] ||
           acsDevice?._deviceId?._ProductClass ||
           "ONU",
         macAddress:
+          vpSync?.MacDevice?._value ||
+          vpSync?.MacWAN?._value ||
           (acsDevice?.InternetGatewayDevice?.LANDevice?.["1"]?.LANEthernetInterfaceConfig?.["1"]?.MACAddress?.["_value"] ||
            acsDevice?.Device?.Ethernet?.Interface?.["1"]?.MACAddress?.["_value"] ||
            "00:00:00:00:00:00"),
         serialNumber:
+          vpSync?.getSerialNumber?._value ||
           acsDevice._deviceId?._SerialNumber ||
           "SN-UNKNOWN",
         memberId: matchedMember?.id || null,
@@ -1085,9 +1129,10 @@ function findPonMode(acsDetail) {
   } catch (e) { return null; }
 }
 
-function extractAcsParameters(acsDevice) {
+export function extractAcsParameters(acsDevice) {
   if (!acsDevice) return null;
 
+  const vp = acsDevice?.VirtualParameters || {};
   const deviceIdObj = acsDevice._deviceId || {};
   const deviceInfo = acsDevice?.InternetGatewayDevice?.DeviceInfo || acsDevice?.Device?.DeviceInfo || {};
   const pppConn = findWanPppConn(acsDevice);
@@ -1095,17 +1140,17 @@ function extractAcsParameters(acsDevice) {
   return {
     Manufacturer: deviceIdObj._Manufacturer || null,
     ProductClass: deviceIdObj._ProductClass || null,
-    serialNumber: deviceIdObj._SerialNumber || null,
+    serialNumber: vp?.getSerialNumber?._value || deviceIdObj._SerialNumber || null,
     HardwareVersion: deviceInfo?.HardwareVersion?.["_value"] || null,
     SoftwareVersion: deviceInfo?.SoftwareVersion?.["_value"] || null,
-    activedevices: countActiveWifi(acsDevice),
-    RXPower: findRxPower(acsDevice),
-    TXPower: findTxPower(acsDevice),
-    Temperature: findTemperature(acsDevice),
-    pppoeIP: pppConn?.ExternalIPAddress?.["_value"] || null,
-    pppoeUsername: pppConn?.Username?.["_value"] || null,
-    pppoePassword: pppConn?.Password?.["_value"] || null,
-    getponmode: findPonMode(acsDevice),
+    activedevices: vp?.activedevices?._value ?? countActiveWifi(acsDevice),
+    RXPower: vp?.RXPower?._value || findRxPower(acsDevice),
+    TXPower: vp?.TXPower?._value || findTxPower(acsDevice),
+    Temperature: vp?.gettemp?._value || findTemperature(acsDevice),
+    pppoeIP: vp?.AddressWanPPP?._value || vp?.AddressWanIP?._value || pppConn?.ExternalIPAddress?.["_value"] || null,
+    pppoeUsername: vp?.pppoeUsername?._value || pppConn?.Username?.["_value"] || null,
+    pppoePassword: vp?.pppoePassword?._value || pppConn?.Password?.["_value"] || null,
+    getponmode: vp?.getponmode?._value || findPonMode(acsDevice),
   };
 }
 
@@ -1250,14 +1295,19 @@ export const saveConfig = async (req, res) => {
               },
             });
 
-            const macAddr = item?.InternetGatewayDevice?.LANDevice?.["1"]?.LANEthernetInterfaceConfig?.["1"]?.MACAddress?.["_value"] ||
+            const vpSave = item?.VirtualParameters || {};
+            const macAddr = vpSave?.MacDevice?._value ||
+              vpSave?.MacWAN?._value ||
+              item?.InternetGatewayDevice?.LANDevice?.["1"]?.LANEthernetInterfaceConfig?.["1"]?.MACAddress?.["_value"] ||
               item?.Device?.Ethernet?.Interface?.["1"]?.MACAddress?.["_value"]
             const deviceData = {
               SSID: item["InternetGatewayDevice"]?.["LANDevice"]?.["1"]?.[
                 "WLANConfiguration"
-              ]?.["1"]?.["SSID"]?.["_value"],
+              ]?.["1"]?.["SSID"]?.["_value"] ||
+              vpSave?.getSerialNumber?._value ||
+              item?.["_deviceId"]?.["_ProductClass"],
               macAddress: macAddr || null,
-              serialNumber: item?.["_deviceId"]?.["_SerialNumber"] || null,
+              serialNumber: vpSave?.getSerialNumber?._value || item?.["_deviceId"]?.["_SerialNumber"] || null,
               deviceId: item["_id"],
               companyInformationId: getCompany.id,
               parameters: JSON.stringify(extractAcsParameters(item)),
@@ -1720,6 +1770,117 @@ export const updateParameterTemplate = async (req, res) => {
       success: true,
       data: updatedTemplate,
       message: "Parameter template berhasil diupdate",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+/**
+ * Refresh all existing device_acs parameters from GenieACS VirtualParameters
+ */
+export const refreshAcsParameters = async (req, res) => {
+  try {
+    const getCompany = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+    });
+
+    const getAcsVendor = await VendorConfigAcs.findOne({
+      where: { companyInformationId: getCompany.id },
+    });
+
+    let acsModule = null;
+    if (getAcsVendor?.url) {
+      acsModule = new GenieACSHelper(getAcsVendor.url, getAcsVendor.jwtToken);
+    } else {
+      acsModule = new GenieACSHelper();
+    }
+
+    // Get all existing mapped devices from MySQL
+    const existingDevices = await DeviceAcs.findAll({
+      where: { companyInformationId: getCompany.id },
+    });
+
+    if (existingDevices.length === 0) {
+      return res.json({
+        success: true,
+        message: "Tidak ada device untuk di-refresh",
+        updatedCount: 0,
+      });
+    }
+
+    // Build a map of deviceId -> record for quick lookup
+    const deviceMap = {};
+    for (const dev of existingDevices) {
+      deviceMap[dev.deviceId] = dev;
+    }
+
+    // Get all devices from GenieACS
+    const acsDevices = await acsModule.getDevices();
+
+    let updatedCount = 0;
+    const batchSize = 50;
+    const updateQueue = [];
+
+    for (const acsDevice of acsDevices) {
+      const existing = deviceMap[acsDevice._id];
+      if (!existing) continue;
+
+      const vpSync = acsDevice?.VirtualParameters || {};
+      const freshParams = JSON.stringify(extractAcsParameters(acsDevice));
+
+      updateQueue.push({
+        id: existing.id,
+        SSID:
+          existing.SSID ||
+          acsDevice?.["InternetGatewayDevice"]?.["LANDevice"]?.["1"]?.["WLANConfiguration"]?.["1"]?.["SSID"]?.["_value"] ||
+          vpSync?.getSerialNumber?._value ||
+          acsDevice?.["_deviceId"]?.["_SerialNumber"],
+        macAddress:
+          vpSync?.MacDevice?._value ||
+          vpSync?.MacWAN?._value ||
+          acsDevice?.InternetGatewayDevice?.LANDevice?.["1"]?.LANEthernetInterfaceConfig?.["1"]?.MACAddress?.["_value"] ||
+          acsDevice?.Device?.Ethernet?.Interface?.["1"]?.MACAddress?.["_value"] ||
+          "00:00:00:00:00:00",
+        serialNumber:
+          vpSync?.getSerialNumber?._value ||
+          acsDevice._deviceId?._SerialNumber ||
+          existing.serialNumber,
+        parameters: freshParams,
+      });
+    }
+
+    // Batch update
+    for (let i = 0; i < updateQueue.length; i += batchSize) {
+      const batch = updateQueue.slice(i, i + batchSize);
+      await Promise.all(
+        batch.map((item) =>
+          DeviceAcs.update(
+            {
+              SSID: item.SSID,
+              macAddress: item.macAddress,
+              serialNumber: item.serialNumber,
+              parameters: item.parameters,
+            },
+            { where: { id: item.id } },
+          ),
+        ),
+      );
+      updatedCount += batch.length;
+    }
+
+    return res.json({
+      success: true,
+      message: `${updatedCount} device berhasil di-refresh dari ${existingDevices.length} total device`,
+      updatedCount,
+      totalDevices: existingDevices.length,
     });
   } catch (error) {
     console.log(error);

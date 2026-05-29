@@ -19,10 +19,18 @@ import VendorMikrotik from "../../models/VendorMikrotik.js";
  * Scheduler to automatically withdraw vendor balance if >= 3,000,000
  * Runs every day at 01:00 AM (or adjust as needed)
  */
+let autoWithdrawLock = false;
+
 export const startAutoWithdrawScheduler = () => {
-  // Run every hour to check for high balances
   cron.schedule("0 * * * *", async () => {
     console.log("[CRON] Start Auto Withdraw Process");
+
+    if (autoWithdrawLock) {
+      console.log("[AUTO-WITHDRAW] Skipping: previous process still in progress");
+      return;
+    }
+
+    autoWithdrawLock = true;
     try {
       const vendors = await Vendor.findAll({
         where: {
@@ -55,6 +63,15 @@ export const startAutoWithdrawScheduler = () => {
 
         try {
           await db.transaction(async (t) => {
+            const freshVendor = await Vendor.findByPk(vendor.id, {
+              transaction: t,
+              lock: t.LOCK.UPDATE,
+            });
+
+            if (!freshVendor || freshVendor.balance < 3000000) {
+              return;
+            }
+
             // Update balance
             await Vendor.update(
               { balance: 0 },
@@ -188,6 +205,8 @@ export const startAutoWithdrawScheduler = () => {
     } catch (error) {
       console.error("[CRON] Auto Withdraw Root ERROR:", error);
       Sentry.captureException(error);
+    } finally {
+      autoWithdrawLock = false;
     }
   });
 

@@ -1135,7 +1135,15 @@ export const toSuccessPayment = async (req, res) => {
   }
 };
 
+let settlePaymentLock = false;
+
 export const runSettlePayment = async () => {
+  if (settlePaymentLock) {
+    console.log("[SETTLE] Skipping: previous settlement still in progress");
+    return 0;
+  }
+
+  settlePaymentLock = true;
   try {
     const settlementDate = DateTime.now()
       .setZone("Asia/Jakarta")
@@ -1162,12 +1170,6 @@ export const runSettlePayment = async () => {
       ],
     });
 
-    console.log(pendingPayments,'ini dia gaes')
-
-    // return pendingPayments.length
-
-    // console.log(pendingPayments, "ini gaes");
-
     let settledCount = 0;
     for (const payment of pendingPayments) {
       const vendor = payment?.vendor;
@@ -1175,24 +1177,20 @@ export const runSettlePayment = async () => {
 
       if (!vendor) continue;
 
-      // Hitung nominal bersih yang akan ditransfer ke saldo utama
       let netIncrement =
         parseFloat(payment.totalAmount || 0) +
         parseFloat(payment.adminFee || 0) -
         parseFloat(payment.gatewayFee || 0);
 
-      // KOREKSI DENGAN DATA ASLI GATEWAY (Mencari angka bersih/net)
       if (payment.payload) {
         const payload =
           typeof payment.payload === "string"
             ? JSON.parse(payment.payload)
             : payment.payload;
 
-        // 1. Tripay: amount_received
         if (payload && payload.amount_received) {
           netIncrement = parseFloat(payload.amount_received);
         }
-        // 2. Xendit / Midtrans Fallback:
         else if (payload && (payload.fee_amount || payload.fee)) {
           const gross = parseFloat(
             payload.amount || payload.gross_amount || payment.totalAmount || 0,
@@ -1203,7 +1201,15 @@ export const runSettlePayment = async () => {
       }
 
       await db.transaction(async (t) => {
-        // Pindah dari tertunda ke utama
+        const currentPayment = await HistoryPayment.findByPk(payment.id, {
+          transaction: t,
+          lock: t.LOCK.UPDATE,
+        });
+
+        if (currentPayment.isSettled) {
+          return;
+        }
+
         await Vendor.increment("balance", {
           by: netIncrement,
           where: { id: vendor.id },
@@ -1220,10 +1226,8 @@ export const runSettlePayment = async () => {
             transaction: t,
           },
         );
-        // Tandai sudah diproses
-        await payment.update({ isSettled: true }, { transaction: t });
+        await currentPayment.update({ isSettled: true }, { transaction: t });
 
-        // Buat Jurnal Settlement (Pindah dari 107 ke 105)
         await createSettleJournal(payment.id, netIncrement, {
           transaction: t,
           payment,
@@ -1239,5 +1243,7 @@ export const runSettlePayment = async () => {
     console.error("[CRON] Settle Payment ERROR:", error);
     Sentry.captureException(error);
     throw error;
+  } finally {
+    settlePaymentLock = false;
   }
 };
