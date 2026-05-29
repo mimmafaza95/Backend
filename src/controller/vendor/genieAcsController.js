@@ -192,10 +192,19 @@ export const deviceList = async (req, res) => {
       },
     });
 
-    // Backfill parameters for devices that have NULL parameters
-    const needSync = getDevice.rows.filter(
-      (r) => !r.parameters && r.deviceId,
-    );
+    // Backfill parameters for devices with NULL or outdated parameters
+    const needSync = getDevice.rows.filter((r) => {
+      if (!r.deviceId) return false;
+      if (!r.parameters) return true;
+      try {
+        const parsed = JSON.parse(r.parameters);
+        // Re-sync if missing optical or WAN data
+        if (!parsed.RXPower && !parsed.pppoeIP) return true;
+        return false;
+      } catch {
+        return true;
+      }
+    });
     if (needSync.length > 0) {
       try {
         const getAcsVendor = await VendorConfigAcs.findOne({
@@ -210,23 +219,20 @@ export const deviceList = async (req, res) => {
         } else {
           acsModule = new GenieACSHelper();
         }
-        const allAcsDevices = await acsModule.getDevices(
-          null,
-          "_id,_deviceId._Manufacturer,_deviceId._ProductClass,_deviceId._SerialNumber,InternetGatewayDevice.DeviceInfo.HardwareVersion,InternetGatewayDevice.DeviceInfo.SoftwareVersion,InternetGatewayDevice.WANDevice",
-        );
-        const acsMap = {};
-        for (const d of allAcsDevices) {
-          acsMap[d._id] = d;
-        }
+        // Fetch each device individually to avoid large payloads
         for (const row of needSync) {
-          const acsDevice = acsMap[row.deviceId];
-          if (acsDevice) {
-            const params = JSON.stringify(extractAcsParameters(acsDevice));
-            await DeviceAcs.update(
-              { parameters: params },
-              { where: { id: row.id } },
-            );
-            row.parameters = params;
+          try {
+            const acsDevice = await acsModule.getDevice(row.deviceId);
+            if (acsDevice) {
+              const params = JSON.stringify(extractAcsParameters(acsDevice));
+              await DeviceAcs.update(
+                { parameters: params },
+                { where: { id: row.id } },
+              );
+              row.parameters = params;
+            }
+          } catch (err) {
+            console.log(`Backfill error for device ${row.id}:`, err.message);
           }
         }
       } catch (err) {
@@ -960,24 +966,37 @@ function findTemperature(acsDetail) {
     const dev = acsDetail?.Device || {};
     const devWan = dev?.WANDevice?.["1"] || {};
     const info = acsDetail?.InternetGatewayDevice?.DeviceInfo || dev?.DeviceInfo || {};
-    return wan?.X_HW_Optical?.Temperature?.["_value"] ||
-           dev?.X_HW_Optical?.Temperature?.["_value"] ||
-           wan?.X_CT-COM_EponInterfaceConfig?.TransceiverTemperature?.["_value"] ||
-           wan?.X_CT-COM_GponInterfaceConfig?.TransceiverTemperature?.["_value"] ||
-           wan?.["X_ZTE-COM_Optical"]?.Temperature?.["_value"] ||
-           devWan?.["X_ZTE-COM_Optical"]?.Temperature?.["_value"] ||
-           wan?.["X_ZTE_Optical"]?.Temperature?.["_value"] ||
-           devWan?.["X_ZTE_Optical"]?.Temperature?.["_value"] ||
-           dev?.Optical?.Temperature?.["_value"] ||
-           info?.TemperatureStatus?.["_value"] ||
-           null;
+    // Direct Celsius from Huawei-style Temperature fields
+    let temp = wan?.X_HW_Optical?.Temperature?.["_value"] ||
+               dev?.X_HW_Optical?.Temperature?.["_value"] ||
+               wan?.["X_ZTE-COM_Optical"]?.Temperature?.["_value"] ||
+               devWan?.["X_ZTE-COM_Optical"]?.Temperature?.["_value"] ||
+               wan?.["X_ZTE_Optical"]?.Temperature?.["_value"] ||
+               devWan?.["X_ZTE_Optical"]?.Temperature?.["_value"] ||
+               dev?.Optical?.Temperature?.["_value"] ||
+               null;
+    // OMCI TransceiverTemperature (1/256 °C units), convert if non-zero
+    const omciTemp = wan?.X_CT-COM_EponInterfaceConfig?.TransceiverTemperature?.["_value"] ||
+                     wan?.X_CT-COM_GponInterfaceConfig?.TransceiverTemperature?.["_value"];
+    if (omciTemp !== null && omciTemp !== undefined && omciTemp !== 0) {
+      temp = parseFloat((omciTemp / 256).toFixed(1));
+    }
+    if (temp === 0 || temp === "0") temp = null;
+    return temp || info?.TemperatureStatus?.["_value"] || null;
   } catch (e) { return null; }
 }
 
 function findPonMode(acsDetail) {
   try {
-    return acsDetail?.InternetGatewayDevice?.WANDevice?.["1"]?.X_HW_SFP?.GPONMode?.["_value"] ||
-           acsDetail?.InternetGatewayDevice?.WANDevice?.["1"]?.X_HW_Optical?.GPONMode?.["_value"] ||
+    const wan = acsDetail?.InternetGatewayDevice?.WANDevice?.["1"] || {};
+    const devWan = acsDetail?.Device?.WANDevice?.["1"] || {};
+    return wan?.X_HW_SFP?.GPONMode?.["_value"] ||
+           wan?.X_HW_Optical?.GPONMode?.["_value"] ||
+           devWan?.X_HW_SFP?.GPONMode?.["_value"] ||
+           devWan?.X_HW_Optical?.GPONMode?.["_value"] ||
+           // Check for GPON/EPON interface type as PON mode indicator
+           (wan?.X_CT-COM_GponInterfaceConfig ? "GPON" : null) ||
+           (wan?.X_CT-COM_EponInterfaceConfig ? "EPON" : null) ||
            null;
   } catch (e) { return null; }
 }
