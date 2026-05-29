@@ -218,6 +218,11 @@ export const deviceList = async (req, res) => {
       for (const acsDevice of acsDevices) {
         acsMap[acsDevice._id] = acsDevice;
       }
+      // Fire-and-forget full backfill for all devices with null/empty params
+      backfillAllAcsDevices(getAcsVendor, getCompany.id).catch(err =>
+        console.log("Full backfill error:", err)
+      );
+
       for (const row of getDevice.rows) {
         if (!row.deviceId) continue;
         const acsDevice = acsMap[row.deviceId];
@@ -293,6 +298,62 @@ export const deviceList = async (req, res) => {
     });
   }
 };
+
+// Async backfill for all devices with null/incomplete parameters
+async function backfillAllAcsDevices(getAcsVendor, companyId) {
+  let acsModule = null;
+  if (getAcsVendor?.url) {
+    acsModule = new GenieACSHelper(getAcsVendor.url, getAcsVendor.jwtToken || "");
+  } else {
+    acsModule = new GenieACSHelper();
+  }
+  const [acsDevices, allDeviceRows] = await Promise.all([
+    acsModule.getDevices(),
+    DeviceAcs.findAll({
+      where: { companyInformationId: companyId },
+      attributes: ["id", "deviceId", "parameters"],
+    }),
+  ]);
+  const acsMap = {};
+  for (const d of acsDevices) {
+    acsMap[d._id] = d;
+  }
+  let updated = 0;
+  let skippedNotFound = 0;
+  let skippedSame = 0;
+  for (const row of allDeviceRows) {
+    if (!row.deviceId) continue;
+    const acsDevice = acsMap[row.deviceId];
+    if (!acsDevice) {
+      if (row.deviceId.includes('HG8145V5')) {
+        console.log(`Full backfill: device ${row.deviceId} NOT FOUND in ACS map`);
+      }
+      skippedNotFound++;
+      continue;
+    }
+    const freshParams = JSON.stringify(extractAcsParameters(acsDevice));
+    if (freshParams !== row.parameters) {
+      if (row.deviceId.includes('HG8145V5') || row.deviceId.includes('485754438488A2B4')) {
+        console.log(`Full backfill: UPDATING ${row.deviceId}`);
+        console.log(`  stored: ${row.parameters}`);
+        console.log(`  fresh: ${freshParams}`);
+      }
+      await DeviceAcs.update(
+        { parameters: freshParams },
+        { where: { id: row.id } },
+      );
+      updated++;
+    } else {
+      if (row.deviceId.includes('HG8145V5') || row.deviceId.includes('485754438488A2B4')) {
+        console.log(`Full backfill: SAME for ${row.deviceId}`);
+        console.log(`  stored: ${row.parameters}`);
+        console.log(`  fresh: ${freshParams}`);
+      }
+      skippedSame++;
+    }
+  }
+  console.log(`Full backfill done: ${updated}/${allDeviceRows.length} devices updated (notFound=${skippedNotFound}, same=${skippedSame})`);
+}
 
 export const deviceDetail = async (req, res) => {
   try {
@@ -953,6 +1014,7 @@ function findRxPower(acsDetail) {
            devWan?.X_FT_Optical?.RXPower?.["_value"] ||
            wan?.["X_CT-COM_EponInterfaceConfig"]?.RXPower?.["_value"] ||
            wan?.["X_CT-COM_GponInterfaceConfig"]?.RXPower?.["_value"] ||
+           wan?.["X_GponInterafceConfig"]?.RXPower?.["_value"] ||
            wan?.["X_ZTE-COM_Optical"]?.RXPower?.["_value"] ||
            devWan?.["X_ZTE-COM_Optical"]?.RXPower?.["_value"] ||
            wan?.["X_ZTE_Optical"]?.RXPower?.["_value"] ||
@@ -973,6 +1035,7 @@ function findTxPower(acsDetail) {
            devWan?.X_FT_Optical?.TXPower?.["_value"] ||
            wan?.["X_CT-COM_EponInterfaceConfig"]?.TXPower?.["_value"] ||
            wan?.["X_CT-COM_GponInterfaceConfig"]?.TXPower?.["_value"] ||
+           wan?.["X_GponInterafceConfig"]?.TXPower?.["_value"] ||
            wan?.["X_ZTE-COM_Optical"]?.TXPower?.["_value"] ||
            devWan?.["X_ZTE-COM_Optical"]?.TXPower?.["_value"] ||
            wan?.["X_ZTE_Optical"]?.TXPower?.["_value"] ||
@@ -994,6 +1057,7 @@ function findTemperature(acsDetail) {
                devWan?.["X_ZTE-COM_Optical"]?.Temperature?.["_value"] ||
                wan?.["X_ZTE_Optical"]?.Temperature?.["_value"] ||
                devWan?.["X_ZTE_Optical"]?.Temperature?.["_value"] ||
+               wan?.["X_GponInterafceConfig"]?.TransceiverTemperature?.["_value"] ||
                dev?.Optical?.Temperature?.["_value"] ||
                null;
     const omciTemp = wan?.["X_CT-COM_EponInterfaceConfig"]?.TransceiverTemperature?.["_value"] ||
@@ -1016,6 +1080,7 @@ function findPonMode(acsDetail) {
            devWan?.X_HW_Optical?.GPONMode?.["_value"] ||
            (wan?.["X_CT-COM_GponInterfaceConfig"] ? "GPON" : null) ||
            (wan?.["X_CT-COM_EponInterfaceConfig"] ? "EPON" : null) ||
+           (wan?.["X_GponInterafceConfig"] ? "GPON" : null) ||
            null;
   } catch (e) { return null; }
 }
