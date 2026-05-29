@@ -198,48 +198,6 @@ export const deviceList = async (req, res) => {
       },
     });
 
-    // Backfill: fetch all ACS devices and re-sync parameters for any device
-    // that has stale/missing data
-    try {
-      const getAcsVendor = await VendorConfigAcs.findOne({
-        where: { companyInformationId: getCompany.id },
-      });
-      let acsModule = null;
-      if (getAcsVendor?.url) {
-        acsModule = new GenieACSHelper(
-          getAcsVendor.url,
-          getAcsVendor.jwtToken || "",
-        );
-      } else {
-        acsModule = new GenieACSHelper();
-      }
-      const acsDevices = await acsModule.getDevices();
-      const acsMap = {};
-      for (const acsDevice of acsDevices) {
-        acsMap[acsDevice._id] = acsDevice;
-      }
-      // Fire-and-forget full backfill for all devices with null/empty params
-      backfillAllAcsDevices(getAcsVendor, getCompany.id).catch(err =>
-        console.log("Full backfill error:", err)
-      );
-
-      for (const row of getDevice.rows) {
-        if (!row.deviceId) continue;
-        const acsDevice = acsMap[row.deviceId];
-        if (!acsDevice) continue;
-        const freshParams = JSON.stringify(extractAcsParameters(acsDevice));
-        if (freshParams !== row.parameters) {
-          await DeviceAcs.update(
-            { parameters: freshParams },
-            { where: { id: row.id } },
-          );
-          row.parameters = freshParams;
-        }
-      }
-    } catch (err) {
-      console.log("Backfill ACS parameters error:", err);
-    }
-
     // Lookup members by username (not memberId) for password fallback
     const memberByUsername = {};
     try {
@@ -384,12 +342,22 @@ export const deviceDetail = async (req, res) => {
 
     let getDevice = await DeviceAcs.findOne({
       where: {
-        serialNumber: serialNumber,
+        [Op.or]: [
+          { serialNumber: serialNumber },
+          { deviceId: { [Op.like]: `%${serialNumber}%` } },
+        ],
       },
       include: {
         model: Member,
       },
     });
+
+    if (!getDevice) {
+      return res.status(404).json({
+        success: false,
+        message: "Device tidak ditemukan",
+      });
+    }
 
     const getCompany = await CompanyInformation.findOne({
       where: {
@@ -711,6 +679,7 @@ export const mappingRouterAcs = async (req, res) => {
           deviceId: filterDevice[0]["_id"],
           companyInformationId: getCompany.id,
           parameters: JSON.stringify(extractAcsParameters(filterDevice[0])),
+          status: 'aktif',
         });
       } else {
         await DeviceAcs.update(
@@ -729,6 +698,7 @@ export const mappingRouterAcs = async (req, res) => {
             deviceId: filterDevice[0]["_id"],
             companyInformationId: getCompany.id,
             parameters: JSON.stringify(extractAcsParameters(filterDevice[0])),
+            status: 'aktif',
           },
           {
             where: {
@@ -1788,9 +1758,21 @@ export const updateParameterTemplate = async (req, res) => {
  */
 export const refreshAcsParameters = async (req, res) => {
   try {
-    const getCompany = await CompanyInformation.findOne({
-      where: { userId: req.userId },
-    });
+    const companyId = req.query.companyId || null;
+    let getCompany;
+    if (companyId) {
+      getCompany = await CompanyInformation.findByPk(companyId);
+      if (!getCompany) {
+        return res.status(404).json({
+          success: false,
+          message: "Company tidak ditemukan",
+        });
+      }
+    } else {
+      getCompany = await CompanyInformation.findOne({
+        where: { userId: req.userId },
+      });
+    }
 
     const getAcsVendor = await VendorConfigAcs.findOne({
       where: { companyInformationId: getCompany.id },
@@ -1828,10 +1810,12 @@ export const refreshAcsParameters = async (req, res) => {
     let updatedCount = 0;
     const batchSize = 50;
     const updateQueue = [];
+    const foundInAcs = new Set();
 
     for (const acsDevice of acsDevices) {
       const existing = deviceMap[acsDevice._id];
       if (!existing) continue;
+      foundInAcs.add(existing.id);
 
       const vpSync = acsDevice?.VirtualParameters || {};
       const freshParams = JSON.stringify(extractAcsParameters(acsDevice));
@@ -1857,7 +1841,7 @@ export const refreshAcsParameters = async (req, res) => {
       });
     }
 
-    // Batch update
+    // Batch update with status aktif
     for (let i = 0; i < updateQueue.length; i += batchSize) {
       const batch = updateQueue.slice(i, i + batchSize);
       await Promise.all(
@@ -1868,6 +1852,7 @@ export const refreshAcsParameters = async (req, res) => {
               macAddress: item.macAddress,
               serialNumber: item.serialNumber,
               parameters: item.parameters,
+              status: 'aktif',
             },
             { where: { id: item.id } },
           ),
@@ -1876,11 +1861,23 @@ export const refreshAcsParameters = async (req, res) => {
       updatedCount += batch.length;
     }
 
+    // Mark devices not found in ACS as nonaktif
+    const nonaktifIds = existingDevices
+      .filter((d) => !foundInAcs.has(d.id))
+      .map((d) => d.id);
+    if (nonaktifIds.length > 0) {
+      await DeviceAcs.update(
+        { status: 'nonaktif' },
+        { where: { id: { [Op.in]: nonaktifIds } } },
+      );
+    }
+
     return res.json({
       success: true,
-      message: `${updatedCount} device berhasil di-refresh dari ${existingDevices.length} total device`,
+      message: `${updatedCount} device berhasil di-refresh, ${nonaktifIds.length} device nonaktif dari ${existingDevices.length} total device`,
       updatedCount,
       totalDevices: existingDevices.length,
+      nonaktifCount: nonaktifIds.length,
     });
   } catch (error) {
     console.log(error);

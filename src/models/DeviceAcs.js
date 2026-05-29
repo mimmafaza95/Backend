@@ -43,6 +43,11 @@ const DeviceAcs = db.define('device_acs', {
     parameters : {
         type : DataTypes.TEXT('long'),
         allowNull: true
+    },
+    status : {
+        type : DataTypes.ENUM('aktif','nonaktif'),
+        defaultValue: 'nonaktif',
+        allowNull: false
     }
 })
 
