@@ -301,7 +301,8 @@ export const startBillingMember = (companyId) => {
           const billingDay = Number(itemMember.billingDate);
           const dueDateInterval = itemMember.dueDateInterval !== undefined && itemMember.dueDateInterval !== null ? Number(itemMember.dueDateInterval) : 5;
 
-          const billingDateTime = DateTime.now().setZone(company.timeZone).set({ day: billingDay });
+          const invoiceMonth = DateTime.fromISO(currentInvoice.monthYear).setZone(company.timeZone);
+          const billingDateTime = invoiceMonth.set({ day: Math.min(billingDay || 1, invoiceMonth.daysInMonth) });
           const dueDate = billingDateTime.plus({ days: dueDateInterval });
 
           let replacements = {
