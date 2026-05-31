@@ -103,7 +103,7 @@ export const getdeviceMember = async (req, res) => {
         let dataLan = {
           ParameterSSID: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${s+1}.SSID`,
           ParameterPassword: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${s+1}.PreSharedKey.1.KeyPassphrase`,
-          SSID: lanDevice["WLANConfiguration"][item]["SSID"]?.["_value"],
+          SSID: lanDevice["WLANConfiguration"][item]["SSID"]?.["_value"] || getDevice.SSID || "",
           enable: (() => {
               const v = lanDevice["WLANConfiguration"][item]["Enable"]?.["_value"];
               if (v === "1" || v === true || v === 1) return true;
