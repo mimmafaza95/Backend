@@ -96,6 +96,7 @@ export const getdeviceMember = async (req, res) => {
 
     let lanDevice = getAcsDevice[0].InternetGatewayDevice?.["LANDevice"]?.["1"];
 
+    let allEntries = [];
     let tampungLan = [];
     Object.keys(lanDevice?.["WLANConfiguration"] || []).forEach((item, s) => {
       if (lanDevice?.["WLANConfiguration"][item]["SSID"]) {
@@ -106,6 +107,7 @@ export const getdeviceMember = async (req, res) => {
           enable: lanDevice["WLANConfiguration"][item]["Enable"]?.["_value"],
           password: lanDevice?.["WLANConfiguration"]?.[item]?.["PreSharedKey"]?.["1"]?.["KeyPassphrase"]?.["_value"] || "",
         };
+        allEntries.push(dataLan);
         if (dataLan.enable || dataLan.enable == "true") {
           tampungLan.push(dataLan);
         }
@@ -115,7 +117,7 @@ export const getdeviceMember = async (req, res) => {
     return res.status(200).json({
       success: true,
       deviceId: getDevice.deviceId,
-      data: tampungLan.length > 0 ? tampungLan : [],
+      data: tampungLan.length > 0 ? tampungLan : (allEntries.length > 0 ? [allEntries[0]] : []),
     });
   } catch (error) {
     return res.status(500).json({
