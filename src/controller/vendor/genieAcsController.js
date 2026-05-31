@@ -441,7 +441,12 @@ export const deviceDetail = async (req, res) => {
             ParameterSSID: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${item}.SSID`,
             ParameterPassword: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${item}.PreSharedKey.1.KeyPassphrase`,
             SSID: ssidValue,
-            enable: !(lanDevice[item]["Enable"]?.["_value"] === "0" || lanDevice[item]["Enable"]?.["_value"] === false || lanDevice[item]["Enable"]?.["_value"] === 0),
+            enable: (() => {
+              const v = lanDevice[item]["Enable"]?.["_value"];
+              if (v === "1" || v === true || v === 1) return true;
+              if (v === "0" || v === false || v === 0) return false;
+              return Number(lanDevice[item]?.["WLAN_AssociatedDeviceNumberOfEntries"]?.["_value"]) > 0;
+            })(),
             password: lanDevice[item]?.["PreSharedKey"]?.["1"]?.["KeyPassphrase"]?.["_value"] || "",
           });
         }
