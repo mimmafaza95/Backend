@@ -2,7 +2,7 @@ import cron from "node-cron";
 import { Op } from "sequelize";
 import VendorConfigAcs from "../../models/VendorConfigAcs.js";
 import DeviceAcs from "../../models/DeviceAcs.js";
-import GenieACSHelper from "../../helper/GenieACSHelper.js";
+import GenieACSHelper from "../../helper/genieAcsHelper.js";
 import { extractAcsParameters } from "../../controller/vendor/genieAcsController.js";
 
 export const startAcsRefreshScheduler = () => {

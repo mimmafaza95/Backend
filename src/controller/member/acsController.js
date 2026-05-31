@@ -181,6 +181,8 @@ export const updateParameterAcsMember = async (req, res) => {
       bodyParameter,
     );
 
+    await acsModule.rebootDevice(getDevice.deviceId);
+
     return res.status(200).json({
       success: true,
       message: "Parameter berhasil diupdate",

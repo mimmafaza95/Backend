@@ -51,6 +51,15 @@ import {
   getMitraCustomers,
 } from "../controller/isp/mitraController.js";
 import {
+  getIspMikrotikList,
+  createIspMikrotik,
+  updateIspMikrotik,
+  deleteIspMikrotik,
+  testIspMikrotikConnection,
+  getIspMikrotikSummary,
+  requestIspVpn,
+} from "../controller/isp/mikrotikController.js";
+import {
   paymentBilling,
   getListPaymentChannel,
   getFlipPaymentChannel,
@@ -127,6 +136,13 @@ router.get("/isp/mitra/list", getMitraList);
 router.get("/isp/mitra/detail/:id", getMitraDetail);
 router.get("/isp/mitra/stats/:id", getMitraStats);
 router.get("/isp/mitra/customer/:id", getMitraCustomers);
+router.get("/isp/mikrotik/list", getIspMikrotikList);
+router.post("/isp/mikrotik/create", createIspMikrotik);
+router.put("/isp/mikrotik/update/:id", updateIspMikrotik);
+router.delete("/isp/mikrotik/delete/:id", deleteIspMikrotik);
+router.post("/isp/mikrotik/test_connection/:id", testIspMikrotikConnection);
+router.get("/isp/mikrotik/summary/:id", getIspMikrotikSummary);
+router.post("/isp/mikrotik/request_vpn/:id", requestIspVpn);
 
 router.post("/update_image_profile", verifyToken, updateImageProfile);
 router.get("/update_subs", updateSubs);
