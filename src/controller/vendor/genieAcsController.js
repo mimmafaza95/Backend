@@ -392,6 +392,11 @@ export const deviceDetail = async (req, res) => {
       let acsDetail = getAcs[0];
       getDevice.dataValues["device"] = acsDetail;
 
+      const extractedParams = extractAcsParameters(acsDetail);
+      if (extractedParams) {
+        await getDevice.update({ parameters: JSON.stringify(extractedParams) });
+      }
+
       const vp = acsDetail?.VirtualParameters || {};
       const detailDeviceInfo = acsDetail?.InternetGatewayDevice?.DeviceInfo ||
         acsDetail?.Device?.DeviceInfo || {};
