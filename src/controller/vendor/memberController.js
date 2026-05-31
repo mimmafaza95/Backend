@@ -102,36 +102,38 @@ const buildOrderClause = (sortKey, sortOrder, defaultBillingDate) => {
     }
   }
 
+  const q = (col) => `\`member\`.\`${col}\``;
+
   // Handle columns in Member table with special logic
   if (sortKey === "billingDate") {
     return [
       [
         Sequelize.literal(
-          `CAST(COALESCE(NULLIF(billingDate, ''), ${defaultBillingDate || 1}) AS UNSIGNED)`,
+          `CAST(COALESCE(NULLIF(${q("billingDate")}, ''), ${defaultBillingDate || 1}) AS UNSIGNED)`,
         ),
         sortOrder,
       ],
     ];
   }
 
-  if (sortKey === "dueDateInterval") {
+  if (sortKey === "dueDateInterval" || sortKey === "dueDate") {
     const currentMonthYear = DateTime.now().toFormat("yyyy-MM");
     return [
       [
         Sequelize.literal(
-          `DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(billingDate, ''), ${defaultBillingDate || 1}) AS SIGNED) - 1 + CAST(COALESCE(dueDateInterval, 0) AS SIGNED)) DAY))`,
+          `DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(${q("billingDate")}, ''), ${defaultBillingDate || 1}) AS SIGNED) - 1 + CAST(COALESCE(${q("dueDateInterval")}, 0) AS SIGNED)) DAY))`,
         ),
         sortOrder,
       ],
     ];
   }
 
-  if (sortKey === "isolirInterval") {
+  if (sortKey === "isolirInterval" || sortKey === "suspendDate") {
     const currentMonthYear = DateTime.now().toFormat("yyyy-MM");
     return [
       [
         Sequelize.literal(
-          `DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(billingDate, ''), ${defaultBillingDate || 1}) AS SIGNED) - 1 + CAST(COALESCE(dueDateInterval, 0) AS SIGNED) + CAST(COALESCE(isolirInterval, 0) AS SIGNED)) DAY))`,
+          `DAY(DATE_ADD(STR_TO_DATE('${currentMonthYear}-01', '%Y-%m-%d'), INTERVAL (CAST(COALESCE(NULLIF(${q("billingDate")}, ''), ${defaultBillingDate || 1}) AS SIGNED) - 1 + CAST(COALESCE(${q("dueDateInterval")}, 0) AS SIGNED) + CAST(COALESCE(${q("isolirInterval")}, 0) AS SIGNED)) DAY))`,
         ),
         sortOrder,
       ],
