@@ -468,7 +468,7 @@ export const listMember = async (req, res) => {
             .toFormat("dd");
         }
 
-        if (row.isolirInterval) {
+        if (row.isolirInterval !== null && row.isolirInterval !== undefined) {
           row.dataValues.suspendDate = baseDate
             .plus({
               days: Number(row.dueDateInterval) + Number(row.isolirInterval),
