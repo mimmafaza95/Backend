@@ -23,6 +23,10 @@ export const EXCEL_HEADER_MAPPING = {
   "Gunakan Radius": "useRadius",
   "Auto Isolir": "autoIsolir",
   "Tanggal Tagihan": "billingDate",
+  Alamat: "address",
+  "Jatuh Tempo (Hari)": "dueDateInterval",
+  "Isolir (Hari)": "isolirInterval",
+  "Tipe Tagihan": "billingType",
 };
 
 /**
@@ -221,6 +225,8 @@ export function validateExcelHeaders(data) {
     "Nama Profile",
     "Harga Paket",
     "Tanggal Tagihan",
+    "Jatuh Tempo (Hari)",
+    "Isolir (Hari)",
   ];
 
   const firstRow = data[0];
@@ -392,6 +398,49 @@ export async function validateExcelRow(row, rowIndex, options = {}) {
       errors.push({
         field: "autoIsolir",
         message: "Auto Isolir harus true/false atau 1/0",
+      });
+    }
+  }
+
+  // 12. Validasi dueDateInterval (wajib, minimal 0)
+  if (!row.dueDateInterval || row.dueDateInterval === "") {
+    errors.push({
+      field: "dueDateInterval",
+      message: "Jatuh Tempo wajib diisi (minimal 0)",
+    });
+  } else {
+    const val = parseInt(row.dueDateInterval);
+    if (isNaN(val) || val < 0) {
+      errors.push({
+        field: "dueDateInterval",
+        message: "Jatuh Tempo harus berupa angka positif (minimal 0)",
+      });
+    }
+  }
+
+  // 13. Validasi isolirInterval (wajib, minimal 0)
+  if (!row.isolirInterval || row.isolirInterval === "") {
+    errors.push({
+      field: "isolirInterval",
+      message: "Isolir wajib diisi (minimal 0)",
+    });
+  } else {
+    const val = parseInt(row.isolirInterval);
+    if (isNaN(val) || val < 0) {
+      errors.push({
+        field: "isolirInterval",
+        message: "Isolir harus berupa angka positif (minimal 0)",
+      });
+    }
+  }
+
+  // 14. Validasi billingType (jika diisi)
+  if (row.billingType && row.billingType !== "") {
+    const validTypes = ["fixed", "rolling"];
+    if (!validTypes.includes(row.billingType.toString().toLowerCase())) {
+      errors.push({
+        field: "billingType",
+        message: "Tipe Tagihan harus 'fixed' atau 'rolling'",
       });
     }
   }

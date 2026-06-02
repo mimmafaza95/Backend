@@ -3351,6 +3351,10 @@ export const uploadExcelMember = async (req, res) => {
           billingDate: row.billingDate || "",
           useRadius: row.useRadius || "false",
           autoIsolir: row.autoIsolir || "true",
+          address: row.address || "",
+          dueDateInterval: row.dueDateInterval || "",
+          isolirInterval: row.isolirInterval || "",
+          billingType: row.billingType || "",
         },
         isValid: rowErrors.length === 0,
         errors: rowErrors,
@@ -3446,6 +3450,14 @@ export const uploadExcelMember = async (req, res) => {
           ? parseInt(row.billingDate)
           : defaultBillingDate;
 
+      const dueDateInterval = parseInt(row.dueDateInterval) || 5;
+      const isolirInterval = parseInt(row.isolirInterval) || 0;
+
+      const billingType =
+        row.billingType && row.billingType !== ""
+          ? row.billingType.toString().toLowerCase()
+          : "fixed";
+
       // Prepare user data
       const userData = {
         name: row.name.trim(),
@@ -3465,11 +3477,15 @@ export const uploadExcelMember = async (req, res) => {
         price: price,
         vendorPackageId: validRow.profileData.vendorPackageId,
         whatsappNo: row.whatsappNo.toString(),
+        address: row.address || '',
         isolir: false,
         useRadius: useRadius,
         memberType: row.memberType.toLowerCase(),
         autoSuspend: autoSuspend,
         billingDate: billingDate.toString(),
+        billingType: billingType,
+        dueDateInterval: dueDateInterval,
+        isolirInterval: isolirInterval,
         vendorRegionId: vendorRegionId || null,
         status: 1,
         isConnected: false,

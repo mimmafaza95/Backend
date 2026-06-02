@@ -27,6 +27,10 @@ export const downloadExcelTemplate = (req, res) => {
         "Gunakan Radius": "false",
         "Auto Isolir": "true",
         "Tanggal Tagihan": "5",
+        Alamat: "Jl. Contoh No. 1",
+        "Jatuh Tempo (Hari)": "5",
+        "Isolir (Hari)": "0",
+        "Tipe Tagihan": "fixed",
       },
       {
         "Nama Lengkap": "Jane Smith",
@@ -40,6 +44,10 @@ export const downloadExcelTemplate = (req, res) => {
         "Gunakan Radius": "false",
         "Auto Isolir": "true",
         "Tanggal Tagihan": "10",
+        Alamat: "",
+        "Jatuh Tempo (Hari)": "3",
+        "Isolir (Hari)": "1",
+        "Tipe Tagihan": "rolling",
       },
       {
         "Nama Lengkap": "John Doe 2",
@@ -53,6 +61,10 @@ export const downloadExcelTemplate = (req, res) => {
         "Gunakan Radius": "false",
         "Auto Isolir": "true",
         "Tanggal Tagihan": "5",
+        Alamat: "Jl. Merdeka No. 10",
+        "Jatuh Tempo (Hari)": "7",
+        "Isolir (Hari)": "2",
+        "Tipe Tagihan": "fixed",
       },
     ];
 
@@ -72,6 +84,10 @@ export const downloadExcelTemplate = (req, res) => {
       { wch: 18 }, // Gunakan Radius
       { wch: 15 }, // Auto Isolir
       { wch: 18 }, // Tanggal Tagihan
+      { wch: 30 }, // Alamat
+      { wch: 18 }, // Jatuh Tempo (Hari)
+      { wch: 15 }, // Isolir (Hari)
+      { wch: 15 }, // Tipe Tagihan
     ];
 
     // Tambahkan worksheet data ke workbook
@@ -101,6 +117,19 @@ export const downloadExcelTemplate = (req, res) => {
       [
         "Tanggal Tagihan",
         "Tanggal tagihan 1-31 (OPSIONAL, default: dari setting vendor)",
+      ],
+      ["Alamat", "Alamat lengkap pelanggan (OPSIONAL)"],
+      [
+        "Jatuh Tempo (Hari)",
+        "Interval hari setelah tagihan (WAJIB DIISI, minimal 0)",
+      ],
+      [
+        "Isolir (Hari)",
+        "Interval hari setelah jatuh tempo (WAJIB DIISI, minimal 0)",
+      ],
+      [
+        "Tipe Tagihan",
+        "fixed atau rolling (OPSIONAL, default: fixed)",
       ],
       [],
       ["CATATAN PENTING:"],
