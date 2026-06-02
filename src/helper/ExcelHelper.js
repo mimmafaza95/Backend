@@ -19,6 +19,7 @@ export const EXCEL_HEADER_MAPPING = {
   "No. WhatsApp": "whatsappNo",
   "Harga Paket": "price",
   "Nama Profile": "profile",
+  "Nama Profile / Paket": "profile",
   Service: "memberType",
   "Gunakan Radius": "useRadius",
   "Auto Isolir": "autoIsolir",
@@ -223,17 +224,21 @@ export function validateExcelHeaders(data) {
     "Service",
     "No. WhatsApp",
     "Nama Profile",
-    "Harga Paket",
-    "Tanggal Tagihan",
     "Jatuh Tempo (Hari)",
     "Isolir (Hari)",
   ];
 
   const firstRow = data[0];
   const existingLabels = Object.keys(firstRow);
-  const missingLabels = requiredLabels.filter(
-    (label) => !existingLabels.includes(label),
-  );
+
+  // Map alias: jika "Nama Profile" tidak ada tapi "Nama Profile / Paket" ada, anggap valid
+  const aliasMap = { "Nama Profile": "Nama Profile / Paket" };
+
+  const missingLabels = requiredLabels.filter((label) => {
+    if (existingLabels.includes(label)) return false;
+    if (aliasMap[label] && existingLabels.includes(aliasMap[label])) return false;
+    return true;
+  });
 
   if (missingLabels.length > 0) {
     return {
