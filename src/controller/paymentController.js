@@ -1152,13 +1152,13 @@ export const danaNotifListener = async (req, res) => {
   // Deteksi tipe pembayaran berdasarkan sender
   const senderUpper = (sender || "").toUpperCase();
   const paymentTypeMap = {
-    DANA: "DANA_MANUAL",
-    BCA: "BCA_MANUAL",
-    MANDIRI: "MANDIRI_MANUAL",
-    BNI: "BNI_MANUAL",
-    BRI: "BRI_MANUAL",
-    CIMB: "CIMB_MANUAL",
-    SEABANK: "SEABANK_MANUAL",
+    DANA: "MANUAL_DANA",
+    BCA: "MANUAL_BCA",
+    MANDIRI: "MANUAL_MANDIRI",
+    BNI: "MANUAL_BNI",
+    BRI: "MANUAL_BRI",
+    CIMB: "MANUAL_CIMB",
+    SEABANK: "MANUAL_SEABANK",
   };
   const detectedPaymentMethod =
     paymentTypeMap[senderUpper] || "MANUAL_BRI";
