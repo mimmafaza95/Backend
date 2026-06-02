@@ -51,7 +51,6 @@ import {
   transformExcelData,
   validateExcelHeaders,
   validateExcelRow,
-  sanitizeUsername,
   generateAutoEmail,
   isValidEmail,
   getVendorPackageIdByProfile,
@@ -3251,19 +3250,19 @@ export const uploadExcelMember = async (req, res) => {
 
       const rowErrors = [...validation.errors];
 
-      // Sanitize username untuk validasi lebih lanjut
-      const sanitized = sanitizeUsername(row.username);
+      // Username dari Excel (tanpa sanitasi)
+      const rawUsername = row.username ? row.username.toString() : '';
 
       // Add to tracking arrays
-      if (sanitized) {
-        existingUsernames.push(sanitized);
+      if (rawUsername) {
+        existingUsernames.push(rawUsername);
       }
 
-      // Generate atau validate email (auto-generate jika kosong atau format tidak valid)
+      // Generate atau validate email
       let email =
         row.email && row.email.toString().trim() !== "" && isValidEmail(row.email)
           ? row.email.trim()
-          : generateAutoEmail(sanitized || row.username);
+          : generateAutoEmail(rawUsername);
 
       if (email) {
         existingEmails.push(email.toLowerCase());
@@ -3314,9 +3313,9 @@ export const uploadExcelMember = async (req, res) => {
       }
 
       // Check duplicate username di database
-      if (sanitized) {
+      if (rawUsername) {
         const isDuplicate = await checkDuplicateUsername(
-          sanitized,
+          rawUsername,
           mikrotikSelect,
         );
         if (isDuplicate) {
@@ -3423,8 +3422,8 @@ export const uploadExcelMember = async (req, res) => {
       const validRow = validRows[i];
       const row = excelData[validRow.row - 2]; // Get original row data
 
-      // Sanitize username
-      const username = sanitizeUsername(row.username);
+      // Username dari Excel (tanpa sanitasi)
+      const username = row.username.toString();
 
       // Generate atau use email (auto-generate jika kosong atau format tidak valid)
       const email =

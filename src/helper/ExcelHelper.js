@@ -273,24 +273,15 @@ export async function validateExcelRow(row, rowIndex, options = {}) {
     });
   }
 
-  // 2. Validasi username
+  // 2. Validasi username (wajib diisi, tanpa sanitasi)
   if (!row.username || row.username.toString().trim() === "") {
     errors.push({
       field: "username",
       message: "Username wajib diisi",
     });
   } else {
-    const sanitized = sanitizeUsername(row.username);
-    if (sanitized === "") {
-      errors.push({
-        field: "username",
-        message:
-          "Username tidak valid setelah di-sanitize. Gunakan huruf dan angka saja.",
-      });
-    }
-
     // Check duplicate dalam file yang sama
-    if (existingUsernames.includes(sanitized)) {
+    if (existingUsernames.includes(row.username.toString())) {
       errors.push({
         field: "username",
         message: "Username duplikat dalam file Excel",
