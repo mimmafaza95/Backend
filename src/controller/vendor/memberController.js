@@ -53,6 +53,7 @@ import {
   validateExcelRow,
   sanitizeUsername,
   generateAutoEmail,
+  isValidEmail,
   getVendorPackageIdByProfile,
   checkDuplicateUsername,
   checkDuplicateEmail,
@@ -3258,9 +3259,9 @@ export const uploadExcelMember = async (req, res) => {
         existingUsernames.push(sanitized);
       }
 
-      // Generate atau validate email
+      // Generate atau validate email (auto-generate jika kosong atau format tidak valid)
       let email =
-        row.email && row.email.toString().trim() !== ""
+        row.email && row.email.toString().trim() !== "" && isValidEmail(row.email)
           ? row.email.trim()
           : generateAutoEmail(sanitized || row.username);
 
@@ -3425,9 +3426,9 @@ export const uploadExcelMember = async (req, res) => {
       // Sanitize username
       const username = sanitizeUsername(row.username);
 
-      // Generate atau use email
+      // Generate atau use email (auto-generate jika kosong atau format tidak valid)
       const email =
-        row.email && row.email.toString().trim() !== ""
+        row.email && row.email.toString().trim() !== "" && isValidEmail(row.email)
           ? row.email.trim()
           : generateAutoEmail(username);
 

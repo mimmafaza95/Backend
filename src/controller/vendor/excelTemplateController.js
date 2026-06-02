@@ -101,7 +101,7 @@ export const downloadExcelTemplate = (req, res) => {
       ["Nama Lengkap", "Nama lengkap pelanggan (WAJIB DIISI)"],
       ["Username", "Username untuk login, hanya huruf dan angka (WAJIB DIISI)"],
       ["Password", "Password minimal 6 karakter (WAJIB DIISI)"],
-      ["Email", "Email pelanggan. Kosongkan untuk auto-generate (OPSIONAL)"],
+      ["Email", "Email pelanggan. Kosongkan atau format salah akan auto-generate (OPSIONAL)"],
       ["No. WhatsApp", "Nomor WhatsApp dengan format 08xxx (WAJIB DIISI)"],
       [
         "Harga Paket",

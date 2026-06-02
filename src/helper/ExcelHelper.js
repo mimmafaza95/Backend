@@ -311,14 +311,9 @@ export async function validateExcelRow(row, rowIndex, options = {}) {
     });
   }
 
-  // 4. Validasi email (jika diisi)
+  // 4. Validasi email (jika diisi, auto-generate jika kosong atau tidak valid)
   if (row.email && row.email.toString().trim() !== "") {
-    if (!isValidEmail(row.email)) {
-      errors.push({
-        field: "email",
-        message: "Format email tidak valid",
-      });
-    } else if (existingEmails.includes(row.email.toLowerCase())) {
+    if (existingEmails.includes(row.email.toLowerCase())) {
       errors.push({
         field: "email",
         message: "Email duplikat dalam file Excel",
@@ -326,16 +321,11 @@ export async function validateExcelRow(row, rowIndex, options = {}) {
     }
   }
 
-  // 5. Validasi whatsappNo
+  // 5. Validasi whatsappNo (wajib diisi, format bebas)
   if (!row.whatsappNo || row.whatsappNo.toString().trim() === "") {
     errors.push({
       field: "whatsappNo",
       message: "Nomor WhatsApp wajib diisi",
-    });
-  } else if (!isValidPhoneNumber(row.whatsappNo)) {
-    errors.push({
-      field: "whatsappNo",
-      message: "Format nomor WhatsApp tidak valid",
     });
   }
 
