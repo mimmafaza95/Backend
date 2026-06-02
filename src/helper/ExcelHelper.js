@@ -298,16 +298,11 @@ export async function validateExcelRow(row, rowIndex, options = {}) {
     }
   }
 
-  // 3. Validasi password
+  // 3. Validasi password (wajib diisi, tanpa minimal karakter)
   if (!row.password || row.password.toString().trim() === "") {
     errors.push({
       field: "password",
       message: "Password wajib diisi",
-    });
-  } else if (row.password.toString().length < 6) {
-    errors.push({
-      field: "password",
-      message: "Password minimal 6 karakter",
     });
   }
 
