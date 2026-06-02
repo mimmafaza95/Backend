@@ -2609,6 +2609,117 @@ export const deleteMember = async (req, res) => {
   }
 };
 
+export const bulkUpdateMember = async (req, res) => {
+  const { ids, data } = req.body;
+  if (!ids || !Array.isArray(ids) || ids.length === 0) {
+    return res.json({ success: false, message: 'Tidak ada pelanggan yang dipilih' });
+  }
+  try {
+    const vendor = await Vendor.findOne({ where: { userId: req.userId } });
+    if (!vendor) return res.json({ success: false, message: 'Vendor tidak ditemukan' });
+
+    const validMembers = await Member.count({
+      where: { id: { [Op.in]: ids }, vendorId: vendor.id }
+    });
+    if (validMembers !== ids.length) {
+      return res.json({ success: false, message: 'Beberapa pelanggan tidak valid' });
+    }
+
+    const updateData = {};
+    const allowedFields = ['price', 'vendorRegionId', 'billingDate', 'dueDateInterval', 'isolirInterval'];
+    for (const field of allowedFields) {
+      if (data[field] !== undefined && data[field] !== null && data[field] !== '') {
+        updateData[field] = data[field];
+      }
+    }
+    if (data.autoSuspend !== undefined && data.autoSuspend !== null) {
+      updateData.autoSuspend = data.autoSuspend;
+    }
+    if (Object.keys(updateData).length === 0) {
+      return res.json({ success: false, message: 'Tidak ada data yang diubah' });
+    }
+    await Member.update(updateData, { where: { id: { [Op.in]: ids }, vendorId: vendor.id } });
+    return res.json({ success: true, message: `${ids.length} pelanggan berhasil diupdate` });
+  } catch (error) {
+    Sentry.captureException(error);
+    return res.json({ success: false, message: error.toString() });
+  }
+};
+
+export const bulkDeleteMember = async (req, res) => {
+  const { ids } = req.body;
+  if (!ids || !Array.isArray(ids) || ids.length === 0) {
+    return res.json({ success: false, message: 'Tidak ada pelanggan yang dipilih' });
+  }
+  const transaction = await db.transaction();
+  try {
+    const vendor = await Vendor.findOne({ where: { userId: req.userId }, transaction });
+    if (!vendor) {
+      await transaction.rollback();
+      return res.json({ success: false, message: 'Vendor tidak ditemukan' });
+    }
+
+    const members = await Member.findAll({
+      where: { id: { [Op.in]: ids }, vendorId: vendor.id },
+      transaction
+    });
+
+    if (members.length !== ids.length) {
+      await transaction.rollback();
+      return res.json({ success: false, message: 'Beberapa pelanggan tidak valid' });
+    }
+
+    const memberIds = members.map(m => m.id);
+    const userIds = members.map(m => m.userId).filter(Boolean);
+
+    await InventoryStock.update(
+      { status: 'ready', memberId: null },
+      { where: { memberId: { [Op.in]: memberIds } }, transaction }
+    );
+
+    await HistoryPayment.destroy({
+      where: { memberId: { [Op.in]: memberIds }, status: 'PENDING' },
+      transaction
+    });
+
+    await HistoryPayment.update(
+      { memberId: null },
+      { where: { memberId: { [Op.in]: memberIds } }, transaction }
+    );
+
+    await JournalVoucher.destroy({
+      where: { referenceTable: 'member', referenceId: { [Op.in]: memberIds } },
+      transaction
+    });
+
+    await Member.destroy({ where: { id: { [Op.in]: memberIds } }, transaction });
+
+    if (userIds.length > 0) {
+      await Users.destroy({ where: { id: { [Op.in]: userIds } }, transaction });
+    }
+
+    // Recount ODP ports
+    const odpIds = [...new Set(members.filter(m => m.vendorOdpId).map(m => m.vendorOdpId))];
+    for (const odpId of odpIds) {
+      const count = await Member.count({ where: { vendorOdpId: odpId }, transaction });
+      const odp = await VendorOdp.findByPk(odpId, { transaction });
+      if (odp) {
+        await VendorOdp.update(
+          { portUsed: count, portAvailable: odp.totalPort - count },
+          { where: { id: odpId }, transaction }
+        );
+      }
+    }
+
+    await transaction.commit();
+    return res.json({ success: true, message: `${members.length} pelanggan berhasil dihapus` });
+  } catch (error) {
+    await transaction.rollback();
+    Sentry.captureException(error);
+    return res.json({ success: false, message: error.toString() });
+  }
+};
+
 export const bulkSaveMember = async (req, res) => {
   let { data, memberType, mikrotikSelect } = req.body;
   try {
@@ -2727,6 +2838,9 @@ export const bulkSaveMember = async (req, res) => {
         useRadius: false,
         memberType: memberType,
         userId: createUser.id,
+        billingDate: item.billingDate || '15',
+        dueDateInterval: item.dueDateInterval || 5,
+        isolirInterval: item.isolirInterval || 0,
       };
 
       const createMembers = await Member.create(dataMember);

@@ -46,7 +46,7 @@ export const checkDevice = async (req, res) => {
   }
 };
 
-export const getdeviceMember = async (req, res) => {
+export const getDeviceMember = async (req, res) => {
   try {
     const getMember = await Member.findOne({
       where: {
@@ -110,7 +110,7 @@ export const getdeviceMember = async (req, res) => {
               if (v === "0" || v === false || v === 0) return false;
               return Number(lanDevice["WLANConfiguration"]?.[item]?.["WLAN_AssociatedDeviceNumberOfEntries"]?.["_value"]) > 0;
             })(),
-          password: lanDevice?.["WLANConfiguration"]?.[item]?.["PreSharedKey"]?.["1"]?.["KeyPassphrase"]?.["_value"] || "",
+          hasPassword: !!lanDevice?.["WLANConfiguration"]?.[item]?.["PreSharedKey"]?.["1"]?.["KeyPassphrase"]?.["_value"],
         };
         allEntries.push(dataLan);
         if (dataLan.enable || dataLan.enable == "true") {
@@ -135,6 +135,34 @@ export const getdeviceMember = async (req, res) => {
 export const updateParameterAcsMember = async (req, res) => {
   try {
     const { deviceId, parameter } = req.body;
+
+    if (!parameter || !Array.isArray(parameter) || parameter.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Parameter tidak valid",
+      });
+    }
+
+    for (const item of parameter) {
+      if (!item.parameter || typeof item.parameter !== "string") {
+        return res.status(400).json({
+          success: false,
+          message: "Parameter name tidak valid",
+        });
+      }
+      if (item.parameter.includes("SSID") && (!item.value || !item.value.toString().trim())) {
+        return res.status(400).json({
+          success: false,
+          message: "SSID tidak boleh kosong",
+        });
+      }
+      if (item.parameter.includes("KeyPassphrase") && item.value && item.value.toString().trim().length < 8) {
+        return res.status(400).json({
+          success: false,
+          message: "Password minimal 8 karakter",
+        });
+      }
+    }
 
     const getMember = await Member.findOne({
       where: {

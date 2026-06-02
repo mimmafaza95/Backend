@@ -107,6 +107,8 @@ router.put("/member/bulk-update-port", Members.bulkUpdatePort);
 router.put("/member/change_suspend/:id", Members.updateIsolir);
 router.put("/member/change_disable/:id", Members.disabledMember);
 router.post("/member/bulk_create", Members.bulkSaveMember);
+router.put("/member/bulk-update", Members.bulkUpdateMember);
+router.post("/member/bulk-delete", Members.bulkDeleteMember);
 router.post("/member/upload_excel", Members.uploadExcelMember);
 router.get("/member/bulk_isolate/preview", Members.bulkIsolatePreview);
 router.post("/member/bulk_isolate/execute", Members.bulkIsolateExecute);

@@ -33,7 +33,7 @@ router.get("/support/chat_list", supportController.chatList);
 router.post("/support/send_message", supportController.sendMessage);
 
 // ACS
-router.get("/acs/get", acsController.getdeviceMember);
+router.get("/acs/get", acsController.getDeviceMember);
 router.post("/acs/update_parameter", acsController.updateParameterAcsMember);
 router.get("/acs/check_device", acsController.checkDevice);
 
