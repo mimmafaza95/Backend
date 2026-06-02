@@ -51,6 +51,7 @@ import {
   transformExcelData,
   validateExcelHeaders,
   validateExcelRow,
+  sanitizeUsername,
   generateAutoEmail,
   isValidEmail,
   getVendorPackageIdByProfile,
