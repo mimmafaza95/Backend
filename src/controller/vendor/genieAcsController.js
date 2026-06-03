@@ -1039,11 +1039,13 @@ function findRxPower(acsDetail) {
            wan?.["X_CT-COM_EponInterfaceConfig"]?.RXPower?.["_value"] ||
            wan?.["X_CT-COM_GponInterfaceConfig"]?.RXPower?.["_value"] ||
            wan?.["X_GponInterafceConfig"]?.RXPower?.["_value"] ||
-           wan?.["X_ZTE-COM_Optical"]?.RXPower?.["_value"] ||
-           devWan?.["X_ZTE-COM_Optical"]?.RXPower?.["_value"] ||
-           wan?.["X_ZTE_Optical"]?.RXPower?.["_value"] ||
-           devWan?.["X_ZTE_Optical"]?.RXPower?.["_value"] ||
-           dev?.Optical?.RXPower?.["_value"] ||
+            wan?.["X_ZTE-COM_Optical"]?.RXPower?.["_value"] ||
+            devWan?.["X_ZTE-COM_Optical"]?.RXPower?.["_value"] ||
+            wan?.["X_ZTE_Optical"]?.RXPower?.["_value"] ||
+            devWan?.["X_ZTE_Optical"]?.RXPower?.["_value"] ||
+            wan?.["X_ZTE-COM_GponInterfaceConfig"]?.RXPower?.["_value"] ||
+            wan?.["X_ZTE-COM_WANPONInterfaceConfig"]?.RXPower?.["_value"] ||
+            dev?.Optical?.RXPower?.["_value"] ||
            null;
   } catch (e) { return null; }
 }
@@ -1082,10 +1084,14 @@ function findTemperature(acsDetail) {
                wan?.["X_ZTE_Optical"]?.Temperature?.["_value"] ||
                devWan?.["X_ZTE_Optical"]?.Temperature?.["_value"] ||
                wan?.["X_GponInterafceConfig"]?.TransceiverTemperature?.["_value"] ||
+               wan?.["X_ZTE-COM_GponInterfaceConfig"]?.TransceiverTemperature?.["_value"] ||
+               wan?.["X_ZTE-COM_WANPONInterfaceConfig"]?.TransceiverTemperature?.["_value"] ||
                dev?.Optical?.Temperature?.["_value"] ||
                null;
     const omciTemp = wan?.["X_CT-COM_EponInterfaceConfig"]?.TransceiverTemperature?.["_value"] ||
-                     wan?.["X_CT-COM_GponInterfaceConfig"]?.TransceiverTemperature?.["_value"];
+                     wan?.["X_CT-COM_GponInterfaceConfig"]?.TransceiverTemperature?.["_value"] ||
+                     wan?.["X_ZTE-COM_GponInterfaceConfig"]?.TransceiverTemperature?.["_value"] ||
+                     wan?.["X_ZTE-COM_WANPONInterfaceConfig"]?.TransceiverTemperature?.["_value"];
     if (omciTemp !== null && omciTemp !== undefined && omciTemp !== 0) {
       temp = parseFloat((omciTemp / 256).toFixed(1));
     }

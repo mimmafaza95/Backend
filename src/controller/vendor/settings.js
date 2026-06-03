@@ -1097,6 +1097,7 @@ export const updatePreferences = async (req, res) => {
 export const createBalanceTopup = async (req, res) => {
   try {
     const { amount, paymentMethod } = req.body;
+    const selectedMethod = paymentMethod || "MANUAL_BRI";
 
     if (!amount || amount < 1000) {
       return res.status(400).json({
@@ -1116,6 +1117,55 @@ export const createBalanceTopup = async (req, res) => {
 
     const invoiceId = `TOPUP-${DateTime.now().toFormat("yyyyMMddHHmmss")}-${userId}`;
 
+    if (selectedMethod.startsWith("MANUAL_")) {
+      const uniqueCode = Math.floor(Math.random() * 900) + 100;
+      const finalAmount = parseFloat(amount) + uniqueCode;
+
+      const history = await BussinessHistoryPayment.create({
+        userId: userId,
+        paymentType: "balance_topup",
+        paymentMethod: selectedMethod,
+        invoiceId: invoiceId,
+        amount: finalAmount,
+        status: "PENDING",
+        payload: JSON.stringify({
+          uniqueCode: uniqueCode,
+          originalAmount: parseFloat(amount),
+          manualBank: {
+            bankName: "BRI",
+            accountNumber: "135501008583509",
+            accountHolder: "Ade Abdurahman",
+          },
+        }),
+      });
+
+      const listenerToken = jwt.sign(
+        {
+          type: "balance_topup",
+          userId: userId,
+          invoiceId: invoiceId,
+        },
+        process.env.ACCESS_TOKEN_SECRET,
+      );
+
+      return res.json({
+        success: true,
+        data: {
+          isManual: true,
+          amount: finalAmount,
+          uniqueCode: uniqueCode,
+          originalAmount: parseFloat(amount),
+          manualBank: {
+            bankName: "BRI",
+            accountNumber: "135501008583509",
+            accountHolder: "Ade Abdurahman",
+          },
+          listenerToken: listenerToken,
+        },
+        message: "Tagihan topup berhasil dibuat, silakan lakukan pembayaran manual",
+      });
+    }
+
     // Create history record first for setPaymentTripayBusiness
     const history = await BussinessHistoryPayment.create({
       userId: userId,
@@ -1129,7 +1179,7 @@ export const createBalanceTopup = async (req, res) => {
       user: user,
       amount: parseFloat(amount),
       history: history,
-      paymentMethod: paymentMethod || "QRIS",
+      paymentMethod: selectedMethod,
       title: "Topup Saldo Manual Payment",
     });
 

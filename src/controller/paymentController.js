@@ -1324,6 +1324,68 @@ export const danaNotifListener = async (req, res) => {
       });
     }
 
+    // Process Balance Topup via JWT (BussinessHistoryPayment)
+    if (decodedData && decodedData.type === "balance_topup") {
+      const matchingTopup = await BussinessHistoryPayment.findAll({
+        where: {
+          status: "PENDING",
+          paymentType: "balance_topup",
+          amount: cleanAmount,
+          invoiceId: decodedData.invoiceId,
+        },
+        include: [{ model: Users }],
+      });
+
+      if (matchingTopup.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: "Tagihan topup tidak ditemukan atau sudah diproses",
+        });
+      }
+
+      const topupRecord = matchingTopup[0];
+
+      await topupRecord.update({
+        status: "SUCCESS",
+        paymentMethod: detectedPaymentMethod,
+      });
+
+      const rekeningVendor = await RekeningVendor.findOne({
+        where: { userId: topupRecord.userId },
+      });
+
+      if (rekeningVendor) {
+        const topUpAmount = parseFloat(topupRecord.amount);
+        const newBalance = Number(rekeningVendor.balance) + topUpAmount;
+        await rekeningVendor.update({ balance: newBalance });
+
+        SocketIo.sendToUser(topupRecord.userId, `topup_balance_success_${topupRecord.userId}`, {
+          balance: newBalance,
+          amount: topUpAmount,
+          message: `Topup saldo sebesar Rp ${topUpAmount.toLocaleString("id-ID")} berhasil dikonfirmasi otomatis!`,
+        });
+
+        SocketIo.sendToUser(topupRecord.userId, `balance_update_${topupRecord.userId}`, {
+          balance: newBalance,
+        });
+      }
+
+      await LogActivity.create({
+        title: "Manual Payment Topup Success",
+        method: "POST",
+        payload: JSON.stringify({ invoiceId: topupRecord.invoiceId, amount: cleanAmount }),
+        severity: "info",
+        message: `Topup saldo Rp ${cleanAmount.toLocaleString("id-ID")} berhasil dikonfirmasi via listener.`,
+        action: "manual_payment_topup",
+        userId: topupRecord.userId,
+      });
+
+      return res.json({
+        success: true,
+        message: "Topup saldo berhasil dikonfirmasi",
+      });
+    }
+
     // Process Regular Customer Payment (HistoryPayment)
     const matchingPayments = await HistoryPayment.findAll({
       where: {
