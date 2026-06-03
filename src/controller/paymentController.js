@@ -715,44 +715,28 @@ export const receiveNotif = async (req, res) => {
                   },
                 });
 
-                if (!voucher) {
-                  throw new Error(
-                    "Voucher tidak ditemukan untuk id: " +
-                      dataUsers.voucherId,
-                  );
-                }
-
                 let balancePlus =
                   getPaymentList.amount - getPaymentList.adminFee;
 
-                if (isNaN(balancePlus) || balancePlus <= 0) {
-                  throw new Error(
-                    "Perhitungan balance tidak valid: " + balancePlus,
-                  );
-                }
+                await Vendor.increment("balance", {
+                  by: balancePlus,
+                  where: {
+                    id: vendor.id,
+                  },
+                });
+
+                const username = generateVoucherReseller(
+                  voucher.voucherLength,
+                  voucher.combination,
+                  voucher.prefix,
+                );
+                const password = generateVoucherReseller(
+                  voucher.voucherLength,
+                  voucher.combination,
+                  voucher.prefix,
+                );
 
                 try {
-                  let username = dataUsers.voucherId;
-                  let password = dataUsers.voucherId;
-
-                  if (voucher.isUsername) {
-                    username = generateVoucherReseller(
-                      voucher.voucherLength,
-                      voucher.combination,
-                      voucher.prefix,
-                    );
-                  }
-                  if (voucher.isPassword) {
-                    password = generateVoucherReseller(
-                      voucher.voucherLength,
-                      voucher.combination,
-                      voucher.prefix,
-                    );
-                  }
-
-                  dataUsers["username"] = username;
-                  dataUsers["password"] = password;
-
                   if (vendor.vendorMikrotikId) {
                     const getMikrotikConfig = await VendorMikrotik.findOne({
                       where: {
@@ -775,10 +759,12 @@ export const receiveNotif = async (req, res) => {
                       let parameterMkt = [`=profile=${voucher.profile}`];
 
                       if (voucher.isUsername) {
+                        dataUsers["username"] = username;
                         parameterMkt.push(`=name=${username}`);
                       }
 
                       if (voucher.isPassword) {
+                        dataUsers["password"] = password;
                         parameterMkt.push(`=password=${password}`);
                       } else {
                         parameterMkt.push(`=password=${username}`);
@@ -802,13 +788,6 @@ export const receiveNotif = async (req, res) => {
                       await clientMikrotik.close();
                     }
                   }
-
-                  await Vendor.increment("balance", {
-                    by: balancePlus,
-                    where: {
-                      id: vendor.id,
-                    },
-                  });
 
                   await LogActivity.create({
                     title: `<span>Pembelian Voucher berhasil</span>`,
@@ -898,7 +877,7 @@ Selamat menggunakan internet! 😊`;
                       process.env.SMTP_PORT,
                     );
                     transports.sendMail({
-                      from: `Wiku ID <${process.env.FROM_MAIL}>`,
+                      from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
                       to: dataUsers.email,
                       cc: getUser?.["email"] ?? "",
                       subject: "Pembelian voucher",
@@ -925,7 +904,7 @@ Selamat menggunakan internet! 😊`;
                         password: voucher.isPassword ? password : null,
                         status: "Berhasil",
                       },
-                      template: "notif_order",
+                      template: "notif_order", // html body
                     });
                   } catch (error) {
                     Sentry.captureException(error);
@@ -945,7 +924,7 @@ Selamat menggunakan internet! 😊`;
 
                   await createJournalPaymentVoucher(getPaymentList.id);
 
-                  const notifMessage = {
+                  const message = {
                     icon: "success",
                     title: "Pembelian Voucher Baru",
                     message: `${dataUsers.email} membeli voucher ${voucher.name}`,
@@ -958,7 +937,7 @@ Selamat menggunakan internet! 😊`;
                     ],
                   };
 
-                  await sendNotifUser([vendor.userId], notifMessage);
+                  await sendNotifUser([vendor.userId], message);
 
                   await HistoryPayment.update(
                     {
@@ -984,8 +963,8 @@ Selamat menggunakan internet! 😊`;
                         maximumFractionDigits: 0,
                       }).format(getPaymentList.amount),
                       status: "FAILED",
-                      username: dataUsers?.username || "-",
-                      password: dataUsers?.password || "-",
+                      username: username,
+                      password: password,
                     }),
                     icon: "bi bi-ticket-perforated-fill",
                     severity: "error",
@@ -994,7 +973,7 @@ Selamat menggunakan internet! 😊`;
                     userId: vendor.userId,
                   });
 
-                  const notifMessage = {
+                  const message = {
                     icon: "error",
                     title: "Voucher Gagal Di Buat",
                     message: `${dataUsers.email} membeli voucher ${voucher.name}`,
@@ -1006,7 +985,8 @@ Selamat menggunakan internet! 😊`;
                       "getNotification",
                     ],
                   };
-                  await sendNotifUser([vendor.userId], notifMessage);
+                  await sendNotifUser([vendor.userId], message);
+                  Sentry.captureException(error);
                 }
               }
 

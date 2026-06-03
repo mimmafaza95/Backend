@@ -1237,7 +1237,7 @@ export const formatUptime = (limit) => {
       case "d":
         return `${value}d 00:00:00`;
       case "h":
-        return `${value}h 00:00`;
+        return `${value}h`;
       case "m":
         return `00:${value.toString().padStart(2, "0")}:00`;
       case "s":
