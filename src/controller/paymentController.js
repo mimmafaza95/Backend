@@ -1213,8 +1213,11 @@ export const danaNotifListener = async (req, res) => {
     // 2. If not a package master JWT, we need vendorCode and regular token check
     if (!isPackagePurchase || (decodedData && decodedData.type === "package_purchase")) {
       if (!vendorCode && !isPackagePurchase) {
-        console.log("[DanaListener] Error: vendorCode missing for non-package JWT");
-        return res.status(400).json({ success: false, message: "vendorCode required" });
+        // balance_topup/whatsapp_topup JWT sudah punya userId & invoiceId, tidak perlu vendorCode
+        if (!(decodedData && (decodedData.type === "balance_topup" || decodedData.type === "whatsapp_topup"))) {
+          console.log("[DanaListener] Error: vendorCode missing for non-package JWT");
+          return res.status(400).json({ success: false, message: "vendorCode required" });
+        }
       }
 
       if (vendorCode) {
