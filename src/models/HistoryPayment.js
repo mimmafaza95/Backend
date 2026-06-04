@@ -107,7 +107,11 @@ const HistoryPayment = db.define(
     isPaymentWa : {
       type: DataTypes.BOOLEAN,
       defaultValue: false,
-    }
+    },
+    wikuFee: {
+      type: DataTypes.INTEGER,
+      defaultValue: 1500,
+    },
   },
   {
     freezeTableName: true,

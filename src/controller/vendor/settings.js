@@ -101,9 +101,10 @@ export const updatePaymentSetting = async (req, res) => {
       include: Package,
     });
 
-    const isEnterprise = userSub?.package?.slug?.toLowerCase() === "enterprise";
-    if (!isEnterprise) {
-      isWaPaymentActive = false; // Force false jika bukan enterprise
+    const allowedPackages = ["pro", "business", "enterprise"];
+    const isPackageAllowed = allowedPackages.includes(userSub?.package?.slug?.toLowerCase());
+    if (!isPackageAllowed) {
+      isWaPaymentActive = false; // Force false jika paket tidak diizinkan
     }
 
     let datacreate = {

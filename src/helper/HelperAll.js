@@ -1839,3 +1839,79 @@ export const formatPaymentSuccessMessage = (template, member, historyPayment, co
   });
 };
 
+export const createWikuFeeJournal = async (historyPaymentId) => {
+  try {
+    const historyPayment = await HistoryPayment.findByPk(historyPaymentId);
+    if (!historyPayment)
+      return { success: false, message: "HistoryPayment tidak ditemukan" };
+
+    const vendor = await Vendor.findByPk(historyPayment.vendorId);
+    if (!vendor) return { success: false, message: "Vendor tidak ditemukan" };
+
+    const wikuFee = historyPayment.wikuFee || 1500;
+
+    const journal = await JournalVoucher.create({
+      number: `WF-${generateJournalNumber()}`,
+      transactionType: "WF",
+      transactionTypeName: "Biaya Platform WhatsApp",
+      referenceTable: "history_payment",
+      referenceId: historyPayment.id,
+      invoiceId: historyPayment.invoiceId,
+      transDate: DateTime.now()
+        .setZone("Asia/Jakarta")
+        .toFormat("yyyy-MM-dd"),
+      totalDebit: wikuFee,
+      totalCredit: wikuFee,
+      description: `Biaya platform Wiku Rp ${wikuFee.toLocaleString("id-ID")} untuk WhatsApp Payment (${historyPayment.invoiceId})`,
+      vendorId: vendor.id,
+      journalVersion: true,
+      usedFor: "out",
+    });
+
+    const journalDetails = [
+      {
+        accountNo: "413",
+        amountType: "DEBIT",
+        amount: wikuFee,
+      },
+      {
+        accountNo: "107",
+        amountType: "CREDIT",
+        amount: wikuFee,
+      },
+    ];
+
+    const coaNumbers = ["413", "107"];
+    const coaList = await ChartOfAccount.findAll({
+      where: { accountNo: { [Op.in]: coaNumbers } },
+    });
+
+    const coaMap = {};
+    coaList.forEach((c) => (coaMap[c.accountNo] = c));
+
+    const finalDetails = journalDetails.map((item) => ({
+      journalVoucherId: journal.id,
+      chartOfAccountId: coaMap[item.accountNo].id,
+      debit: item.amountType === "DEBIT" ? item.amount : 0,
+      credit: item.amountType === "CREDIT" ? item.amount : 0,
+      amountType: item.amountType,
+      description: `Biaya platform WhatsApp ${historyPayment.invoiceId}`,
+    }));
+
+    await JournalVoucherDetail.bulkCreate(finalDetails);
+
+    await HistoryPaymentDetail.create({
+      historyPaymentId: historyPayment.id,
+      title: "Biaya Platform WhatsApp",
+      amount: -wikuFee,
+      description: `Biaya platform Wiku Rp ${wikuFee.toLocaleString("id-ID")} untuk WhatsApp Payment (${historyPayment.invoiceId})`,
+      showInvoice: false,
+    });
+
+    return { success: true, journalId: journal.id };
+  } catch (error) {
+    console.error("Error creating Wiku fee journal:", error);
+    return { success: false, message: error.toString() };
+  }
+};
+

@@ -18,6 +18,7 @@ import {
   sendNotification,
   parsePaymentId,
   formatPaymentSuccessMessage,
+  createWikuFeeJournal,
 } from "../helper/HelperAll.js";
 import dotenv from "dotenv";
 import axios from "axios";
@@ -434,7 +435,17 @@ export const receiveNotif = async (req, res) => {
             });
 
             if (rekeningVendor) {
-              const topUpAmount = parseFloat(getPaymentList.amount);
+              let topUpAmount = parseFloat(getPaymentList.amount);
+              try {
+                const payload = typeof getPaymentList.payload === "string"
+                  ? JSON.parse(getPaymentList.payload)
+                  : getPaymentList.payload;
+                if (payload?.originalAmount) {
+                  topUpAmount = parseFloat(payload.originalAmount);
+                } else if (payload?.uniqueCode) {
+                  topUpAmount = parseFloat(getPaymentList.amount) - parseFloat(payload.uniqueCode);
+                }
+              } catch (e) {}
               const newBalance = Number(rekeningVendor.balance) + topUpAmount;
               await rekeningVendor.update({ balance: newBalance });
 
@@ -581,6 +592,11 @@ export const receiveNotif = async (req, res) => {
             }
 
             // For payment_subscription, create journal BEFORE updating status
+            // Simpan biaya platform Wiku untuk WhatsApp Payment
+            if (getPaymentList.isPaymentWa) {
+              dataUpdate["wikuFee"] = getPaymentList.wikuFee || 1500;
+            }
+
             if (getPaymentList.paymentType === "payment_subscription") {
               const journalResult = await createJournalPaymentSubs(getPaymentList.id, "107");
               if (!journalResult.success) {
@@ -1045,6 +1061,11 @@ Selamat menggunakan internet! 😊`;
                   memberId: getPaymentList.memberId,
                   historyPayment: getPaymentList,
                 });
+
+                // Catat jurnal biaya platform Wiku untuk WhatsApp Payment
+                if (getPaymentList.isPaymentWa) {
+                  await createWikuFeeJournal(getPaymentList.id);
+                }
               }
             }
           }
@@ -1172,10 +1193,15 @@ export const danaNotifListener = async (req, res) => {
     // Try verifying as JWT first
     try {
       decodedData = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET);
-      if (decodedData && (decodedData.type === "package_purchase" || decodedData.type === "package_master")) {
-        isValidToken = true;
-        isPackagePurchase = true;
-        console.log("[DanaListener] Token valid via JWT:", decodedData.type);
+      if (decodedData) {
+        if (decodedData.type === "package_purchase" || decodedData.type === "package_master") {
+          isValidToken = true;
+          isPackagePurchase = true;
+          console.log("[DanaListener] Token valid via JWT:", decodedData.type);
+        } else if (decodedData.type === "balance_topup" || decodedData.type === "whatsapp_topup") {
+          isValidToken = true;
+          console.log("[DanaListener] Token valid via JWT:", decodedData.type);
+        }
       }
     } catch (e) {
       // Not a valid JWT or different secret
@@ -1355,7 +1381,17 @@ export const danaNotifListener = async (req, res) => {
       });
 
       if (rekeningVendor) {
-        const topUpAmount = parseFloat(topupRecord.amount);
+        let topUpAmount = parseFloat(topupRecord.amount);
+        try {
+          const payload = typeof topupRecord.payload === "string"
+            ? JSON.parse(topupRecord.payload)
+            : topupRecord.payload;
+          if (payload?.originalAmount) {
+            topUpAmount = parseFloat(payload.originalAmount);
+          } else if (payload?.uniqueCode) {
+            topUpAmount = parseFloat(topupRecord.amount) - parseFloat(payload.uniqueCode);
+          }
+        } catch (e) {}
         const newBalance = Number(rekeningVendor.balance) + topUpAmount;
         await rekeningVendor.update({ balance: newBalance });
 
@@ -2349,6 +2385,12 @@ async function sendNotifMember(req) {
             parseFloat(historyPayment.adminFee || 0) -
             parseFloat(historyPayment.gatewayFee || 0);
         }
+      }
+
+      // Potong biaya platform Wiku (khusus WhatsApp Payment)
+      if (historyPayment.isPaymentWa) {
+        const wikuFee = historyPayment.wikuFee || 1500;
+        netIncrement -= wikuFee;
       }
 
       await Vendor.increment("balance_pending", {

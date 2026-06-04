@@ -56,10 +56,11 @@ export const checkSession = async (req, res) => {
     const isWaPaymentActive =
       waDevice.user.rekening_vendor?.isWaPaymentActive || false;
 
-    if (packageSlug.toLowerCase() !== "enterprise") {
+    const allowedPackages = ["pro", "business", "enterprise"];
+    if (!allowedPackages.includes(packageSlug.toLowerCase())) {
       return res.json({
         success: false,
-        message: "Layanan ini hanya tersedia untuk paket ENTERPRISE",
+        message: "Layanan ini hanya tersedia untuk paket PRO, BISNIS, dan ENTERPRISE",
       });
     }
 
@@ -106,11 +107,12 @@ export const checkBillingByCode = async (req, res) => {
 
 
       const packageSlug = waDevice.user.vendor_subcription?.package?.slug || "";
-      if (packageSlug.toLowerCase() !== "enterprise") {
+      const allowedPackages = ["pro", "business", "enterprise"];
+      if (!allowedPackages.includes(packageSlug.toLowerCase())) {
         return res.json({
           success: false,
           message:
-            "Fitur pembayaran otomatis hanya tersedia untuk paket ENTERPRISE",
+            "Fitur pembayaran otomatis hanya tersedia untuk paket PRO, BISNIS, dan ENTERPRISE",
         });
       }
     }
