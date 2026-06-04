@@ -1220,7 +1220,7 @@ export const danaNotifListener = async (req, res) => {
         }
       }
 
-      if (vendorCode) {
+      if (vendorCode && !isValidToken) {
         company = await CompanyInformation.findOne({
           where: { vendorCode: vendorCode },
         });
@@ -1296,136 +1296,85 @@ export const danaNotifListener = async (req, res) => {
       return res.status(401).json({ success: false, message: "Invalid security token" });
     }
 
-    // 3. Find Matching Invoice
+    // 3. Find Matching Invoice — cari berdasar nominal, lalu cek paymentType
     const isFlatAmount = cleanAmount % 1000 === 0;
 
-    if (isPackagePurchase) {
-      // Process Package Purchase (BussinessHistoryPayment)
-      const matchingPackagePayments = await BussinessHistoryPayment.findAll({
-        where: {
-          status: "PENDING",
-          paymentType: "payment_package",
-          amount: cleanAmount,
+    // 3a. Khusus JWT: cari di BussinessHistoryPayment (payment_package / balance_topup / whatsapp_topup)
+    let bhpRecord = null;
+    if (decodedData) {
+      bhpRecord = await BussinessHistoryPayment.findOne({
+      where: {
+        status: "PENDING",
+        amount: cleanAmount,
+      },
+      include: [
+        {
+          model: Users,
+          include: { model: Vendor },
         },
-        include: [
-          {
-            model: Users,
-            include: {
-              model: Vendor,
-            },
-          },
-          {
-            model: VendorSubscription,
-            include: [
-              {
-                model: Package,
-              },
-            ],
-          },
-        ],
-      });
+        {
+          model: VendorSubscription,
+          include: [{ model: Package }],
+        },
+      ],
+    });
 
-      if (matchingPackagePayments.length === 0) {
-        return res.status(404).json({
-          success: false,
-          message: "Tagihan paket tidak ditemukan atau sudah diproses",
+    if (bhpRecord) {
+      if (bhpRecord.paymentType === "payment_package") {
+        await bhpRecord.update({ status: "SUCCESS", paymentMethod: detectedPaymentMethod });
+        await setPayPackage(bhpRecord, "SUCCESS", detectedPaymentMethod);
+        return res.json({
+          success: true,
+          message: "Pembayaran paket berhasil dikonfirmasi dan notifikasi telah dikirim",
         });
       }
 
-      // Auto-confirm logic for package purchase
-      const paymentRecord = matchingPackagePayments[0];
-      
-      await paymentRecord.update({ 
-        status: "SUCCESS",
-        paymentMethod: detectedPaymentMethod 
-      });
-      
-      // Call setPayPackage to handle activation & all notifications (Email, Socket, etc)
-      await setPayPackage(
-        paymentRecord,
-        "SUCCESS",
-        detectedPaymentMethod
-      );
-      
-      return res.json({
-        success: true,
-        message: "Pembayaran paket berhasil dikonfirmasi dan notifikasi telah dikirim",
-      });
-    }
-
-    // Process Balance Topup via JWT (BussinessHistoryPayment)
-    if (decodedData && decodedData.type === "balance_topup") {
-      const matchingTopup = await BussinessHistoryPayment.findAll({
-        where: {
-          status: "PENDING",
-          paymentType: "balance_topup",
-          amount: cleanAmount,
-          invoiceId: decodedData.invoiceId,
-        },
-        include: [{ model: Users }],
-      });
-
-      if (matchingTopup.length === 0) {
-        return res.status(404).json({
-          success: false,
-          message: "Tagihan topup tidak ditemukan atau sudah diproses",
-        });
-      }
-
-      const topupRecord = matchingTopup[0];
-
-      await topupRecord.update({
-        status: "SUCCESS",
-        paymentMethod: detectedPaymentMethod,
-      });
-
-      const rekeningVendor = await RekeningVendor.findOne({
-        where: { userId: topupRecord.userId },
-      });
-
-      if (rekeningVendor) {
-        let topUpAmount = parseFloat(topupRecord.amount);
+      if (bhpRecord.paymentType === "balance_topup" || bhpRecord.paymentType === "whatsapp_topup") {
+        let topUpAmount = parseFloat(bhpRecord.amount);
         try {
-          const payload = typeof topupRecord.payload === "string"
-            ? JSON.parse(topupRecord.payload)
-            : topupRecord.payload;
+          const payload = typeof bhpRecord.payload === "string"
+            ? JSON.parse(bhpRecord.payload)
+            : bhpRecord.payload;
           if (payload?.originalAmount) {
             topUpAmount = parseFloat(payload.originalAmount);
           } else if (payload?.uniqueCode) {
-            topUpAmount = parseFloat(topupRecord.amount) - parseFloat(payload.uniqueCode);
+            topUpAmount = parseFloat(bhpRecord.amount) - parseFloat(payload.uniqueCode);
           }
         } catch (e) {}
-        const newBalance = Number(rekeningVendor.balance) + topUpAmount;
-        await rekeningVendor.update({ balance: newBalance });
 
-        SocketIo.sendToUser(topupRecord.userId, `topup_balance_success_${topupRecord.userId}`, {
-          balance: newBalance,
-          amount: topUpAmount,
-          message: `Topup saldo sebesar Rp ${topUpAmount.toLocaleString("id-ID")} berhasil dikonfirmasi otomatis!`,
+        await bhpRecord.update({ status: "SUCCESS", paymentMethod: detectedPaymentMethod });
+
+        const rekeningVendor = await RekeningVendor.findOne({
+          where: { userId: bhpRecord.userId },
         });
 
-        SocketIo.sendToUser(topupRecord.userId, `balance_update_${topupRecord.userId}`, {
-          balance: newBalance,
+        if (rekeningVendor) {
+          const newBalance = Number(rekeningVendor.balance) + topUpAmount;
+          await rekeningVendor.update({ balance: newBalance });
+
+          SocketIo.sendToUser(bhpRecord.userId, `topup_balance_success_${bhpRecord.userId}`, {
+            balance: newBalance, amount: topUpAmount,
+            message: `Topup saldo sebesar Rp ${topUpAmount.toLocaleString("id-ID")} berhasil dikonfirmasi otomatis!`,
+          });
+          SocketIo.sendToUser(bhpRecord.userId, `balance_update_${bhpRecord.userId}`, { balance: newBalance });
+        }
+
+        await LogActivity.create({
+          title: "Manual Payment Topup Success",
+          method: "POST",
+          payload: JSON.stringify({ invoiceId: bhpRecord.invoiceId, amount: cleanAmount }),
+          severity: "info",
+          message: `Topup saldo Rp ${cleanAmount.toLocaleString("id-ID")} berhasil dikonfirmasi via listener.`,
+          action: "manual_payment_topup",
+          userId: bhpRecord.userId,
         });
+
+        return res.json({ success: true, message: "Topup saldo berhasil dikonfirmasi" });
       }
-
-      await LogActivity.create({
-        title: "Manual Payment Topup Success",
-        method: "POST",
-        payload: JSON.stringify({ invoiceId: topupRecord.invoiceId, amount: cleanAmount }),
-        severity: "info",
-        message: `Topup saldo Rp ${cleanAmount.toLocaleString("id-ID")} berhasil dikonfirmasi via listener.`,
-        action: "manual_payment_topup",
-        userId: topupRecord.userId,
-      });
-
-      return res.json({
-        success: true,
-        message: "Topup saldo berhasil dikonfirmasi",
-      });
+    }
     }
 
-    // Process Regular Customer Payment (HistoryPayment)
+    // 3b. Non-JWT / tidak ketemu di BHP: cari di HistoryPayment (totalAmount + adminFee + uniqueCode = cleanAmount)
     const matchingPayments = await HistoryPayment.findAll({
       where: {
         status: "PENDING",
@@ -1438,10 +1387,8 @@ export const danaNotifListener = async (req, res) => {
       },
       include: {
         model: Vendor,
-        where: {
-          companyInformationId: company.id,
-        },
-        required: true,
+        where: company ? { companyInformationId: company.id } : undefined,
+        required: !!company,
       },
     });
 
@@ -1450,15 +1397,17 @@ export const danaNotifListener = async (req, res) => {
     );
 
     if (matchingPayments.length === 0) {
-      await LogActivity.create({
-        title: `Manual Payment Match Failed`,
-        method: "POST",
-        payload: JSON.stringify(req.body),
-        severity: "warn",
-        message: `Diterima Rp ${amount.toLocaleString("id-ID")}, namun tidak ada tagihan PENDING yang cocok.`,
-        action: "manual_payment_match_failed",
-        userId: company.userId,
-      });
+      if (company) {
+        await LogActivity.create({
+          title: `Manual Payment Match Failed`,
+          method: "POST",
+          payload: JSON.stringify(req.body),
+          severity: "warn",
+          message: `Diterima Rp ${amount.toLocaleString("id-ID")}, namun tidak ada tagihan PENDING yang cocok.`,
+          action: "manual_payment_match_failed",
+          userId: company.userId,
+        });
+      }
 
       return res
         .status(404)
