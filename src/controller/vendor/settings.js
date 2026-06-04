@@ -546,8 +546,9 @@ export const updatePackageVendor = async (req, res) => {
         if (getPaymentBefore) {
           // Cek apakah payment sebelumnya sudah expired
           let isExpired = false;
+          let payloadData = null;
           try {
-            const payloadData =
+            payloadData =
               typeof getPaymentBefore.payload === "string"
                 ? JSON.parse(getPaymentBefore.payload)
                 : getPaymentBefore.payload;
@@ -561,7 +562,11 @@ export const updatePackageVendor = async (req, res) => {
             // ignore parse error
           }
 
-          if (!isExpired) {
+          // Cek apakah pending payment ini untuk package yang SAMA
+          // Jika beda package, cancel yang lama dan buat baru
+          const isSamePackage = payloadData?.packageId == packageId;
+
+          if (!isExpired && isSamePackage) {
             // Jika method sama dan masih pending, lanjutkan yang lama
             if (getPaymentBefore.paymentMethod === selectedMethod) {
               let payload =

@@ -385,8 +385,9 @@ export const deviceDetail = async (req, res) => {
     let tampungActive = [];
     let overviewData = {};
     let networkList = {};
+    const rawDeviceId = decodeURIComponent(getDevice.deviceId);
     const getAcs = await acsModule.getDevices(
-      JSON.stringify({ _id: getDevice.deviceId }),
+      JSON.stringify({ _id: rawDeviceId }),
     );
     if (getAcs.length > 0) {
       let acsDetail = getAcs[0];
@@ -450,7 +451,18 @@ export const deviceDetail = async (req, res) => {
               const v = lanDevice[item]["Enable"]?.["_value"];
               if (v === "1" || v === true || v === 1) return true;
               if (v === "0" || v === false || v === 0) return false;
-              return Number(lanDevice[item]?.["WLAN_AssociatedDeviceNumberOfEntries"]?.["_value"]) > 0;
+              if (lanDevice[item]["Enable"] && lanDevice[item]["Enable"]["_value"] === undefined) {
+                const status = lanDevice[item]?.["Status"]?.["_value"];
+                if (status === "Up") return true;
+                if (status === "Down") return false;
+                const assocDev = lanDevice[item]?.["AssociatedDevice"] || {};
+                var assocCount = 0;
+                for (var ak in assocDev) { if (ak !== "_object" && ak !== "_timestamp" && ak !== "_writable") assocCount++; }
+                if (assocCount > 0) return true;
+                return "unknown";
+              }
+              return Number(lanDevice[item]?.["TotalAssociations"]?.["_value"]) > 0 ||
+                     Number(lanDevice[item]?.["WLAN_AssociatedDeviceNumberOfEntries"]?.["_value"]) > 0;
             })(),
             password: lanDevice[item]?.["PreSharedKey"]?.["1"]?.["KeyPassphrase"]?.["_value"] || "",
           });
@@ -483,6 +495,38 @@ export const deviceDetail = async (req, res) => {
         parameterUsernamePPP: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.{i}.${wanConnType}.${wanConnIndex}.Username`,
         parameterPasswordPPP: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.{i}.${wanConnType}.${wanConnIndex}.Password`,
       };
+    }
+
+    // Fallback: use stored parameters when device not found in GenieACS
+    if (getAcs.length === 0 && getDevice.parameters) {
+      try {
+        const storedParams = JSON.parse(getDevice.parameters);
+        const fakeVp = {
+          gettemp: { _value: storedParams.Temperature },
+          RXPower: { _value: storedParams.RXPower },
+          getSerialNumber: { _value: storedParams.serialNumber },
+          AddressWanPPP: { _value: storedParams.pppoeIP },
+          pppoeUsername: { _value: storedParams.pppoeUsername },
+          pppoePassword: { _value: storedParams.pppoePassword },
+        };
+        getDevice.dataValues["device"] = {
+          VirtualParameters: fakeVp,
+          _deviceId: { _Manufacturer: storedParams.Manufacturer, _ProductClass: storedParams.ProductClass, _SerialNumber: storedParams.serialNumber },
+        };
+        overviewData = {
+          Manufacturer: storedParams.Manufacturer,
+          Model: storedParams.ProductClass,
+          "Serial Number": storedParams.serialNumber,
+          "Firmware Version": storedParams.SoftwareVersion,
+        };
+        networkList = {
+          "IP Address": storedParams.pppoeIP,
+          "PPP Username": storedParams.pppoeUsername,
+          "PPP Password": storedParams.pppoePassword || "",
+        };
+      } catch (e) {
+        console.log("Failed to parse stored parameters:", e);
+      }
     }
 
     // Extract array parameters from templates
@@ -550,7 +594,7 @@ export const rebootDevices = async (req, res) => {
       acsModule = new GenieACSHelper();
     }
 
-    await acsModule.rebootDevice(getDevice.deviceId);
+    await acsModule.rebootDevice(decodeURIComponent(getDevice.deviceId));
 
     return res.json({
       success: true,
@@ -906,12 +950,13 @@ export const editParameterDevice = async (req, res) => {
       return [item.parameter, item.value];
     });
 
+    const rawDeviceId = decodeURIComponent(getDevice.deviceId);
     const response = await acsModule.setParameterValues(
-      getDevice.deviceId,
+      rawDeviceId,
       bodyParameter,
     );
 
-    await acsModule.rebootDevice(getDevice.deviceId);
+    await acsModule.rebootDevice(rawDeviceId);
 
     return res.json({
       success: true,
@@ -966,7 +1011,7 @@ export const deleteDevice = async (req, res) => {
       });
     }
 
-    await acsModule.deleteDevice(getDevice.deviceId);
+    await acsModule.deleteDevice(decodeURIComponent(getDevice.deviceId));
 
     await DeviceAcs.destroy({
       where: {
@@ -1511,8 +1556,9 @@ export const getRawParameters = async (req, res) => {
       acsModule = new GenieACSHelper();
     }
 
+    const rawDeviceId = decodeURIComponent(getDevice.deviceId);
     const getAcs = await acsModule.getDevices(
-      JSON.stringify({ _id: getDevice.deviceId }),
+      JSON.stringify({ _id: rawDeviceId }),
     );
 
     if (getAcs.length === 0) {

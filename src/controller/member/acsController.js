@@ -90,8 +90,9 @@ export const getDeviceMember = async (req, res) => {
       acsModule = new GenieACSHelper();
     }
 
+    const rawDeviceId = decodeURIComponent(getDevice.deviceId);
     const getAcsDevice = await acsModule.getDevices(
-      JSON.stringify({ _id: getDevice.deviceId }),
+      JSON.stringify({ _id: rawDeviceId }),
     );
 
     let lanDevice = getAcsDevice[0].InternetGatewayDevice?.["LANDevice"]?.["1"];
@@ -108,7 +109,18 @@ export const getDeviceMember = async (req, res) => {
               const v = lanDevice["WLANConfiguration"][item]["Enable"]?.["_value"];
               if (v === "1" || v === true || v === 1) return true;
               if (v === "0" || v === false || v === 0) return false;
-              return Number(lanDevice["WLANConfiguration"]?.[item]?.["WLAN_AssociatedDeviceNumberOfEntries"]?.["_value"]) > 0;
+              if (lanDevice["WLANConfiguration"][item]["Enable"] && lanDevice["WLANConfiguration"][item]["Enable"]["_value"] === undefined) {
+                const status = lanDevice["WLANConfiguration"][item]?.["Status"]?.["_value"];
+                if (status === "Up") return true;
+                if (status === "Down") return false;
+                const assocDev = lanDevice["WLANConfiguration"]?.[item]?.["AssociatedDevice"] || {};
+                var assocCount = 0;
+                for (var ak in assocDev) { if (ak !== "_object" && ak !== "_timestamp" && ak !== "_writable") assocCount++; }
+                if (assocCount > 0) return true;
+                return "unknown";
+              }
+              return Number(lanDevice["WLANConfiguration"]?.[item]?.["TotalAssociations"]?.["_value"]) > 0 ||
+                     Number(lanDevice["WLANConfiguration"]?.[item]?.["WLAN_AssociatedDeviceNumberOfEntries"]?.["_value"]) > 0;
             })(),
           hasPassword: !!lanDevice?.["WLANConfiguration"]?.[item]?.["PreSharedKey"]?.["1"]?.["KeyPassphrase"]?.["_value"],
         };
@@ -211,12 +223,13 @@ export const updateParameterAcsMember = async (req, res) => {
       return [item.parameter, item.value];
     });
 
+    const rawDeviceId = decodeURIComponent(getDevice.deviceId);
     const response = await acsModule.setParameterValues(
-      getDevice.deviceId,
+      rawDeviceId,
       bodyParameter,
     );
 
-    await acsModule.rebootDevice(getDevice.deviceId);
+    await acsModule.rebootDevice(rawDeviceId);
 
     return res.status(200).json({
       success: true,
