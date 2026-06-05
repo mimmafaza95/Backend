@@ -10,6 +10,7 @@ const router = express.Router();
 router.get("/check-session/:sessionId", waPayment.checkSession);
 router.get("/check-billing/:customerCode", waPayment.checkBillingByCode);
 router.post("/pay-billing", waPayment.payBillingWA);
+router.post("/fonnte-webhook", waPayment.fonntePaymentWebhook);
 
 // Official WA Webhook
 router.get("/webhook", waWebhook.verifyWebhook);

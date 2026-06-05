@@ -20,6 +20,7 @@ import {
 import { DateTime } from "luxon";
 import axios from "axios";
 import { Op } from "sequelize";
+import WhatsappClient from "../../helper/WhatsapClient.js";
 
 export const checkSession = async (req, res) => {
   try {
@@ -419,6 +420,144 @@ export const payBillingWA = async (req, res) => {
     return res.json(response);
   } catch (error) {
     console.error("WA Pay Billing Error:", error);
+    return res.status(500).json({ success: false, message: error.toString() });
+  }
+};
+
+// ───────────────────────────────────────────────
+// Fonnte Payment Webhook (incoming messages)
+// ───────────────────────────────────────────────
+const fonnteChatState = {};
+
+export const fonntePaymentWebhook = async (req, res) => {
+  try {
+    const { deviceToken } = req.query;
+    const { sender, message, isGroup } = req.body;
+
+    if (!sender || !message) {
+      return res.status(400).json({ success: false, message: "Invalid data" });
+    }
+    if (isGroup) {
+      return res.json({ success: true });
+    }
+
+    const device = await WhatsappModule.findOne({
+      where: { token: deviceToken, deviceType: "fonnte" },
+      include: {
+        model: Users,
+        include: [
+          { model: VendorSubscription, include: Package },
+          { model: RekeningVendor, attributes: ["isWaPaymentActive"] },
+        ],
+      },
+    });
+
+    if (!device?.user) {
+      return res.json({ success: false, message: "Device tidak valid" });
+    }
+
+    const packageSlug = device.user.vendor_subcription?.package?.slug || "";
+    const allowedPackages = ["pro", "business", "enterprise"];
+    if (!allowedPackages.includes(packageSlug.toLowerCase())) {
+      return res.json({ success: true });
+    }
+    if (!device.user.rekening_vendor?.isWaPaymentActive) {
+      return res.json({ success: true });
+    }
+
+    const text = message.trim();
+    const upperText = text.toUpperCase();
+    const stateKey = `${deviceToken}_${sender}`;
+    const currentState = fonnteChatState[stateKey];
+
+    if (upperText !== "/BAYAR" && !currentState) {
+      return res.json({ success: true });
+    }
+
+    const send = async (msg) => {
+      await WhatsappClient.sendMessage([{ number: sender, message: msg }], deviceToken);
+    };
+
+    // 1. /BAYAR
+    if (upperText === "/BAYAR") {
+      fonnteChatState[stateKey] = { step: "WAITING_ID" };
+      await send("Halo! 👋 Untuk membayar tagihan, silakan balas pesan ini dengan memasukkan *ID Pelanggan* Anda.");
+      return res.json({ success: true });
+    }
+
+    // 2. WAITING_ID
+    if (currentState?.step === "WAITING_ID") {
+      fonnteChatState[stateKey] = { step: "WAITING_ID" };
+      await send(`🔍 Sedang mengecek tagihan untuk ID: *${upperText}*...`);
+
+      try {
+        const baseUrl = `${req.protocol}://${req.get("host")}`;
+        const { data } = await axios.get(`${baseUrl}/wa/check-billing/${encodeURIComponent(upperText)}?sessionId=${deviceToken}`);
+
+        if (data.success) {
+          const { member, billing, allowedMethods } = data;
+          fonnteChatState[stateKey] = { step: "WAITING_METHOD", customerCode: member.customerCode, billingId: billing.id };
+
+          let msg = `📑 *RINCIAN TAGIHAN*\n\n`;
+          msg += `Nama: *${member.name}*\nID Pelanggan: *${member.customerCode}*\n`;
+          msg += `Periode: ${billing.monthYear}\n`;
+          msg += `Total: *Rp ${billing.totalAmount.toLocaleString("id-ID")}*\n\n`;
+          msg += `Silakan pilih *METODE* pembayaran:\n`;
+
+          const methods = (allowedMethods?.length > 0 ? allowedMethods : [{ code: "QRIS", name: "QRIS", group: "QRIS" }])
+            .filter(v => !["ALFAMART", "INDOMARET", "PERMATA_DIRECT"].includes(v.code));
+
+          let grp = "";
+          methods.forEach(m => {
+            const g = m.group || "Lainnya";
+            if (g !== grp) { grp = g; msg += `\n*${g.toUpperCase()}*\n`; }
+            msg += `- *${m.code.toUpperCase()}* (${m.name})\n`;
+          });
+          msg += `\n_Balas dengan kode di atas (Contoh: ${methods[0].code.toUpperCase()})_`;
+          await send(msg);
+        } else {
+          await send(`❌ ${data.message}`);
+        }
+      } catch (e) {
+        await send("❌ Gagal menghubungi server billing. Silakan coba lagi.");
+      }
+      return res.json({ success: true });
+    }
+
+    // 3. WAITING_METHOD
+    if (currentState?.step === "WAITING_METHOD") {
+      await send(`⏳ Sedang memproses pembayaran *${upperText}*...`);
+
+      try {
+        const baseUrl = `${req.protocol}://${req.get("host")}`;
+        const { data } = await axios.post(`${baseUrl}/wa/pay-billing`, {
+          historyPaymentId: currentState.billingId,
+          paymentMethod: upperText,
+        });
+
+        if (data.success) {
+          delete fonnteChatState[stateKey];
+          const d = data.data;
+          let msg = `✅ *INSTRUKSI PEMBAYARAN ${upperText}*\n\n`;
+          msg += `Total: *Rp ${d.amount.toLocaleString("id-ID")}*\n`;
+          if (d.va_number) msg += `Nomor VA: *${d.va_number}*\n`;
+          if (d.pay_code) msg += `Kode Bayar: *${d.pay_code}*\n`;
+          if (d.qr_url) msg += `\nScan QRIS: ${d.qr_url}`;
+          msg += `\n\nSilakan selesaikan pembayaran sebelum kedaluwarsa. Terima kasih! 🙏`;
+          await send(msg);
+        } else {
+          fonnteChatState[stateKey] = { step: "WAITING_METHOD", customerCode: currentState.customerCode, billingId: currentState.billingId };
+          await send(`⚠️ Gagal: ${data.message}. Silakan coba metode lain.`);
+        }
+      } catch (e) {
+        await send("⚠️ Gagal memproses pembayaran. Silakan coba lagi.");
+      }
+      return res.json({ success: true });
+    }
+
+    return res.json({ success: true });
+  } catch (error) {
+    console.error("Fonnte Payment Webhook Error:", error);
     return res.status(500).json({ success: false, message: error.toString() });
   }
 };

@@ -9,6 +9,7 @@ import { decryptData, formatUptime } from "../../helper/HelperAll.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
 import VendorSubscription from "../../models/VendorSubscription.js";
 import Package from "../../models/Package.js";
+import WhatsappModule from "../../models/WhatsappModule.js";
 import { transporter } from "../../config/Mailer.js";
 import { uploadToGallery, deleteFromGallery } from "../../helper/GalleryHelper.js";
 import VendorVoucherComment from "../../models/VendorVoucherComment.js";
@@ -472,6 +473,13 @@ export const sendVoucher = async (req, res) => {
     // return res.json(getPaymentList)
     if (getPaymentList.vendorId) {
       const vendor = await Vendor.findByPk(getPaymentList.vendorId);
+      let whatsappDeviceToken = process.env.ACCESS_TOKEN_WA;
+      if (vendor.whatsappModuleId) {
+        const getWhatsappModule = await WhatsappModule.findByPk(vendor.whatsappModuleId);
+        if (getWhatsappModule?.token) {
+          whatsappDeviceToken = getWhatsappModule.token;
+        }
+      }
       if (vendor.vendorMikrotikId) {
         const getMikrotikConfig = await VendorMikrotik.findOne({
           where: {
@@ -501,49 +509,60 @@ export const sendVoucher = async (req, res) => {
         });
 
         if (getMikrotikConfig && voucher) {
-          const username = generateVoucherReseller(
-            voucher.voucherLength,
-            voucher.combination,
-            voucher.prefix,
-          );
-          const password = generateVoucherReseller(
-            voucher.voucherLength,
-            voucher.combination,
-            voucher.prefix,
-          );
+          if (!dataUsers.username) {
+            const username = generateVoucherReseller(
+              voucher.voucherLength,
+              voucher.combination,
+              voucher.prefix,
+            );
+            const password = generateVoucherReseller(
+              voucher.voucherLength,
+              voucher.combination,
+              voucher.prefix,
+            );
 
-          const clientMikrotik = new RouterOSAPI({
-            host: decryptData(getMikrotikConfig.host),
-            port: decryptData(getMikrotikConfig.port),
-            user: decryptData(getMikrotikConfig.username),
-            password: decryptData(getMikrotikConfig.password),
-            logging: true,
-          });
+            const clientMikrotik = new RouterOSAPI({
+              host: decryptData(getMikrotikConfig.host),
+              port: decryptData(getMikrotikConfig.port),
+              user: decryptData(getMikrotikConfig.username),
+              password: decryptData(getMikrotikConfig.password),
+              logging: true,
+            });
 
-          await clientMikrotik.connect();
-          let parameterMkt = [`=profile=${voucher.profile}`];
+            await clientMikrotik.connect();
+            let parameterMkt = [`=profile=${voucher.profile}`];
 
-          if (voucher.isUsername) {
-            dataUsers["username"] = username;
-            parameterMkt.push(`=name=${username}`);
+            if (voucher.isUsername) {
+              dataUsers["username"] = username;
+              parameterMkt.push(`=name=${username}`);
+            }
+
+            if (voucher.isPassword) {
+              dataUsers["password"] = password;
+              parameterMkt.push(`=password=${password}`);
+            } else {
+              parameterMkt.push(`=password=${username}`);
+            }
+
+            if (voucher.limitUptime) {
+              const uptimeFormatted = formatUptime(voucher.limitUptime);
+              parameterMkt.push(`=limit-uptime=${uptimeFormatted}`);
+            }
+
+            await clientMikrotik.write("/ip/hotspot/user/add", parameterMkt);
+            await clientMikrotik.close();
+
+            await HistoryPayment.update(
+              {
+                payload: JSON.stringify(dataUsers),
+              },
+              {
+                where: {
+                  id: getPaymentList.id,
+                },
+              },
+            );
           }
-
-          if (voucher.isPassword) {
-            dataUsers["password"] = password;
-            parameterMkt.push(`=password=${password}`);
-          } else {
-            parameterMkt.push(`=password=${username}`);
-          }
-
-          if (voucher.limitUptime) {
-            const uptimeFormatted = formatUptime(voucher.limitUptime);
-            parameterMkt.push(`=limit-uptime=${uptimeFormatted}`);
-          }
-
-          // return res.json(dataUsers)
-
-          await clientMikrotik.write("/ip/hotspot/user/add", parameterMkt);
-          await clientMikrotik.close();
 
           let messageWa = `Halo ${dataUsers?.["name"] ?? ""},
 
@@ -568,10 +587,10 @@ Voucher: ${voucher.name}
 
 ${
   voucher.isUsername && voucher.isPassword
-    ? "Username :  " + "*" + username + "*"
-    : "Kode Voucher :  " + "*" + username + "*"
+    ? "Username :  " + "*" + (dataUsers.username || "") + "*"
+    : "Kode Voucher :  " + "*" + (dataUsers.username || "") + "*"
 }
-${voucher.isPassword ? "Password :  " + "*" + password + "*" : ""}
+${voucher.isPassword ? "Password :  " + "*" + (dataUsers.password || "") + "*" : ""}
 
 Selamat menggunakan internet! 😊`;
 
@@ -587,53 +606,43 @@ Selamat menggunakan internet! 😊`;
               message: messageWa,
             },
           ];
-          await WhatsappClient.sendMessage(target, process.env.ACCESS_TOKEN_WA);
+          console.log(whatsappDeviceToken,'ini token nya')
+          await WhatsappClient.sendMessage(target, whatsappDeviceToken);
 
-          const transports = transporter(
-            process.env.SMTP_HOST,
-            process.env.SMTP_USERNAME,
-            process.env.SMTP_PASSWORD,
-            process.env.SMTP_PORT,
-          );
-          transports.sendMail({
-            from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
-            to: dataUsers.email,
-            subject: "Pembelian voucher",
-            context: {
-              title: "Pembayaran Berhasil",
-              name: dataUsers.name,
-              vendorName: vendor.name,
-              invoice_id: getPaymentList.invoiceId,
-              payment_type: getPaymentList?.["paymentMethod"] ?? "QRIS",
-              harga: new Intl.NumberFormat("id-ID", {
-                style: "currency",
-                currency: "IDR",
-                maximumFractionDigits: 0,
-              }).format(getPaymentList.amount),
-              tanggal: new Intl.DateTimeFormat("id-ID", {
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-                hour: "2-digit",
-                minute: "2-digit",
-              }).format(getPaymentList.updatedAt),
-              username: voucher.isUsername ? username : null,
-              password: voucher.isPassword ? password : null,
-              status: "Berhasil",
-            },
-            template: "notif_order", // html body
-          });
-
-          await HistoryPayment.update(
-            {
-              payload: JSON.stringify(dataUsers),
-            },
-            {
-              where: {
-                id: getPaymentList.id,
-              },
-            },
-          );
+          // const transports = transporter(
+          //   process.env.SMTP_HOST,
+          //   process.env.SMTP_USERNAME,
+          //   process.env.SMTP_PASSWORD,
+          //   process.env.SMTP_PORT,
+          // );
+          // transports.sendMail({
+          //   from: `Wiku ID <${process.env.FROM_MAIL}>`,
+          //   to: dataUsers.email,
+          //   subject: "Pembelian voucher",
+          //   context: {
+          //     title: "Pembayaran Berhasil",
+          //     name: dataUsers.name,
+          //     vendorName: vendor.name,
+          //     invoice_id: getPaymentList.invoiceId,
+          //     payment_type: getPaymentList?.["paymentMethod"] ?? "QRIS",
+          //     harga: new Intl.NumberFormat("id-ID", {
+          //       style: "currency",
+          //       currency: "IDR",
+          //       maximumFractionDigits: 0,
+          //     }).format(getPaymentList.amount),
+          //     tanggal: new Intl.DateTimeFormat("id-ID", {
+          //       day: "numeric",
+          //       month: "long",
+          //       year: "numeric",
+          //       hour: "2-digit",
+          //       minute: "2-digit",
+          //     }).format(getPaymentList.updatedAt),
+          //     username: dataUsers.username || null,
+          //     password: dataUsers.password || null,
+          //     status: "Berhasil",
+          //   },
+          //   template: "notif_order",
+          // });
         }
       }
     }

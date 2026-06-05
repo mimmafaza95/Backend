@@ -120,6 +120,7 @@ class WhatsappClient {
           };
 
           const response = await axios.request(options);
+          console.log(response.data, "ini response wiku");
           responseRess.success = response.data?.success || false;
           responseRess.message = response.data?.message || "";
         }
