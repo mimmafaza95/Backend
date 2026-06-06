@@ -12,7 +12,7 @@ import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
 
 const POLL_INTERVAL = 60 * 60 * 1000;
 let isPolling = false;
-const limit = pLimit(20);
+const limit = pLimit(5);
 
 export const startPollingMikrotik = async () => {
   if (isPolling) return;
@@ -98,7 +98,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
       port: Number(decryptData(mikrotik.port)) || 8728,
       user: decryptData(mikrotik.username),
       password: decryptData(mikrotik.password),
-      timeout: 3000,
+      timeout: 15000,
       keepalive: false,
     });
 

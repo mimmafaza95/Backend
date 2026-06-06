@@ -129,7 +129,7 @@ export const scheduleVendorSubscription = async (req, res) => {
                                   </div>`,
                 },
                 template: "reminder_member",
-              });
+              }).catch(err => console.error("Email error:", err));
             }
           }
           // 2. Reminder Menuju Deaktivasi (H+1 dan H+3)
@@ -164,7 +164,7 @@ export const scheduleVendorSubscription = async (req, res) => {
                                 </div>`,
               },
               template: "reminder_member",
-            });
+            }).catch(err => console.error("Email error:", err));
           }
         } catch (error) {
           console.error(
@@ -328,7 +328,7 @@ export const reminderVendor = async (req, res) => {
                     paymentUrl: `${process.env.HOST_FRONTEND}/vendor/settings/package`,
                   },
                   template: "notif_pay_to_users", // html body
-                });
+                }).catch(err => console.error("Email error:", err));
               } catch (error) {
                 Sentry.captureException(
                   error?.["response"]
@@ -459,7 +459,7 @@ export const reminderVendor = async (req, res) => {
                       paymentUrl: tripayData.checkout_url,
                     },
                     template: "notif_pay_to_users", // html body
-                  });
+                  }).catch(err => console.error("Email error:", err));
                 }
               } catch (error) {
                 Sentry.captureException(

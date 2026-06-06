@@ -333,20 +333,16 @@ export const Login = async (req, res) => {
         process.env.SMTP_PORT,
         process.env.SMTP_SECURITY,
       );
-      try {
-        transports.sendMail({
-          from: `Wiku ID <${process.env.FROM_MAIL}>`,
-          to: cekUser.email,
-          subject: "Verifikasi Akun Anda",
-          context: {
-            name: cekUser.name || null,
-            otp: codeOTP,
-          },
-          template: "verify_email",
-        });
-      } catch (err) {
-        console.log(err);
-      }
+      transports.sendMail({
+        from: `Wiku ID <${process.env.FROM_MAIL}>`,
+        to: cekUser.email,
+        subject: "Verifikasi Akun Anda",
+        context: {
+          name: cekUser.name || null,
+          otp: codeOTP,
+        },
+        template: "verify_email",
+      }).catch(err => console.error("Email error:", err));
 
       const getCompany = await CompanyInformation.findOne({
         where: {
@@ -1714,7 +1710,7 @@ export const generateCodeOtp = async (req, res) => {
         otp: codeOTP,
       },
       template: "verify_email",
-    });
+    }).catch(err => console.error("Email error:", err));
 
     await Users.update(
       {
@@ -1843,7 +1839,7 @@ export const ForgotPasswords = async (req, res) => {
           "Jika Anda tidak meminta pengaturan ulang kata sandi ini, harap segera menghubungi noreplay@wiku.app",
       },
       template: "forgot_password",
-    });
+    }).catch(err => console.error("Email error:", err));
 
     return res.json({
       success: true,

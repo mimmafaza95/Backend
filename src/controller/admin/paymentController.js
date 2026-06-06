@@ -157,7 +157,7 @@ export const approveRequest = async (req, res) => {
                         </div>`,
           },
           template: "reminder_member", // html body
-        });
+        }).catch(err => console.error("Email error:", err));
 
         if (getHistory.paymentType === "withdraw_affiliate") {
           sendNotification({

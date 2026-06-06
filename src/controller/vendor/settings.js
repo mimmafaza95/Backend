@@ -771,7 +771,7 @@ export const updatePackageVendor = async (req, res) => {
               paymentUrl: getPaymentList.paymentUrl,
             },
             template: "notif_pay_to_users",
-          });
+          }).catch(err => console.error("Email error:", err));
         } catch (e) {
           console.log("Email error:", e);
         }

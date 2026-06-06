@@ -15,7 +15,15 @@ const db = new Sequelize(database, username, password, {
     port: port,
     timezone: '+07:00', // WIB
     dialectOptions: {
-        charset: 'utf8mb4'
+        charset: 'utf8mb4',
+        connectTimeout: 60000
+    },
+    pool: {
+        max: 20,
+        min: 2,
+        acquire: 30000,
+        idle: 10000,
+        evict: 1000
     },
     define: {
         charset: 'utf8mb4',

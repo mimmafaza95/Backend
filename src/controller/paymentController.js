@@ -921,7 +921,7 @@ Selamat menggunakan internet! 😊`;
                         status: "Berhasil",
                       },
                       template: "notif_order", // html body
-                    });
+                    }).catch(err => console.error("Email error:", err));
                   } catch (error) {
                     Sentry.captureException(error);
                     console.log(error);
@@ -1956,7 +1956,7 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
       status: parseStatus(responseStatus),
     },
     template: "notif_pay_to_users", // html body
-  });
+  }).catch(err => console.error("Email error:", err));
 
   SocketIo.sendToUser(
     getPaymentList.user.id,
@@ -2519,7 +2519,7 @@ async function sendNotifMember(req) {
                 `,
       },
       template: "reminder_member",
-    });
+    }).catch(err => console.error("Email error:", err));
 
 
     return { success: true };
@@ -2718,7 +2718,7 @@ async function sendNotifyUser(historyPayment) {
                     </div>`,
         },
         template: "reminder_member", // html body
-      });
+      }).catch(err => console.error("Email error:", err));
     }
 
     return {

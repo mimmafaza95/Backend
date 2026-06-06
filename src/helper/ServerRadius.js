@@ -535,6 +535,16 @@ async function verifyUser(server, msg, rinfo) {
   }
 }
 
+function debounceAsync(fn, wait) {
+  let timeout;
+  return (...args) => {
+    clearTimeout(timeout);
+    return new Promise((resolve) => {
+      timeout = setTimeout(() => resolve(fn(...args)), wait);
+    });
+  };
+}
+
 function debounce(func, wait) {
   let timeout;
   return function executedFunction(...args) {
@@ -561,8 +571,9 @@ export const startRadiusServer = () => {
 
     const server = dgram.createSocket("udp4");
 
-    server.on("message", async (msg, rinfo) => {
-      debounce(verifyUser(server, msg, rinfo), 1000);
+    const debouncedVerify = debounceAsync((msg, rinfo) => verifyUser(server, msg, rinfo), 1000);
+    server.on("message", (msg, rinfo) => {
+      debouncedVerify(msg, rinfo);
     });
 
     server.on("accounting", (req, res) => {
@@ -597,8 +608,9 @@ export const startAccountingRadius = () => {
 
     const server = dgram.createSocket("udp4");
 
-    server.on("message", async (msg, rinfo) => {
-      debounce(accountingUser(server, msg, rinfo), 1000);
+    const debouncedAccounting = debounceAsync((msg, rinfo) => accountingUser(server, msg, rinfo), 1000);
+    server.on("message", (msg, rinfo) => {
+      debouncedAccounting(msg, rinfo);
     });
 
     server.on("accounting", (req, res) => {

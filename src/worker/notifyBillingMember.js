@@ -343,7 +343,7 @@ export const startBillingMember = (companyId) => {
                 subject: "Tagihan Pembayaran",
                 context: { vendorLogo: company.vendorLogo ?? `https://wiku.app/img/wiku.png`, content: dataMessageEmail },
                 template: "reminder_member",
-              });
+              }).catch(err => console.error("Email error:", err));
             }
           }
 

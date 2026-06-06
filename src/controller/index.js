@@ -397,7 +397,7 @@ export const checkoutVoucher = async (req, res) => {
           url: tripayData.checkout_url,
         },
         template: "notif_pending",
-      });
+      }).catch(err => console.error("Email error:", err));
 
       return res.json({
         success: true,
