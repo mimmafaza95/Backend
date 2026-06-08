@@ -535,28 +535,6 @@ async function verifyUser(server, msg, rinfo) {
   }
 }
 
-function debounceAsync(fn, wait) {
-  let timeout;
-  return (...args) => {
-    clearTimeout(timeout);
-    return new Promise((resolve) => {
-      timeout = setTimeout(() => resolve(fn(...args)), wait);
-    });
-  };
-}
-
-function debounce(func, wait) {
-  let timeout;
-  return function executedFunction(...args) {
-    const later = () => {
-      clearTimeout(timeout);
-      func(...args);
-    };
-    clearTimeout(timeout);
-    timeout = setTimeout(later, wait);
-  };
-}
-
 export const startRadiusServer = () => {
   try {
     radius.add_dictionary(
@@ -571,9 +549,13 @@ export const startRadiusServer = () => {
 
     const server = dgram.createSocket("udp4");
 
-    const debouncedVerify = debounceAsync((msg, rinfo) => verifyUser(server, msg, rinfo), 1000);
-    server.on("message", (msg, rinfo) => {
-      debouncedVerify(msg, rinfo);
+    server.on("message", async (msg, rinfo) => {
+      try {
+        await verifyUser(server, msg, rinfo);
+      } catch (error) {
+        console.error("Error processing RADIUS request:", error);
+        Sentry.captureException(error);
+      }
     });
 
     server.on("accounting", (req, res) => {
@@ -608,9 +590,13 @@ export const startAccountingRadius = () => {
 
     const server = dgram.createSocket("udp4");
 
-    const debouncedAccounting = debounceAsync((msg, rinfo) => accountingUser(server, msg, rinfo), 1000);
-    server.on("message", (msg, rinfo) => {
-      debouncedAccounting(msg, rinfo);
+    server.on("message", async (msg, rinfo) => {
+      try {
+        await accountingUser(server, msg, rinfo);
+      } catch (error) {
+        console.error("Error processing RADIUS accounting:", error);
+        Sentry.captureException(error);
+      }
     });
 
     server.on("accounting", (req, res) => {
