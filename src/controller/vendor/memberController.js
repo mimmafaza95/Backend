@@ -1141,7 +1141,7 @@ export const createMember = async (req, res) => {
       },
     });
 
-    let adminFee = 3000;
+    let adminFee = 0;
     if (cekRekening && cekRekening?.["vendorPaymentType"] != "default") {
       adminFee = cekRekening.customerAdminFee;
     }
@@ -2852,7 +2852,7 @@ export const bulkSaveMember = async (req, res) => {
         },
       });
 
-      let adminFee = 3000;
+      let adminFee = 0;
       if (cekRekening && cekRekening?.["vendorPaymentType"] != "default") {
         adminFee = item.customerAdminFee;
       }
@@ -3410,7 +3410,7 @@ export const uploadExcelMember = async (req, res) => {
       where: { userId: req.userId },
     });
 
-    let adminFee = 3000;
+    let adminFee = 0;
     if (cekRekening && cekRekening.vendorPaymentType !== "default") {
       adminFee = cekRekening.customerAdminFee;
     }

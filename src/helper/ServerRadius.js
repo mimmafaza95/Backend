@@ -530,8 +530,7 @@ async function verifyUser(server, msg, rinfo) {
     }
     return true;
   } catch (error) {
-    console.error(`Error processing packet: ${error}`);
-    console.error(`Received raw packet:`, msg);
+    console.error(`Error processing address ${rinfo.address}: ${error}`);
   }
 }
 

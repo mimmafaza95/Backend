@@ -35,7 +35,7 @@ export const generateVoucherPdf = async (req, res) => {
     let dataHtml = htmlContent.replace(/wiku:/g, "");
     // Launch Puppeteer browser
     browser = await puppeteer.launch({
-      headless: "new",
+      headless: true,
       args: [
         "--no-sandbox",
         "--disable-setuid-sandbox",
