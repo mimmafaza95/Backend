@@ -158,6 +158,32 @@ class WhatsappClient {
           }
         }
 
+        if (getDevice.deviceType == "apico") {
+          for (const item of target) {
+            let targetNumber = this.formatToDigits(item.number);
+
+            const options = {
+              method: "POST",
+              url: "https://chat.api.co.id/api/v1/public/messages/send",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${getDevice.token}`,
+              },
+              data: {
+                phone_number: targetNumber,
+                channel: "whatsapp",
+                message_type: "text",
+                content: item.message,
+              },
+              timeout: 30000,
+            };
+
+            const sendData = await axios.request(options);
+            responseRess.success = sendData.data?.success || false;
+            responseRess.message = sendData.data?.message || "";
+          }
+        }
+
         if (getDevice.deviceType == "official") {
           const companyInfo = getDevice.user?.company_information;
           const HARGA_PER_PESAN = 400;

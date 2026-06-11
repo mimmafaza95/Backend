@@ -103,11 +103,11 @@ export const createDevice = async (req, res) => {
       name,
       number,
       token,
-      status: deviceType === 'official' || deviceType === 'fonnte' ? 1 : 0,
+      status: deviceType === 'official' || deviceType === 'fonnte' || deviceType === 'apico' ? 1 : 0,
       deviceType: deviceType,
       phoneNumberId,
       wabaId,
-      clientId: deviceType === 'official' || deviceType === 'fonnte' ? token : null
+      clientId: deviceType === 'official' || deviceType === 'fonnte' || deviceType === 'apico' ? token : null
     });
 
     return res.json({

@@ -224,6 +224,9 @@ export const getDeviceList = async (req, res) => {
           } else {
             dataDevice[i]["device_status"] = "disconnect";
           }
+        } else if (dataDevice[i].deviceType == "apico") {
+          dataDevice[i]["device_status"] =
+            dataDevice[i].status == 1 ? "connect" : "disconnect";
         } else {
           dataDevice[i]["device_status"] =
             dataDevice[i].status == 1 ? "connect" : "disconnect";
@@ -281,7 +284,7 @@ export const addDeviceWa = async (req, res) => {
       });
     }
 
-    if (deviceType == "fonnte" || deviceType == "official") {
+    if (deviceType == "fonnte" || deviceType == "official" || deviceType == "apico") {
       clientId = token;
     }
 
@@ -508,11 +511,70 @@ export const updateDevice = async (req, res) => {
         // Tetap lanjutkan update lokal dengan token lama
         token = oldToken;
       }
-    } else if (oldDeviceType === "fonnte" && deviceType === "fonnte") {
-      // FONNTE → FONNTE: Tidak perlu sinkronisasi ke whatsapp_api
+    } else if (oldDeviceType === "wiku" && deviceType === "apico") {
+      // WIKU → APICO: Hapus device lama di whatsapp_api server
+      try {
+        await axios.request({
+          method: "GET",
+          url: `${process.env.HOST_BACKEND_WHATSAPP}/logout_whatsapp`,
+          headers: { Authorization: oldToken },
+        });
+      } catch (err) {
+        console.log("Logout old wiku device (ignored):", err.message);
+      }
+      let remoteDeleted = false;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          await axios.request({
+            method: "DELETE",
+            url: `${process.env.HOST_BACKEND_WHATSAPP}/device_delete/${oldToken}`,
+            headers: { "Content-Type": "application/json" },
+            timeout: 7000,
+          });
+          remoteDeleted = true;
+          break;
+        } catch (err) {
+          console.error(`Gagal hapus device wiku dari remote (percobaan ${attempt}/2):`, err.message);
+          if (attempt === 1) {
+            await new Promise(r => setTimeout(r, 1000));
+          }
+        }
+      }
+      if (!remoteDeleted) {
+        console.error(`Device ${oldToken} gagal dihapus dari remote saat update ke apico. Data lokal tetap diupdate.`);
+      }
+      if (!token) {
+        return res.status(400).json({
+          success: false,
+          message: "Token API wajib diisi untuk device Api.co.id",
+        });
+      }
+    } else if (oldDeviceType === "fonnte" || oldDeviceType === "apico") {
+      // FONNTE/APICO → APICO/FONNTE: Tidak perlu sinkronisasi ke whatsapp_api
       // Pastikan token tidak kosong
       if (!token) {
         token = oldToken;
+      }
+    } else if (oldDeviceType === "apico" && deviceType === "wiku") {
+      // APICO → WIKU: Buat device baru di whatsapp_api server
+      token = generateRandomString(20);
+      try {
+        await axios.request({
+          method: "POST",
+          url: `${process.env.HOST_BACKEND_WHATSAPP}/device_create`,
+          headers: { "Content-Type": "application/json" },
+          data: {
+            name,
+            number: getWa.number,
+            token: token,
+          },
+        });
+      } catch (err) {
+        console.error("Failed to create wiku device:", err.message);
+        return res.status(500).json({
+          success: false,
+          message: "Gagal membuat device di server WhatsApp: " + err.message,
+        });
       }
     }
 
@@ -665,6 +727,12 @@ export const logoutWhatsapp = async (req, res) => {
           (response.data.status
             ? "Disconnected success"
             : "Failed to disconnect"),
+      });
+    } else if (getDevice.deviceType === "apico") {
+      await WhatsappModule.update({ status: 0 }, { where: { id: deviceId } });
+      return res.json({
+        success: true,
+        message: "Device berhasil diputuskan",
       });
     } else {
       return res.status(400).json({

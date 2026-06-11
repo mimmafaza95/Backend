@@ -812,8 +812,8 @@ export const sendMessageBot = async (req, res) => {
       console.log(target, "ini target");
 
       if (getModule.status == 1) {
-        if (getModule.deviceType === 'official') {
-          // Official API: Send directly in background (it's fast and doesn't need human-like delays)
+        if (getModule.deviceType === 'official' || getModule.deviceType === 'apico') {
+          // Direct API: Send directly in background (it's fast and doesn't need human-like delays)
           WhatsappClient.sendMessage(target, getModule.token).catch(err => {
             console.error(`[OFFICIAL BROADCAST ERROR] Bot ID: ${getBot.id}`, err);
           });

@@ -484,7 +484,7 @@ async function checkMemberDuedateWithSuspend(data) {
         });
         if (alreadySent) return true;
 
-        if (whatsappModule.deviceType === "official") {
+        if (whatsappModule.deviceType === "official" || whatsappModule.deviceType === "apico") {
           await WhatsappClient.sendMessage(target, whatsappModule.token);
         } else {
           await createJobsWhatsappSuspend({ companyId: company.vendorCode, token: whatsappModule.token, body: target, invoiceId: getInvoice.id });
@@ -532,7 +532,7 @@ async function checkMemberDuedate(data) {
         });
         if (alreadySent) return true;
 
-        if (whatsappModule.deviceType === "official") {
+        if (whatsappModule.deviceType === "official" || whatsappModule.deviceType === "apico") {
           await WhatsappClient.sendMessage(target, whatsappModule.token);
         } else {
           await createJobsWhatsappSuspend({ companyId: company.vendorCode, token: whatsappModule.token, body: target, invoiceId: getInvoice.id });
@@ -580,7 +580,7 @@ async function checkMemberSuspend(data) {
         });
         if (alreadySent) return true;
 
-        if (whatsappModule.deviceType === "official") {
+        if (whatsappModule.deviceType === "official" || whatsappModule.deviceType === "apico") {
           await WhatsappClient.sendMessage(target, whatsappModule.token);
         } else {
           await createJobsWhatsappSuspend({ companyId: company.vendorCode, token: whatsappModule.token, body: target, invoiceId: getInvoice.id });

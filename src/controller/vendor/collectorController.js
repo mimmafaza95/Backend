@@ -383,8 +383,8 @@ export const collectPayment = async (req, res) => {
             .replace(/\[status_pembayaran\]/gi, "Berhasil")
             .replace(/\[payment_link\]/gi, paymentLink);
 
-          if (whatsappDevice.deviceType === "official") {
-            // Official API: Immediate send
+          if (whatsappDevice.deviceType === "official" || whatsappDevice.deviceType === "apico") {
+            // Direct API: Immediate send
             WhatsappClient.sendMessage(
               [
                 {

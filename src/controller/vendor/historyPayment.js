@@ -2895,8 +2895,8 @@ export const approveMultipleInvoice = async (req, res) => {
                 }).format(invoice.totalAmount),
               );
 
-            if (whatsappDevice.deviceType === "official") {
-              // Kirim langsung (Official API) agar pelanggan segera menerima notifikasi
+            if (whatsappDevice.deviceType === "official" || whatsappDevice.deviceType === "apico") {
+              // Kirim langsung agar pelanggan segera menerima notifikasi
               WhatsappClient.sendMessage(
                 [
                   {
