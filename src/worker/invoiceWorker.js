@@ -98,21 +98,38 @@ export const startInvoiceGenerateQueue = (companyId) => {
           ]);
 
           // Add 3-digit unique code if enabled (Logic Pencarian Angka Unik)
-          // 1. Ambil Tunggakan jika ada
-          const lastMonthStr = billMonth.minus({ months: 1 }).toFormat("yyyy-MM");
-          const prevInvoice = await HistoryPayment.findOne({
-            where: {
-              memberId: itemMember.id,
-              monthYear: lastMonthStr,
-              status: { [Op.not]: "SUCCESS" },
-            },
-            order: [["createdAt", "DESC"]],
+          // 1. Hitung jumlah bulan tunggakan sejak SUCCESS terakhir
+          const lastSuccess = await HistoryPayment.findOne({
+            where: { memberId: itemMember.id, status: "SUCCESS" },
+            order: [["monthYear", "DESC"]],
+            attributes: ["monthYear"],
           });
 
-          let baseAmount = parseFloat(itemMember.price);
-          if (prevInvoice) {
-            baseAmount += parseFloat(prevInvoice.amount);
-          }
+          const monthYearFilter = lastSuccess
+            ? { [Op.gt]: lastSuccess.monthYear, [Op.lt]: targetMonthYear }
+            : { [Op.lt]: targetMonthYear };
+
+          const unpaidMonthCount = await HistoryPayment.count({
+            where: {
+              memberId: itemMember.id,
+              monthYear: monthYearFilter,
+              status: { [Op.notIn]: ["SUCCESS"] },
+            },
+            distinct: true,
+            col: "monthYear",
+          });
+
+          const latestUnpaid = await HistoryPayment.findOne({
+            where: {
+              memberId: itemMember.id,
+              monthYear: { [Op.lt]: targetMonthYear },
+              status: { [Op.notIn]: ["SUCCESS"] },
+            },
+            order: [["monthYear", "DESC"]],
+            attributes: ["id"],
+          });
+
+          let baseAmount = parseFloat(itemMember.price) * (unpaidMonthCount + 1);
 
           // 2. Hitung Diskon & Pajak untuk mendapatkan "Bill Amount" (totalAmount sebelum kode unik)
           let discountAmount = 0;
@@ -159,37 +176,59 @@ export const startInvoiceGenerateQueue = (companyId) => {
           let initialUniqueCode = 0;
 
           if (getBilling?.isUniqueCode) {
-            let uniqueCodeVal;
-            let isFound = false;
-            let attempts = 0;
-            const maxAttempts = 50;
+            // Cek dulu apakah nominal sudah unik tanpa kode unik
+            const collisionWithoutCode = await HistoryPayment.findOne({
+              where: {
+                status: "PENDING",
+                [Op.and]: [
+                  db.where(
+                    db.literal('totalAmount + adminFee + uniqueCode'),
+                    (parseFloat(expectedTotalAmount) + parseFloat(initialAdminFee))
+                  )
+                ]
+              },
+              attributes: ["id"],
+              include: {
+                model: Vendor,
+                where: { userId: billingUserId },
+                required: true
+              },
+            });
 
-            while (!isFound && attempts < maxAttempts) {
-              uniqueCodeVal = Math.floor(Math.random() * 999) + 1;
+            if (!collisionWithoutCode) {
+              initialUniqueCode = 0;
+            } else {
+              let uniqueCodeVal;
+              let isFound = false;
+              let attempts = 0;
+              const maxAttempts = 50;
 
-              // CEK TABRAKAN NOMINAL AKHIR (Total + Admin + Kode Unik) agar tidak ada yang sama persis untuk vendor ini
-              const collision = await HistoryPayment.findOne({
-                where: {
-                  status: "PENDING",
-                  [Op.and]: [
-                    db.where(
-                      db.literal('totalAmount + adminFee + uniqueCode'),
-                      (parseFloat(expectedTotalAmount) + parseFloat(initialAdminFee) + uniqueCodeVal)
-                    )
-                  ]
-                },
-                attributes: ["id"],
-                include: {
-                  model: Vendor,
-                  where: { userId: billingUserId },
-                  required: true
-                },
-              });
+              while (!isFound && attempts < maxAttempts) {
+                uniqueCodeVal = Math.floor(Math.random() * 999) + 1;
 
-              if (!collision) isFound = true;
-              attempts++;
+                const collision = await HistoryPayment.findOne({
+                  where: {
+                    status: "PENDING",
+                    [Op.and]: [
+                      db.where(
+                        db.literal('totalAmount + adminFee + uniqueCode'),
+                        (parseFloat(expectedTotalAmount) + parseFloat(initialAdminFee) + uniqueCodeVal)
+                      )
+                    ]
+                  },
+                  attributes: ["id"],
+                  include: {
+                    model: Vendor,
+                    where: { userId: billingUserId },
+                    required: true
+                  },
+                });
+
+                if (!collision) isFound = true;
+                attempts++;
+              }
+              initialUniqueCode = uniqueCodeVal;
             }
-            initialUniqueCode = uniqueCodeVal;
           }
 
           // 4. Create Invoice
@@ -208,7 +247,7 @@ export const startInvoiceGenerateQueue = (companyId) => {
               description: "Tagihan Internet " + itemMember.user.name,
               vendorId: vendorId || itemMember.vendorId,
               invoiceId: await generateInvoiceIDCustomer(),
-              referencePayment: prevInvoice?.id || null
+              referencePayment: latestUnpaid?.id || null
             },
           });
 
@@ -226,10 +265,17 @@ export const startInvoiceGenerateQueue = (companyId) => {
               }
             );
 
-            // Batalkan invoice bulan lalu jika digabung ke bulan ini
-            if (prevInvoice) {
-              await prevInvoice.update({ status: "CANCEL" });
-            }
+            // Batalkan semua invoice sebelumnya yang belum dibayar (digabung ke invoice baru)
+            await HistoryPayment.update(
+              { status: "CANCEL" },
+              {
+                where: {
+                  memberId: itemMember.id,
+                  monthYear: { [Op.lt]: targetMonthYear },
+                  status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
+                },
+              }
+            );
 
             // Simpan detail (PPN/Diskon)
             let historyDetail = [];
