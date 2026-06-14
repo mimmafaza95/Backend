@@ -184,7 +184,9 @@ export const getPublicPackages = async (req, res) => {
       };
     }
 
-    const packages = await VendorPackage.findAll({
+        const mappingRequired = packageType && packageType !== 'static';
+
+        const packages = await VendorPackage.findAll({
       where: whereCondition,
       attributes: ['id', 'name', 'price', 'type', 'packageType'],
       include: [
@@ -193,7 +195,7 @@ export const getPublicPackages = async (req, res) => {
           where: {
             vendorMikrotikId: vendor.vendorMikrotikId
           },
-          required: true
+          required: mappingRequired
         }
       ],
       order: [['createdAt', 'DESC']],

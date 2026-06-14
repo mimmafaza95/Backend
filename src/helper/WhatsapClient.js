@@ -159,6 +159,7 @@ class WhatsappClient {
         }
 
         if (getDevice.deviceType == "apico") {
+          const apicoTemplateName = getDevice.wabaId || process.env.APICO_TEMPLATE_NAME || "broadcast_notification";
           for (const item of target) {
             let targetNumber = this.formatToDigits(item.number);
 
@@ -172,8 +173,12 @@ class WhatsappClient {
               data: {
                 phone_number: targetNumber,
                 channel: "whatsapp",
-                message_type: "text",
+                message_type: "template",
                 content: item.message,
+                template: {
+                  name: apicoTemplateName,
+                  language: { code: "id" },
+                },
               },
               timeout: 30000,
             };
