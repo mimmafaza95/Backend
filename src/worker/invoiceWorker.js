@@ -175,29 +175,17 @@ export const startInvoiceGenerateQueue = (companyId) => {
           let initialAdminFee = 0;
           let initialUniqueCode = 0;
 
-          if (getBilling?.isUniqueCode) {
-            // Cek dulu apakah nominal sudah unik tanpa kode unik
-            const collisionWithoutCode = await HistoryPayment.findOne({
-              where: {
-                status: "PENDING",
-                [Op.and]: [
-                  db.where(
-                    db.literal('totalAmount + adminFee + uniqueCode'),
-                    (parseFloat(expectedTotalAmount) + parseFloat(initialAdminFee))
-                  )
-                ]
-              },
-              attributes: ["id"],
-              include: {
-                model: Vendor,
-                where: { userId: billingUserId },
-                required: true
-              },
+          // 3. Cari Kode Unik & Biaya Admin + 4. Create Invoice
+          // Transaction + FOR UPDATE untuk serialisasi per-vendor, mencegah race condition uniqueCode
+          const { invoice, isCreated } = await db.transaction(async (transaction) => {
+            await Vendor.findOne({
+              where: { userId: billingUserId },
+              attributes: ['id'],
+              transaction,
+              lock: transaction.LOCK.UPDATE,
             });
 
-            if (!collisionWithoutCode) {
-              initialUniqueCode = 0;
-            } else {
+            if (getBilling?.isUniqueCode) {
               let uniqueCodeVal;
               let isFound = false;
               let attempts = 0;
@@ -222,34 +210,41 @@ export const startInvoiceGenerateQueue = (companyId) => {
                     where: { userId: billingUserId },
                     required: true
                   },
+                  transaction,
+                  lock: transaction.LOCK.UPDATE,
                 });
 
                 if (!collision) isFound = true;
                 attempts++;
               }
-              initialUniqueCode = uniqueCodeVal;
+              initialUniqueCode = uniqueCodeVal || 0;
             }
-          }
 
-          // 4. Create Invoice
-          const [createInvoice, created] = await HistoryPayment.findOrCreate({
-            where: { memberId: itemMember.id, monthYear: targetMonthYear },
-            defaults: {
-              userId: itemMember.userId,
-              amount: baseAmount, // Sudah termasuk tunggakan jika ada
-              title: `Tagihan bulan ${billMonth.toLocaleString({ month: "long", year: "numeric" })}`,
-              status: "PENDING",
-              adminFee: initialAdminFee,
-              uniqueCode: initialUniqueCode,
-              totalAmount: expectedTotalAmount,
-              paymentType: "payment_subscription",
-              name: itemMember.user.name,
-              description: "Tagihan Internet " + itemMember.user.name,
-              vendorId: vendorId || itemMember.vendorId,
-              invoiceId: await generateInvoiceIDCustomer(),
-              referencePayment: latestUnpaid?.id || null
-            },
+            const [inv, cr] = await HistoryPayment.findOrCreate({
+              where: { memberId: itemMember.id, monthYear: targetMonthYear },
+              defaults: {
+                userId: itemMember.userId,
+                amount: baseAmount,
+                title: `Tagihan bulan ${billMonth.toLocaleString({ month: "long", year: "numeric" })}`,
+                status: "PENDING",
+                adminFee: initialAdminFee,
+                uniqueCode: initialUniqueCode,
+                totalAmount: expectedTotalAmount,
+                paymentType: "payment_subscription",
+                name: itemMember.user.name,
+                description: "Tagihan Internet " + itemMember.user.name,
+                vendorId: vendorId || itemMember.vendorId,
+                invoiceId: await generateInvoiceIDCustomer(),
+                referencePayment: latestUnpaid?.id || null
+              },
+              transaction,
+            });
+
+            return { invoice: inv, isCreated: cr };
           });
+
+          const createInvoice = invoice;
+          const created = isCreated;
 
           if (created) {
             // Batalkan invoice sangat lama
