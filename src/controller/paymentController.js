@@ -1837,19 +1837,19 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
       endDate: newEndDate,
       status: "active",
       paymentStatus: "SUCCESS",
-      maxCustomer: getPackages.maxCustomer,
-      maxRouter: getPackages.maxRouter,
-      maxSmtp: getPackages.maxSmtp,
-      maxDevice: getPackages.maxDevice,
-      accessRadius: getPackages.accessRadius,
-      accessPushNotification: getPackages.accessPushNotification,
-      autoSuspend: getPackages.autoSuspend,
-      isPaymentCustom: getPackages.paymentCustom,
       userId: getPaymentList.user.id,
       packageId: payloadData.packageId,
     };
 
-    if (getSubs && getSubs.packageId != getPackages.id) {
+    if (!getSubs || getSubs.packageId != getPackages.id) {
+      dataUpdate["maxCustomer"] = getPackages.maxCustomer;
+      dataUpdate["maxRouter"] = getPackages.maxRouter;
+      dataUpdate["maxSmtp"] = getPackages.maxSmtp;
+      dataUpdate["maxDevice"] = getPackages.maxDevice;
+      dataUpdate["accessRadius"] = getPackages.accessRadius;
+      dataUpdate["accessPushNotification"] = getPackages.accessPushNotification;
+      dataUpdate["autoSuspend"] = getPackages.autoSuspend;
+      dataUpdate["isPaymentCustom"] = getPackages.paymentCustom;
       dataUpdate["price"] = getPackages.price;
     }
 
