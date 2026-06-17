@@ -197,12 +197,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
                 try {
                   if (!member.username) return null;
 
-                  // 1. Cek di ARP Table (Paling akurat buat Static Online di MikroTik)
-                  const inArp = getArp.find(
-                    (a) => a.address === member.username,
-                  );
-
-                  // 2. Cek di Simple Queue
+                  // 1. Cek di Simple Queue (sumber utama untuk static)
                   let findAddress = getQueues.find((val) => {
                     const targetIp = val.target
                       ? val.target.split("/")[0]
@@ -213,20 +208,22 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
                     );
                   });
 
-                  // 3. Cek di Queue Tree (Jika pakai Mangle + Queue Tree)
-                  const inTree = getQueueTree.find((t) =>
-                    t.name.includes(member.username),
-                  );
-
-                  if (inArp || inTree) {
-                    return member.username;
-                  }
-
                   if (findAddress) {
                     const { rx, tx } = parseQueueBytes(findAddress.bytes);
                     if (rx + tx > 0) return member.username;
                   }
 
+                  // 2. Cek di Queue Tree (Jika pakai Mangle + Queue Tree)
+                  const inTree = getQueueTree.find((t) =>
+                    t.name.includes(member.username),
+                  );
+
+                  if (inTree) {
+                    return member.username;
+                  }
+
+                  // ARP hanya menandakan perangkat pernah muncul di jaringan,
+                  // bukan jaminan layanan masih aktif. Queue adalah syarat mutlak.
                   return false;
                 } catch (error) {
                   console.log(error);
