@@ -16,12 +16,13 @@ export const getBusinessPaymentList = async(req, res) => {
 
         let whereCondition = {
             userId: req.userId,
-            paymentType: { [Op.ne]: 'whatsapp_topup' }
+            paymentType: 'payment_package'
         }
 
         if (search) {
             whereCondition = {
                 userId: req.userId,
+                paymentType: 'payment_package',
                 [Op.or]: {
                     title: {
                         [Op.like]: `%${search}%`
