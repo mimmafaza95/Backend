@@ -477,7 +477,10 @@ export const sendVoucher = async (req, res) => {
       if (vendor.whatsappModuleId) {
         const getWhatsappModule = await WhatsappModule.findByPk(vendor.whatsappModuleId);
         if (getWhatsappModule?.token) {
-          whatsappDeviceToken = getWhatsappModule.token;
+          // Hanya override dengan device vendor jika bukan tipe wiku (Baileys tidak stabil)
+          if (getWhatsappModule.deviceType !== 'wiku') {
+            whatsappDeviceToken = getWhatsappModule.token;
+          }
         }
       }
       if (vendor.vendorMikrotikId) {

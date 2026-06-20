@@ -214,10 +214,8 @@ class WhatsappClient {
             }
 
             let messageData;
-            // Konversi Enter menjadi \n (literal) khusus untuk Official API agar diproses benar oleh Meta
-            const messageBody = item.message.replace(/\n/g, "\\n");
+            const messageBody = item.message;
             console.log(messageBody, "ini messageBody");
-            // 1. Cek riwayat kirim
             let hasHistory = false;
             if (getDevice.id) {
               const checkHistory = await WhatsappHistory.findOne({
@@ -230,64 +228,51 @@ class WhatsappClient {
               if (checkHistory) hasHistory = true;
             }
 
-            try {
-              const company = await CompanyInformation.findOne({
-                where: { userId: getDevice.userId },
-              });
-
-              const companyName = company?.name || "Layanan Internet";
-
-              // META RULE: Parameters CANNOT contain new-lines, tabs, or more than 4 spaces.
-              // Jadi kita hapus semua newline, tab, dan ubah spasi bertumpuk jadi 1 spasi agar tidak ditolak Meta.
-              let messageContent = item.message.replace(/[\n\r\t]+/g, " "); // Ganti Enter/Tab jadi Spasi
-              messageContent = messageContent.replace(/\s{2,}/g, " "); // Hindari multiple spaces
-              messageContent = messageContent.trim().slice(0, 1024);
-              console.log(
-                messageContent,
-                "ini messageContent setelah difilter Meta",
-              );
-              // Secara default template 'penagihan' di Meta sepertinya tidak memiliki variabel di Header.
-              // Hanya memiliki 1 parameter di Body.
-              const components = [
-                {
-                  type: "body",
-                  parameters: [{ type: "text", text: messageContent }],
-                },
-              ];
-
-              messageData = {
-                type: "template",
-                template: {
-                  name: "penagihan",
-                  language: { code: "id" },
-                  components: components,
-                },
-              };
-            } catch (err) {
-              console.log(
-                "Gagal mendapat info company untuk WhatsApp Official:",
-                err.message,
-              );
-              // Fallback sederhana
-              messageData = {
-                type: "template",
-                template: {
-                  name: process.env.WA_OFFICIAL_TEMPLATE_NAME || "penagihan",
-                  language: { code: "id" },
-                  components: [
-                    {
-                      type: "body",
-                      parameters: [
-                        {
-                          type: "text",
-                          text: item.message.trim().slice(0, 1024),
-                        },
-                      ],
-                    },
-                  ],
-                },
-              };
+            // Parse message into template parameters (maks 6 parameter untuk template voucher_pembelian)
+            const lines = messageBody.split("\n").filter(l => l.trim());
+            const params = [];
+            // Parameter 1: nama (baris pertama tanpa "Halo ")
+            params.push({ type: "text", text: lines[0]?.replace(/^Halo\s*/i, "").replace(/,$/, "").slice(0, 100) || "-" });
+            // Cari ID Pesanan, Harga, Tanggal, Voucher dari baris
+            let invoiceId = "-", harga = "-", tanggal = "-", voucherName = "-", kodeBaris = "-";
+            for (const line of lines) {
+              const l = line.trim();
+              if (l.startsWith("ID Pesanan:")) invoiceId = l.replace("ID Pesanan:", "").trim().slice(0, 50);
+              else if (l.startsWith("Harga:")) harga = l.replace("Harga:", "").trim().slice(0, 50);
+              else if (l.startsWith("Tanggal") || l.startsWith("Tanggal :")) tanggal = l.replace(/^Tanggal\s*:\s*/, "").trim().slice(0, 50);
+              else if (l.startsWith("Voucher:")) voucherName = l.replace("Voucher:", "").trim().slice(0, 50);
+              else if (l.startsWith("Kode Voucher") || l.startsWith("Username") || l.startsWith("Password")) {
+                kodeBaris = l.trim().slice(0, 100);
+              }
             }
+            params.push({ type: "text", text: invoiceId });
+            params.push({ type: "text", text: harga });
+            params.push({ type: "text", text: tanggal });
+            params.push({ type: "text", text: voucherName });
+            params.push({ type: "text", text: kodeBaris });
+
+            // Gabungkan username+password jika ada
+            let kodeLengkap = kodeBaris;
+            for (const line of lines) {
+              const l = line.trim();
+              if (l.startsWith("Password")) {
+                kodeLengkap = kodeBaris + "\n" + l.trim();
+              }
+            }
+            // Parameter 6: kode (gabung username+password atau kode saja)
+            params[5] = { type: "text", text: kodeLengkap.slice(0, 200) };
+
+            const templateName = process.env.WA_OFFICIAL_TEMPLATE_NAME || "voucher_pembelian";
+
+            messageData = {
+              type: "template",
+              template: {
+                name: templateName,
+                language: { code: "id" },
+                components: [{ type: "body", parameters: params }],
+              },
+            };
+            console.log(JSON.stringify(messageData), "ini messageData official");
 
             const options = {
               method: "POST",
@@ -591,6 +576,9 @@ class WhatsappClient {
         { name: `tagihan_${sanitizedCode}`, category: "UTILITY" },
         { name: `jatuh_tempo_${sanitizedCode}`, category: "UTILITY" },
         { name: `isolir_${sanitizedCode}`, category: "UTILITY" },
+        { name: `penagihan_${sanitizedCode}`, category: "UTILITY" },
+        // Juga daftarkan nama 'penagihan' (tanpa suffix) untuk kompatibilitas
+        { name: "penagihan", category: "UTILITY" },
       ];
 
       const results = [];

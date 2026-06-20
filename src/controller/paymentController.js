@@ -859,7 +859,7 @@ Selamat menggunakan internet! 😊`;
                     nest: true,
                   });
 
-                  let tokenDevices = "wiku_admin_devices";
+                  let tokenDevices = process.env.ACCESS_TOKEN_WA;
                   if (getSubs?.["package"]) {
                     if (getSubs?.["package"]?.["slug"] == "free") {
                       const watermark = "\n\n_Sent via wiku.app_";
