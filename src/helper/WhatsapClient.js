@@ -163,6 +163,22 @@ class WhatsappClient {
           for (const item of target) {
             let targetNumber = this.formatToDigits(item.number);
 
+            const data = {
+              phone_number: targetNumber,
+              channel: "whatsapp",
+              message_type: "template",
+              template: {
+                name: apicoTemplateName,
+                language: { code: "id" },
+              },
+            };
+            if (getDevice.phoneNumberId) {
+              data.whatsapp_phone_number_id = getDevice.phoneNumberId;
+            }
+            // Kirim full message sebagai body parameter {{1}}
+            // api.co.id juga menerima field content sebagai fallback untuk dynamic body
+            data.content = item.message;
+
             const options = {
               method: "POST",
               url: "https://chat.api.co.id/api/v1/public/messages/send",
@@ -170,16 +186,7 @@ class WhatsappClient {
                 "Content-Type": "application/json",
                 Authorization: `Bearer ${getDevice.token}`,
               },
-              data: {
-                phone_number: targetNumber,
-                channel: "whatsapp",
-                message_type: "template",
-                content: item.message,
-                template: {
-                  name: apicoTemplateName,
-                  language: { code: "id" },
-                },
-              },
+              data,
               timeout: 30000,
             };
 

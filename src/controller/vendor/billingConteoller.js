@@ -3,6 +3,7 @@ import VendorBilling from "../../models/VendorBilling.js";
 import VendorSmtp from "../../models/VendorSmtp.js";
 import WhatsappModule from "../../models/WhatsappModule.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
+import ApicoTemplateService from "../../helper/ApicoTemplateService.js";
 
 export const billingList = async (req, res) => {
   try {
@@ -226,6 +227,7 @@ export const updateBilling = async (req, res) => {
     });
 
     // Auto-register universal templates on Meta if device is official
+    // or create billing template on api.co.id if device is apico
     let templateResult = null;
     if (isWhatsapp && whatsappModuleId) {
       const device = await WhatsappModule.findByPk(whatsappModuleId);
@@ -239,6 +241,18 @@ export const updateBilling = async (req, res) => {
             templateWarning: true,
             templateErrors: templateResult.errors || [],
             templateMessage: templateResult.message,
+          });
+        }
+      } else if (device && device.deviceType === "apico") {
+        templateResult = await ApicoTemplateService.registerBillingTemplate(whatsappModuleId);
+        if (!templateResult.success) {
+          console.log("[Billing] Apico template registration failed:", templateResult.message, templateResult.detail);
+          return res.status(200).json({
+            success: true,
+            message: "Konfigurasi penagihan disimpan, namun pendaftaran template api.co.id gagal",
+            templateWarning: true,
+            templateMessage: templateResult.message,
+            templateDetail: templateResult.detail,
           });
         }
       }
