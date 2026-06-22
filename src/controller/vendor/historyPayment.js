@@ -2673,6 +2673,7 @@ export const approvePayment = async (req, res) => {
         approveBy: getUser ? getUser.name : "admin",
         adminFee: 0,
         gatewayFee: 0,
+        uniqueCode: 0,
         paymentUrl: null,
         isSettled: true,
         approveDate: DateTime.now()
