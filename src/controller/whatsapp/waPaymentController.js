@@ -357,7 +357,8 @@ export const payBillingWA = async (req, res) => {
           );
           if (selectedChannel && selectedChannel.total_fee) {
             const flat = parseFloat(selectedChannel.total_fee.flat || 0);
-            const percent = parseFloat(selectedChannel.total_fee.percent || 0);
+            const SETTLEMENT_FEE_PERCENT = parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.01");
+            const percent = parseFloat(selectedChannel.total_fee.percent || 0) + SETTLEMENT_FEE_PERCENT * 100;
             actualGatewayFee = Math.ceil(
               (history.totalAmount + flat) / (1 - percent / 100) -
                 history.totalAmount,

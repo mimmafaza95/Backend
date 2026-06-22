@@ -296,7 +296,8 @@ export const paymentBilling = async (req, res) => {
           );
           if (selectedChannel && selectedChannel.total_fee) {
             const flat = parseFloat(selectedChannel.total_fee.flat || 0);
-            const percent = parseFloat(selectedChannel.total_fee.percent || 0);
+            const SETTLEMENT_FEE_PERCENT = parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.01");
+            const percent = parseFloat(selectedChannel.total_fee.percent || 0) + SETTLEMENT_FEE_PERCENT * 100;
             actualGatewayFee = Math.ceil(
               (history.totalAmount + flat) / (1 - percent / 100) -
                 history.totalAmount,
@@ -624,6 +625,12 @@ export const getListPaymentChannel = async (req, res) => {
           }
         }
 
+        const SETTLEMENT_FEE_PERCENT = parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.01");
+        const adjustedFee = curr.total_fee ? {
+          flat: curr.total_fee.flat || 0,
+          percent: (parseFloat(curr.total_fee.percent || 0) + SETTLEMENT_FEE_PERCENT * 100).toString(),
+        } : curr.total_fee;
+
         const key = curr.group;
         if (!acc[key]) {
           acc[key] = [];
@@ -635,7 +642,7 @@ export const getListPaymentChannel = async (req, res) => {
           icon_url: curr.icon_url,
           active: curr.active,
           fee_customer: curr.fee_customer,
-          total_fee: curr.total_fee,
+          total_fee: adjustedFee,
         });
         return acc;
       }, {});

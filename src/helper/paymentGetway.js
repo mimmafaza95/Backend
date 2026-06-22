@@ -990,10 +990,9 @@ export const setPaymentTripayBusiness = async (req) => {
         );
         if (selectedChannel && selectedChannel.total_fee) {
           const flat = parseFloat(selectedChannel.total_fee.flat || 0);
-          const percent = parseFloat(selectedChannel.total_fee.percent || 0);
+          const SETTLEMENT_FEE_PERCENT = parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.01");
+          const percent = parseFloat(selectedChannel.total_fee.percent || 0) + SETTLEMENT_FEE_PERCENT * 100;
 
-          // Formula: Total = (Base + Flat) / (1 - Percent)
-          // Ini memastikan jumlah yang diterima (Net) tepat sama dengan baseAmount
           const percentDecimal = percent / 100;
           if (percentDecimal < 1) {
             finalAmount = Math.ceil(
