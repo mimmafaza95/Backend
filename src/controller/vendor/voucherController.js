@@ -566,54 +566,54 @@ export const sendVoucher = async (req, res) => {
               },
             );
           }
+        }
 
-          let messageWa = `Halo ${dataUsers?.["name"] ?? ""},
+        const voucherName = voucher?.["name"] || dataUsers?.["voucherName"] || "Voucher";
+        const hasUsername = !!(dataUsers.username || dataUsers.password);
+        const isBoth = !!(dataUsers.username && dataUsers.password);
+
+        let messageWa = `Halo ${dataUsers?.["name"] ?? ""},
 
 Terima kasih telah membeli voucher WiFi di *${
-            vendor?.["name"] ?? ""
-          }*. Berikut detail transaksi Anda:
+          vendor?.["name"] ?? ""
+        }*. Berikut detail transaksi Anda:
 
 ID Pesanan: ${getPaymentList.invoiceId}
 Harga: ${new Intl.NumberFormat("id-ID", {
-            style: "currency",
-            currency: "IDR",
-            maximumFractionDigits: 0,
-          }).format(getPaymentList.amount)}
+          style: "currency",
+          currency: "IDR",
+          maximumFractionDigits: 0,
+        }).format(getPaymentList.amount)}
 Tanggal : ${new Intl.DateTimeFormat("id-ID", {
-            day: "numeric",
-            month: "long",
-            year: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-          }).format(getPaymentList.updatedAt)}
-Voucher: ${voucher.name}
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(getPaymentList.updatedAt)}
+Voucher: ${voucherName}
 
-${
-  voucher.isUsername && voucher.isPassword
-    ? "Username :  " + "*" + (dataUsers.username || "") + "*"
-    : "Kode Voucher :  " + "*" + (dataUsers.username || "") + "*"
-}
-${voucher.isPassword ? "Password :  " + "*" + (dataUsers.password || "") + "*" : ""}
+${isBoth ? "Username :  " + "*" + (dataUsers.username || "") + "*" : hasUsername ? "Kode Voucher :  " + "*" + (dataUsers.username || "") + "*" : ""}
+${isBoth ? "Password :  " + "*" + (dataUsers.password || "") + "*" : ""}
 
 Selamat menggunakan internet! 😊`;
 
-          if (getSubs?.["package"]) {
-            if (getSubs?.["package"]?.["slug"] == "free") {
-              const watermark = "\n\n_Sent via wiku.app_";
-              messageWa = messageWa + watermark;
-            }
+        if (getSubs?.["package"]) {
+          if (getSubs?.["package"]?.["slug"] == "free") {
+            const watermark = "\n\n_Sent via wiku.app_";
+            messageWa = messageWa + watermark;
           }
-          let target = [
-            {
-              number: dataUsers.whatsappNo,
-              message: messageWa,
-            },
-          ];
-          console.log(whatsappDeviceToken,'ini token nya')
-          const sendResult = await WhatsappClient.sendMessage(target, whatsappDeviceToken);
-          if (!sendResult.success) {
-            throw new Error(sendResult.message || 'Gagal mengirim pesan WhatsApp');
-          }
+        }
+        let target = [
+          {
+            number: dataUsers.whatsappNo,
+            message: messageWa,
+          },
+        ];
+        console.log(whatsappDeviceToken,'ini token nya')
+        const sendResult = await WhatsappClient.sendMessage(target, whatsappDeviceToken);
+        if (!sendResult.success) {
+          throw new Error(sendResult.message || 'Gagal mengirim pesan WhatsApp');
         }
       }
     }
