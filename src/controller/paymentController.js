@@ -630,9 +630,7 @@ export const receiveNotif = async (req, res) => {
               }
             }
 
-            // Simpan koreksi adminFee, gatewayFee & uniqueCode ke database
-            // agar konsisten dengan jurnal dan saldo vendor
-            dataUpdate["adminFee"] = getPaymentList.adminFee;
+            // Simpan gatewayFee & uniqueCode ke database (adminFee tetap asli untuk display)
             dataUpdate["gatewayFee"] = getPaymentList.gatewayFee;
             dataUpdate["uniqueCode"] = getPaymentList.uniqueCode;
 
