@@ -228,41 +228,33 @@ class WhatsappClient {
               if (checkHistory) hasHistory = true;
             }
 
-            // Parse message into template parameters (maks 6 parameter untuk template voucher_pembelian)
+            // Parse message into template parameters
             const lines = messageBody.split("\n").filter(l => l.trim());
             const params = [];
             // Parameter 1: nama (baris pertama tanpa "Halo ")
             params.push({ type: "text", text: lines[0]?.replace(/^Halo\s*/i, "").replace(/,$/, "").slice(0, 100) || "-" });
-            // Cari ID Pesanan, Harga, Tanggal, Voucher dari baris
-            let invoiceId = "-", harga = "-", tanggal = "-", voucherName = "-", kodeBaris = "-";
+            // Cari ID Pesanan, Harga, Tanggal, Voucher, Username, Password dari baris
+            let invoiceId = "-", harga = "-", tanggal = "-", voucherName = "-", usernameLine = "", passwordLine = "";
             for (const line of lines) {
               const l = line.trim();
               if (l.startsWith("ID Pesanan:")) invoiceId = l.replace("ID Pesanan:", "").trim().slice(0, 50);
               else if (l.startsWith("Harga:")) harga = l.replace("Harga:", "").trim().slice(0, 50);
               else if (l.startsWith("Tanggal") || l.startsWith("Tanggal :")) tanggal = l.replace(/^Tanggal\s*:\s*/, "").trim().slice(0, 50);
               else if (l.startsWith("Voucher:")) voucherName = l.replace("Voucher:", "").trim().slice(0, 50);
-              else if (l.startsWith("Kode Voucher") || l.startsWith("Username") || l.startsWith("Password")) {
-                kodeBaris = l.trim().slice(0, 100);
-              }
+              else if (l.startsWith("Kode Voucher") || l.startsWith("Username")) usernameLine = l.trim().slice(0, 100);
+              else if (l.startsWith("Password")) passwordLine = l.trim().slice(0, 100);
             }
             params.push({ type: "text", text: invoiceId });
             params.push({ type: "text", text: harga });
             params.push({ type: "text", text: tanggal });
             params.push({ type: "text", text: voucherName });
-            params.push({ type: "text", text: kodeBaris });
 
-            // Gabungkan username+password jika ada
-            let kodeLengkap = kodeBaris;
-            for (const line of lines) {
-              const l = line.trim();
-              if (l.startsWith("Password")) {
-                kodeLengkap = kodeBaris + "\n" + l.trim();
-              }
+            const hasPassword = !!passwordLine;
+            params.push({ type: "text", text: usernameLine || "-" });
+            if (hasPassword) {
+              params.push({ type: "text", text: passwordLine });
             }
-            // Parameter 6: kode (gabung username+password atau kode saja)
-            params[5] = { type: "text", text: kodeLengkap.slice(0, 200) };
-
-            const templateName = process.env.WA_OFFICIAL_TEMPLATE_NAME || "voucher_pembelian";
+            const templateName = hasPassword ? "voucher_pembelian_v2" : "voucher_pembelian";
 
             messageData = {
               type: "template",

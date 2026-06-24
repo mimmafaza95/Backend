@@ -909,7 +909,7 @@ Selamat menggunakan internet! 😊`;
                     },
                   ];
 
-                  await WhatsappClient.sendMessage(target, tokenDevices);
+                  const sendResult = await WhatsappClient.sendMessage(target, tokenDevices);
 
                   try {
                     const transports = transporter(

@@ -610,46 +610,13 @@ Selamat menggunakan internet! 😊`;
             },
           ];
           console.log(whatsappDeviceToken,'ini token nya')
-          await WhatsappClient.sendMessage(target, whatsappDeviceToken);
-
-          // const transports = transporter(
-          //   process.env.SMTP_HOST,
-          //   process.env.SMTP_USERNAME,
-          //   process.env.SMTP_PASSWORD,
-          //   process.env.SMTP_PORT,
-          // );
-          // transports.sendMail({
-          //   from: `Wiku ID <${process.env.FROM_MAIL}>`,
-          //   to: dataUsers.email,
-          //   subject: "Pembelian voucher",
-          //   context: {
-          //     title: "Pembayaran Berhasil",
-          //     name: dataUsers.name,
-          //     vendorName: vendor.name,
-          //     invoice_id: getPaymentList.invoiceId,
-          //     payment_type: getPaymentList?.["paymentMethod"] ?? "QRIS",
-          //     harga: new Intl.NumberFormat("id-ID", {
-          //       style: "currency",
-          //       currency: "IDR",
-          //       maximumFractionDigits: 0,
-          //     }).format(getPaymentList.amount),
-          //     tanggal: new Intl.DateTimeFormat("id-ID", {
-          //       day: "numeric",
-          //       month: "long",
-          //       year: "numeric",
-          //       hour: "2-digit",
-          //       minute: "2-digit",
-          //     }).format(getPaymentList.updatedAt),
-          //     username: dataUsers.username || null,
-          //     password: dataUsers.password || null,
-          //     status: "Berhasil",
-          //   },
-          //   template: "notif_order",
-          // });
+          const sendResult = await WhatsappClient.sendMessage(target, whatsappDeviceToken);
+          if (!sendResult.success) {
+            throw new Error(sendResult.message || 'Gagal mengirim pesan WhatsApp');
+          }
         }
       }
     }
-    
 
     return res.json({
       success: true,
