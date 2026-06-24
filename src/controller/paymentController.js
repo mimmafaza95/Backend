@@ -598,7 +598,9 @@ export const receiveNotif = async (req, res) => {
             }
 
             if (getPaymentList.paymentType === "payment_subscription") {
-              // Koreksi adminFee & gatewayFee sesuai fee policy agar jurnal konsisten
+              // Koreksi adminFee, gatewayFee & uniqueCode sesuai fee policy agar jurnal konsisten
+              // UniqueCode hanya untuk manual payment, di-reset untuk TriPay/gateway
+              getPaymentList.uniqueCode = 0;
               if (getPaymentList.vendorId) {
                 const vdr = await Vendor.findByPk(getPaymentList.vendorId);
                 if (vdr) {
@@ -627,6 +629,12 @@ export const receiveNotif = async (req, res) => {
                 });
               }
             }
+
+            // Simpan koreksi adminFee, gatewayFee & uniqueCode ke database
+            // agar konsisten dengan jurnal dan saldo vendor
+            dataUpdate["adminFee"] = getPaymentList.adminFee;
+            dataUpdate["gatewayFee"] = getPaymentList.gatewayFee;
+            dataUpdate["uniqueCode"] = getPaymentList.uniqueCode;
 
             // Use instance update to keep the object in sync including computed fields
             await getPaymentList.update(dataUpdate);
