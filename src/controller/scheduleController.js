@@ -1177,27 +1177,32 @@ export const runSettlePayment = async () => {
 
       if (!vendor) continue;
 
-      let netIncrement =
-        parseFloat(payment.totalAmount || 0) +
-        parseFloat(payment.adminFee || 0) -
-        parseFloat(payment.gatewayFee || 0);
+      // Cari fee policy vendor
+      let netIncrement = parseFloat(payment.totalAmount || 0);
+      const vendorRekening = await RekeningVendor.findOne({
+        where: { userId: vendor.userId },
+        raw: true,
+      });
 
-      if (payment.payload) {
-        const payload =
-          typeof payment.payload === "string"
-            ? JSON.parse(payment.payload)
-            : payment.payload;
+      if (vendorRekening && vendorRekening.vendorPaymentType === "default") {
+        let actualGatewayFee = 0;
+        if (payment.payload) {
+          try {
+            const payload = typeof payment.payload === "string"
+              ? JSON.parse(payment.payload)
+              : payment.payload;
+            actualGatewayFee = parseFloat(payload.total_fee || payload.fee_merchant || 0);
+          } catch (e) {}
+        }
 
-        if (payload && payload.amount_received) {
-          netIncrement = parseFloat(payload.amount_received);
+        const feePolicy = vendorRekening.feePolicy || 'full';
+        if (feePolicy === 'subsidi') {
+          const cap = parseFloat(vendorRekening.customerAdminFee || 0);
+          netIncrement -= Math.max(0, actualGatewayFee - cap);
+        } else if (feePolicy === 'free') {
+          netIncrement -= actualGatewayFee;
         }
-        else if (payload && (payload.fee_amount || payload.fee)) {
-          const gross = parseFloat(
-            payload.amount || payload.gross_amount || payment.totalAmount || 0,
-          );
-          const fee = parseFloat(payload.fee_amount || payload.fee);
-          netIncrement = gross - fee;
-        }
+        netIncrement = Math.max(0, netIncrement);
       }
 
       await db.transaction(async (t) => {

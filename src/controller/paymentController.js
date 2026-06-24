@@ -598,6 +598,26 @@ export const receiveNotif = async (req, res) => {
             }
 
             if (getPaymentList.paymentType === "payment_subscription") {
+              // Koreksi adminFee & gatewayFee sesuai fee policy agar jurnal konsisten
+              if (getPaymentList.vendorId) {
+                const vdr = await Vendor.findByPk(getPaymentList.vendorId);
+                if (vdr) {
+                  const rv = await RekeningVendor.findOne({ where: { userId: vdr.userId } });
+                  if (rv && rv.vendorPaymentType === "default") {
+                    const fp = rv.feePolicy || 'full';
+                    if (fp === 'full') {
+                      getPaymentList.adminFee = actualGatewayFee;
+                    } else if (fp === 'subsidi') {
+                      const cap = parseFloat(rv.customerAdminFee || 0);
+                      getPaymentList.adminFee = Math.min(actualGatewayFee, cap);
+                    } else if (fp === 'free') {
+                      getPaymentList.adminFee = 0;
+                    }
+                    getPaymentList.gatewayFee = actualGatewayFee;
+                  }
+                }
+              }
+
               const journalResult = await createJournalPaymentSubs(getPaymentList.id, "107");
               if (!journalResult.success) {
                 Sentry.captureException(new Error(`Gagal buat jurnal: ${journalResult.message}`));
@@ -2288,56 +2308,31 @@ async function sendNotifMember(req) {
     });
 
     if (getRekening && getRekening.vendorPaymentType === "default" && !req.skipBalance) {
-      // Hitung selisih biaya admin yang ditanggung vendor
+      // Hitung biaya gateway dari payload Tripay
       let actualGatewayFee = 0;
       if (historyPayment.payload) {
-        const payload =
-          typeof historyPayment.payload === "string"
+        try {
+          const payload = typeof historyPayment.payload === "string"
             ? JSON.parse(historyPayment.payload)
             : historyPayment.payload;
-        if (payload && payload.amount) {
-          // Selisih antara Total Tripay dengan Subtotal kita adalah Biaya Admin Asli Gateway
-          actualGatewayFee =
-            parseFloat(payload.amount) - parseFloat(historyPayment.amount);
-        }
+          actualGatewayFee = parseFloat(payload.total_fee || payload.fee_merchant || 0);
+        } catch (e) {}
       }
 
-      // Saldo yang masuk adalah Grand Total (Subtotal + Admin) dikurangi biaya yang ditanggung gateway
-      let netIncrement =
-        parseFloat(historyPayment.totalAmount || 0) +
-        parseFloat(historyPayment.adminFee || 0) -
-        parseFloat(historyPayment.gatewayFee || 0);
+      // Vendor dapat totalAmount dikurangi subsidi/free sesuai fee policy
+      let netIncrement = parseFloat(historyPayment.totalAmount || 0);
+      const feePolicy = getRekening.feePolicy || 'full';
 
-      // KOREKSI DENGAN DATA ASLI GATEWAY (Mencari angka bersih/net)
-      if (historyPayment.payload) {
-        const payload =
-          typeof historyPayment.payload === "string"
-            ? JSON.parse(historyPayment.payload)
-            : historyPayment.payload;
-
-        // 1. Tripay: amount_received
-        if (payload && payload.amount_received) {
-          netIncrement = parseFloat(payload.amount_received);
-        }
-        // 2. Xendit / Midtrans Fallback:
-        // Jika ada field 'fee' atau 'fee_amount', kita kurangi gross dengan fee tersebut
-        else if (payload && (payload.fee_amount || payload.fee)) {
-          const gross = parseFloat(
-            payload.amount ||
-              payload.gross_amount ||
-              historyPayment.totalAmount,
-          );
-          const fee = parseFloat(payload.fee_amount || payload.fee);
-          netIncrement = gross - fee;
-        }
-        // 3. Jika tidak ada info fee dari gateway, kita gunakan perhitungan estimasi sistem
-        else {
-          netIncrement =
-            parseFloat(historyPayment.totalAmount || 0) +
-            parseFloat(historyPayment.adminFee || 0) -
-            parseFloat(historyPayment.gatewayFee || 0);
-        }
+      if (feePolicy === 'subsidi') {
+        const cap = parseFloat(getRekening.customerAdminFee || 0);
+        const subsidiVendor = Math.max(0, actualGatewayFee - cap);
+        netIncrement -= subsidiVendor;
+      } else if (feePolicy === 'free') {
+        netIncrement -= actualGatewayFee;
       }
+      // full: netIncrement tetap totalAmount
+
+      netIncrement = Math.max(0, netIncrement);
 
       // Potong biaya platform Wiku (khusus WhatsApp Payment)
       if (historyPayment.isPaymentWa) {
