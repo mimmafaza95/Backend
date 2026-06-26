@@ -1968,6 +1968,7 @@ export const updateInvoice = async (req, res) => {
     memberId = null,
     status = "PENDING",
     monthYear = null,
+    uniqueCode = undefined,
     skipDiscount = false,
     discountMasterId = null, // Custom discount untuk invoice ini
     previousInvoices = [], // List ID invoice sebelumnya yang akan digabung
@@ -2248,9 +2249,14 @@ export const updateInvoice = async (req, res) => {
       referencePayment: finalReferencePayment,
     };
 
+    if (uniqueCode !== undefined) {
+      dataUpdate["uniqueCode"] = uniqueCode;
+    }
+
     if (status == "SUCCESS") {
       dataUpdate["adminFee"] = 0;
       dataUpdate["gatewayFee"] = 0;
+      dataUpdate["uniqueCode"] = 0;
 
       const journalResult = await createJournalPaymentSubs(getLastPayment.id, "101");
       if (!journalResult.success) {
