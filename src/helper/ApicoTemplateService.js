@@ -216,6 +216,17 @@ class ApicoTemplateService {
               } catch (e) {
                 console.log(`[ApicoTemplate] Submit ${candidate} error:`, e.message);
               }
+            } else if (result.alreadyExists) {
+              // Template REJECTED, coba submit ulang dengan ID yang ada
+              const existingTpl = existingTemplates.find(t => t.template_name === candidate);
+              if (existingTpl?.id) {
+                try {
+                  await this.submitTemplate(device, existingTpl.id);
+                  console.log(`[ApicoTemplate] Template "${candidate}" re-submitted for review`);
+                } catch (e) {
+                  console.log(`[ApicoTemplate] Submit ${candidate} error:`, e.message);
+                }
+              }
             }
             break;
           }
