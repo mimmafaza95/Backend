@@ -336,7 +336,7 @@ export const startSuspendMember = (companyId) => {
               if (billingData.autoSuspend && member.autoSuspend) {
                 await processIsolir(member, company, getInvoice);
               }
-            } else if (sameIsolirDate) {
+            } else if (sameIsolirDate && billingData.autoSuspend && member.autoSuspend) {
               await checkMemberSuspend({
                 memberData: member.get({ plain: true }),
                 company: company.get({ plain: true }),
@@ -346,9 +346,7 @@ export const startSuspendMember = (companyId) => {
                 replacements,
                 whatsappModule,
               });
-              if (billingData.autoSuspend && member.autoSuspend) {
-                await processIsolir(member, company, getInvoice);
-              }
+              await processIsolir(member, company, getInvoice);
             }
           } else {
             if (sameDueDate) {
@@ -362,7 +360,7 @@ export const startSuspendMember = (companyId) => {
                 whatsappModule,
               });
             }
-            if (sameIsolirDate) {
+            if (sameIsolirDate && billingData.autoSuspend && member.autoSuspend) {
               await checkMemberSuspend({
                 memberData: member.get({ plain: true }),
                 company: company.get({ plain: true }),
@@ -372,9 +370,7 @@ export const startSuspendMember = (companyId) => {
                 replacements,
                 whatsappModule,
               });
-              if (billingData.autoSuspend && member.autoSuspend) {
-                await processIsolir(member, company, getInvoice);
-              }
+              await processIsolir(member, company, getInvoice);
             }
           }
           return;
