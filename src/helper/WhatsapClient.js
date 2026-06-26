@@ -159,9 +159,38 @@ class WhatsappClient {
         }
 
         if (getDevice.deviceType == "apico") {
-          const apicoTemplateName = getDevice.wabaId || process.env.APICO_TEMPLATE_NAME || "broadcast_notification";
           for (const item of target) {
             let targetNumber = this.formatToDigits(item.number);
+
+            // Template name dari item (dikirim worker) atau fallback ke device.wabaId
+            let apicoTemplateName = item.templateName || getDevice.wabaId || process.env.APICO_TEMPLATE_NAME || "notif_wiku";
+
+            // Bangun parameters
+            let parameters;
+            if (item.parameters && Array.isArray(item.parameters)) {
+              // Dari billing flow: parameter array langsung
+              parameters = item.parameters;
+            } else if (item.originalMessage && item.replacements) {
+              // Dari suspend flow: parse originalMessage + replacements
+              const varRegex = /\[([^\]]+)\]/g;
+              const varOrder = [];
+              const varSet = new Set();
+              let m;
+              while ((m = varRegex.exec(item.originalMessage)) !== null) {
+                const key = m[1].trim().toLowerCase();
+                if (!varSet.has(key)) { varSet.add(key); varOrder.push(key); }
+              }
+              parameters = varOrder.map(key => {
+                const val = item.replacements[key.trim().toLowerCase()] || "-";
+                return { type: "text", text: String(val).replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) };
+              });
+            } else {
+              // Fallback: kirim full message sebagai {{1}}
+              const sanitized = (item.message || "").replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024);
+              parameters = [{ type: "text", text: sanitized || "-" }];
+            }
+            // Sanitasi parameter: newline tidak diizinkan di value
+            parameters = parameters.map(p => ({ ...p, text: p.text.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-" }));
 
             const data = {
               phone_number: targetNumber,
@@ -170,14 +199,12 @@ class WhatsappClient {
               template: {
                 name: apicoTemplateName,
                 language: { code: "id" },
+                components: [{ type: "BODY", parameters }],
               },
             };
             if (getDevice.phoneNumberId) {
               data.whatsapp_phone_number_id = getDevice.phoneNumberId;
             }
-            // Kirim full message sebagai body parameter {{1}}
-            // api.co.id juga menerima field content sebagai fallback untuk dynamic body
-            data.content = item.message;
 
             const options = {
               method: "POST",
@@ -192,7 +219,18 @@ class WhatsappClient {
 
             const sendData = await axios.request(options);
             responseRess.success = sendData.data?.success || false;
-            responseRess.message = sendData.data?.message || "";
+            const apiMsg = sendData.data?.message || "";
+            if (!responseRess.success) {
+              if (apiMsg.toLowerCase().includes("template") || apiMsg.toLowerCase().includes("belum disetujui")) {
+                responseRess.message = `Template "${apicoTemplateName}" tidak ditemukan atau belum disetujui.`;
+              } else if (apiMsg.toLowerCase().includes("parameter")) {
+                responseRess.message = `Jumlah parameter tidak sesuai dengan template "${apicoTemplateName}".`;
+              } else {
+                responseRess.message = apiMsg || "Gagal mengirim pesan via Api.co.id";
+              }
+            } else {
+              responseRess.message = apiMsg;
+            }
           }
         }
 

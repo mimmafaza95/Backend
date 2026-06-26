@@ -14,9 +14,48 @@ import {
 } from "../../helper/HelperAll.js";
 import { Op } from "sequelize";
 import Member from "../../models/Member.js";
+import VendorBilling from "../../models/VendorBilling.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
 import { sendNotifUser } from "../../helper/WebPush.js";
+import CompanyInformation from "../../models/CompanyInformation.js";
 dotenv.config();
+
+const APICO_DEFAULT_TEMPLATE = "penagihan";
+
+// Register template ke Api.co.id jika belum ada
+const registerApicoTemplate = async (token, templateName) => {
+  if (!token) return;
+  const name = templateName || APICO_DEFAULT_TEMPLATE;
+  try {
+    await axios.request({
+      method: "POST",
+      url: "https://chat.api.co.id/api/v1/public/templates",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      data: {
+        template_name: name,
+        language: "id",
+        category: "UTILITY",
+        body: "Pesan dari Wiku\n\n{{1}}\n\nTerima kasih.",
+        variables: ["Isi pesan Anda di sini"],
+      },
+      timeout: 15000,
+    });
+    console.log(`[Apico] Template "${name}" berhasil didaftarkan`);
+  } catch (err) {
+    const respData = err.response?.data;
+    const code = respData?.error?.code || "";
+    const msg = (respData?.error?.message || "").toLowerCase();
+    // Abaikan jika template sudah ada (code = "Conflict")
+    if (code === "Conflict" || msg.includes("already exists")) {
+      console.log(`[Apico] Template "${name}" sudah ada, skip`);
+    } else {
+      console.error(`[Apico] Gagal daftarkan template "${name}":`, respData || err.message);
+    }
+  }
+};
 
 // Start WhatsApp client
 export const startWhatsapp = async (req, res) => {
@@ -308,6 +347,9 @@ export const addDeviceWa = async (req, res) => {
         });
       }
 
+      if (deviceType === "apico" && !wabaId) {
+        wabaId = APICO_DEFAULT_TEMPLATE;
+      }
       let dataCreate = {
         name,
         number,
@@ -349,6 +391,10 @@ export const addDeviceWa = async (req, res) => {
       }
 
       await WhatsappModule.create(dataCreate);
+
+      if (deviceType === "apico" && wabaId) {
+        registerApicoTemplate(token, wabaId);
+      }
 
       return res.json({
         success: true,
@@ -583,6 +629,16 @@ export const updateDevice = async (req, res) => {
       token = oldToken;
     }
 
+    // Default template name untuk apico
+    if (deviceType === "apico" && !wabaId) {
+      wabaId = APICO_DEFAULT_TEMPLATE;
+    }
+
+    // Register template Apico jika deviceType apico
+    if (deviceType === "apico") {
+      registerApicoTemplate(token, wabaId);
+    }
+
     await WhatsappModule.update(
       {
         name: name,
@@ -812,5 +868,53 @@ export const testSendWhatsapp = async (req, res) => {
       success: false,
       message: `Terjadi kesalahan sistem: ${error.message || error.toString()}`,
     });
+  }
+};
+
+export const checkApicoTemplates = async (req, res) => {
+  try {
+    const device = await WhatsappModule.findOne({
+      where: { id: req.params.id, userId: req.userId, deviceType: "apico" },
+    });
+    if (!device) return res.json({ success: true, hasTemplates: false });
+
+    // Ambil custom template names dari billing (jika user setting manual)
+    const billing = await VendorBilling.findOne({ where: { userId: device.userId } });
+    const customNames = [
+      billing?.tplBilling,
+      billing?.tplDueDate,
+      billing?.tplIsolir,
+      billing?.tplSuccess,
+    ].filter(Boolean);
+
+    const company = await CompanyInformation.findOne({ where: { userId: device.userId } });
+    const code = (company?.vendorCode || "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
+
+    const suffixes = ["billing", "due_date", "isolir", "success"];
+    const autoNames = suffixes.map(s => `${s}_${code}`);
+    const allExpected = [...autoNames, ...customNames];
+
+    const response = await axios.get("https://chat.api.co.id/api/v1/public/templates", {
+      headers: { Authorization: `Bearer ${device.token}` },
+      timeout: 10000,
+    });
+
+    const matched = (response.data?.data || []).filter(t =>
+      allExpected.some(p => t.template_name === p || (p && t.template_name.startsWith(p + "_v")))
+    );
+
+    return res.json({
+      success: true,
+      hasTemplates: matched.length > 0,
+      templateNames: matched.map(t => t.template_name),
+      templates: matched.map(t => ({
+        name: t.template_name,
+        status: t.status,
+        rejectionReason: t.rejection_reason || t.result?.reason || null,
+      })),
+    });
+  } catch (error) {
+    console.error("Check Apico templates error:", error);
+    return res.json({ success: true, hasTemplates: false });
   }
 };

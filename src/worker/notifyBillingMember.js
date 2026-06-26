@@ -348,10 +348,31 @@ export const startBillingMember = (companyId) => {
           }
 
           if (getBilling.isWhatsapp && getBilling.messageWhatsapp && getDevice) {
-            let dataMessage = getBilling.messageWhatsapp?.toString();
-            dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, (match, key) => replacements[key.trim().toLowerCase()] || match);
-            if (itemMember.whatsappNo && dataMessage && dataMessage != "null") {
-              await WhatsappClient.sendMessage([{ number: formatWhatsAppNumber(itemMember.whatsappNo), message: dataMessage }], getDevice.token);
+            if (itemMember.whatsappNo && itemMember.whatsappNo != "null") {
+              if (getDevice.deviceType === "apico") {
+                // Apico: kirim originalMessage + replacements, apico handler akan parse variable order
+                const sendResult = await WhatsappClient.sendMessage([{
+                  number: formatWhatsAppNumber(itemMember.whatsappNo),
+                  message: getBilling.messageWhatsapp,
+                  originalMessage: getBilling.messageWhatsapp,
+                  replacements,
+                  type: "billing",
+                  templateName: getBilling.tplBilling || undefined,
+                }], getDevice.token);
+                if (!sendResult.success) {
+                  console.error(`[BillingWorker] Gagal kirim WA apico ke ${itemMember.whatsappNo}: ${sendResult.message}`);
+                }
+              } else {
+                // Device lain: replace variable inline lalu kirim
+                let dataMessage = getBilling.messageWhatsapp?.toString();
+                dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, (match, key) => replacements[key.trim().toLowerCase()] || match);
+                if (dataMessage && dataMessage != "null") {
+                  const sendResult = await WhatsappClient.sendMessage([{ number: formatWhatsAppNumber(itemMember.whatsappNo), message: dataMessage }], getDevice.token);
+                  if (!sendResult.success) {
+                    console.error(`[BillingWorker] Gagal kirim WA ke ${itemMember.whatsappNo}: ${sendResult.message}`);
+                  }
+                }
+              }
             }
           }
 

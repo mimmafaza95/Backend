@@ -4,6 +4,7 @@ import VendorSmtp from "../../models/VendorSmtp.js";
 import WhatsappModule from "../../models/WhatsappModule.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
 import ApicoTemplateService from "../../helper/ApicoTemplateService.js";
+import CompanyInformation from "../../models/CompanyInformation.js";
 
 export const billingList = async (req, res) => {
   try {
@@ -34,6 +35,10 @@ export const billingList = async (req, res) => {
         "invoiceTitle",
         "successMessage",
         "invoiceConfig",
+        "tplBilling",
+        "tplDueDate",
+        "tplIsolir",
+        "tplSuccess",
       ],
     });
 
@@ -147,6 +152,10 @@ export const updateBilling = async (req, res) => {
       invoiceConfig,
       billingTime,
       pushNotification,
+      tplBilling,
+      tplDueDate,
+      tplIsolir,
+      tplSuccess,
     } = req.body;
     if (!billingDate && isActive) {
       validateData.push({
@@ -220,6 +229,10 @@ export const updateBilling = async (req, res) => {
       invoiceConfig,
       billingTime,
       pushNotification,
+      tplBilling,
+      tplDueDate,
+      tplIsolir,
+      tplSuccess,
     }, {
       where: {
         userId: req.userId,
@@ -231,20 +244,44 @@ export const updateBilling = async (req, res) => {
     let templateResult = null;
     if (isWhatsapp && whatsappModuleId) {
       const device = await WhatsappModule.findByPk(whatsappModuleId);
-      if (device && device.deviceType === "official") {
-        templateResult = await WhatsappClient.registerUniversalTemplates(whatsappModuleId);
-        if (!templateResult.success) {
-          // Billing tetap tersimpan, tapi tampilkan warning template Meta gagal
+      if (device && device.deviceType === "apico") {
+        // Validasi: bandingkan isi template Apico dengan isi DB
+        const existingBilling = await VendorBilling.findOne({ where: { userId: device.userId } });
+        const { names: existingNames, templates: apicoTemplates } = await ApicoTemplateService.checkExistingTemplates(device.id);
+        const fieldMap = {
+          messageWhatsapp: "billing",
+          messageWhatsappDueDate: "duedate",
+          messageWhatsappIsolir: "isolir",
+          messageWhatsappSuccess: "success",
+        };
+        const code = ((await CompanyInformation.findOne({ where: { userId: device.userId } }))?.vendorCode || "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
+        const mismatched = [];
+        for (const [field, suffix] of Object.entries(fieldMap)) {
+          const tplName = `${suffix}_${code}`;
+          const apicoTpl = apicoTemplates.find(t => t.template_name === tplName);
+          if (apicoTpl && apicoTpl.status !== "REJECTED") {
+            const dbMsg = existingBilling ? existingBilling[field] : req.body[field] || "";
+            const match = ApicoTemplateService.compareWithApico(apicoTpl.content || "", dbMsg);
+            if (!match) mismatched.push(tplName);
+          }
+        }
+        if (mismatched.length > 0) {
           return res.status(200).json({
-            success: true,
-            message: "Konfigurasi penagihan disimpan, namun pendaftaran template Meta gagal",
-            templateWarning: true,
-            templateErrors: templateResult.errors || [],
-            templateMessage: templateResult.message,
+            success: false,
+            message: `Template ${mismatched.join(", ")} di Api.co.id tidak sesuai dengan isi database. Hapus template tersebut dari dashboard Api.co.id, lalu simpan kembali.`,
           });
         }
-      } else if (device && device.deviceType === "apico") {
-        templateResult = await ApicoTemplateService.registerBillingTemplate(whatsappModuleId);
+        templateResult = await ApicoTemplateService.registerAllTemplates(whatsappModuleId, {
+          messageWhatsapp,
+          messageWhatsappDueDate,
+          messageWhatsappIsolir,
+          messageWhatsappSuccess,
+        }, {
+          tplBilling,
+          tplDueDate,
+          tplIsolir,
+          tplSuccess,
+        });
         if (!templateResult.success) {
           console.log("[Billing] Apico template registration failed:", templateResult.message, templateResult.detail);
           return res.status(200).json({
@@ -253,6 +290,25 @@ export const updateBilling = async (req, res) => {
             templateWarning: true,
             templateMessage: templateResult.message,
             templateDetail: templateResult.detail,
+          });
+        }
+        if (templateResult.warning) {
+          return res.status(200).json({
+            success: true,
+            message: templateResult.message,
+            templateWarning: true,
+            templateMessage: templateResult.message,
+          });
+        }
+      } else if (device && device.deviceType === "official") {
+        templateResult = await WhatsappClient.registerUniversalTemplates(whatsappModuleId);
+        if (!templateResult.success) {
+          return res.status(200).json({
+            success: true,
+            message: "Konfigurasi penagihan disimpan, namun pendaftaran template Meta gagal",
+            templateWarning: true,
+            templateErrors: templateResult.errors || [],
+            templateMessage: templateResult.message,
           });
         }
       }

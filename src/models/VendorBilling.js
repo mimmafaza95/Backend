@@ -121,6 +121,22 @@ const VendorBilling = db.define(
       type: DataTypes.TEXT("long"),
       allowNull: true,
     },
+    tplBilling: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    tplDueDate: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    tplIsolir: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    tplSuccess: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
   },
   {
     freezeTableName: true,

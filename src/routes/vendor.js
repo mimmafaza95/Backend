@@ -326,6 +326,7 @@ router.post(
 router.put("/whatsapp/update/:id", Whatsapps.updateDevice);
 router.delete("/whatsapp/delete/:id", Whatsapps.deleteDevice);
 router.get("/whatsapp/logout/:id", Whatsapps.logoutWhatsapp);
+router.get("/whatsapp/check-apico-templates/:id", Whatsapps.checkApicoTemplates);
 router.post("/whatsapp/send_message", Whatsapps.sendMessage);
 
 // Whatsapp Bot

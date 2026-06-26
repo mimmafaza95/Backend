@@ -22,39 +22,88 @@ class ApicoTemplateService {
     return null;
   }
 
-  static async createTemplate(device, templateName, vendorCode) {
-    const sanitizedCode = (vendorCode || "vendor")
-      .toLowerCase()
-      .replace(/[^a-z0-9_]/g, "_");
+  static sanitizeForTemplate(text) {
+    // Hapus emoji
+    const emojiRegex = /(\u00a9|\u00ae|[\u2000-\u3300]|\ud83c[\ud000-\udfff]|\ud83d[\ud000-\udfff]|\ud83e[\ud000-\udfff]|\u2728|\u2b50|\ud83c\udf1f|\ud83d\ude0a|\ud83d\ude42|\ud83d\ude4f)/g;
+    let clean = text.replace(emojiRegex, "");
 
-    const templateBody = [
-      "Halo {{1}}, berikut informasi billing internet Anda.",
-      "Total tagihan: {{2}}",
-      "Jatuh tempo: {{3}}",
-      "Hubungi kami jika ada pertanyaan.",
-    ].join("\n");
+    // Hapus markdown bold **text** → text
+    clean = clean.replace(/\*\*(.+?)\*\*/g, "$1");
 
-    const body = {
-      template_name: templateName || `billing_${sanitizedCode}`,
+    // Hapus markdown italic *text* → text (hindari salah hapus bullet/number)
+    clean = clean.replace(/(?<!\d)\*(?!\d)(.+?)\*(?!\d)/g, "$1");
+
+    // Hapus markdown _text_ 
+    clean = clean.replace(/_(.+?)_/g, "$1");
+
+    // Hapus multiple baris kosong berurutan (max 1)
+    clean = clean.replace(/\n{3,}/g, "\n\n");
+
+    // Hapus leading/trailing whitespace tiap baris
+    clean = clean.split("\n").map(l => l.trim()).join("\n");
+
+    return clean.trim();
+  }
+
+  static parseVariables(messageTemplate) {
+    const varRegex = /\[([^\]]+)\]/g;
+    const varOrder = [];
+    const varSet = new Set();
+    let m;
+    while ((m = varRegex.exec(messageTemplate)) !== null) {
+      const key = m[1].trim().toLowerCase();
+      if (!varSet.has(key)) {
+        varSet.add(key);
+        varOrder.push(key);
+      }
+    }
+    return varOrder;
+  }
+
+  static buildTemplateBody(messageTemplate, varOrder) {
+    let body = messageTemplate;
+    for (let i = 0; i < varOrder.length; i++) {
+      const escaped = varOrder[i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      body = body.replace(new RegExp(`\\[${escaped}\\]`, 'gi'), `{{${i + 1}}}`);
+    }
+    return body;
+  }
+
+  static ensureNoLeadingTrailingVars(body) {
+    let cleaned = body.trim();
+    // Meta: variable tidak boleh di awal template
+    if (/^\{\{\d+\}\}/.test(cleaned)) {
+      cleaned = "Halo " + cleaned;
+    }
+    // Meta: variable tidak boleh di akhir template (dengan atau tanpa tanda baca)
+    if (/\{\{\d+\}\}[.,!?\s]*$/.test(cleaned)) {
+      cleaned = cleaned.replace(/[.,!?\s]*$/, "") + ", terima kasih.";
+    }
+    return cleaned;
+  }
+
+  static async createOrGetTemplate(device, templateName, messageTemplate) {
+    const sanitized = this.sanitizeForTemplate(messageTemplate);
+    const varOrder = this.parseVariables(sanitized);
+    const body = this.ensureNoLeadingTrailingVars(this.buildTemplateBody(sanitized, varOrder));
+
+    const payload = {
+      template_name: templateName,
       category: "UTILITY",
       language: "id",
-      body: templateBody,
-      variables: ["Nama Pelanggan", "Rp150.000", "15 Juli 2026"],
+      body,
+      variables: varOrder.length > 0 ? varOrder.map((_, i) => `Contoh {{${i + 1}}}`) : ["Isi pesan"],
     };
 
     try {
-      const response = await axios.post(`${APICO_BASE}/templates`, body, {
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${device.token}`,
-        },
+      const response = await axios.post(`${APICO_BASE}/templates`, payload, {
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${device.token}` },
         timeout: 30000,
       });
-      return response.data;
+      return { success: true, data: response.data, varOrder, isNew: true };
     } catch (error) {
       if (error.response?.status === 409) {
-        console.log(`[ApicoTemplate] Template "${body.template_name}" sudah ada, treat as success`);
-        return { success: true, alreadyExists: true, message: "Template sudah ada" };
+        return { success: true, alreadyExists: true, varOrder, isNew: false };
       }
       throw error;
     }
@@ -62,82 +111,142 @@ class ApicoTemplateService {
 
   static async submitTemplate(device, templateId) {
     const response = await axios.post(
-      `${APICO_BASE}/templates/${templateId}/submit`,
-      {},
-      {
-        headers: { Authorization: `Bearer ${device.token}` },
-        timeout: 30000,
-      },
+      `${APICO_BASE}/templates/${templateId}/submit`, {},
+      { headers: { Authorization: `Bearer ${device.token}` }, timeout: 30000 },
     );
     return response.data;
   }
 
-  static async registerBillingTemplate(deviceId) {
+  static async checkExistingTemplates(deviceId) {
+    try {
+      const device = await WhatsappModule.findByPk(deviceId);
+      if (!device || device.deviceType !== "apico") return { names: [], templates: [] };
+
+      const company = await CompanyInformation.findOne({ where: { userId: device.userId } });
+      const code = (company?.vendorCode || "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
+      if (!code) return { names: [], templates: [] };
+
+      const suffixes = ["billing", "due_date", "isolir", "success"];
+      const expectedPrefixes = suffixes.map(s => `${s}_${code}`);
+
+      const resp = await axios.get(`${APICO_BASE}/templates`, {
+        headers: { Authorization: `Bearer ${device.token}` },
+        timeout: 10000,
+      });
+      const allTemplates = resp.data?.data || [];
+      const matched = allTemplates.filter(t => expectedPrefixes.some(p => t.template_name === p || t.template_name.startsWith(p + "_v")));
+      return {
+        names: matched.filter(t => t.status !== "REJECTED").map(t => t.template_name),
+        templates: matched,
+      };
+    } catch (e) {
+      return { names: [], templates: [] };
+    }
+  }
+
+  static compareWithApico(apicoBody, dbMessage) {
+    // Generate template body dari DB message untuk dibandingkan
+    const sanitized = this.sanitizeForTemplate(dbMessage || "");
+    const varOrder = this.parseVariables(sanitized);
+    const generatedBody = this.ensureNoLeadingTrailingVars(this.buildTemplateBody(sanitized, varOrder));
+    // Bandingkan: generated vs apico (case sensitive, whitespace normalized)
+    const normalize = (s) => s.replace(/\s+/g, " ").trim();
+    return normalize(generatedBody) === normalize(apicoBody);
+  }
+
+  static async registerAllTemplates(deviceId, templates, customNames = {}) {
     try {
       const device = await WhatsappModule.findOne({
         where: { id: deviceId, deviceType: "apico" },
       });
+      if (!device) return { success: false, message: "Device apico tidak ditemukan" };
 
-      if (!device) {
-        return { success: false, message: "Device apico tidak ditemukan" };
-      }
-
-      const company = await CompanyInformation.findOne({
-        where: { userId: device.userId },
-      });
-
+      const company = await CompanyInformation.findOne({ where: { userId: device.userId } });
       const vendorCode = company?.vendorCode || "vendor";
-      const sanitizedCode = vendorCode.toLowerCase().replace(/[^a-z0-9_]/g, "_");
-      const templateName = `billing_${sanitizedCode}`;
+      const code = vendorCode.toLowerCase().replace(/[^a-z0-9_]/g, "_");
 
-      const createResult = await this.createTemplate(device, templateName, vendorCode);
-
-      if (!createResult.success) {
-        return {
-          success: false,
-          message: createResult.message || "Gagal membuat template di api.co.id",
-          detail: createResult,
-        };
-      }
-
-      // Template already exists — skip submit
-      if (createResult.alreadyExists) {
-        return {
-          success: true,
-          message: "Template sudah terdaftar di api.co.id",
-          templateName,
-          alreadyExists: true,
-        };
-      }
-
-      const templateId = createResult.data?.id;
-      if (!templateId) {
-        return {
-          success: false,
-          message: "Template dibuat tapi tidak mendapat ID",
-          detail: createResult,
-        };
-      }
-
-      // Submit to Meta
-      let submitResult = null;
-      try {
-        submitResult = await this.submitTemplate(device, templateId);
-      } catch (submitError) {
-        console.log("[ApicoTemplate] Submit error:", submitError.message);
-      }
-
-      return {
-        success: true,
-        message: "Template berhasil dibuat dan dikirim ke Meta untuk approval",
-        templateName,
-        templateId,
-        metaSubmitted: !!submitResult?.success,
-        metaStatus: "PENDING_REVIEW",
+      const typeMap = {
+        billing: { field: "messageWhatsapp", customField: "tplBilling", suffix: "billing" },
+        duedate: { field: "messageWhatsappDueDate", customField: "tplDueDate", suffix: "due_date" },
+        isolir: { field: "messageWhatsappIsolir", customField: "tplIsolir", suffix: "isolir" },
+        success: { field: "messageWhatsappSuccess", customField: "tplSuccess", suffix: "success" },
       };
 
+      // Cek status template yang sudah ada di Apico
+      const templateNames = [];
+      const rejectedTemplates = [];
+      let existingTemplates = [];
+      try {
+        const listResp = await axios.get(`${APICO_BASE}/templates`, {
+          headers: { Authorization: `Bearer ${device.token}` },
+          timeout: 10000,
+        });
+        existingTemplates = listResp.data?.data || [];
+      } catch (e) { /* ignore */ }
+
+      for (const [type, cfg] of Object.entries(typeMap)) {
+        const msg = templates[cfg.field];
+        if (!msg) {
+          templateNames.push("");
+          continue;
+        }
+
+        const customName = customNames?.[cfg.customField];
+        const baseName = customName || `${cfg.suffix}_${code}`;
+        let templateName = baseName;
+        let version = 0;
+
+        // Cari nama yang available (hindari 409 Conflict)
+        while (true) {
+          const candidate = version === 0 ? baseName : `${baseName}_v${version}`;
+          const existing = existingTemplates.find(t => t.template_name === candidate);
+          if (existing && (existing.status === "APPROVED" || existing.status === "PENDING")) {
+            // Template sudah aktif, skip
+            templateName = candidate;
+            break;
+          }
+          // Coba buat
+          const result = await this.createOrGetTemplate(device, candidate, msg);
+          if (result.success) {
+            templateName = candidate;
+            if (result.data?.id) {
+              try {
+                await this.submitTemplate(device, result.data.id);
+                console.log(`[ApicoTemplate] Template "${candidate}" submitted for approval`);
+              } catch (e) {
+                console.log(`[ApicoTemplate] Submit ${candidate} error:`, e.message);
+              }
+            }
+            break;
+          }
+          // Gagal (409 Conflict atau error lain), coba versi berikutnya
+          version++;
+          if (version > 5) {
+            rejectedTemplates.push(candidate);
+            break;
+          }
+        }
+        templateNames.push(templateName);
+      }
+
+      // Simpan template names sebagai pipe-delimited
+      const wabaValue = templateNames.join("|");
+      if (device.wabaId !== wabaValue) {
+        await device.update({ wabaId: wabaValue });
+      }
+
+      if (rejectedTemplates.length > 0) {
+        return {
+          success: true,
+          warning: true,
+          message: `Template ${rejectedTemplates.join(", ")} sudah ada dan berstatus REJECTED. Hapus template tersebut dari dashboard Api.co.id terlebih dahulu, lalu simpan kembali.`,
+          rejectedTemplates,
+        };
+      }
+
+      return { success: true, message: "Semua template berhasil didaftarkan" };
     } catch (error) {
-      console.error("[ApicoTemplate] registerBillingTemplate error:", error);
+      console.error("[ApicoTemplate] registerAllTemplates error:", error);
       return { success: false, message: error.message };
     }
   }

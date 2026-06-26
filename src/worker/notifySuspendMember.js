@@ -461,12 +461,14 @@ async function checkMemberDuedateWithSuspend(data) {
     const { memberData, company, billingData, messageWhatsappIsolir, messageWhatsappDueDate, getInvoice, replacements, whatsappModule } = data;
 
     if (billingData.isWhatsapp && whatsappModule) {
+      const waType = (billingData.autoSuspend && memberData.autoSuspend) ? "isolir" : "duedate";
       let target = [{
         number: formatWhatsAppNumber(memberData.whatsappNo),
-        message: (billingData.autoSuspend && memberData.autoSuspend) ? messageWhatsappIsolir : messageWhatsappDueDate,
-        originalMessage: (billingData.autoSuspend && memberData.autoSuspend) ? billingData.messageWhatsappIsolir : billingData.messageWhatsappDueDate,
+        message: waType === "isolir" ? messageWhatsappIsolir : messageWhatsappDueDate,
+        originalMessage: waType === "isolir" ? billingData.messageWhatsappIsolir : billingData.messageWhatsappDueDate,
         replacements,
-        type: (billingData.autoSuspend && memberData.autoSuspend) ? "isolir" : "duedate",
+        type: waType,
+        templateName: waType === "isolir" ? (billingData.tplIsolir || undefined) : (billingData.tplDueDate || undefined),
       }];
 
       if (target[0].message && target[0].message !== "null") {
@@ -517,6 +519,7 @@ async function checkMemberDuedate(data) {
         originalMessage: billingData.messageWhatsappDueDate,
         replacements,
         type: "duedate",
+        templateName: billingData.tplDueDate || undefined,
       }];
       if (target[0].message && target[0].message !== "null") {
         const invoiceIdPattern = `%"invoiceId":${getInvoice.id},%`;
@@ -565,6 +568,7 @@ async function checkMemberSuspend(data) {
         originalMessage: billingData.messageWhatsappIsolir,
         replacements,
         type: "isolir",
+        templateName: billingData.tplIsolir || undefined,
       }];
       if (target[0].message && target[0].message !== "null") {
         const invoiceIdPattern = `%"invoiceId":${getInvoice.id},%`;

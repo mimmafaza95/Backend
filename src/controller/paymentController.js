@@ -2454,23 +2454,39 @@ async function sendNotifMember(req) {
           raw: true,
         });
 
-        if (getModule) {
-          let messageWa = `Terima kasih pembayaran telah di terima dengan invoice ${historyPayment.invoiceId}.`;
-
-          // Use template if custom message is set
-          if (vendorBillings.messageWhatsappSuccess) {
-            messageWa = formatPaymentSuccessMessage(vendorBillings.messageWhatsappSuccess, member, historyPayment, getCompany);
-          }
-
-          let target = [
-            {
+        if (getModule && member.whatsappNo) {
+          if (getModule.deviceType === "apico" && vendorBillings.messageWhatsappSuccess) {
+            // Apico: kirim originalMessage + replacements + templateName
+            const replacements = {
+              nama_pelanggan: member.user?.name || member.name || "-",
+              id_pelanggan: member.customerCode || "-",
+              wilayah: member.vendorRegion?.name || member.vendor_region?.name || "-",
+              odp: member.vendor_odp?.name || "-",
+              paket: member.vendor_package?.name || "-",
+              total: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(
+                parseFloat(historyPayment.totalAmount || 0) + parseFloat(historyPayment.adminFee || 0) + parseFloat(historyPayment.uniqueCode || 0)
+              ),
+              invoice_id: historyPayment.invoiceId,
+              company_name: getCompany?.name || "-",
+              company_email: getCompany?.email || "-",
+              payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${historyPayment.invoiceId}`,
+            };
+            await WhatsappClient.sendMessage([{
               number: member.whatsappNo,
-              message: messageWa,
-            },
-          ];
-
-          if (member.whatsappNo) {
-            await WhatsappClient.sendMessage(target, getModule.token);
+              message: vendorBillings.messageWhatsappSuccess,
+              originalMessage: vendorBillings.messageWhatsappSuccess,
+              replacements,
+              type: "success",
+              templateName: vendorBillings.tplSuccess || undefined,
+            }], getModule.token);
+          } else {
+            let messageWa = `Terima kasih pembayaran telah di terima dengan invoice ${historyPayment.invoiceId}.`;
+            if (vendorBillings.messageWhatsappSuccess) {
+              messageWa = formatPaymentSuccessMessage(vendorBillings.messageWhatsappSuccess, member, historyPayment, getCompany);
+            }
+            if (member.whatsappNo) {
+              await WhatsappClient.sendMessage([{ number: member.whatsappNo, message: messageWa }], getModule.token);
+            }
           }
         }
       }
