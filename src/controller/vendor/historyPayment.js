@@ -2990,10 +2990,13 @@ export const approveMultipleInvoice = async (req, res) => {
     await HistoryPayment.update(
       {
         status: "SUCCESS",
+        approveByUserId: getUser ? getUser.id : req.userId,
         approveBy: getUser ? getUser.name : "admin",
         adminFee: 0,
         gatewayFee: 0,
+        uniqueCode: 0,
         paymentUrl: null,
+        isSettled: true,
         approveDate: DateTime.now()
           .setZone(getCompany.timeZone || "Asia/Jakarta")
           .toFormat("yyyy-MM-dd HH:mm:ss"),
