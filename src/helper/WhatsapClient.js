@@ -163,7 +163,7 @@ class WhatsappClient {
             let targetNumber = this.formatToDigits(item.number);
 
             // Template name dari item (dikirim worker) atau fallback ke device.wabaId
-            let apicoTemplateName = item.templateName || getDevice.wabaId || process.env.APICO_TEMPLATE_NAME || "notif_wiku";
+            let apicoTemplateName = item.templateName || "test_wiku_vendor";
 
             // Bangun parameters
             let parameters;

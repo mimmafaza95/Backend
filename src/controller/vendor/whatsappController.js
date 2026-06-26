@@ -20,13 +20,24 @@ import { sendNotifUser } from "../../helper/WebPush.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 dotenv.config();
 
-const APICO_DEFAULT_TEMPLATE = "penagihan";
+const APICO_DEFAULT_TEMPLATE = "test_wiku_vendor";
 
 // Register template ke Api.co.id jika belum ada
 const registerApicoTemplate = async (token, templateName) => {
   if (!token) return;
   const name = templateName || APICO_DEFAULT_TEMPLATE;
   try {
+    // Cek dulu apakah template sudah APPROVED atau PENDING
+    const listResp = await axios.get("https://chat.api.co.id/api/v1/public/templates", {
+      headers: { Authorization: `Bearer ${token}` },
+      timeout: 10000,
+    });
+    const existing = (listResp.data?.data || []).find(t => t.template_name === name);
+    if (existing && (existing.status === "APPROVED" || existing.status === "PENDING")) {
+      console.log(`[Apico] Template "${name}" sudah ${existing.status}, skip`);
+      return;
+    }
+
     await axios.request({
       method: "POST",
       url: "https://chat.api.co.id/api/v1/public/templates",
@@ -48,7 +59,6 @@ const registerApicoTemplate = async (token, templateName) => {
     const respData = err.response?.data;
     const code = respData?.error?.code || "";
     const msg = (respData?.error?.message || "").toLowerCase();
-    // Abaikan jika template sudah ada (code = "Conflict")
     if (code === "Conflict" || msg.includes("already exists")) {
       console.log(`[Apico] Template "${name}" sudah ada, skip`);
     } else {
@@ -393,7 +403,7 @@ export const addDeviceWa = async (req, res) => {
       await WhatsappModule.create(dataCreate);
 
       if (deviceType === "apico" && wabaId) {
-        registerApicoTemplate(token, wabaId);
+        await registerApicoTemplate(token, wabaId);
       }
 
       return res.json({
@@ -636,7 +646,7 @@ export const updateDevice = async (req, res) => {
 
     // Register template Apico jika deviceType apico
     if (deviceType === "apico") {
-      registerApicoTemplate(token, wabaId);
+      await registerApicoTemplate(token, wabaId);
     }
 
     await WhatsappModule.update(
