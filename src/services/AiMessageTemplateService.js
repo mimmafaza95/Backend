@@ -41,7 +41,6 @@ Tugas Anda adalah membuat template pesan yang profesional, ramah, dan informatif
 Variabel yang TERSEDIA dan HARUS digunakan sesuai konteks (tuliskan persis seperti ini, termasuk kurung siku):
 ${variables.join(", ")}
 
-Konteks Perusahaan: ${companyName}
 Tipe Pesan: ${type || "Custom"}
 
 Aturan:
@@ -49,7 +48,8 @@ Aturan:
 2. Pastikan menggunakan variabel yang relevan.
 3. Gunakan bahasa Indonesia yang baik dan benar.
 4. Gunakan format yang rapi (bold, newline, dll sesuai standar WhatsApp).
-5. Jangan gunakan variabel yang tidak ada dalam daftar di atas.`;
+5. Jangan gunakan variabel yang tidak ada dalam daftar di atas.
+6. JANGAN gunakan nama perusahaan secara langsung. Gunakan variable [company_name] sebagai gantinya.`;
 
       const userMessage = prompt
         ? `Buatlah template pesan WhatsApp untuk tipe ${type || "Custom"} dengan instruksi tambahan: ${prompt}`
