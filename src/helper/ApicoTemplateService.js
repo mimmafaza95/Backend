@@ -145,11 +145,11 @@ class ApicoTemplateService {
   }
 
   static compareWithApico(apicoBody, dbMessage) {
-    // Generate template body dari DB message untuk dibandingkan
+    // Generate template body dari DB message (tanpa ensureNoLeadingTrailingVars)
     const sanitized = this.sanitizeForTemplate(dbMessage || "");
     const varOrder = this.parseVariables(sanitized);
-    const generatedBody = this.ensureNoLeadingTrailingVars(this.buildTemplateBody(sanitized, varOrder));
-    // Bandingkan: generated vs apico (case sensitive, whitespace normalized)
+    const generatedBody = this.buildTemplateBody(sanitized, varOrder);
+    // Bandingkan: generated vs apico (whitespace normalized)
     const normalize = (s) => s.replace(/\s+/g, " ").trim();
     return normalize(generatedBody) === normalize(apicoBody);
   }

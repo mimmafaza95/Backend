@@ -248,21 +248,23 @@ export const updateBilling = async (req, res) => {
         // Validasi: bandingkan isi template Apico dengan isi DB
         const existingBilling = await VendorBilling.findOne({ where: { userId: device.userId } });
         const { names: existingNames, templates: apicoTemplates } = await ApicoTemplateService.checkExistingTemplates(device.id);
-        const fieldMap = {
-          messageWhatsapp: "billing",
-          messageWhatsappDueDate: "duedate",
-          messageWhatsappIsolir: "isolir",
-          messageWhatsappSuccess: "success",
-        };
         const code = ((await CompanyInformation.findOne({ where: { userId: device.userId } }))?.vendorCode || "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
         const mismatched = [];
-        for (const [field, suffix] of Object.entries(fieldMap)) {
-          const tplName = `${suffix}_${code}`;
-          const apicoTpl = apicoTemplates.find(t => t.template_name === tplName);
-          if (apicoTpl && apicoTpl.status !== "REJECTED") {
+        const fieldTypes = [
+          { field: "messageWhatsapp", tplField: "tplBilling" },
+          { field: "messageWhatsappDueDate", tplField: "tplDueDate" },
+          { field: "messageWhatsappIsolir", tplField: "tplIsolir" },
+          { field: "messageWhatsappSuccess", tplField: "tplSuccess" },
+        ];
+        for (const { field, tplField } of fieldTypes) {
+          const customName = existingBilling?.[tplField];
+          const namesToCheck = customName ? [customName] : [];
+          if (code) namesToCheck.push(`${field === "messageWhatsapp" ? "billing" : field === "messageWhatsappDueDate" ? "due_date" : field === "messageWhatsappIsolir" ? "isolir" : "success"}_${code}`);
+          const apicoTpl = apicoTemplates.find(t => namesToCheck.includes(t.template_name) && t.status !== "REJECTED");
+          if (apicoTpl) {
             const dbMsg = existingBilling ? existingBilling[field] : req.body[field] || "";
             const match = ApicoTemplateService.compareWithApico(apicoTpl.content || "", dbMsg);
-            if (!match) mismatched.push(tplName);
+            if (!match) mismatched.push(apicoTpl.template_name);
           }
         }
         if (mismatched.length > 0) {
