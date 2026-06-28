@@ -469,6 +469,20 @@ export const deviceDetail = async (req, res) => {
         }
       });
 
+      // Merge SSID visibility preferences from database
+      let ssidVisibility = {};
+      try {
+        if (getDevice.ssid_visibility) {
+          ssidVisibility = JSON.parse(getDevice.ssid_visibility);
+        }
+      } catch (e) {
+        ssidVisibility = {};
+      }
+      tampungLan = tampungLan.map((ssid) => ({
+        ...ssid,
+        showToCustomer: ssidVisibility[ssid.ParameterSSID] !== false,
+      }));
+
       // WAN / WAN connection info (support PPPoE, IPoE, Bridge)
       const wanPppConn = findWanPppConn(acsDetail);
 
@@ -778,7 +792,40 @@ export const mappingRouterAcs = async (req, res) => {
     Sentry.captureException(
       error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
-    return res.status(400).json({
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const saveSsidVisibility = async (req, res) => {
+  try {
+    const deviceId = req.params.id;
+    const { visibility } = req.body;
+
+    const getDevice = await DeviceAcs.findByPk(deviceId);
+    if (!getDevice) {
+      return res.status(404).json({
+        success: false,
+        message: "Device tidak ditemukan",
+      });
+    }
+
+    await getDevice.update({
+      ssid_visibility: JSON.stringify(visibility || {}),
+    });
+
+    return res.json({
+      success: true,
+      message: "Visibilitas SSID berhasil diperbarui",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.status(500).json({
       success: false,
       message: error.toString(),
     });

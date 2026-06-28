@@ -454,6 +454,7 @@ router.get("/genieacs/get_config", AcsController.getConfig);
 router.post("/genieacs/save_config", AcsController.saveConfig);
 router.get("/genieacs/device_reboot/:id", AcsController.rebootDevices);
 router.get("/genieacs/member_avalable_list", AcsController.getMemberAvalilable);
+router.post("/genieacs/ssid_visibility/:id", AcsController.saveSsidVisibility);
 
 // Parameter Templates
 router.get(

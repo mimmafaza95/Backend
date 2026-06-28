@@ -44,6 +44,10 @@ const DeviceAcs = db.define('device_acs', {
         type : DataTypes.TEXT('long'),
         allowNull: true
     },
+    ssid_visibility : {
+        type : DataTypes.TEXT('long'),
+        allowNull: true
+    },
     status : {
         type : DataTypes.ENUM('aktif','nonaktif'),
         defaultValue: 'nonaktif',

@@ -97,6 +97,16 @@ export const getDeviceMember = async (req, res) => {
 
     let lanDevice = getAcsDevice[0].InternetGatewayDevice?.["LANDevice"]?.["1"];
 
+    // Load SSID visibility preferences from database
+    let ssidVisibility = {};
+    try {
+      if (getDevice.ssid_visibility) {
+        ssidVisibility = JSON.parse(getDevice.ssid_visibility);
+      }
+    } catch (e) {
+      ssidVisibility = {};
+    }
+
     let allEntries = [];
     let tampungLan = [];
     Object.keys(lanDevice?.["WLANConfiguration"] || []).forEach((item, s) => {
@@ -124,9 +134,12 @@ export const getDeviceMember = async (req, res) => {
             })(),
           hasPassword: !!lanDevice?.["WLANConfiguration"]?.[item]?.["PreSharedKey"]?.["1"]?.["KeyPassphrase"]?.["_value"],
         };
-        allEntries.push(dataLan);
-        if (dataLan.enable || dataLan.enable == "true") {
-          tampungLan.push(dataLan);
+
+        // Filter by vendor visibility preference — default to visible if not set
+        const isVisible = ssidVisibility[dataLan.ParameterSSID] !== false;
+        allEntries.push({ ...dataLan, showToCustomer: isVisible });
+        if ((dataLan.enable || dataLan.enable == "true") && isVisible) {
+          tampungLan.push({ ...dataLan, showToCustomer: isVisible });
         }
       }
     });
