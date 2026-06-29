@@ -129,7 +129,7 @@ export const getDeviceMember = async (req, res) => {
                 var assocCount = 0;
                 for (var ak in assocDev) { if (ak !== "_object" && ak !== "_timestamp" && ak !== "_writable") assocCount++; }
                 if (assocCount > 0) return true;
-                return false;
+                return true;
               }
               return Number(lanDevice["WLANConfiguration"]?.[item]?.["TotalAssociations"]?.["_value"]) > 0 ||
                      Number(lanDevice["WLANConfiguration"]?.[item]?.["WLAN_AssociatedDeviceNumberOfEntries"]?.["_value"]) > 0;
