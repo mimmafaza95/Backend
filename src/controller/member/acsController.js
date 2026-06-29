@@ -109,11 +109,13 @@ export const getDeviceMember = async (req, res) => {
 
     let allEntries = [];
     let tampungLan = [];
-    Object.keys(lanDevice?.["WLANConfiguration"] || []).forEach((item, s) => {
+    Object.keys(lanDevice?.["WLANConfiguration"] || []).forEach((item) => {
+      if (item === "_object" || item === "_version" || item === "_timestamp") return;
       if (lanDevice?.["WLANConfiguration"][item]["SSID"]) {
+        const index = Number(item);
         let dataLan = {
-          ParameterSSID: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${s+1}.SSID`,
-          ParameterPassword: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${s+1}.PreSharedKey.1.KeyPassphrase`,
+          ParameterSSID: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${index}.SSID`,
+          ParameterPassword: `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${index}.PreSharedKey.1.KeyPassphrase`,
           SSID: lanDevice["WLANConfiguration"][item]["SSID"]?.["_value"] || getDevice.SSID || "",
           enable: (() => {
               const v = lanDevice["WLANConfiguration"][item]["Enable"]?.["_value"];
@@ -127,7 +129,7 @@ export const getDeviceMember = async (req, res) => {
                 var assocCount = 0;
                 for (var ak in assocDev) { if (ak !== "_object" && ak !== "_timestamp" && ak !== "_writable") assocCount++; }
                 if (assocCount > 0) return true;
-                return "unknown";
+                return false;
               }
               return Number(lanDevice["WLANConfiguration"]?.[item]?.["TotalAssociations"]?.["_value"]) > 0 ||
                      Number(lanDevice["WLANConfiguration"]?.[item]?.["WLAN_AssociatedDeviceNumberOfEntries"]?.["_value"]) > 0;
@@ -138,7 +140,7 @@ export const getDeviceMember = async (req, res) => {
         // Filter by vendor visibility preference — default to visible if not set
         const isVisible = ssidVisibility[dataLan.ParameterSSID] !== false;
         allEntries.push({ ...dataLan, showToCustomer: isVisible });
-        if ((dataLan.enable || dataLan.enable == "true") && isVisible) {
+        if (dataLan.enable && isVisible) {
           tampungLan.push({ ...dataLan, showToCustomer: isVisible });
         }
       }
@@ -147,7 +149,7 @@ export const getDeviceMember = async (req, res) => {
     return res.status(200).json({
       success: true,
       deviceId: getDevice.deviceId,
-      data: tampungLan.length > 0 ? tampungLan : (allEntries.length > 0 ? [allEntries[0]] : []),
+      data: tampungLan.length > 0 ? tampungLan : [],
     });
   } catch (error) {
     return res.status(500).json({
