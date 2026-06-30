@@ -673,13 +673,21 @@ export const submitRegister = async (req, res) => {
     if (config.settings.notifyAdminWhatsapp) {
       try {
         const { default: WhatsappClient } = await import("../../helper/WhatsapClient.js");
-        
+
         let customWaToken = process.env.ACCESS_TOKEN_WA;
+        let deviceType = null;
         if (config.settings.whatsappDeviceId) {
           const device = await WhatsappModule.findByPk(config.settings.whatsappDeviceId);
           if (device && device.token) {
             customWaToken = device.token;
+            deviceType = device.deviceType;
           }
+        }
+
+        // Build template name for official Meta WABA devices
+        let registrationTemplate = null;
+        if (deviceType === 'official') {
+          registrationTemplate = 'pendaftaran';
         }
 
         const messageText = `📢 *PENDAFTARAN PELANGGAN BARU!*
@@ -697,13 +705,21 @@ Silakan cek menu Manajemen Tugas → Instalasi Pelanggan.`;
 
         // Prepare targets
         const targets = [];
-        
+
+        const buildTarget = (number, message, params) => {
+          const target = { number, message };
+          if (registrationTemplate) {
+            target.template = registrationTemplate;
+            if (params) {
+              target.parameters = params;
+            }
+          }
+          return target;
+        };
+
         // Target: Admin
         if (company.whatsappNo) {
-          targets.push({
-            number: company.whatsappNo,
-            message: messageText
-          });
+          targets.push(buildTarget(company.whatsappNo, messageText, [name, whatsappNo]));
         }
 
         // Target: Assigned Technicians
@@ -718,10 +734,11 @@ Silakan cek menu Manajemen Tugas → Instalasi Pelanggan.`;
           techs.forEach(tech => {
             const waNumber = tech.user_permission?.whatsappNo;
             if (waNumber) {
-              targets.push({
-                number: waNumber,
-                message: `📢 *PENUGASAN INSTALASI BARU!*\n\nHalo *${tech.name}*, Anda telah ditugaskan untuk menangani instalasi pendaftaran baru:\n\n${messageText}`
-              });
+              targets.push(buildTarget(
+                waNumber,
+                `📢 *PENUGASAN INSTALASI BARU!*\n\nHalo *${tech.name}*, Anda telah ditugaskan untuk menangani instalasi pendaftaran baru:\n\n${messageText}`,
+                [name, whatsappNo]
+              ));
             }
           });
         }

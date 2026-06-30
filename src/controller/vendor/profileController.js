@@ -471,6 +471,29 @@ export const updateRegisterFormConfig = async (req, res) => {
       },
     );
 
+    // Auto-register "pendaftaran" template if vendor uses official WABA device
+    try {
+      const parsedConfig = typeof registerFormConfig === "string"
+        ? JSON.parse(registerFormConfig)
+        : registerFormConfig;
+      const whatsappDeviceId = parsedConfig?.settings?.whatsappDeviceId;
+
+      if (whatsappDeviceId) {
+        const WhatsappModule = (await import("../../models/WhatsappModule.js")).default;
+        const device = await WhatsappModule.findByPk(whatsappDeviceId);
+
+        if (device && device.deviceType === "official") {
+          const { default: WhatsappClient } = await import("../../helper/WhatsapClient.js");
+          const result = await WhatsappClient.registerUniversalTemplates(whatsappDeviceId);
+          if (!result.success) {
+            console.log("[RegisterFormConfig] Template registration warning:", result.message);
+          }
+        }
+      }
+    } catch (templateErr) {
+      console.log("[RegisterFormConfig] Template registration error:", templateErr);
+    }
+
     return res.json({
       success: true,
       message: "Pengaturan form pendaftaran berhasil diperbarui",

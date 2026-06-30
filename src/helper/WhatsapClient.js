@@ -254,55 +254,84 @@ class WhatsappClient {
             let messageData;
             const messageBody = item.message;
             console.log(messageBody, "ini messageBody");
-            let hasHistory = false;
-            if (getDevice.id) {
-              const checkHistory = await WhatsappHistory.findOne({
-                where: {
-                  to: item.number.startsWith("0")
-                    ? "62" + item.number.slice(1).replace(/\D/g, "")
-                    : item.number.replace(/\D/g, ""),
+
+            if (item.template) {
+              const templateName = typeof item.template === "string"
+                ? item.template
+                : (item.template.name || "voucher_pembelian");
+
+              let components;
+              if (item.parameters && Array.isArray(item.parameters)) {
+                components = [{
+                  type: "body",
+                  parameters: item.parameters.map(p => ({
+                    type: "text",
+                    text: String(p ?? "-").replace(/[\n\r\t]+/g, " ").trim().slice(0, 1024) || "-"
+                  }))
+                }];
+              } else {
+                components = this.buildMultiLineComponents(messageBody);
+              }
+
+              messageData = {
+                type: "template",
+                template: {
+                  name: templateName,
+                  language: { code: "id" },
+                  components,
                 },
-              });
-              if (checkHistory) hasHistory = true;
-            }
+              };
+            } else {
+              let hasHistory = false;
+              if (getDevice.id) {
+                const checkHistory = await WhatsappHistory.findOne({
+                  where: {
+                    to: item.number.startsWith("0")
+                      ? "62" + item.number.slice(1).replace(/\D/g, "")
+                      : item.number.replace(/\D/g, ""),
+                  },
+                });
+                if (checkHistory) hasHistory = true;
+              }
 
-            // Parse message into template parameters
-            const lines = messageBody.split("\n").filter(l => l.trim());
-            const params = [];
-            // Parameter 1: nama (baris pertama tanpa "Halo ")
-            params.push({ type: "text", text: lines[0]?.replace(/^Halo\s*/i, "").replace(/,$/, "").slice(0, 100) || "-" });
-            // Cari ID Pesanan, Harga, Tanggal, Voucher, Username, Password dari baris
-            let invoiceId = "-", harga = "-", tanggal = "-", voucherName = "-", usernameLine = "", passwordLine = "";
-            for (const line of lines) {
-              const l = line.trim();
-              if (l.startsWith("ID Pesanan:")) invoiceId = l.replace("ID Pesanan:", "").trim().slice(0, 50);
-              else if (l.startsWith("Harga:")) harga = l.replace("Harga:", "").trim().slice(0, 50);
-              else if (l.startsWith("Tanggal") || l.startsWith("Tanggal :")) tanggal = l.replace(/^Tanggal\s*:\s*/, "").trim().slice(0, 50);
-              else if (l.startsWith("Voucher:")) voucherName = l.replace("Voucher:", "").trim().slice(0, 50);
-              else if (l.startsWith("Kode Voucher") || l.startsWith("Username")) usernameLine = l.trim().slice(0, 100);
-              else if (l.startsWith("Password")) passwordLine = l.trim().slice(0, 100);
-            }
-            params.push({ type: "text", text: invoiceId });
-            params.push({ type: "text", text: harga });
-            params.push({ type: "text", text: tanggal });
-            params.push({ type: "text", text: voucherName });
+              // Parse message into template parameters
+              const lines = messageBody.split("\n").filter(l => l.trim());
+              const params = [];
+              // Parameter 1: nama (baris pertama tanpa "Halo ")
+              params.push({ type: "text", text: lines[0]?.replace(/^Halo\s*/i, "").replace(/,$/, "").slice(0, 100) || "-" });
+              // Cari ID Pesanan, Harga, Tanggal, Voucher, Username, Password dari baris
+              let invoiceId = "-", harga = "-", tanggal = "-", voucherName = "-", usernameLine = "", passwordLine = "";
+              for (const line of lines) {
+                const l = line.trim();
+                if (l.startsWith("ID Pesanan:")) invoiceId = l.replace("ID Pesanan:", "").trim().slice(0, 50);
+                else if (l.startsWith("Harga:")) harga = l.replace("Harga:", "").trim().slice(0, 50);
+                else if (l.startsWith("Tanggal") || l.startsWith("Tanggal :")) tanggal = l.replace(/^Tanggal\s*:\s*/, "").trim().slice(0, 50);
+                else if (l.startsWith("Voucher:")) voucherName = l.replace("Voucher:", "").trim().slice(0, 50);
+                else if (l.startsWith("Kode Voucher") || l.startsWith("Username")) usernameLine = l.trim().slice(0, 100);
+                else if (l.startsWith("Password")) passwordLine = l.trim().slice(0, 100);
+              }
+              params.push({ type: "text", text: invoiceId });
+              params.push({ type: "text", text: harga });
+              params.push({ type: "text", text: tanggal });
+              params.push({ type: "text", text: voucherName });
 
-            const hasPassword = !!passwordLine;
-            params.push({ type: "text", text: usernameLine || "-" });
-            if (hasPassword) {
-              params.push({ type: "text", text: passwordLine });
-            }
-            const templateName = hasPassword ? "voucher_pembelian_v2" : "voucher_pembelian";
+              const hasPassword = !!passwordLine;
+              params.push({ type: "text", text: usernameLine || "-" });
+              if (hasPassword) {
+                params.push({ type: "text", text: passwordLine });
+              }
+              const templateName = hasPassword ? "voucher_pembelian_v2" : "voucher_pembelian";
 
-            messageData = {
-              type: "template",
-              template: {
-                name: templateName,
-                language: { code: "id" },
-                components: [{ type: "body", parameters: params }],
-              },
-            };
-            console.log(JSON.stringify(messageData), "ini messageData official");
+              messageData = {
+                type: "template",
+                template: {
+                  name: templateName,
+                  language: { code: "id" },
+                  components: [{ type: "body", parameters: params }],
+                },
+              };
+              console.log(JSON.stringify(messageData), "ini messageData official");
+            }
 
             const options = {
               method: "POST",
@@ -609,6 +638,7 @@ class WhatsappClient {
         { name: `penagihan_${sanitizedCode}`, category: "UTILITY" },
         // Juga daftarkan nama 'penagihan' (tanpa suffix) untuk kompatibilitas
         { name: "penagihan", category: "UTILITY" },
+        { name: "pendaftaran", category: "UTILITY" },
       ];
 
       const results = [];
