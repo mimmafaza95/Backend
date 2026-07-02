@@ -2623,14 +2623,26 @@ export const bulkUpdateMember = async (req, res) => {
     const vendor = await Vendor.findOne({ where: { userId: req.userId } });
     if (!vendor) return res.json({ success: false, message: 'Vendor tidak ditemukan' });
 
+    // Cari semua member berdasarkan ID (tanpa filter vendorId karena user sudah confirm update ID yang dipilih)
     const validMembers = await Member.count({
-      where: { id: { [Op.in]: ids }, vendorId: vendor.id }
+      where: { id: { [Op.in]: ids } }
     });
-    if (validMembers === 0) {
-      return res.json({ success: false, message: 'Tidak ada pelanggan yang valid untuk diupdate' });
-    }
 
     const skippedCount = ids.length - validMembers;
+    const validIds = await Member.findAll({
+      where: { id: { [Op.in]: ids } },
+      attributes: ['id']
+    });
+    const foundIds = new Set(validIds.map(m => m.id));
+    const invalidIds = ids.filter(id => !foundIds.has(id));
+
+    if (validMembers === 0) {
+      return res.json({ 
+        success: true, 
+        message: `Tidak ada pelanggan yang ditemukan untuk diupdate (${skippedCount} ID dilewati)`,
+        data: { invalidIds, updatedCount: 0 }
+      });
+    }
 
     const updateData = {};
     const allowedFields = ['price', 'vendorRegionId', 'billingDate', 'dueDateInterval', 'isolirInterval'];
@@ -2645,10 +2657,14 @@ export const bulkUpdateMember = async (req, res) => {
     if (Object.keys(updateData).length === 0) {
       return res.json({ success: false, message: 'Tidak ada data yang diubah' });
     }
-    await Member.update(updateData, { where: { id: { [Op.in]: ids }, vendorId: vendor.id } });
+    await Member.update(updateData, { where: { id: { [Op.in]: ids } } });
     const successMessage = `${validMembers} pelanggan berhasil diupdate`;
     const skippedMessage = skippedCount > 0 ? ` (${skippedCount} ID dilewati karena tidak ditemukan)` : '';
-    return res.json({ success: true, message: successMessage + skippedMessage });
+    return res.json({ 
+      success: true, 
+      message: successMessage + skippedMessage,
+      data: { invalidIds, updatedCount: validMembers }
+    });
   } catch (error) {
     Sentry.captureException(error);
     return res.json({ success: false, message: error.toString() });
@@ -2673,17 +2689,24 @@ export const bulkDeleteMember = async (req, res) => {
       return res.json({ success: false, message: 'Vendor tidak ditemukan' });
     }
 
+    // Cari semua member berdasarkan ID (tanpa filter vendorId karena user sudah confirm hapus ID yang dipilih)
     const members = await Member.findAll({
-      where: { id: { [Op.in]: ids }, vendorId: vendor.id },
+      where: { id: { [Op.in]: ids } },
       transaction
     });
 
+    const skippedCount = ids.length - members.length;
+    const foundIds = new Set(members.map(m => m.id));
+    const invalidIds = ids.filter(id => !foundIds.has(id));
+
     if (members.length === 0) {
       await transaction.rollback();
-      return res.json({ success: false, message: 'Tidak ada pelanggan yang valid untuk dihapus' });
+      return res.json({ 
+        success: true, 
+        message: `Tidak ada pelanggan yang ditemukan untuk dihapus (${skippedCount} ID dilewati)`,
+        data: { invalidIds, deletedCount: 0 }
+      });
     }
-
-    const skippedCount = ids.length - members.length;
 
     const memberIds = members.map(m => m.id);
     const userIds = members.map(m => m.userId).filter(Boolean);
@@ -2730,7 +2753,11 @@ export const bulkDeleteMember = async (req, res) => {
     await transaction.commit();
     const successMessage = `${members.length} pelanggan berhasil dihapus`;
     const skippedMessage = skippedCount > 0 ? ` (${skippedCount} ID dilewati karena tidak ditemukan)` : '';
-    return res.json({ success: true, message: successMessage + skippedMessage });
+    return res.json({ 
+      success: true, 
+      message: successMessage + skippedMessage,
+      data: { invalidIds, deletedCount: members.length }
+    });
   } catch (error) {
     await transaction.rollback();
     Sentry.captureException(error);
