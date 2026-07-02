@@ -262,18 +262,31 @@ export const updateBilling = async (req, res) => {
         for (const { field, tplField } of fieldTypes) {
           const oldName = existingBillingBeforeUpdate?.[tplField]; // nama LAMA sebelum update
           const newName = req.body[tplField]; // nama BARU dari frontend
-          console.log(`[Billing Debug] ${tplField}: oldName="${oldName}", newName="${newName}"`);
+          console.log(`[Billing Debug] ${tplField}:`);
+          console.log(`  oldName: "${oldName}" (type: ${typeof oldName})`);
+          console.log(`  newName: "${newName}" (type: ${typeof newName})`);
+          console.log(`  oldName truthy: ${!!oldName}`);
+          console.log(`  newName truthy: ${!!newName}`);
+          console.log(`  oldName !== newName: ${oldName !== newName}`);
+          
           // Jika user ganti nama template, skip mismatch check - biarkan buat template baru
           if (newName && oldName && newName !== oldName) {
-            console.log(`[Billing Debug] Skip mismatch check for ${tplField} - name changed`);
+            console.log(`  ✓ Skip mismatch check - name changed from "${oldName}" to "${newName}"`);
             continue;
           }
+          console.log(`  ✗ Not skipping - will check mismatch`);
+          
           const namesToCheck = oldName ? [oldName] : [];
           if (code) namesToCheck.push(`${field === "messageWhatsapp" ? "billing" : field === "messageWhatsappDueDate" ? "due_date" : field === "messageWhatsappIsolir" ? "isolir" : "success"}_${code}`);
+          console.log(`  namesToCheck:`, namesToCheck);
+          
           const apicoTpl = apicoTemplates.find(t => namesToCheck.includes(t.template_name) && t.status !== "REJECTED");
+          console.log(`  apicoTpl found:`, apicoTpl ? apicoTpl.template_name : 'none');
+          
           if (apicoTpl) {
             const dbMsg = existingBillingBeforeUpdate ? existingBillingBeforeUpdate[field] : req.body[field] || "";
             const match = ApicoTemplateService.compareWithApico(apicoTpl.content || "", dbMsg);
+            console.log(`  match: ${match}`);
             if (!match) mismatched.push(apicoTpl.template_name);
           }
         }
