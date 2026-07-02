@@ -276,8 +276,18 @@ export const updateBilling = async (req, res) => {
           }
           console.log(`  ✗ Not skipping - will check mismatch`);
           
-          const namesToCheck = oldName ? [oldName] : [];
-          if (code) namesToCheck.push(`${field === "messageWhatsapp" ? "billing" : field === "messageWhatsappDueDate" ? "due_date" : field === "messageWhatsappIsolir" ? "isolir" : "success"}_${code}`);
+          // Hanya cek default fallback name jika user BELUM set custom name
+          const defaultName = `${field === "messageWhatsapp" ? "billing" : field === "messageWhatsappDueDate" ? "due_date" : field === "messageWhatsappIsolir" ? "isolir" : "success"}_${code}`;
+          const namesToCheck = [];
+          
+          if (oldName) {
+            // User sudah set custom name, hanya cek custom name
+            namesToCheck.push(oldName);
+          } else if (code) {
+            // User belum set custom name, cek default fallback
+            namesToCheck.push(defaultName);
+          }
+          
           console.log(`  namesToCheck:`, namesToCheck);
           
           const apicoTpl = apicoTemplates.find(t => namesToCheck.includes(t.template_name) && t.status !== "REJECTED");
