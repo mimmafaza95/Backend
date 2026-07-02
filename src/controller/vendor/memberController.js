@@ -2611,8 +2611,12 @@ export const deleteMember = async (req, res) => {
 };
 
 export const bulkUpdateMember = async (req, res) => {
-  const { ids, data } = req.body;
+  let { ids, data } = req.body;
   if (!ids || !Array.isArray(ids) || ids.length === 0) {
+    return res.json({ success: false, message: 'Tidak ada pelanggan yang dipilih' });
+  }
+  ids = [...new Set(ids.filter(id => id != null))];
+  if (ids.length === 0) {
     return res.json({ success: false, message: 'Tidak ada pelanggan yang dipilih' });
   }
   try {
@@ -2623,7 +2627,7 @@ export const bulkUpdateMember = async (req, res) => {
       where: { id: { [Op.in]: ids }, vendorId: vendor.id }
     });
     if (validMembers !== ids.length) {
-      return res.json({ success: false, message: 'Beberapa pelanggan tidak valid' });
+      return res.json({ success: false, message: `Beberapa pelanggan tidak valid (${ids.length - validMembers} ID tidak ditemukan)` });
     }
 
     const updateData = {};
@@ -2648,8 +2652,13 @@ export const bulkUpdateMember = async (req, res) => {
 };
 
 export const bulkDeleteMember = async (req, res) => {
-  const { ids } = req.body;
+  let { ids } = req.body;
   if (!ids || !Array.isArray(ids) || ids.length === 0) {
+    return res.json({ success: false, message: 'Tidak ada pelanggan yang dipilih' });
+  }
+  // Hilangkan duplikat/null agar tidak gagal validasi karena ID yang sama dikirim berulang
+  ids = [...new Set(ids.filter(id => id != null))];
+  if (ids.length === 0) {
     return res.json({ success: false, message: 'Tidak ada pelanggan yang dipilih' });
   }
   const transaction = await db.transaction();
@@ -2667,7 +2676,7 @@ export const bulkDeleteMember = async (req, res) => {
 
     if (members.length !== ids.length) {
       await transaction.rollback();
-      return res.json({ success: false, message: 'Beberapa pelanggan tidak valid' });
+      return res.json({ success: false, message: `Beberapa pelanggan tidak valid (${ids.length - members.length} ID tidak ditemukan)` });
     }
 
     const memberIds = members.map(m => m.id);
