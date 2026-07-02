@@ -2626,9 +2626,11 @@ export const bulkUpdateMember = async (req, res) => {
     const validMembers = await Member.count({
       where: { id: { [Op.in]: ids }, vendorId: vendor.id }
     });
-    if (validMembers !== ids.length) {
-      return res.json({ success: false, message: `Beberapa pelanggan tidak valid (${ids.length - validMembers} ID tidak ditemukan)` });
+    if (validMembers === 0) {
+      return res.json({ success: false, message: 'Tidak ada pelanggan yang valid untuk diupdate' });
     }
+
+    const skippedCount = ids.length - validMembers;
 
     const updateData = {};
     const allowedFields = ['price', 'vendorRegionId', 'billingDate', 'dueDateInterval', 'isolirInterval'];
@@ -2644,7 +2646,9 @@ export const bulkUpdateMember = async (req, res) => {
       return res.json({ success: false, message: 'Tidak ada data yang diubah' });
     }
     await Member.update(updateData, { where: { id: { [Op.in]: ids }, vendorId: vendor.id } });
-    return res.json({ success: true, message: `${ids.length} pelanggan berhasil diupdate` });
+    const successMessage = `${validMembers} pelanggan berhasil diupdate`;
+    const skippedMessage = skippedCount > 0 ? ` (${skippedCount} ID dilewati karena tidak ditemukan)` : '';
+    return res.json({ success: true, message: successMessage + skippedMessage });
   } catch (error) {
     Sentry.captureException(error);
     return res.json({ success: false, message: error.toString() });
@@ -2674,10 +2678,12 @@ export const bulkDeleteMember = async (req, res) => {
       transaction
     });
 
-    if (members.length !== ids.length) {
+    if (members.length === 0) {
       await transaction.rollback();
-      return res.json({ success: false, message: `Beberapa pelanggan tidak valid (${ids.length - members.length} ID tidak ditemukan)` });
+      return res.json({ success: false, message: 'Tidak ada pelanggan yang valid untuk dihapus' });
     }
+
+    const skippedCount = ids.length - members.length;
 
     const memberIds = members.map(m => m.id);
     const userIds = members.map(m => m.userId).filter(Boolean);
@@ -2722,7 +2728,9 @@ export const bulkDeleteMember = async (req, res) => {
     }
 
     await transaction.commit();
-    return res.json({ success: true, message: `${members.length} pelanggan berhasil dihapus` });
+    const successMessage = `${members.length} pelanggan berhasil dihapus`;
+    const skippedMessage = skippedCount > 0 ? ` (${skippedCount} ID dilewati karena tidak ditemukan)` : '';
+    return res.json({ success: true, message: successMessage + skippedMessage });
   } catch (error) {
     await transaction.rollback();
     Sentry.captureException(error);
