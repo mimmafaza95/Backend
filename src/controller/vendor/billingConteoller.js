@@ -257,8 +257,11 @@ export const updateBilling = async (req, res) => {
           { field: "messageWhatsappSuccess", tplField: "tplSuccess" },
         ];
         for (const { field, tplField } of fieldTypes) {
-          const customName = existingBilling?.[tplField];
-          const namesToCheck = customName ? [customName] : [];
+          const oldName = existingBilling?.[tplField];
+          const newName = req.body[tplField];
+          // Jika user ganti nama template, skip mismatch check - biarkan buat template baru
+          if (newName && oldName && newName !== oldName) continue;
+          const namesToCheck = oldName ? [oldName] : [];
           if (code) namesToCheck.push(`${field === "messageWhatsapp" ? "billing" : field === "messageWhatsappDueDate" ? "due_date" : field === "messageWhatsappIsolir" ? "isolir" : "success"}_${code}`);
           const apicoTpl = apicoTemplates.find(t => namesToCheck.includes(t.template_name) && t.status !== "REJECTED");
           if (apicoTpl) {
