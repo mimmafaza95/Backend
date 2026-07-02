@@ -205,6 +205,9 @@ export const updateBilling = async (req, res) => {
       });
     }
 
+    // Ambil data LAMA sebelum update untuk perbandingan nama template
+    const existingBillingBeforeUpdate = await VendorBilling.findOne({ where: { userId: req.userId } });
+
     await VendorBilling.update({
       isActive,
       billingDate,
@@ -257,15 +260,19 @@ export const updateBilling = async (req, res) => {
           { field: "messageWhatsappSuccess", tplField: "tplSuccess" },
         ];
         for (const { field, tplField } of fieldTypes) {
-          const oldName = existingBilling?.[tplField];
-          const newName = req.body[tplField];
+          const oldName = existingBillingBeforeUpdate?.[tplField]; // nama LAMA sebelum update
+          const newName = req.body[tplField]; // nama BARU dari frontend
+          console.log(`[Billing Debug] ${tplField}: oldName="${oldName}", newName="${newName}"`);
           // Jika user ganti nama template, skip mismatch check - biarkan buat template baru
-          if (newName && oldName && newName !== oldName) continue;
+          if (newName && oldName && newName !== oldName) {
+            console.log(`[Billing Debug] Skip mismatch check for ${tplField} - name changed`);
+            continue;
+          }
           const namesToCheck = oldName ? [oldName] : [];
           if (code) namesToCheck.push(`${field === "messageWhatsapp" ? "billing" : field === "messageWhatsappDueDate" ? "due_date" : field === "messageWhatsappIsolir" ? "isolir" : "success"}_${code}`);
           const apicoTpl = apicoTemplates.find(t => namesToCheck.includes(t.template_name) && t.status !== "REJECTED");
           if (apicoTpl) {
-            const dbMsg = existingBilling ? existingBilling[field] : req.body[field] || "";
+            const dbMsg = existingBillingBeforeUpdate ? existingBillingBeforeUpdate[field] : req.body[field] || "";
             const match = ApicoTemplateService.compareWithApico(apicoTpl.content || "", dbMsg);
             if (!match) mismatched.push(apicoTpl.template_name);
           }
