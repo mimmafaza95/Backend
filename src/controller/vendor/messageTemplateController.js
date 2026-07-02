@@ -1,6 +1,8 @@
 import MessageTemplate from "../../models/MessageTemplate.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import AiMessageTemplateService from "../../services/AiMessageTemplateService.js";
+import WhatsappModule from "../../models/WhatsappModule.js";
+import ApicoTemplateService from "../../helper/ApicoTemplateService.js";
 
 // Helper function to get company from request
 const getCompanyFromRequest = async (req) => {
@@ -73,6 +75,52 @@ export const getTemplateDetail = async (req, res) => {
   }
 };
 
+// Helper: register template to Apico if vendor uses Apico device
+const registerToApico = async (template, company) => {
+  try {
+    const apicoDevice = await WhatsappModule.findOne({
+      where: { userId: company.userId, deviceType: "apico" },
+    });
+    if (!apicoDevice) return;
+
+    const code = (company.vendorCode || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, "_");
+    const apicoName = `msg_${code}_${template.id}`;
+
+    const result = await ApicoTemplateService.createOrGetTemplate(
+      apicoDevice,
+      apicoName,
+      template.content,
+    );
+
+    if (result.success && result.data?.id) {
+      await ApicoTemplateService.submitTemplate(apicoDevice, result.data.id);
+      console.log(`[MessageTemplate] Registered to Apico: ${apicoName}`);
+    } else if (result.alreadyExists) {
+      console.log(`[MessageTemplate] Already exists on Apico: ${apicoName}`);
+    }
+  } catch (err) {
+    console.log("[MessageTemplate] Apico registration error:", err.message);
+  }
+};
+
+// Helper: validate Meta template content
+const validateMetaContent = (content) => {
+  const errors = [];
+  if (!content) return errors;
+
+  const emojiRegex = /\p{Extended_Pictographic}/gu;
+  const emojiCount = (content.match(emojiRegex) || []).length;
+  if (emojiCount > 10) {
+    errors.push({ path: "content", message: "Template Meta tidak boleh memiliki lebih dari 10 emoji" });
+  }
+  if (/\n{3,}/.test(content)) {
+    errors.push({ path: "content", message: "Template Meta tidak boleh memiliki lebih dari 2 baris kosong berurutan" });
+  }
+  return errors;
+};
+
 // Create new template
 export const createTemplate = async (req, res) => {
   try {
@@ -83,7 +131,13 @@ export const createTemplate = async (req, res) => {
         .json({ success: false, message: "Company tidak ditemukan" });
     }
 
-    const { name, type, content, description, isDefault, isActive } = req.body;
+    const { name, type, content, description, isDefault, isActive, platformType } = req.body;
+
+    // Backend Meta validation
+    const metaErrors = validateMetaContent(content);
+    if (metaErrors.length > 0) {
+      return res.status(400).json({ success: false, message: "Validasi gagal", error: metaErrors });
+    }
 
     // If setting as default, unset other defaults of same type
     if (isDefault) {
@@ -98,10 +152,16 @@ export const createTemplate = async (req, res) => {
       type,
       content,
       description,
+      platformType: platformType || "wiku",
       isDefault: isDefault || false,
       isActive: isActive !== undefined ? isActive : true,
       companyInformationId: company.id,
     });
+
+    // Auto-register to Apico only if platformType is apico
+    if ((platformType || "wiku") === "apico") {
+      registerToApico(template, company).catch(() => {});
+    }
 
     return res.json({
       success: true,
@@ -132,7 +192,7 @@ export const updateTemplate = async (req, res) => {
     }
 
     const { id } = req.params;
-    const { name, type, content, description, isDefault, isActive } = req.body;
+    const { name, type, content, description, isDefault, isActive, platformType } = req.body;
 
     const template = await MessageTemplate.findOne({
       where: { id, companyInformationId: company.id },
@@ -142,6 +202,14 @@ export const updateTemplate = async (req, res) => {
       return res
         .status(404)
         .json({ success: false, message: "Template tidak ditemukan" });
+    }
+
+    // Backend Meta validation
+    const newContent = content || template.content;
+    const newPlatform = platformType || template.platformType;
+    const metaErrors = validateMetaContent(newContent);
+    if (metaErrors.length > 0) {
+      return res.status(400).json({ success: false, message: "Validasi gagal", error: metaErrors });
     }
 
     // If setting as default, unset other defaults of same type
@@ -160,12 +228,18 @@ export const updateTemplate = async (req, res) => {
     await template.update({
       name: name || template.name,
       type: type || template.type,
-      content: content || template.content,
+      content: newContent,
       description:
         description !== undefined ? description : template.description,
+      platformType: newPlatform,
       isDefault: isDefault !== undefined ? isDefault : template.isDefault,
       isActive: isActive !== undefined ? isActive : template.isActive,
     });
+
+    // Auto-register to Apico only if platformType is apico
+    if (newPlatform === "apico") {
+      registerToApico(template, company).catch(() => {});
+    }
 
     return res.json({
       success: true,

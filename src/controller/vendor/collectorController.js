@@ -29,6 +29,7 @@ import { createJobsWhatsappBroadcast } from "../../helper/job/jobWhatsappBot.js"
 import VendorRegion from "../../models/VendorRegion.js";
 import VendorOdp from "../../models/vendorOdp.js";
 import TaxMasters from "../../models/TaxModule.js";
+import VendorBilling from "../../models/VendorBilling.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
 
 /**
@@ -383,22 +384,40 @@ export const collectPayment = async (req, res) => {
             .replace(/\[status_pembayaran\]/gi, "Berhasil")
             .replace(/\[payment_link\]/gi, paymentLink);
 
-          if (whatsappDevice.deviceType === "official" || whatsappDevice.deviceType === "apico") {
-            // Direct API: Immediate send
-            WhatsappClient.sendMessage(
-              [
+          if (whatsappDevice.deviceType === "apico") {
+            // Get template name from billing config
+            let tplName = null;
+            try {
+              const vBilling = await VendorBilling.findOne({
+                where: { userId: req.userId },
+                attributes: ["tplSuccess"],
+                raw: true,
+              });
+              tplName = vBilling?.tplSuccess || null;
+            } catch (_) {}
+
+            if (!tplName) {
+              console.log(`[COLLECTOR NOTIF SKIP] No tplSuccess for apico device`);
+            } else {
+              const target = [
                 {
                   number: member?.whatsappNo,
                   message: formattedMessage,
+                  templateName: tplName,
                 },
-              ],
-              whatsappDevice.token,
-            ).catch((err) => {
-              console.error(
-                `[OFFICIAL COLLECTOR NOTIF ERROR] Member ${member.id}:`,
-                err.message,
-              );
-            });
+              ];
+              WhatsappClient.sendMessage(
+                target,
+                whatsappDevice.token,
+              ).catch((err) => {
+                console.error(
+                  `[APICO COLLECTOR NOTIF ERROR] Member ${member.id}:`,
+                  err.message,
+                );
+              });
+            }
+          } else if (whatsappDevice.deviceType === "official") {
+            console.log(`[COLLECTOR NOTIF SKIP] Official device without success template`);
           } else {
             // Scanner: Use job queue with safety delays
             createJobsWhatsappBroadcast({

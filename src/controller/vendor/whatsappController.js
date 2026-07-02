@@ -118,19 +118,32 @@ export const startWhatsapp = async (req, res) => {
 };
 
 export const sendMessage = async (req, res) => {
-  const { memberId, message, whatsappDeviceId, type, invoiceId } = req.body;
+  const { memberId, message, whatsappDeviceId, type, invoiceId, selectedTemplateId } = req.body;
   try {
     const getMember = await Member.findByPk(memberId);
     const getDevice = await WhatsappModule.findByPk(whatsappDeviceId);
     // return res.json({getMember,getDevice, message})
     if (getMember && getMember?.["whatsappNo"] && getDevice) {
-      let target = [
+      const target = [
         {
           number: getMember.whatsappNo.toString(),
           message: message,
         },
       ];
-      // return res.json(req.body)
+
+      // Handle Apico template
+      if (getDevice.deviceType === "apico" && selectedTemplateId) {
+        try {
+          const { default: MessageTemplate } = await import("../../models/MessageTemplate.js");
+          const { default: CompanyInformation } = await import("../../models/CompanyInformation.js");
+          const tpl = await MessageTemplate.findByPk(selectedTemplateId);
+          if (tpl && tpl.platformType === "apico") {
+            const company = await CompanyInformation.findOne({ where: { userId: req.userId } });
+            const code = (company?.vendorCode || "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
+            target[0].templateName = `msg_${code}_${tpl.id}`;
+          }
+        } catch (_) {}
+      }
 
       await WhatsappClient.sendMessage(target, getDevice.token);
 
@@ -228,7 +241,7 @@ export const getDeviceList = async (req, res) => {
           },
         ],
         [Op.not]: {
-          name: "Wiku Official API",
+          name: "Official Wiku ID",
         },
       };
     }
@@ -817,7 +830,7 @@ export const logoutWhatsapp = async (req, res) => {
 
 export const testSendWhatsapp = async (req, res) => {
   const { id } = req.params;
-  const { targetNumber } = req.body;
+  const { targetNumber, templateName } = req.body;
 
   try {
     const device = await WhatsappModule.findOne({
@@ -855,7 +868,7 @@ export const testSendWhatsapp = async (req, res) => {
         number: formattedNumber,
         message:
           "*Wiku Test Message*\n\nHalo, ini adalah pesan percobaan untuk memastikan koneksi WhatsApp Anda di Wiku sudah aktif dan berjalan dengan baik. \n\n✅ Koneksi Berhasil!",
-        template: null
+        templateName: templateName || "test_wiku_vendor",
       },
     ];
 

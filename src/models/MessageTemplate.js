@@ -45,6 +45,17 @@ const MessageTemplate = db.define(
       type: DataTypes.BOOLEAN,
       defaultValue: true,
     },
+    platformType: {
+      type: DataTypes.ENUM("wiku", "apico", "meta"),
+      defaultValue: "wiku",
+      allowNull: false,
+      validate: {
+        isIn: {
+          args: [["wiku", "apico", "meta"]],
+          msg: "Platform template tidak valid",
+        },
+      },
+    },
   },
   {
     freezeTableName: true,

@@ -2361,6 +2361,7 @@ export const sendWhatsappCustomer = async (req, res) => {
     name,
     historyPaymentId,
     imageBase64,
+    selectedTemplateId,
   } = req.body;
   let isResponse = false;
   try {
@@ -2398,6 +2399,18 @@ export const sendWhatsappCustomer = async (req, res) => {
           message: dataMessage,
         },
       ];
+      // Handle Apico template
+      if (getWhatsappDevice.deviceType === "apico" && selectedTemplateId) {
+        try {
+          const { default: MessageTemplate } = await import("../../models/MessageTemplate.js");
+          const company = await CompanyInformation.findOne({ where: { userId: getWhatsappDevice.userId } });
+          const tpl = await MessageTemplate.findByPk(selectedTemplateId);
+          if (tpl && tpl.platformType === "apico") {
+            const code = (company?.vendorCode || "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
+            target[0].templateName = `msg_${code}_${tpl.id}`;
+          }
+        } catch (_) {}
+      }
       // Tambahkan image jika ada
       if (imageBase64) {
         target[0].image = imageBase64;
@@ -2620,7 +2633,20 @@ export const approvePayment = async (req, res) => {
                 message: messageWa,
               },
             ];
-            WhatsappClient.sendMessage(target, getDevice.token);
+            const deviceType = getDevice.deviceType;
+            if (deviceType === "apico") {
+              const tplName = vendorBilling?.tplSuccess;
+              if (tplName) {
+                target[0].templateName = tplName;
+                WhatsappClient.sendMessage(target, getDevice.token);
+              } else {
+                console.log(`[PAYMENT NOTIF SKIP] No tplSuccess for apico device`);
+              }
+            } else if (deviceType === "official") {
+              console.log(`[PAYMENT NOTIF SKIP] Official device without success template`);
+            } else {
+              WhatsappClient.sendMessage(target, getDevice.token);
+            }
           }
         }
       }
@@ -2902,22 +2928,42 @@ export const approveMultipleInvoice = async (req, res) => {
                 }).format(invoice.totalAmount),
               );
 
-            if (whatsappDevice.deviceType === "official" || whatsappDevice.deviceType === "apico") {
-              // Kirim langsung agar pelanggan segera menerima notifikasi
-              WhatsappClient.sendMessage(
-                [
+            // Get template name for apico device
+            let tplName = null;
+            if (whatsappDevice.deviceType === "apico") {
+              try {
+                const vBilling = await VendorBilling.findOne({
+                  where: { userId: req.userId },
+                  attributes: ["tplSuccess"],
+                  raw: true,
+                });
+                tplName = vBilling?.tplSuccess || null;
+              } catch (_) {}
+            }
+
+            if (whatsappDevice.deviceType === "apico") {
+              if (!tplName) {
+                console.log(`[MULTI PAYMENT NOTIF SKIP] No tplSuccess for apico device`);
+              } else {
+                const target = [
                   {
                     number: getMember.whatsappNo,
                     message: formattedMessage,
+                    templateName: tplName,
                   },
-                ],
-                whatsappDevice.token,
-              ).catch((err) => {
-                console.error(
-                  `[OFFICIAL PAYMENT NOTIF ERROR] Member ${getMember.id}:`,
-                  err.message,
-                );
-              });
+                ];
+                WhatsappClient.sendMessage(
+                  target,
+                  whatsappDevice.token,
+                ).catch((err) => {
+                  console.error(
+                    `[APICO PAYMENT NOTIF ERROR] Member ${getMember.id}:`,
+                    err.message,
+                  );
+                });
+              }
+            } else if (whatsappDevice.deviceType === "official") {
+              console.log(`[MULTI PAYMENT NOTIF SKIP] Official device without success template`);
             } else {
               // Scanner tetap gunakan queue job dengan delay
               createJobsWhatsappBroadcast({
