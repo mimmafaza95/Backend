@@ -15,6 +15,7 @@ import VendorRegion from "../models/VendorRegion.js";
 import VendorOdp from "../models/vendorOdp.js";
 import VendorPackage from "../models/VendorPackage.js";
 import VendorBilling from "../models/VendorBilling.js";
+import CompanyInformation from "../models/CompanyInformation.js";
 
 import { generateInvoiceIDCustomer } from "../helper/HelperAll.js";
 import dotenv from "dotenv";
@@ -176,48 +177,35 @@ export const startInvoiceGenerateQueue = (companyId) => {
           let initialUniqueCode = 0;
 
           // 3. Cari Kode Unik & Biaya Admin + 4. Create Invoice
-          // Transaction + FOR UPDATE untuk serialisasi per-vendor, mencegah race condition uniqueCode
+          // Transaction + FOR UPDATE untuk serialisasi per-company, mencegah race condition uniqueCode
+          const companyVendor = await Vendor.findByPk(vendorId || itemMember.vendorId, {
+            attributes: ['companyInformationId'],
+          });
+          const companyId = companyVendor?.companyInformationId;
+
           const { invoice, isCreated } = await db.transaction(async (transaction) => {
-            await Vendor.findOne({
-              where: { userId: billingUserId },
+            await CompanyInformation.findOne({
+              where: { id: companyId },
               attributes: ['id'],
               transaction,
               lock: transaction.LOCK.UPDATE,
             });
 
             if (getBilling?.isUniqueCode) {
-              let uniqueCodeVal;
-              let isFound = false;
-              let attempts = 0;
-              const maxAttempts = 50;
+              const lastCode = await HistoryPayment.findOne({
+                where: { status: "PENDING" },
+                include: {
+                  model: Vendor,
+                  where: { companyInformationId: companyId },
+                  required: true,
+                },
+                order: [["uniqueCode", "DESC"]],
+                attributes: ["uniqueCode"],
+                transaction,
+              });
 
-              while (!isFound && attempts < maxAttempts) {
-                uniqueCodeVal = Math.floor(Math.random() * 999) + 1;
-
-                const collision = await HistoryPayment.findOne({
-                  where: {
-                    status: "PENDING",
-                    [Op.and]: [
-                      db.where(
-                        db.literal('totalAmount + adminFee + uniqueCode'),
-                        (parseFloat(expectedTotalAmount) + parseFloat(initialAdminFee) + uniqueCodeVal)
-                      )
-                    ]
-                  },
-                  attributes: ["id"],
-                  include: {
-                    model: Vendor,
-                    where: { userId: billingUserId },
-                    required: true
-                  },
-                  transaction,
-                  lock: transaction.LOCK.UPDATE,
-                });
-
-                if (!collision) isFound = true;
-                attempts++;
-              }
-              initialUniqueCode = uniqueCodeVal || 0;
+              initialUniqueCode = (lastCode?.uniqueCode || 0) + 1;
+              if (initialUniqueCode > 999) initialUniqueCode = 1;
             }
 
             const [inv, cr] = await HistoryPayment.findOrCreate({
