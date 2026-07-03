@@ -684,6 +684,14 @@ export const submitRegister = async (req, res) => {
           }
         }
 
+        // Fallback: lookup deviceType from token if not determined from whatsappDeviceId
+        if (!deviceType && customWaToken) {
+          const deviceByToken = await WhatsappModule.findOne({ where: { token: customWaToken } });
+          if (deviceByToken) {
+            deviceType = deviceByToken.deviceType;
+          }
+        }
+
         // Build template name for official Meta WABA devices
         let registrationTemplate = null;
         if (deviceType === 'official') {
@@ -719,7 +727,7 @@ Silakan cek menu Manajemen Tugas → Instalasi Pelanggan.`;
 
         // Target: Admin
         if (company.whatsappNo) {
-          targets.push(buildTarget(company.whatsappNo, messageText, [name, whatsappNo]));
+          targets.push(buildTarget(company.whatsappNo, messageText));
         }
 
         // Target: Assigned Technicians
@@ -736,8 +744,7 @@ Silakan cek menu Manajemen Tugas → Instalasi Pelanggan.`;
             if (waNumber) {
               targets.push(buildTarget(
                 waNumber,
-                `📢 *PENUGASAN INSTALASI BARU!*\n\nHalo *${tech.name}*, Anda telah ditugaskan untuk menangani instalasi pendaftaran baru:\n\n${messageText}`,
-                [name, whatsappNo]
+                `📢 *PENUGASAN INSTALASI BARU!*\n\nHalo *${tech.name}*, Anda telah ditugaskan untuk menangani instalasi pendaftaran baru:\n\n${messageText}`
               ));
             }
           });

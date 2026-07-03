@@ -282,54 +282,58 @@ class WhatsappClient {
                 },
               };
             } else {
-              let hasHistory = false;
-              if (getDevice.id) {
-                const checkHistory = await WhatsappHistory.findOne({
-                  where: {
-                    to: item.number.startsWith("0")
-                      ? "62" + item.number.slice(1).replace(/\D/g, "")
-                      : item.number.replace(/\D/g, ""),
+              // Detect if message is a voucher purchase message or generic
+              const isVoucherMessage = messageBody.includes("Terima kasih telah membeli voucher") || messageBody.includes("ID Pesanan:");
+
+              if (!isVoucherMessage) {
+                // Generic message: use multi-line template
+                const components = this.buildMultiLineComponents(messageBody);
+                messageData = {
+                  type: "template",
+                  template: {
+                    name: "penagihan",
+                    language: { code: "id" },
+                    components,
                   },
-                });
-                if (checkHistory) hasHistory = true;
-              }
+                };
+              } else {
+                // Voucher message: parse into voucher_pembelian template
+                const lines = messageBody.split("\n").filter(l => l.trim());
+                const params = [];
+                // Parameter 1: nama (baris pertama tanpa "Halo ")
+                params.push({ type: "text", text: lines[0]?.replace(/^Halo\s*/i, "").replace(/,$/, "").slice(0, 100) || "-" });
+                // Cari ID Pesanan, Harga, Tanggal, Voucher, Username, Password dari baris
+                let invoiceId = "-", harga = "-", tanggal = "-", voucherName = "-", usernameLine = "", passwordLine = "";
+                for (const line of lines) {
+                  const l = line.trim();
+                  if (l.startsWith("ID Pesanan:")) invoiceId = l.replace("ID Pesanan:", "").trim().slice(0, 50);
+                  else if (l.startsWith("Harga:")) harga = l.replace("Harga:", "").trim().slice(0, 50);
+                  else if (l.startsWith("Tanggal") || l.startsWith("Tanggal :")) tanggal = l.replace(/^Tanggal\s*:\s*/, "").trim().slice(0, 50);
+                  else if (l.startsWith("Voucher:")) voucherName = l.replace("Voucher:", "").trim().slice(0, 50);
+                  else if (l.startsWith("Kode Voucher") || l.startsWith("Username")) usernameLine = l.trim().slice(0, 100);
+                  else if (l.startsWith("Password")) passwordLine = l.trim().slice(0, 100);
+                }
+                params.push({ type: "text", text: invoiceId });
+                params.push({ type: "text", text: harga });
+                params.push({ type: "text", text: tanggal });
+                params.push({ type: "text", text: voucherName });
 
-              // Parse message into template parameters
-              const lines = messageBody.split("\n").filter(l => l.trim());
-              const params = [];
-              // Parameter 1: nama (baris pertama tanpa "Halo ")
-              params.push({ type: "text", text: lines[0]?.replace(/^Halo\s*/i, "").replace(/,$/, "").slice(0, 100) || "-" });
-              // Cari ID Pesanan, Harga, Tanggal, Voucher, Username, Password dari baris
-              let invoiceId = "-", harga = "-", tanggal = "-", voucherName = "-", usernameLine = "", passwordLine = "";
-              for (const line of lines) {
-                const l = line.trim();
-                if (l.startsWith("ID Pesanan:")) invoiceId = l.replace("ID Pesanan:", "").trim().slice(0, 50);
-                else if (l.startsWith("Harga:")) harga = l.replace("Harga:", "").trim().slice(0, 50);
-                else if (l.startsWith("Tanggal") || l.startsWith("Tanggal :")) tanggal = l.replace(/^Tanggal\s*:\s*/, "").trim().slice(0, 50);
-                else if (l.startsWith("Voucher:")) voucherName = l.replace("Voucher:", "").trim().slice(0, 50);
-                else if (l.startsWith("Kode Voucher") || l.startsWith("Username")) usernameLine = l.trim().slice(0, 100);
-                else if (l.startsWith("Password")) passwordLine = l.trim().slice(0, 100);
-              }
-              params.push({ type: "text", text: invoiceId });
-              params.push({ type: "text", text: harga });
-              params.push({ type: "text", text: tanggal });
-              params.push({ type: "text", text: voucherName });
+                const hasPassword = !!passwordLine;
+                params.push({ type: "text", text: usernameLine || "-" });
+                if (hasPassword) {
+                  params.push({ type: "text", text: passwordLine });
+                }
+                const templateName = hasPassword ? "voucher_pembelian_v2" : "voucher_pembelian";
 
-              const hasPassword = !!passwordLine;
-              params.push({ type: "text", text: usernameLine || "-" });
-              if (hasPassword) {
-                params.push({ type: "text", text: passwordLine });
+                messageData = {
+                  type: "template",
+                  template: {
+                    name: templateName,
+                    language: { code: "id" },
+                    components: [{ type: "body", parameters: params }],
+                  },
+                };
               }
-              const templateName = hasPassword ? "voucher_pembelian_v2" : "voucher_pembelian";
-
-              messageData = {
-                type: "template",
-                template: {
-                  name: templateName,
-                  language: { code: "id" },
-                  components: [{ type: "body", parameters: params }],
-                },
-              };
               console.log(JSON.stringify(messageData), "ini messageData official");
             }
 
