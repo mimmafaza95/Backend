@@ -629,8 +629,12 @@ export const checkVerified = async (req, res) => {
       nest: true,
     });
 
-    let redirect = getUser.role === "affiliate" ? "affiliate_dashboard" : "register_step_one";
-    if (getPermission) {
+    let redirect = "register_step_one";
+    if (getUser.role === "isp") {
+      redirect = "dashboard";
+    } else if (getUser.role === "affiliate") {
+      redirect = "affiliate_dashboard";
+    } else if (getPermission) {
       let tampungData = [];
       let dataPermission = dataPermissionLogin();
       let permission = getPermission?.["name"]
@@ -942,6 +946,38 @@ export const Register = async (req, res) => {
         message: error.toString(),
       });
     }
+  }
+};
+
+export const checkRegister = async (req, res) => {
+  try {
+    const { email, whatsappNo } = req.body;
+    const errors = [];
+
+    if (email) {
+      const user = await Users.findOne({ where: { email } });
+      if (user) {
+        errors.push({ path: "email", message: "Email sudah terdaftar" });
+      }
+    }
+
+    if (whatsappNo) {
+      const company = await CompanyInformation.findOne({ where: { whatsappNo } });
+      if (company) {
+        errors.push({ path: "whatsappNo", message: "Nomor WhatsApp sudah terdaftar" });
+      }
+    }
+
+    return res.json({
+      success: errors.length === 0,
+      message: errors.length > 0 ? errors[0].message : "Tersedia",
+      errors,
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: error.message || "Terjadi kesalahan",
+    });
   }
 };
 
@@ -1351,6 +1387,64 @@ export const refreshTokenData = async (req, res) => {
 
       if (dataUser) {
         dataUser["isMainAccount"] = !req.userChildId;
+      }
+    }
+
+    if (req.role == "isp") {
+      redirect = "dashboard";
+      dataUser = await CompanyInformation.findOne({
+        attributes: [
+          "id",
+          "vendorCode",
+          "name",
+          "email",
+          "whatsappNo",
+          "vendorLogo",
+          "userId",
+          "address",
+          "status",
+        ],
+        where: {
+          userId: req.userId,
+        },
+        raw: true,
+        nest: true,
+      });
+      const getUser = await Users.findOne({
+        where: {
+          id: req.userChildId ?? req.userId,
+        },
+        attributes: [
+          "name",
+          "email",
+          "role",
+          "roleName",
+          "imageProfile",
+          "id",
+          "preferences",
+          "referralCode",
+        ],
+        raw: true,
+        nest: true,
+      });
+
+      if (dataUser) {
+        dataUser["user"] = getUser;
+        const userPermissions = await UserPermissions.findOne({
+          where: {
+            userId: getUser.id,
+          },
+          attributes: [
+            "name",
+            "whatsappNo",
+            "feeAmount",
+            "userId",
+            "canSendWa",
+          ],
+          raw: true,
+          nest: true,
+        });
+        dataUser["permission"] = userPermissions?.name?.split(",") || [];
       }
     }
 

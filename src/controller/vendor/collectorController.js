@@ -144,6 +144,7 @@ export const collectPayment = async (req, res) => {
     historyPaymentIds,
     amount,
     paymentImage,
+    note,
     isSendWa,
     whatsappDeviceId,
     message: customMessage,
@@ -252,6 +253,7 @@ export const collectPayment = async (req, res) => {
         commissionEarned: commissionPerInvoice,
         status: 1, // Collected
         paymentImage: paymentImage || null,
+        note: note || null,
       });
       processedCollections.push(collection);
 

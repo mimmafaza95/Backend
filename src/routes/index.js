@@ -6,6 +6,7 @@ import VoucherRoute from "./voucher.js";
 import ResellerRoute from "./reseller.js";
 import AffiliateRoute from "./affiliate.js";
 import Auth from "./auth.js";
+import routerIspAuth from "./isp/auth.js";
 import routerWa from "./whatsapp.js";
 import * as SmtpVendor from "../controller/vendor/smtpController.js";
 import { verifyToken } from "../middleware/verifyToken.js";
@@ -40,7 +41,13 @@ import {
 } from "../controller/index.js";
 import {
   getIspPackages,
+  createIspPackage,
+  updateIspPackage,
+  deleteIspPackage,
 } from "../controller/ispPackageController.js";
+import * as IspPkg from "../controller/isp/packageController.js";
+import * as IspTax from "../controller/isp/taxController.js";
+import * as IspDisc from "../controller/isp/discountController.js";
 import {
   getDashboardAnalytics,
 } from "../controller/isp/dashboardController.js";
@@ -57,7 +64,10 @@ import {
   deleteIspMikrotik,
   testIspMikrotikConnection,
   getIspMikrotikSummary,
+  getIspMikrotikHealth,
   requestIspVpn,
+  getIspMikrotikProfileList,
+  getIspMikrotikUserList,
 } from "../controller/isp/mikrotikController.js";
 import {
   paymentBilling,
@@ -71,6 +81,7 @@ import { receiveDataQueues } from "../services/polling/receiveQueues.js";
 import * as SnmpMonitor from "../controller/vendor/snmpMonitoring.js";
 import * as AiInstructions from "../controller/admin/aiInstructionController.js";
 import * as PublicRegister from "../controller/public/registerController.js";
+import { createMemberDirect } from "../controller/isp/memberController.js";
 import Member from "../models/Member.js";
 import { Op } from "sequelize";
 import Vendor from "../models/Vendor.js";
@@ -91,6 +102,7 @@ router.use("/wa", routerWa);
 router.use(VoucherRoute);
 // Auth
 router.use(Auth);
+router.use("/isp", routerIspAuth);
 router.use("/schedule", ScheduleRoute);
 // ADMIN
 router.post("/member/billing/payment", paymentBilling);
@@ -142,7 +154,23 @@ router.put("/isp/mikrotik/update/:id", updateIspMikrotik);
 router.delete("/isp/mikrotik/delete/:id", deleteIspMikrotik);
 router.post("/isp/mikrotik/test_connection/:id", testIspMikrotikConnection);
 router.get("/isp/mikrotik/summary/:id", getIspMikrotikSummary);
+router.get("/isp/mikrotik/health/:id", getIspMikrotikHealth);
 router.post("/isp/mikrotik/request_vpn/:id", requestIspVpn);
+router.get("/isp/mikrotik/list_profile", getIspMikrotikProfileList);
+router.get("/isp/mikrotik/list_users", getIspMikrotikUserList);
+router.get("/isp/package/list", IspPkg.getIspPackageList);
+router.post("/isp/package/create", IspPkg.createIspPackage);
+router.put("/isp/package/update/:id", IspPkg.updateIspPackage);
+router.delete("/isp/package/delete/:id", IspPkg.deleteIspPackage);
+router.get("/isp/tax/list", IspTax.getTaxList);
+router.post("/isp/tax/create", IspTax.createTax);
+router.put("/isp/tax/update/:id", IspTax.updateTax);
+router.delete("/isp/tax/delete/:id", IspTax.deleteTax);
+router.get("/isp/discount/list", IspDisc.getDiscountList);
+router.post("/isp/discount/create", IspDisc.createDiscount);
+router.put("/isp/discount/update/:id", IspDisc.updateDiscount);
+router.delete("/isp/discount/delete/:id", IspDisc.deleteDiscount);
+router.post("/isp/member/create", createMemberDirect);
 
 router.post("/update_image_profile", verifyToken, updateImageProfile);
 router.get("/update_subs", updateSubs);
@@ -166,6 +194,9 @@ router.delete("/notification/delete/:id", verifyToken, deleteNotification);
 router.get("/payment_method_list", getPaymentMethodList);
 
 router.get("/isp_package/list", getIspPackages);
+router.post("/isp_package/create", createIspPackage);
+router.put("/isp_package/update/:id", updateIspPackage);
+router.delete("/isp_package/delete/:id", deleteIspPackage);
 router.get("/vendor_list", getListVendor);
 router.get("/account_list/:id", getVoucherList);
 router.post("/voucher_checkout", checkoutVoucher);

@@ -14,6 +14,7 @@ import { createUserSecret, deleteUserSecret } from "../../helper/userSecret.js";
 import { RouterOSAPI } from "node-routeros";
 import { Op } from "sequelize";
 import * as Sentry from "@sentry/node";
+import AiCustomerAnalysisService from "../../services/AiCustomerAnalysisService.js";
 
 const findIspCompanyIds = async (ispId) => {
   const companies = await CompanyInformation.findAll({
@@ -91,7 +92,66 @@ export const getIspMikrotikList = async (req, res) => {
     return res.json({ success: true, data: result });
   } catch (error) {
     Sentry.captureException(error);
-    return res.json({ success: false, message: error.toString() });
+    return res.status(400).json({ success: false, message: error.toString() });
+  }
+};
+
+export const getIspMikrotikProfileList = async (req, res) => {
+  try {
+    const device = await VendorMikrotik.findByPk(req.query.mikrotikId, { raw: true });
+    if (!device) return res.status(404).json({ success: false, message: "Perangkat tidak ditemukan" });
+
+    const client = new RouterOSAPI({
+      host: decryptData(device.host),
+      port: Number(decryptData(device.port)) || 8728,
+      user: decryptData(device.username),
+      password: decryptData(device.password),
+      timeout: 10000,
+    });
+
+    await client.connect();
+    const type = req.query.type;
+    const profiles = type === 'ppoe'
+      ? await client.write('/ppp/profile/print')
+      : await client.write('/ip/hotspot/user/profile/print');
+    await client.close();
+
+    return res.json({ success: true, data: profiles });
+  } catch (error) {
+    Sentry.captureException(error);
+    return res.status(400).json({ success: false, message: error.toString() });
+  }
+};
+
+export const getIspMikrotikUserList = async (req, res) => {
+  try {
+    const device = await VendorMikrotik.findByPk(req.query.mikrotikId, { raw: true });
+    if (!device) return res.status(404).json({ success: false, message: "Perangkat tidak ditemukan" });
+
+    const client = new RouterOSAPI({
+      host: decryptData(device.host),
+      port: Number(decryptData(device.port)) || 8728,
+      user: decryptData(device.username),
+      password: decryptData(device.password),
+      timeout: 10000,
+    });
+
+    await client.connect();
+    const type = req.query.type;
+    let users = [];
+    if (type === 'hotspot') {
+      users = await client.write('/ip/hotspot/user/print');
+    } else if (type === 'ppoe') {
+      users = await client.write('/ppp/secret/print');
+    } else if (type === 'static') {
+      users = await client.write('/ip/address/print');
+    }
+    await client.close();
+
+    return res.json({ success: true, data: users });
+  } catch (error) {
+    Sentry.captureException(error);
+    return res.json({ success: false, data: [], message: error.toString() });
   }
 };
 
@@ -502,6 +562,106 @@ export const getIspMikrotikSummary = async (req, res) => {
     return res.status(400).json({
       success: false,
       message: "Gagal mengambil data summary. Periksa koneksi ke MikroTik.",
+    });
+  } finally {
+    if (clientMikrotik) {
+      try { await clientMikrotik.close(); } catch (_) {}
+    }
+  }
+};
+
+export const getIspMikrotikHealth = async (req, res) => {
+  const { id } = req.params;
+  let clientMikrotik = null;
+
+  try {
+    const device = await VendorMikrotik.findByPk(id, { raw: true });
+    if (!device) {
+      return res.status(404).json({ success: false, message: "Perangkat tidak ditemukan" });
+    }
+
+    clientMikrotik = new RouterOSAPI({
+      host: decryptData(device.host),
+      port: Number(decryptData(device.port)) || 8728,
+      user: decryptData(device.username),
+      password: decryptData(device.password),
+      timeout: 10000,
+      keepalive: false,
+      logging: false,
+    });
+
+    await clientMikrotik.connect();
+
+    const [identityCmd, resourceCmd, healthCmd, logsCmd, interfacesCmd] = await Promise.all([
+      clientMikrotik.write("/system/identity/print"),
+      clientMikrotik.write("/system/resource/print"),
+      clientMikrotik.write("/system/health/print").catch(() => []),
+      clientMikrotik.write("/log/print").catch(() => []),
+      clientMikrotik.write("/interface/print").catch(() => []),
+    ]);
+
+    const identity = identityCmd[0];
+    const resource = resourceCmd[0];
+    const rawLogs = logsCmd.slice(-20);
+    const interfaces = interfacesCmd;
+
+    const freeMemory = parseInt(resource["free-memory"]) || 0;
+    const totalMemory = parseInt(resource["total-memory"]) || 0;
+    const memoryPercentage = totalMemory > 0 ? Math.round(((totalMemory - freeMemory) / totalMemory) * 100) : 0;
+
+    const freeHddSpace = parseInt(resource["free-hdd-space"]) || 0;
+    const totalHddSpace = parseInt(resource["total-hdd-space"]) || 0;
+    const storagePercentage = totalHddSpace > 0 ? Math.round(((totalHddSpace - freeHddSpace) / totalHddSpace) * 100) : 0;
+
+    const cpuLoad = parseInt(resource?.["cpu-load"]) || 0;
+
+    const issues = [];
+    if (cpuLoad >= 90) issues.push({ title: "CPU Load Kritis", description: `CPU ${cpuLoad}%`, severity: "critical" });
+    else if (cpuLoad >= 75) issues.push({ title: "CPU Load Tinggi", description: `CPU ${cpuLoad}%`, severity: "warning" });
+    if (memoryPercentage >= 90) issues.push({ title: "Memory Hampir Habis", severity: "critical" });
+    if (storagePercentage >= 90) issues.push({ title: "Storage Penuh", severity: "critical" });
+
+    const hardwareSensors = [];
+    if (healthCmd?.length > 0) {
+      const firstHealth = healthCmd[0];
+      Object.keys(firstHealth).forEach(key => {
+        if (key.startsWith('.')) return;
+        hardwareSensors.push({
+          name: key.replace(/-/g, ' '),
+          value: firstHealth[key],
+          unit: key.toLowerCase().includes('temp') ? '°C' :
+                key.toLowerCase().includes('voltage') ? 'V' :
+                key.toLowerCase().includes('current') ? 'A' : '',
+        });
+      });
+    }
+
+    const healthData = {
+      cpu: { load: cpuLoad, status: cpuLoad >= 90 ? "critical" : cpuLoad >= 75 ? "warning" : "good", model: resource?.cpu || "-" },
+      memory: { percentage: memoryPercentage, status: memoryPercentage >= 90 ? "critical" : "good", used: totalMemory - freeMemory, total: totalMemory },
+      storage: { percentage: storagePercentage, status: storagePercentage >= 90 ? "critical" : "good", used: totalHddSpace - freeHddSpace, total: totalHddSpace },
+      uptime: { value: resource?.uptime || "0s", status: "good" },
+      hardware: hardwareSensors.length > 0 ? hardwareSensors : [{ name: 'Sensor', value: 'Not Supported', unit: '' }],
+      interfaces: interfaces
+        .filter(iface => iface.type === "bridge" || iface.running === "true")
+        .map(iface => ({ name: iface.name, type: iface.type, running: iface.running === "true" })),
+      system: { version: resource?.version || "-", model: resource?.["board-name"] || "-", identity: identity?.name || "-" },
+      issues,
+    };
+
+    const aiAnalysis = await AiCustomerAnalysisService.analyzeMikrotikHealth(healthData, device.name, rawLogs);
+
+    return res.json({
+      success: true,
+      data: healthData,
+      logs: rawLogs,
+      aiAnalysis: aiAnalysis.success ? aiAnalysis.analysis : null,
+    });
+  } catch (error) {
+    Sentry.captureException(error);
+    return res.status(400).json({
+      success: false,
+      message: "Gagal mengambil health data. Periksa koneksi atau kredensial.",
     });
   } finally {
     if (clientMikrotik) {

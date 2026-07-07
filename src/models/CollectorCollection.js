@@ -38,6 +38,10 @@ const CollectorCollection = db.define(
       defaultValue: 1,
       comment: "1: Collected, 2: Deposited, 3: Verified",
     },
+    note: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
     paymentImage: {
       type: DataTypes.TEXT("long"),
       allowNull: true,
