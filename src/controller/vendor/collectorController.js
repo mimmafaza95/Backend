@@ -200,7 +200,7 @@ export const collectPayment = async (req, res) => {
         whatsappDevice = await WhatsappModule.findByPk(whatsappDeviceId);
       } else {
         whatsappDevice = await WhatsappModule.findOne({
-          where: { userId: req.userId, isActive: true },
+          where: { userId: req.userId },
         });
       }
       getCompany = await CompanyInformation.findOne({
