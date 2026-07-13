@@ -163,7 +163,10 @@ class WhatsappClient {
             let targetNumber = this.formatToDigits(item.number);
 
             // Template name dari item (dikirim worker) atau fallback ke device.wabaId
-            let apicoTemplateName = item.templateName || "test_wiku_vendor";
+            let apicoTemplateName = item.templateName;
+            if (!apicoTemplateName) {
+              return { success: false, message: "Template name tidak ditemukan. Silakan set template name di pengaturan billing." };
+            }
 
             // Bangun parameters
             let parameters;

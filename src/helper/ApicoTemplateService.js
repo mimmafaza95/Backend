@@ -1,6 +1,7 @@
 import axios from "axios";
 import CompanyInformation from "../models/CompanyInformation.js";
 import WhatsappModule from "../models/WhatsappModule.js";
+import VendorBilling from "../models/VendorBilling.js";
 
 const APICO_BASE = "https://chat.api.co.id/api/v1/public";
 
@@ -244,6 +245,24 @@ class ApicoTemplateService {
       const wabaValue = templateNames.join("|");
       if (device.wabaId !== wabaValue) {
         await device.update({ wabaId: wabaValue });
+      }
+
+      // Tulis balik nama template sebenarnya ke VendorBilling
+      // urutan templateNames: [billing, duedate, isolir, success]
+      const billingFields = ["tplBilling", "tplDueDate", "tplIsolir", "tplSuccess"];
+      const billingUpdate = {};
+      for (let i = 0; i < billingFields.length; i++) {
+        const registeredName = templateNames[i];
+        const userCustomName = customNames?.[billingFields[i]];
+        if (registeredName) {
+          // Update jika: (1) user tidak set custom name, ATAU (2) nama registrasi berbeda dari custom name (karena forced version suffix)
+          if (!userCustomName || registeredName !== userCustomName) {
+            billingUpdate[billingFields[i]] = registeredName;
+          }
+        }
+      }
+      if (Object.keys(billingUpdate).length > 0) {
+        await VendorBilling.update(billingUpdate, { where: { userId: device.userId } });
       }
 
       if (rejectedTemplates.length > 0) {
