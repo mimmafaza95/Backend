@@ -175,6 +175,8 @@ class WhatsappClient {
               parameters = item.parameters;
             } else if (item.originalMessage && item.replacements) {
               // Dari suspend flow: parse originalMessage + replacements
+              // NOTE: pakai includesDuplicate=true agar parameter count cocok dengan template
+              // yang didaftarkan dengan buildTemplateBody (yang juga replace ALL occurrences)
               const varRegex = /\[([^\]]+)\]/g;
               const varOrder = [];
               const varSet = new Set();
@@ -183,8 +185,14 @@ class WhatsappClient {
                 const key = m[1].trim().toLowerCase();
                 if (!varSet.has(key)) { varSet.add(key); varOrder.push(key); }
               }
-              parameters = varOrder.map(key => {
-                const val = item.replacements[key.trim().toLowerCase()] || "-";
+              // Ambil parameter UNTUK SETIAP OCCURRENCE (termasuk duplikat) agar cocok dengan template
+              const allOccurrences = [];
+              varRegex.lastIndex = 0;
+              while ((m = varRegex.exec(item.originalMessage)) !== null) {
+                allOccurrences.push(m[1].trim().toLowerCase());
+              }
+              parameters = allOccurrences.map(key => {
+                const val = item.replacements[key] || "-";
                 return { type: "text", text: String(val).replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) };
               });
             } else {
