@@ -9,7 +9,6 @@ import {
   decryptData,
   generateInvoiceIDCustomer,
   sendNotification,
-  formatPaymentSuccessMessage,
 } from "../../helper/HelperAll.js";
 import { RouterOSAPI } from "node-routeros";
 import RekeningVendor from "../../models/RekeningVendor.js";
@@ -2509,6 +2508,28 @@ export const deleteInvoice = async (req, res) => {
   }
 };
 
+function formatMessage(template, member, historyPayment, companyInfo) {
+  if (!template) return "";
+  const totalAmount = parseFloat(historyPayment.totalAmount || 0) +
+    parseFloat(historyPayment.adminFee || 0) +
+    parseFloat(historyPayment.uniqueCode || 0);
+  const repl = {
+    nama_pelanggan: member.user?.name || member.name || "-",
+    id_pelanggan: member.customerCode || "-",
+    wilayah: member.vendorRegion?.name || member.vendor_region?.name || "-",
+    odp: member.vendor_odp?.name || "-",
+    paket: member.vendor_package?.name || "-",
+    total: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(totalAmount),
+    invoice_id: historyPayment.invoiceId,
+    company_name: companyInfo?.name || "-",
+    company_email: companyInfo?.email || "-",
+    company_whatsapp: companyInfo?.whatsappNo || "-",
+    payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${historyPayment.invoiceId}`,
+    contact: companyInfo?.email || "-",
+  };
+  return template.replace(/\[([^\]]+)\]/g, (m, k) => repl[k.trim().toLowerCase()] || m);
+}
+
 export const approvePayment = async (req, res) => {
   try {
     const paymentId = req.params.id;
@@ -2622,10 +2643,10 @@ export const approvePayment = async (req, res) => {
 
             // Prioritas: (1) custom message dari user, (2) billing template (pakai messageWhatsappSuccess), (3) fallback
             if (rawMessage) {
-              messageWa = formatPaymentSuccessMessage(rawMessage, getMember, getHistoryPayment, getCompany);
+              messageWa = formatMessage(rawMessage, getMember, getHistoryPayment, getCompany);
             } else if (vendorBilling?.messageWhatsappSuccess) {
               console.log(`[APPROVE WA] Using billing template: messageWhatsappSuccess exists, length=${vendorBilling.messageWhatsappSuccess.length}`);
-              messageWa = formatPaymentSuccessMessage(
+              messageWa = formatMessage(
                 vendorBilling.messageWhatsappSuccess,
                 getMember,
                 getHistoryPayment,

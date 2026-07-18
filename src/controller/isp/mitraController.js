@@ -4,6 +4,7 @@ import Vendor from "../../models/Vendor.js";
 import Member from "../../models/Member.js";
 import HistoryPayment from "../../models/HistoryPayment.js";
 import Users from "../../models/Users.js";
+import VendorPackage from "../../models/VendorPackage.js";
 
 export const getMitraList = async (req, res) => {
   try {
@@ -151,20 +152,110 @@ export const getMitraCustomers = async (req, res) => {
     if (!company) return res.json({ success: false, message: "Mitra tidak ditemukan" });
 
     const { rows, count } = await Member.findAndCountAll({
-      include: {
-        model: Vendor,
-        where: { userId: company.userId },
-        required: true,
-      },
+      include: [
+        {
+          model: Vendor,
+          where: { userId: company.userId },
+          required: true,
+        },
+        {
+          model: Users,
+          attributes: ["id", "name", "email"],
+        },
+        {
+          model: VendorPackage,
+        },
+      ],
       offset,
       limit: Number(pageSize),
       order: [["createdAt", "DESC"]],
-      raw: true,
     });
 
     return res.json({
       success: true,
       data: { rows, count },
+    });
+  } catch (error) {
+    return res.json({ success: false, message: error.toString() });
+  }
+};
+
+export const getOwnCustomers = async (req, res) => {
+  try {
+    const {
+      page = 1,
+      pageSize = 20,
+      search,
+      sortKey = "createdAt",
+      sortOrder = "DESC",
+      status,
+      memberType,
+      vendorPackageId,
+    } = req.query;
+    const offset = (page - 1) * pageSize;
+    const userId = req.userId;
+
+    const vendor = await Vendor.findOne({ where: { userId } });
+    if (!vendor) return res.json({ success: false, message: "Vendor tidak ditemukan" });
+
+    const where = { vendorId: vendor.id };
+
+    if (search) {
+      where[Op.or] = [
+        { username: { [Op.like]: `%${search}%` } },
+        { whatsappNo: { [Op.like]: `%${search}%` } },
+        { "$user.name$": { [Op.like]: `%${search}%` } },
+        { "$user.email$": { [Op.like]: `%${search}%` } },
+      ];
+    }
+
+    if (status !== undefined && status !== "") {
+      where.status = Number(status);
+    }
+
+    if (memberType) {
+      where.memberType = memberType;
+    }
+
+    if (vendorPackageId) {
+      where.vendorPackageId = vendorPackageId;
+    }
+
+    const include = [
+      { model: Users, attributes: ["id", "name", "email"], required: !!search },
+      { model: VendorPackage, required: false },
+    ];
+
+    const order = sortKey.includes(".")
+      ? [[sortKey.split(".")[0], sortKey.split(".")[1], sortOrder]]
+      : [[sortKey, sortOrder]];
+
+    const { rows, count } = await Member.findAndCountAll({
+      where,
+      include,
+      offset,
+      limit: Number(pageSize),
+      order,
+      distinct: true,
+    });
+
+    const baseCountWhere = { vendorId: vendor.id };
+    const countInclude = [{ model: Users, required: false }];
+
+    const [totalMember, countActive, countIsolir, countDisable] = await Promise.all([
+      Member.count({ where: baseCountWhere, include: countInclude }),
+      Member.count({ where: { ...baseCountWhere, status: 1, isolir: false }, include: countInclude }),
+      Member.count({ where: { ...baseCountWhere, status: 1, isolir: true }, include: countInclude }),
+      Member.count({ where: { ...baseCountWhere, status: 0 }, include: countInclude }),
+    ]);
+
+    return res.json({
+      success: true,
+      data: { rows, count },
+      totalMember,
+      countActive,
+      countIsolir,
+      countDisable,
     });
   } catch (error) {
     return res.json({ success: false, message: error.toString() });

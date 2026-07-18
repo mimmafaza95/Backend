@@ -56,6 +56,7 @@ import {
   getMitraDetail,
   getMitraStats,
   getMitraCustomers,
+  getOwnCustomers,
 } from "../controller/isp/mitraController.js";
 import {
   getIspMikrotikList,
@@ -148,6 +149,7 @@ router.get("/isp/mitra/list", getMitraList);
 router.get("/isp/mitra/detail/:id", getMitraDetail);
 router.get("/isp/mitra/stats/:id", getMitraStats);
 router.get("/isp/mitra/customer/:id", getMitraCustomers);
+router.get("/isp/customer/list", getOwnCustomers);
 router.get("/isp/mikrotik/list", getIspMikrotikList);
 router.post("/isp/mikrotik/create", createIspMikrotik);
 router.put("/isp/mikrotik/update/:id", updateIspMikrotik);
