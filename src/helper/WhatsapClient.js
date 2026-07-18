@@ -175,8 +175,8 @@ class WhatsappClient {
               parameters = item.parameters;
             } else if (item.originalMessage && item.replacements) {
               // Dari suspend flow: parse originalMessage + replacements
-              // NOTE: pakai includesDuplicate=true agar parameter count cocok dengan template
-              // yang didaftarkan dengan buildTemplateBody (yang juga replace ALL occurrences)
+              // Gunakan unique variable (varOrder) — cocok dengan cara template didaftarkan
+              // oleh ApicoTemplateService.buildTemplateBody yang replace per unique variable
               const varRegex = /\[([^\]]+)\]/g;
               const varOrder = [];
               const varSet = new Set();
@@ -185,15 +185,8 @@ class WhatsappClient {
                 const key = m[1].trim().toLowerCase();
                 if (!varSet.has(key)) { varSet.add(key); varOrder.push(key); }
               }
-              // Ambil parameter UNTUK SETIAP OCCURRENCE (termasuk duplikat) agar cocok dengan template
-              const allOccurrences = [];
-              varRegex.lastIndex = 0;
-              while ((m = varRegex.exec(item.originalMessage)) !== null) {
-                allOccurrences.push(m[1].trim().toLowerCase());
-              }
-              parameters = allOccurrences.map(key => {
+              parameters = varOrder.map(key => {
                 let val = item.replacements[key];
-                // Fallback: coba dengan underscore jika key mengandung spasi
                 if (val === undefined && key.includes(' ')) {
                   val = item.replacements[key.replace(/\s+/g, '_')];
                 }
