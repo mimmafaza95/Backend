@@ -15,11 +15,8 @@ import VendorRegion from "../models/VendorRegion.js";
 import VendorOdp from "../models/vendorOdp.js";
 import VendorPackage from "../models/VendorPackage.js";
 import VendorBilling from "../models/VendorBilling.js";
-import CompanyInformation from "../models/CompanyInformation.js";
-
 import { generateInvoiceIDCustomer } from "../helper/HelperAll.js";
 import dotenv from "dotenv";
-import Vendor from "../models/Vendor.js";
 import db from "../config/database.js";
 dotenv.config();
 
@@ -84,26 +81,74 @@ export const startInvoiceGenerateQueue = (companyId) => {
 
         const itemMember = getMember.get({ plain: true });
 
-        // Logic History Payment
+        if (itemMember.status != 1) {
+          console.log(
+            `[InvoiceWorker] Member ${memberId} not active, skip.`,
+          );
+          return;
+        }
+
         let existingInvoice = itemMember.history_payments.find(
           (hp) => hp.monthYear === targetMonthYear,
         );
 
-        if (!existingInvoice && itemMember.status == 1) {
+        if (existingInvoice) {
+          console.log(
+            `[InvoiceWorker] Invoice for member ${memberId} ${targetMonthYear} already exists, skip.`,
+          );
+          return;
+        }
+
+        // ── Transaction dengan member-level lock ──
+        const result = await db.transaction(async (transaction) => {
+          // 1. Lock baris member (FOR UPDATE) — serialisasi per member
+          const lockedMember = await Member.findOne({
+            where: { id: memberId },
+            attributes: ["id", "price", "status"],
+            transaction,
+            lock: transaction.LOCK.UPDATE,
+          });
+
+          if (!lockedMember) {
+            console.log(`[InvoiceWorker] Member ${memberId} not found under lock, skip.`);
+            return null;
+          }
+
+          if (lockedMember.status !== 1) {
+            console.log(`[InvoiceWorker] Member ${memberId} inactive under lock, skip.`);
+            return null;
+          }
+
+          // 2. Double-check invoice under lock (anti race condition)
+          const dupCheck = await HistoryPayment.findOne({
+            where: { memberId, monthYear: targetMonthYear },
+            attributes: ["id"],
+            transaction,
+          });
+
+          if (dupCheck) {
+            console.log(
+              `[InvoiceWorker] Invoice for member ${memberId} ${targetMonthYear} already exists (detected under lock), skip.`,
+            );
+            return null;
+          }
+
+          // 3. Fetch billing & rekening di dalam transaction (data fresh)
           const [getRekening, getBilling] = await Promise.all([
-            RekeningVendor.findOne({ where: { userId: billingUserId } }),
+            RekeningVendor.findOne({ where: { userId: billingUserId }, transaction }),
             VendorBilling.findOne({
               where: { userId: billingUserId },
               attributes: ["isUniqueCode"],
+              transaction,
             }),
           ]);
 
-          // Add 3-digit unique code if enabled (Logic Pencarian Angka Unik)
-          // 1. Hitung jumlah bulan tunggakan sejak SUCCESS terakhir
+          // Hitung tunggakan
           const lastSuccess = await HistoryPayment.findOne({
             where: { memberId: itemMember.id, status: "SUCCESS" },
             order: [["monthYear", "DESC"]],
             attributes: ["monthYear"],
+            transaction,
           });
 
           const monthYearFilter = lastSuccess
@@ -118,6 +163,7 @@ export const startInvoiceGenerateQueue = (companyId) => {
             },
             distinct: true,
             col: "monthYear",
+            transaction,
           });
 
           const latestUnpaid = await HistoryPayment.findOne({
@@ -128,11 +174,12 @@ export const startInvoiceGenerateQueue = (companyId) => {
             },
             order: [["monthYear", "DESC"]],
             attributes: ["id"],
+            transaction,
           });
 
-          let baseAmount = parseFloat(itemMember.price) * (unpaidMonthCount + 1);
+          const baseAmount = parseFloat(lockedMember.price) * (unpaidMonthCount + 1);
 
-          // 2. Hitung Diskon & Pajak untuk mendapatkan "Bill Amount" (totalAmount sebelum kode unik)
+          // 4. Hitung diskon
           let discountAmount = 0;
           if (getMember?.discountMasterId && getMember?.discount_master) {
             const discount = getMember.discount_master;
@@ -171,131 +218,104 @@ export const startInvoiceGenerateQueue = (companyId) => {
             }
           }
 
-          // 3. Cari Kode Unik & Biaya Admin (Admin fee diisi 0 dulu sesuai request)
-          const feePolicy = getRekening?.feePolicy || "full";
+          // 5. Hitung kode unik (random 3 digit, tanpa lock)
           let initialAdminFee = 0;
           let initialUniqueCode = 0;
 
-          // 3. Cari Kode Unik & Biaya Admin + 4. Create Invoice
-          // Transaction + FOR UPDATE untuk serialisasi per-company, mencegah race condition uniqueCode
-          const companyVendor = await Vendor.findByPk(vendorId || itemMember.vendorId, {
-            attributes: ['companyInformationId'],
-          });
-          const companyId = companyVendor?.companyInformationId;
+          if (getBilling?.isUniqueCode) {
+            initialUniqueCode = Math.floor(Math.random() * 998) + 1; // 1-999
+          }
 
-          const { invoice, isCreated } = await db.transaction(async (transaction) => {
-            await CompanyInformation.findOne({
-              where: { id: companyId },
-              attributes: ['id'],
-              transaction,
-              lock: transaction.LOCK.UPDATE,
-            });
+          // 6. Buat invoice (sudah aman di bawah member lock)
+          const inv = await HistoryPayment.create({
+            memberId: itemMember.id,
+            monthYear: targetMonthYear,
+            userId: itemMember.userId,
+            amount: baseAmount,
+            title: `Tagihan bulan ${billMonth.toLocaleString({ month: "long", year: "numeric" })}`,
+            status: "PENDING",
+            adminFee: initialAdminFee,
+            uniqueCode: initialUniqueCode,
+            totalAmount: expectedTotalAmount,
+            paymentType: "payment_subscription",
+            name: itemMember.user.name,
+            description: "Tagihan Internet " + itemMember.user.name,
+            vendorId: vendorId || itemMember.vendorId,
+            invoiceId: await generateInvoiceIDCustomer(),
+            referencePayment: latestUnpaid?.id || null,
+          }, { transaction });
 
-            if (getBilling?.isUniqueCode) {
-              const lastCode = await HistoryPayment.findOne({
-                where: { status: "PENDING" },
-                include: {
-                  model: Vendor,
-                  where: { companyInformationId: companyId },
-                  required: true,
-                },
-                order: [["uniqueCode", "DESC"]],
-                attributes: ["uniqueCode"],
-                transaction,
-              });
-
-              initialUniqueCode = (lastCode?.uniqueCode || 0) + 1;
-              if (initialUniqueCode > 999) initialUniqueCode = 1;
-            }
-
-            const [inv, cr] = await HistoryPayment.findOrCreate({
-              where: { memberId: itemMember.id, monthYear: targetMonthYear },
-              defaults: {
-                userId: itemMember.userId,
-                amount: baseAmount,
-                title: `Tagihan bulan ${billMonth.toLocaleString({ month: "long", year: "numeric" })}`,
-                status: "PENDING",
-                adminFee: initialAdminFee,
-                uniqueCode: initialUniqueCode,
-                totalAmount: expectedTotalAmount,
-                paymentType: "payment_subscription",
-                name: itemMember.user.name,
-                description: "Tagihan Internet " + itemMember.user.name,
-                vendorId: vendorId || itemMember.vendorId,
-                invoiceId: await generateInvoiceIDCustomer(),
-                referencePayment: latestUnpaid?.id || null
+          // 7. Cancel invoice lama (lebih dari 2 bulan)
+          const twoMonthsAgo = billMonth.minus({ months: 2 }).toFormat("yyyy-MM");
+          await HistoryPayment.update(
+            { status: "CANCEL" },
+            {
+              where: {
+                memberId: itemMember.id,
+                monthYear: { [Op.lt]: twoMonthsAgo },
+                status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
               },
               transaction,
+            },
+          );
+
+          // Cancel invoice bulan sebelumnya yg belum dibayar (digabung ke invoice baru)
+          await HistoryPayment.update(
+            { status: "CANCEL" },
+            {
+              where: {
+                memberId: itemMember.id,
+                monthYear: { [Op.lt]: targetMonthYear },
+                status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
+              },
+              transaction,
+            },
+          );
+
+          // 8. Simpan detail diskon/PPN (di dalam transaction agar atomic)
+          let historyDetail = [];
+
+          if (discountAmount > 0 && getMember.discount_master) {
+            historyDetail.push({
+              title: `Diskon: ${getMember.discount_master.name}`,
+              amount: -discountAmount,
+              description: getMember.discount_master.description,
+              inclusiveTax: false,
+              showInvoice: true,
+              historyPaymentId: inv.id,
             });
-
-            return { invoice: inv, isCreated: cr };
-          });
-
-          const createInvoice = invoice;
-          const created = isCreated;
-
-          if (created) {
-            // Batalkan invoice sangat lama
-            const twoMonthsAgo = billMonth.minus({ months: 2 }).toFormat("yyyy-MM");
-            await HistoryPayment.update(
-              { status: "CANCEL" },
-              {
-                where: {
-                  memberId: itemMember.id,
-                  monthYear: { [Op.lt]: twoMonthsAgo },
-                  status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
-                }
-              }
-            );
-
-            // Batalkan semua invoice sebelumnya yang belum dibayar (digabung ke invoice baru)
-            await HistoryPayment.update(
-              { status: "CANCEL" },
-              {
-                where: {
-                  memberId: itemMember.id,
-                  monthYear: { [Op.lt]: targetMonthYear },
-                  status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
-                },
-              }
-            );
-
-            // Simpan detail (PPN/Diskon)
-            let historyDetail = [];
-            if (discountAmount > 0) {
-              historyDetail.push({
-                title: `Diskon: ${getMember.discount_master.name}`,
-                amount: -discountAmount,
-                description: getMember.discount_master.description,
-                inclusiveTax: false,
-                showInvoice: true,
-                historyPaymentId: createInvoice.id
-              });
-            }
-
-            if (getMember.taxable && getMember.tax_master) {
-              const taxRate = getMember.tax_master.percentage / 100;
-              const taxAmount = itemMember.inclusiveTax 
-                ? +(priceAfterDiscount - (priceAfterDiscount / (1 + taxRate))).toFixed(2)
-                : +(priceAfterDiscount * taxRate).toFixed(2);
-
-              historyDetail.push({
-                title: `${itemMember.inclusiveTax ? 'Termasuk ' : ''}PPN (${parseFloat(getMember.tax_master.percentage)}%)`,
-                amount: taxAmount,
-                description: getMember.tax_master.description,
-                inclusiveTax: itemMember.inclusiveTax,
-                showInvoice: true,
-                historyPaymentId: createInvoice.id
-              });
-            }
-
-            if (historyDetail.length > 0) {
-              await HistoryPaymentDetail.bulkCreate(historyDetail);
-            }
           }
+
+          if (getMember.taxable && getMember.tax_master) {
+            const taxRate = getMember.tax_master.percentage / 100;
+            const taxAmount = itemMember.inclusiveTax
+              ? +(priceAfterDiscount - (priceAfterDiscount / (1 + taxRate))).toFixed(2)
+              : +(priceAfterDiscount * taxRate).toFixed(2);
+
+            historyDetail.push({
+              title: `${itemMember.inclusiveTax ? "Termasuk " : ""}PPN (${parseFloat(getMember.tax_master.percentage)}%)`,
+              amount: taxAmount,
+              description: getMember.tax_master.description,
+              inclusiveTax: itemMember.inclusiveTax,
+              showInvoice: true,
+              historyPaymentId: inv.id,
+            });
+          }
+
+          if (historyDetail.length > 0) {
+            await HistoryPaymentDetail.bulkCreate(historyDetail, { transaction });
+          }
+
+          return { invoice: inv, isCreated: true };
+        });
+
+        if (result) {
+          console.log(
+            `[InvoiceWorker] Invoice created for member ${memberId} ${targetMonthYear}.`,
+          );
         } else {
           console.log(
-            `[InvoiceWorker] Invoice for member ${memberId} ${targetMonthYear} skipped (already exists or status != 1).`,
+            `[InvoiceWorker] Invoice for member ${memberId} ${targetMonthYear} skipped.`,
           );
         }
       } catch (error) {
@@ -307,7 +327,7 @@ export const startInvoiceGenerateQueue = (companyId) => {
         throw error;
       }
     },
-    { connection, concurrency: 5 }, // Batasi 5 concurrency per worker
+    { connection, concurrency: 10 },
   );
 
   worker.on("completed", (job) => {
