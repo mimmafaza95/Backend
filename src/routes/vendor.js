@@ -80,6 +80,8 @@ import * as Collector from "../controller/vendor/collectorController.js";
 import * as AppBranding from "../controller/vendor/appSettingController.js";
 import * as PwaNotification from "../controller/vendor/pwaNotification.js";
 import * as BankMutation from "../controller/vendor/bankMutationController.js";
+import * as OltScript from "../controller/vendor/oltScriptController.js";
+import * as OltWidget from "../controller/vendor/oltWidgetController.js";
 
 const router = express.Router();
 
@@ -556,15 +558,30 @@ router.post("/support/send", Support.sendSupportMessage);
 router.post("/support/close", Support.closeSupportSession);
 
 // OLT MONITORING
-router.get("/snmp/devices", Olt.listDevices);
-router.post("/snmp/create", Olt.createDevice);
-router.put("/snmp/update/:id", Olt.updateDevice);
-router.delete("/snmp/delete/:id", Olt.deleteDevice);
+router.get("/olt/devices", Olt.listDevices);
+router.post("/olt/create", Olt.createDevice);
+router.put("/olt/update/:id", Olt.updateDevice);
+router.delete("/olt/delete/:id", Olt.deleteDevice);
 router.get("/olt/sync/:deviceId", Olt.syncOltInterfaces);
+router.post("/olt/execute/:deviceId", Olt.executeCommands);
 router.get("/olt/data/:deviceId", Olt.getOltData);
 router.get("/olt/onus/:deviceId", Olt.getOltOnus);
+router.post("/olt/onus/:deviceId", Olt.upsertOnus);
 router.put("/olt/onus/map/:onuId", Olt.mapOnuToMember);
 router.get("/olt/members/search", Olt.searchMembers);
+
+// OLT SCRIPT LIBRARY
+router.get("/olt/scripts", OltScript.listScripts);
+router.post("/olt/scripts", OltScript.createScript);
+router.put("/olt/scripts/:id", OltScript.updateScript);
+router.delete("/olt/scripts/:id", OltScript.deleteScript);
+
+// OLT WIDGETS (Card perangkat)
+router.get("/olt/widgets/:deviceId", OltWidget.listWidgets);
+router.post("/olt/widgets/:deviceId", OltWidget.createWidget);
+router.put("/olt/widgets/:id", OltWidget.updateWidget);
+router.delete("/olt/widgets/:id", OltWidget.deleteWidget);
+router.put("/olt/widgets/reorder/:deviceId", OltWidget.reorderWidgets);
 
 // INVENTORY
 router.get("/inventory/item/list", Inventory.getItems);

@@ -192,7 +192,12 @@ class WhatsappClient {
                 allOccurrences.push(m[1].trim().toLowerCase());
               }
               parameters = allOccurrences.map(key => {
-                const val = item.replacements[key] || "-";
+                let val = item.replacements[key];
+                // Fallback: coba dengan underscore jika key mengandung spasi
+                if (val === undefined && key.includes(' ')) {
+                  val = item.replacements[key.replace(/\s+/g, '_')];
+                }
+                if (val === undefined) val = "-";
                 return { type: "text", text: String(val).replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) };
               });
             } else {
@@ -250,8 +255,10 @@ class WhatsappClient {
           const HARGA_PER_PESAN = 400;
 
           for (const item of target) {
-            // Check Saldo ONLY for non-admin official
+            // Check Saldo ONLY for admin official (user-owned official device pakai API key sendiri, gratis)
+            const isUserOwnedOfficial = getDevice.token !== process.env.ACCESS_TOKEN_WA && getDevice.userId != null;
             if (
+              !isUserOwnedOfficial &&
               getDevice.token !== process.env.ACCESS_TOKEN_WA &&
               companyInfo &&
               parseFloat(companyInfo.wa_balance) < HARGA_PER_PESAN
@@ -372,8 +379,9 @@ class WhatsappClient {
               responseRess.success = true;
               responseRess.message = "Message sent successfully";
 
-              // Potong Saldo & Catat History (Skip if Admin Official)
+              // Potong Saldo & Catat History (Skip if Admin Official or user-owned official)
               if (
+                !isUserOwnedOfficial &&
                 getDevice.token !== process.env.ACCESS_TOKEN_WA &&
                 companyInfo
               ) {

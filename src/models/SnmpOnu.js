@@ -59,6 +59,11 @@ const SnmpOnu = db.define(
       type: DataTypes.DATE,
       defaultValue: DataTypes.NOW,
     },
+
+    rawData: {
+      type: DataTypes.TEXT("long"),
+      allowNull: true,
+    },
   },
   {
     freezeTableName: true,

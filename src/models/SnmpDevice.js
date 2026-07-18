@@ -2,6 +2,7 @@ import db from "../config/database.js";
 import { DataTypes } from "sequelize";
 import CompanyInformation from "./CompanyInformation.js";
 import VendorRegion from "./VendorRegion.js";
+import VendorMikrotik from "./VendorMikrotik.js";
 
 const SnmpDevice = db.define("snmp_device", {
   id: {
@@ -42,59 +43,29 @@ const SnmpDevice = db.define("snmp_device", {
     allowNull: false,
   },
 
-  snmpVersion: {
-    type: DataTypes.ENUM("v1", "v2c", "v3"),
-    defaultValue: "v2c",
+  connectionType: {
+    type: DataTypes.ENUM("ssh_mikrotik", "telnet_mikrotik", "ssh_direct", "telnet_direct"),
+    defaultValue: "ssh_direct",
   },
 
-  snmpPort: {
-    type: DataTypes.INTEGER,
-    defaultValue: 161,
-  },
-
-  community: {
+  telnetUsername: {
     type: DataTypes.STRING(100),
     allowNull: true,
   },
 
-  v3Username: {
-    type: DataTypes.STRING(100),
-    allowNull: true,
-  },
-
-  v3AuthProtocol: {
-    type: DataTypes.ENUM("MD5", "SHA"),
-    allowNull: true,
-  },
-
-  v3AuthPassword: {
+  telnetPassword: {
     type: DataTypes.STRING(255),
     allowNull: true,
   },
 
-  v3PrivProtocol: {
-    type: DataTypes.ENUM("DES", "AES"),
-    allowNull: true,
+  telnetPort: {
+    type: DataTypes.INTEGER,
+    defaultValue: 22,
   },
 
-  v3PrivPassword: {
+  telnetEnablePassword: {
     type: DataTypes.STRING(255),
     allowNull: true,
-  },
-
-  pollingInterval: {
-    type: DataTypes.INTEGER,
-    defaultValue: 60,
-  },
-
-  timeout: {
-    type: DataTypes.INTEGER,
-    defaultValue: 3000,
-  },
-
-  retry: {
-    type: DataTypes.INTEGER,
-    defaultValue: 1,
   },
 
   location: {
@@ -102,9 +73,24 @@ const SnmpDevice = db.define("snmp_device", {
     allowNull: true,
   },
 
+  onuCommand: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+  },
+
+  onuHeaders: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+  },
+
   isActive: {
     type: DataTypes.BOOLEAN,
     defaultValue: true,
+  },
+
+  isVirtual: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: false,
   },
 
   lastSeenAt: {
@@ -136,15 +122,24 @@ const SnmpDevice = db.define("snmp_device", {
 });
 
 SnmpDevice.belongsTo(CompanyInformation, {
+  foreignKey: "companyInformationId",
   onDelete: "CASCADE",
   onUpdate: "CASCADE",
 });
 CompanyInformation.hasMany(SnmpDevice);
 
 SnmpDevice.belongsTo(VendorRegion, {
+  foreignKey: "vendorRegionId",
   onDelete: "CASCADE",
   onUpdate: "CASCADE",
 });
 VendorRegion.hasMany(SnmpDevice);
+
+SnmpDevice.belongsTo(VendorMikrotik, {
+  foreignKey: "vendorMikrotikId",
+  onDelete: "SET NULL",
+  onUpdate: "CASCADE",
+});
+VendorMikrotik.hasMany(SnmpDevice, { foreignKey: "vendorMikrotikId" });
 
 export default SnmpDevice;

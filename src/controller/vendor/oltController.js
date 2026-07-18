@@ -1,98 +1,602 @@
-import snmp from "net-snmp";
+import { RouterOSAPI } from "node-routeros";
 import * as Sentry from "@sentry/node";
 import { Op } from "sequelize";
+import { decryptData } from "../../helper/HelperAll.js";
 import SnmpDevice from "../../models/SnmpDevice.js";
 import SnmpInterface from "../../models/SnmpInterface.js";
 import SnmpOnu from "../../models/SnmpOnu.js";
-import SnmpOid from "../../models/SnmpOid.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import Member from "../../models/Member.js";
 import Users from "../../models/Users.js";
 import Vendor from "../../models/Vendor.js";
+import VendorMikrotik from "../../models/VendorMikrotik.js";
 
-// Helper untuk membuat session SNMP (v1, v2c, v3)
-const createSnmpSession = (device) => {
-  const options = {
-    port: device.snmpPort || 161,
-    timeout: 10000,
-    retries: 1,
-  };
-
-  console.log(
-    `[SNMP] Creating session for ${device.ipAddress}:${options.port} version ${device.snmpVersion} community ${device.community}`,
-  );
-
-  if (device.snmpVersion === "v3") {
-    const user = {
-      name: device.v3Username,
-      level: snmp.SecurityLevel.noAuthNoPriv, // Default level
-    };
-
-    // Jika ada password autentikasi
-    if (device.v3AuthPassword) {
-      user.level = snmp.SecurityLevel.authNoPriv;
-      user.authProtocol =
-        device.v3AuthProtocol === "SHA"
-          ? snmp.AuthProtocols.sha
-          : snmp.AuthProtocols.md5;
-      user.authKey = device.v3AuthPassword;
-    }
-
-    // Jika ada password enkripsi (Privacy)
-    if (device.v3PrivPassword) {
-      user.level = snmp.SecurityLevel.authPriv;
-      user.privProtocol =
-        device.v3PrivProtocol === "AES"
-          ? snmp.PrivProtocols.aes
-          : snmp.PrivProtocols.des;
-      user.privKey = device.v3PrivPassword;
-    }
-
-    return snmp.createV3Session(device.ipAddress, user, options);
-  } else {
-    // v1 atau v2c
-    options.version =
-      device.snmpVersion === "v1" ? snmp.Version1 : snmp.Version2c;
-    return snmp.createSession(device.ipAddress, device.community, options);
-  }
+const COMMANDS = {
+  zte: {
+    onuState: "show gpon onu state all",
+    onuOptical: "show gpon onu optical-info all",
+    onuUncfg: "show gpon onu uncfg",
+    cpu: "show cpu",
+    memory: "show memory",
+    environment: "show environment",
+    uptime: "show system uptime",
+  },
+  hsgq: {
+    onuState: "show onu list",
+    cpu: "show cpu",
+    memory: "show memory",
+  },
 };
 
-// Ambil daftar semua perangkat SNMP/OLT
+async function executeViaMikrotik(mikrotik, oltDevice, command) {
+  const client = new RouterOSAPI({
+    host: decryptData(mikrotik.host),
+    port: Number(decryptData(mikrotik.port)),
+    user: decryptData(mikrotik.username),
+    password: decryptData(mikrotik.password),
+    timeout: 30000,
+    keepalive: false,
+    logging: false,
+  });
+
+  try {
+    await client.connect();
+
+    const cmd = oltDevice.connectionType === "telnet" ? "/tool/telnet" : "/tool/ssh";
+    const params = [
+      `=address=${oltDevice.ipAddress}`,
+      `=user=${oltDevice.telnetUsername}`,
+      `=port=${oltDevice.connectionType === "telnet" ? 23 : oltDevice.telnetPort || 22}`,
+    ];
+
+    if (oltDevice.telnetPassword) {
+      params.push(`=password=${oltDevice.telnetPassword}`);
+    }
+
+    if (oltDevice.connectionType !== "telnet") {
+      params.push(`=command=${command}`);
+    }
+
+    const result = await client.write(`/${cmd}`, params);
+
+    let output = "";
+    if (Array.isArray(result)) {
+      output = result
+        .map((item) => {
+          if (typeof item === "string") return item;
+          if (item?.resp) return item.resp;
+          if (item?.message) return item.message;
+          return Object.values(item || {}).join(" ");
+        })
+        .join("\n");
+    } else if (typeof result === "string") {
+      output = result;
+    }
+
+    return output;
+  } finally {
+    try {
+      await client.close();
+    } catch (_) {}
+  }
+}
+
+function parseZteOnuState(output) {
+  const onus = [];
+  const lines = output.split("\n").map((l) => l.trim()).filter(Boolean);
+
+  for (const line of lines) {
+    if (line.includes("Index") || line.includes("---") || line.includes("=") || line.match(/^\d+\s+cards?$/i)) {
+      continue;
+    }
+
+    const parts = line.split(/\s{2,}|\t+/);
+    if (parts.length < 2) {
+      const spaced = line.trim().split(/\s+/);
+      if (spaced.length >= 4) {
+        const idx = spaced[0];
+        const sn = spaced[1];
+        const status = spaced[2] || "unknown";
+        const rest = spaced.slice(3).join(" ");
+
+        onus.push({
+          index: idx,
+          sn,
+          status,
+          raw: line,
+        });
+      }
+      continue;
+    }
+
+    const idx = parts[0].trim();
+    const sn = parts[1].trim();
+    const status = parts[2]?.trim() || "unknown";
+
+    onus.push({
+      index: idx,
+      sn,
+      status,
+      raw: line,
+    });
+  }
+
+  return onus;
+}
+
+function parseZteOnuOptical(output) {
+  const onuMap = {};
+  const lines = output.split("\n").map((l) => l.trim()).filter(Boolean);
+
+  for (const line of lines) {
+    if (line.includes("Index") || line.includes("---") || line.match(/^\d+\s+cards?$/i)) {
+      continue;
+    }
+
+    const parts = line.split(/\s{2,}|\t+/);
+    if (parts.length < 2) {
+      const spaced = line.trim().split(/\s+/);
+      if (spaced.length >= 4) {
+        const idx = spaced[0];
+        const rxPower = spaced.find((p) => p.startsWith("-") && p.includes("."));
+        const distance = spaced.find((p) => p.includes("km") || p.includes("m"));
+        if (idx) {
+          onuMap[idx] = {
+            rxPower: rxPower || null,
+            distance: distance || null,
+          };
+        }
+      }
+      continue;
+    }
+
+    const idx = parts[0].trim();
+    onuMap[idx] = {
+      rxPower: parts.slice(1).find((p) => p.startsWith("-") && p.includes(".")) || null,
+      distance: parts.slice(1).find((p) => p.includes("km") || p.includes("m")) || null,
+    };
+  }
+
+  return onuMap;
+}
+
+function parseZteCpu(output) {
+  const match = output.match(/CPU\s+usage\D*(\d+)/i) || output.match(/(\d+)%/);
+  return match ? parseInt(match[1]) : 0;
+}
+
+function parseZteMemory(output) {
+  const match = output.match(/memory\s+usage\D*(\d+)/i) || output.match(/total.*?(\d+).*?used.*?(\d+)/i);
+  if (match && match[2]) {
+    return Math.round((parseInt(match[2]) / parseInt(match[1])) * 100);
+  }
+  return match ? parseInt(match[1]) : 0;
+}
+
+function parseZteTemperature(output) {
+  const tempMatch = output.match(/(\d+)\s*[°Cc]/);
+  return tempMatch ? tempMatch[1] : null;
+}
+
+function parseZteUptime(output) {
+  const match = output.match(/(\d+\s*(?:d|day|h|hour|m|min|s|sec)[\s\d\w]*)/i);
+  return match ? match[1].trim() : null;
+}
+
+function convertPowerToDBM(rawPower) {
+  if (!rawPower) return null;
+  const cleaned = rawPower.replace(/[^\d.-]/g, "");
+  const num = parseFloat(cleaned);
+  if (isNaN(num)) return null;
+  return Math.round(num * 100);
+}
+
+function convertDistance(rawDistance) {
+  if (!rawDistance) return null;
+  const kmMatch = rawDistance.match(/([\d.]+)\s*km/i);
+  if (kmMatch) return Math.round(parseFloat(kmMatch[1]) * 1000);
+  const mMatch = rawDistance.match(/([\d.]+)\s*m/i);
+  if (mMatch) return Math.round(parseFloat(mMatch[1]));
+  const num = parseFloat(rawDistance.replace(/[^\d.-]/g, ""));
+  if (isNaN(num)) return null;
+  return Math.round(num);
+}
+
+import { Client as SshClient } from "ssh2";
+import net from "net";
+
+async function checkMikrotikTools(mikrotikId) {
+  try {
+    const mikrotik = await VendorMikrotik.findByPk(mikrotikId);
+    if (!mikrotik) return { hasTools: false, message: "MikroTik tidak ditemukan" };
+    const client = new RouterOSAPI({
+      host: decryptData(mikrotik.host),
+      port: Number(decryptData(mikrotik.port)),
+      user: decryptData(mikrotik.username),
+      password: decryptData(mikrotik.password),
+      timeout: 10000,
+    });
+    await client.connect();
+    const pkgs = await client.write("/system/package/print");
+    await client.close();
+    const names = pkgs.map(p => p.name);
+    const hasTools = names.includes("tools");
+    return {
+      hasTools,
+      packages: names,
+      message: hasTools ? "OK" : "Package 'tools' belum terinstall. Buka WinBox → System → Packages → centang 'tools' → Download & Install → Reboot.",
+    };
+  } catch (e) {
+    return { hasTools: false, message: "Gagal konek ke MikroTik: " + e.message };
+  }
+}
+
+async function executeViaSshTunnel(mikrotik, device, command) {
+  const mikHost = decryptData(mikrotik.host);
+  const mikUser = decryptData(mikrotik.username);
+  const mikPass = decryptData(mikrotik.password);
+  const targetPort = device.connectionType === "telnet" ? (device.telnetPort || 23) : 22;
+
+  if (device.connectionType !== "telnet") {
+    // SSH via tunnel: nested SSH through MikroTik
+    return new Promise((resolve, reject) => {
+      const proxy = new SshClient();
+      proxy.on("ready", () => {
+        proxy.forwardOut("127.0.0.1", 0, device.ipAddress, targetPort, (err, tunnel) => {
+          if (err) { proxy.end(); reject(new Error("Tunnel: " + err.message)); return; }
+          const inner = new SshClient();
+          inner.on("ready", () => {
+            inner.exec(command, (err, stream) => {
+              if (err) { inner.end(); proxy.end(); reject(err); return; }
+              let out = "";
+              stream.on("data", d => out += d.toString());
+              stream.on("close", () => { inner.end(); proxy.end(); resolve(out); });
+            });
+          }).on("error", e => { proxy.end(); reject(e); })
+          .connect({ sock: tunnel, username: device.telnetUsername, password: device.telnetPassword, readyTimeout: 15000 });
+        });
+      }).on("error", e => reject(e))
+      .connect({ host: mikHost, port: 22, username: mikUser, password: mikPass, readyTimeout: 15000 });
+    });
+  }
+
+  // Telnet via tunnel
+  return new Promise((resolve, reject) => {
+    const proxy = new SshClient();
+    proxy.on("ready", () => {
+      proxy.forwardOut("127.0.0.1", 0, device.ipAddress, targetPort, (err, tunnel) => {
+        if (err) { proxy.end(); reject(new Error("Tunnel: " + err.message)); return; }
+        let output = "";
+        let step = "login";
+        tunnel.on("data", (data) => {
+          const text = data.toString();
+          output += text;
+          if (step === "login" && /login:|Login:|Username:|user:/i.test(text)) {
+            tunnel.write((device.telnetUsername || "") + "\n");
+            step = "password";
+          } else if (step === "password" && /[Pp]assword:/i.test(text)) {
+            tunnel.write((device.telnetPassword || "") + "\n");
+            step = "prompt";
+          } else if (step === "prompt" && /[>#$]/i.test(text)) {
+            tunnel.write(command + "\n");
+            step = "wait";
+            setTimeout(() => { tunnel.end(); }, 3000);
+          } else if (step === "prompt" && text.length > 10) {
+            tunnel.write(command + "\n");
+            step = "wait";
+            setTimeout(() => { tunnel.end(); }, 3000);
+          }
+        });
+        tunnel.on("close", () => { proxy.end(); resolve(output); });
+        tunnel.on("error", (e) => { proxy.end(); reject(e); });
+        setTimeout(() => { tunnel.end(); }, 20000);
+      });
+    }).on("error", e => reject(e))
+    .connect({ host: mikHost, port: 22, username: mikUser, password: mikPass, readyTimeout: 15000 });
+  });
+}
+
+async function executeTelnetViaTunnel(mikrotik, device, command) {
+  const mikHost = decryptData(mikrotik.host);
+  const mikUser = decryptData(mikrotik.username);
+  const mikPass = decryptData(mikrotik.password);
+
+  return new Promise((resolve, reject) => {
+    const ssh = new SshClient();
+    ssh.on("ready", () => {
+      ssh.forwardOut("127.0.0.1", 0, device.ipAddress, device.telnetPort || 23, (err, tunnelStream) => {
+        if (err) { ssh.end(); reject(new Error("Tunnel: " + err.message)); return; }
+
+        let output = "";
+        let step = "login";
+        let usernameSent = false;
+        let passwordSent = false;
+
+        tunnelStream.on("data", (data) => {
+          const text = data.toString();
+          output += text;
+
+          if (step === "login" && (text.includes("login:") || text.includes("Login:") || text.includes("Username:"))) {
+            tunnelStream.write(device.telnetUsername + "\n");
+            step = "password";
+          } else if (step === "password" && (text.includes("Password:") || text.includes("password:"))) {
+            tunnelStream.write((device.telnetPassword || "") + "\n");
+            step = "command";
+          } else if (step === "command" && (text.includes(">") || text.includes("#") || text.includes("$"))) {
+            tunnelStream.write(command + "\n");
+            step = "output";
+            setTimeout(() => {
+              tunnelStream.write("exit\n");
+            }, 2000);
+          }
+        });
+
+        tunnelStream.on("close", () => {
+          ssh.end();
+          resolve(output);
+        });
+
+        tunnelStream.on("error", (err) => {
+          ssh.end();
+          reject(err);
+        });
+
+        setTimeout(() => {
+          tunnelStream.end();
+        }, 15000);
+      });
+    });
+
+    ssh.on("error", (err) => {
+      reject(new Error("SSH: " + err.message));
+    });
+
+    ssh.connect({
+      host: mikHost,
+      port: 22,
+      username: mikUser,
+      password: mikPass,
+      readyTimeout: 15000,
+    });
+  });
+}
+
+async function executeDirectTelnet(device, command) {
+  return new Promise((resolve, reject) => {
+    const sock = net.createConnection(device.telnetPort || 23, device.ipAddress, () => {
+      let output = "";
+      let step = "login";
+
+      sock.on("data", (data) => {
+        const text = data.toString();
+        output += text;
+
+        if (step === "login" && /login:|Login:|Username:|user:/i.test(text)) {
+          sock.write(device.telnetUsername + "\n");
+          step = "password";
+        } else if (step === "password" && /[Pp]assword:/i.test(text)) {
+          sock.write((device.telnetPassword || "") + "\n");
+          step = "prompt";
+        } else if (step === "prompt" && /[>#$]/i.test(text)) {
+          sock.write(command + "\n");
+          step = "wait_output";
+          setTimeout(() => {
+            sock.end();
+          }, 3000);
+        }
+      });
+
+      sock.on("close", () => {
+        resolve(output);
+      });
+    });
+
+    sock.on("error", (err) => reject(err));
+
+    setTimeout(() => {
+      sock.destroy();
+      reject(new Error("Telnet timeout"));
+    }, 15000);
+  });
+}
+
+async function executeDirectSsh(device, command) {
+  return new Promise((resolve, reject) => {
+    const conn = new SshClient();
+    let output = "";
+
+    conn.on("ready", () => {
+      conn.exec(command, (err, stream) => {
+        if (err) {
+          conn.end();
+          reject(err);
+          return;
+        }
+        stream.on("data", (data) => {
+          output += data.toString();
+        });
+        stream.stderr.on("data", (data) => {
+          output += data.toString();
+        });
+        stream.on("close", () => {
+          conn.end();
+          resolve(output);
+        });
+      });
+    });
+
+    conn.on("error", (err) => {
+      reject(err);
+    });
+
+    conn.connect({
+      host: device.ipAddress,
+      port: device.telnetPort || 22,
+      username: device.telnetUsername || "admin",
+      password: device.telnetPassword,
+      readyTimeout: 15000,
+    });
+  });
+}
+
+async function performTelnetSync(device) {
+  let executeCmd;
+
+  if (device.connectionType === "ssh_direct") {
+    executeCmd = (cmd) => executeDirectSsh(device, cmd);
+  } else if (device.connectionType === "telnet_direct") {
+    executeCmd = (cmd) => executeDirectTelnet(device, cmd);
+  } else if (device.connectionType === "ssh_mikrotik" || device.connectionType === "telnet_mikrotik") {
+    const mikrotik = await VendorMikrotik.findByPk(device.vendorMikrotikId);
+    if (!mikrotik) throw new Error("MikroTik jump host tidak ditemukan");
+    const viaMik = (cmd) => executeViaMikrotik(mikrotik, device, cmd);
+    executeCmd = viaMik;
+  } else {
+    executeCmd = (cmd) => executeDirectSsh(device, cmd);
+  }
+
+  const vendor = device.vendor || "zte";
+  const cmds = COMMANDS[vendor] || COMMANDS.zte;
+
+  const systemPayload = { lastSeenAt: new Date() };
+
+  // 1. Get ONU state
+  let onuStateOutput = "";
+  try {
+    onuStateOutput = await executeCmd(cmds.onuState);
+  } catch (e) {
+    console.error(`[OLT] Error fetching ONU state:`, e.message);
+  }
+
+  const parsedOnus = parseZteOnuState(onuStateOutput);
+
+  // 2. Get ONU optical info
+  let opticalOutput = "";
+  try {
+    opticalOutput = await executeCmd(cmds.onuOptical);
+  } catch (e) {
+    console.error(`[OLT] Error fetching optical info:`, e.message);
+  }
+
+  const opticalMap = parseZteOnuOptical(opticalOutput);
+
+  const foundOnuIndexes = [];
+  for (const onu of parsedOnus) {
+    foundOnuIndexes.push(onu.index);
+    const optical = opticalMap[onu.index] || {};
+
+    const isOnline =
+      onu.status === "online" ||
+      onu.status === "working" ||
+      onu.status === "up" ||
+      onu.status === "1" ||
+      onu.status === "3" ||
+      onu.status === "4" ||
+      onu.status === "5";
+
+    const payload = {
+      deviceId: device.id,
+      onuIndex: onu.index,
+      onuSn: onu.sn || null,
+      onuDescription: `ONU ${onu.index}`,
+      onuRegistrationStatus: isOnline ? "online" : "offline",
+      onuRxPower: convertPowerToDBM(optical.rxPower)?.toString(),
+      onuDistance: convertDistance(optical.distance)?.toString(),
+      lastSeenAt: new Date(),
+    };
+
+    const existing = await SnmpOnu.findOne({
+      where: { deviceId: device.id, onuIndex: onu.index },
+    });
+
+    if (existing) {
+      await existing.update({
+        onuSn: payload.onuSn,
+        onuDescription: payload.onuDescription,
+        onuRegistrationStatus: payload.onuRegistrationStatus,
+        onuRxPower: payload.onuRxPower,
+        onuDistance: payload.onuDistance,
+        lastSeenAt: payload.lastSeenAt,
+      });
+    } else {
+      await SnmpOnu.create(payload);
+    }
+  }
+
+  await SnmpOnu.destroy({
+    where: {
+      deviceId: device.id,
+      onuIndex: { [Op.notIn]: foundOnuIndexes },
+    },
+  });
+
+  // 3. System metrics
+  try {
+    const cpuOutput = await executeCmd(cmds.cpu);
+    systemPayload.cpuUsage = parseZteCpu(cpuOutput);
+  } catch (_) {}
+
+  try {
+    const memOutput = await executeCmd(cmds.memory);
+    systemPayload.memoryUsage = parseZteMemory(memOutput);
+  } catch (_) {}
+
+  try {
+    const envOutput = await executeCmd(cmds.environment);
+    systemPayload.chassisTemp = parseZteTemperature(envOutput);
+    systemPayload.fanStatus = envOutput.includes("fan") ? "normal" : "unknown";
+  } catch (_) {}
+
+  try {
+    const uptimeOutput = await executeCmd(cmds.uptime);
+    systemPayload.uptime = parseZteUptime(uptimeOutput);
+  } catch (_) {}
+
+  await device.update(systemPayload);
+
+  return {
+    onuCount: parsedOnus.length,
+  };
+}
+
 export const listDevices = async (req, res) => {
   try {
     const { vendor, deviceType } = req.query;
 
     const getCompany = await CompanyInformation.findOne({
-      where: {
-        userId: req.userId,
-      },
+      where: { userId: req.userId },
     });
 
-    let whereCondition = {
-      companyInformationId: getCompany.id,
-    };
-
-    if (vendor) {
-      whereCondition.vendor = vendor;
-    }
-    if (deviceType) {
-      whereCondition.deviceType = deviceType;
-    }
+    const whereCondition = { companyInformationId: getCompany.id };
+    if (vendor) whereCondition.vendor = vendor;
+    if (deviceType) whereCondition.deviceType = deviceType;
 
     const devices = await SnmpDevice.findAll({
       where: whereCondition,
+      include: [
+        {
+          model: VendorMikrotik,
+          attributes: ["id", "name", "host", "ip", "accessType"],
+          required: false,
+        },
+      ],
     });
 
-    return res.json({
-      success: true,
-      data: devices,
+    const decrypted = devices.map((d) => {
+      const plain = d.toJSON();
+      if (plain.vendor_mikrotik?.host) {
+        plain.vendor_mikrotik.host = "***";
+      }
+      return plain;
     });
+
+    return res.json({ success: true, data: decrypted });
   } catch (error) {
     console.log(error);
     return res.status(500).json({ success: false, message: error.toString() });
   }
 };
-// Tambah perangkat SNMP/OLT baru
+
 export const createDevice = async (req, res) => {
   try {
     const {
@@ -100,47 +604,46 @@ export const createDevice = async (req, res) => {
       ipAddress,
       deviceType,
       vendor,
-      snmpVersion,
-      snmpPort,
-      community,
+      connectionType,
+      telnetUsername,
+      telnetPassword,
+      telnetPort,
+      telnetEnablePassword,
+      vendorMikrotikId,
       location,
-      v3Username,
-      v3AuthProtocol,
-      v3AuthPassword,
-      v3PrivProtocol,
-      v3PrivPassword,
     } = req.body;
 
     const getCompany = await CompanyInformation.findOne({
-      where: {
-        userId: req.userId,
-      },
+      where: { userId: req.userId },
     });
-
-    const companyId = getCompany.id;
 
     const newDevice = await SnmpDevice.create({
       name,
       ipAddress,
       deviceType: deviceType || "olt",
-      vendor,
-      snmpVersion: snmpVersion || "v2c",
-      snmpPort: snmpPort || 161,
-      community: community || "public",
+      vendor: vendor || "zte",
+      connectionType: connectionType || "ssh",
+      telnetUsername,
+      telnetPassword,
+      telnetPort: telnetPort || 22,
+      telnetEnablePassword,
+      vendorMikrotikId,
       location,
-      v3Username,
-      v3AuthProtocol: v3AuthProtocol || "SHA",
-      v3AuthPassword,
-      v3PrivProtocol: v3PrivProtocol || "AES",
-      v3PrivPassword,
       isActive: true,
-      companyInformationId: companyId,
+      companyInformationId: getCompany.id,
     });
+
+    let warning = null;
+    if (connectionType && connectionType.includes("mikrotik") && vendorMikrotikId) {
+      const cek = await checkMikrotikTools(vendorMikrotikId);
+      if (!cek.hasTools) warning = cek.message;
+    }
 
     return res.json({
       success: true,
       message: "Perangkat OLT berhasil ditambahkan",
       data: newDevice,
+      warning,
     });
   } catch (error) {
     console.error(error);
@@ -148,7 +651,6 @@ export const createDevice = async (req, res) => {
   }
 };
 
-// Update perangkat SNMP/OLT
 export const updateDevice = async (req, res) => {
   try {
     const { id } = req.params;
@@ -157,23 +659,20 @@ export const updateDevice = async (req, res) => {
       ipAddress,
       deviceType,
       vendor,
-      snmpVersion,
-      snmpPort,
-      community,
+      connectionType,
+      telnetUsername,
+      telnetPassword,
+      telnetPort,
+      telnetEnablePassword,
+      vendorMikrotikId,
       location,
-      v3Username,
-      v3AuthProtocol,
-      v3AuthPassword,
-      v3PrivProtocol,
-      v3PrivPassword,
     } = req.body;
 
     const device = await SnmpDevice.findByPk(id);
-
     if (!device) {
       return res.status(404).json({
         success: false,
-        message: "Perangkat SNMP tidak ditemukan",
+        message: "Perangkat OLT tidak ditemukan",
       });
     }
 
@@ -182,21 +681,26 @@ export const updateDevice = async (req, res) => {
       ipAddress,
       deviceType,
       vendor,
-      snmpVersion,
-      snmpPort,
-      community,
+      connectionType,
+      telnetUsername,
+      telnetPassword,
+      telnetPort,
+      telnetEnablePassword,
+      vendorMikrotikId,
       location,
-      v3Username,
-      v3AuthProtocol,
-      v3AuthPassword,
-      v3PrivProtocol,
-      v3PrivPassword,
     });
+
+    let warning = null;
+    if (connectionType && connectionType.includes("mikrotik") && vendorMikrotikId) {
+      const cek = await checkMikrotikTools(vendorMikrotikId);
+      if (!cek.hasTools) warning = cek.message;
+    }
 
     return res.json({
       success: true,
       message: "Perangkat OLT berhasil diperbarui",
       data: device,
+      warning,
     });
   } catch (error) {
     console.error(error);
@@ -204,26 +708,19 @@ export const updateDevice = async (req, res) => {
   }
 };
 
-// Hapus perangkat SNMP/OLT
 export const deleteDevice = async (req, res) => {
   try {
     const { id } = req.params;
-
     const device = await SnmpDevice.findByPk(id);
-
     if (!device) {
       return res.status(404).json({
         success: false,
-        message: "Perangkat SNMP tidak ditemukan",
+        message: "Perangkat OLT tidak ditemukan",
       });
     }
 
-    // Hapus interface terkait
-    await SnmpInterface.destroy({
-      where: { deviceId: id },
-    });
-
-    // Hapus device
+    await SnmpInterface.destroy({ where: { deviceId: id } });
+    await SnmpOnu.destroy({ where: { deviceId: id } });
     await device.destroy();
 
     return res.json({
@@ -239,42 +736,40 @@ export const deleteDevice = async (req, res) => {
 export const getOltData = async (req, res) => {
   try {
     const { deviceId } = req.params;
-
-    // Cari perangkat berdasarkan ID
-    const device = await SnmpDevice.findByPk(deviceId);
+    const device = await SnmpDevice.findByPk(deviceId, {
+      include: [
+        {
+          model: VendorMikrotik,
+          attributes: ["id", "name"],
+          required: false,
+        },
+      ],
+    });
 
     if (!device) {
       return res.status(404).json({
         success: false,
-        message: "Perangkat SNMP tidak ditemukan",
+        message: "Perangkat OLT tidak ditemukan",
       });
     }
 
-    // Jika refresh=true, lakukan sinkronisasi real-time via SNMP
     if (req.query.refresh === "true") {
       try {
-        // Kita panggil fungsi sync secara internal (tanpa mengirim response dulu)
-        // Kita buat helper function atau langsung panggil logika sync
-        await performSync(device);
+        await performTelnetSync(device);
       } catch (syncError) {
         console.error("Auto-sync error:", syncError);
-        // Lanjutkan saja, tampilkan data yang ada di DB
       }
     }
 
-    // Ambil 10 data ONU pertama untuk tampilan awal (lengkap dengan member)
-    // Ambil data ONU hanya colum tertentu untuk hitung statistik (lebih ringan)
     const allOnusForStats = await SnmpOnu.findAll({
       where: { deviceId: device.id },
       attributes: ["onuRegistrationStatus", "onuRxPower"],
     });
 
-    // Ambil data interface dari database
     const interfaces = await SnmpInterface.findAll({
       where: { deviceId: device.id },
     });
 
-    // Inisialisasi data response
     const data = {
       id: device.id,
       name: device.name,
@@ -282,6 +777,7 @@ export const getOltData = async (req, res) => {
       lastSeenAt: device.lastSeenAt,
       vendor: device.vendor,
       deviceType: device.deviceType,
+      connectionType: device.connectionType,
       cpuUsage: device.cpuUsage,
       memoryUsage: device.memoryUsage,
       chassisTemp: device.chassisTemp,
@@ -290,9 +786,9 @@ export const getOltData = async (req, res) => {
       onuStats: { total: 0, online: 0, offline: 0, warning: 0 },
       onus: [],
       interfaces: interfaces,
+      vendorMikrotik: device.vendor_mikrotik,
     };
 
-    // Hitung Statistik
     allOnusForStats.forEach((onu) => {
       const status = onu.onuRegistrationStatus;
       const isOnline =
@@ -313,330 +809,86 @@ export const getOltData = async (req, res) => {
     });
 
     data.onuStats.total = allOnusForStats.length;
-    data.onus = []; // Kosongkan, karena akan di-load lewat getOltOnus (pagination)
 
-    console.log(
-      `Final stats for ${device.name}: total=${data.onuStats.total}, online=${data.onuStats.online}, offline=${data.onuStats.offline}`,
-    );
-
-    return res.json({
-      success: true,
-      data: data,
-    });
+    return res.json({ success: true, data });
   } catch (error) {
-    console.error("Error fetching OLT data from DB:", error);
+    console.error("Error fetching OLT data:", error);
     Sentry.captureException(error);
-    return res.status(500).json({
-      success: false,
-      message: error.toString(),
-    });
+    return res.status(500).json({ success: false, message: error.toString() });
   }
 };
 
-// Fungsi untuk mengambil data dari OLT asli
-export const getRealOltData = async (req, res) => {
-  try {
-    const { ipAddress, community, port = 161 } = req.body;
-
-    // Buat session SNMP
-    const session = snmp.createSession(ipAddress, community, {
-      port: port,
-      timeout: 5000,
-      retries: 1,
-      transport: "udp4",
-    });
-
-    // OID yang umum digunakan untuk OLT
-    const oids = [
-      "1.3.6.1.2.1.1.1.0", // System Description
-      "1.3.6.1.2.1.1.3.0", // System Uptime
-      "1.3.6.1.2.1.1.5.0", // System Name
-      "1.3.6.1.2.1.2.2.1.2", // Interface Description
-      "1.3.6.1.2.1.2.2.1.8", // Interface Operational Status
-      "1.3.6.1.4.1.3902.1012.3.28.1.1", // ONU Serial Number (contoh OID untuk ZTE OLT)
-    ];
-
-    session.get(oids, (error, varbinds) => {
-      if (error) {
-        console.error(error);
-        return res.json({
-          success: false,
-          message: "Gagal mengambil data OLT: " + error.toString(),
-        });
-      }
-
-      const oltData = {
-        systemInfo: {},
-        interfaces: [],
-        onus: [],
-      };
-
-      varbinds.forEach((varbind) => {
-        if (snmp.isVarbindError(varbind)) {
-          console.error(
-            `Error pada OID ${varbind.oid}: ${snmp.varbindError(varbind)}`,
-          );
-        } else {
-          // Parse data sesuai OID
-          if (varbind.oid === "1.3.6.1.2.1.1.1.0") {
-            oltData.systemInfo.description = varbind.value.toString();
-          } else if (varbind.oid === "1.3.6.1.2.1.1.3.0") {
-            oltData.systemInfo.uptime = varbind.value.toString();
-          }
-          // Tambahkan parsing untuk OID lainnya
-        }
-      });
-
-      session.close();
-
-      return res.json({
-        success: true,
-        data: oltData,
-      });
-    });
-  } catch (error) {
-    console.log(error);
-    Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error,
-    );
-    return res.json({
-      success: false,
-      message: error.toString(),
-    });
-  }
-};
-
-// Helper untuk sinkronisasi interface & data OLT (Discovery)
-const performSync = async (device) => {
-  const session = createSnmpSession(device);
-
-  // Ambil OID dari database berdasarkan vendor & tipe perangkat
-  const dbOids = await SnmpOid.findAll({
-    where: {
-      vendor: device.vendor,
-      deviceType: device.deviceType,
-    },
-  });
-  console.log(dbOids, "lalala");
-  const oidMap = {};
-  dbOids.forEach((o) => {
-    oidMap[o.metric] = o.oid;
-  });
-
-  // --- 1. Sinkronisasi Interfaces ---
-  const ifData = new Map();
-  const ifDescrOid = oidMap["ifDescr"] || "1.3.6.1.2.1.2.2.1.2";
-  const ifAliasOid = oidMap["ifAlias"] || "1.3.6.1.2.1.31.1.1.1.18";
-  const ifTypeOid = oidMap["ifType"] || "1.3.6.1.2.1.2.2.1.3";
-
-  const walkInterface = (oid, fieldName) => {
-    return new Promise((resolve) => {
-      session.subtree(
-        oid,
-        (varbinds) => {
-          for (const vb of varbinds) {
-            const index = vb.oid.split(".").pop();
-            if (!ifData.has(index)) ifData.set(index, { ifIndex: index });
-            let val = vb.value;
-            if (Buffer.isBuffer(val)) val = val.toString();
-            ifData.get(index)[fieldName] = val;
-          }
-        },
-        (err) => {
-          if (err) console.error(`Walk Error ${oid}:`, err);
-          resolve();
-        },
-      );
-    });
-  };
-
-  await Promise.all([
-    walkInterface(ifDescrOid, "name"),
-    walkInterface(ifAliasOid, "description"),
-    walkInterface(ifTypeOid, "type"),
-  ]);
-
-  const interfaces = Array.from(ifData.values()).map((item) => ({
-    deviceId: device.id,
-    ifIndex: item.ifIndex,
-    name: item.name || `Interface ${item.ifIndex}`,
-    description: item.description || "",
-    type: item.type ? item.type.toString() : "6",
-    isMonitoring: true,
-  }));
-
-  const foundIfIndexes = [];
-  for (const iface of interfaces) {
-    foundIfIndexes.push(iface.ifIndex);
-    const existing = await SnmpInterface.findOne({
-      where: { deviceId: device.id, ifIndex: iface.ifIndex },
-    });
-    if (existing) await existing.update(iface);
-    else await SnmpInterface.create(iface);
-  }
-
-  // Cleanup: Hapus interface yang sudah tidak ada di OLT
-  await SnmpInterface.destroy({
-    where: {
-      deviceId: device.id,
-      ifIndex: { [Op.notIn]: foundIfIndexes },
-    },
-  });
-
-  // --- 2. Sinkronisasi ONUs ---
-  const tableOids = dbOids.filter(
-    (o) => o.isTable && o.metric.startsWith("onu"),
-  );
-  if (tableOids.length > 0) {
-    const onuMap = new Map();
-    const walkOnu = (oid, metric) => {
-      return new Promise((resolve) => {
-        session.subtree(
-          oid,
-          (vbs) => {
-            for (const vb of vbs) {
-              const index = vb.oid.replace(oid + ".", "");
-              if (!onuMap.has(index)) onuMap.set(index, { index });
-              let val = vb.value;
-              if (Buffer.isBuffer(val)) {
-                if (metric === "onuSn") val = val.toString("hex").toUpperCase();
-                else val = val.toString();
-              }
-              onuMap.get(index)[metric] = val;
-            }
-          },
-          (err) => {
-            if (err)
-              console.error(`[SNMP] Walk Error ${metric} (OID: ${oid}):`, err);
-            resolve();
-          },
-        );
-      });
-    };
-
-    await Promise.all(tableOids.map((o) => walkOnu(o.oid, o.metric)));
-    const rawOnus = Array.from(onuMap.values());
-
-    const foundOnuIndexes = [];
-    for (const onu of rawOnus) {
-      foundOnuIndexes.push(onu.index);
-      const payload = {
-        deviceId: device.id,
-        onuIndex: onu.index,
-        onuSn: onu.onuSn,
-        onuDescription: onu.onuDescription,
-        onuRegistrationStatus:
-          onu.onuRegistrationStatus?.toString() || "unknown",
-        onuRxPower: onu.onuRxPower?.toString(),
-        onuDistance: onu.onuDistance?.toString(),
-        lastSeenAt: new Date(),
-      };
-      const existing = await SnmpOnu.findOne({
-        where: { deviceId: device.id, onuIndex: onu.index },
-      });
-
-      if (existing) {
-        // Hanya update field teknis dari SNMP, biarkan memberId tetap
-        await existing.update({
-          onuSn: payload.onuSn,
-          onuDescription: payload.onuDescription,
-          onuRegistrationStatus: payload.onuRegistrationStatus,
-          onuRxPower: payload.onuRxPower,
-          onuDistance: payload.onuDistance,
-          lastSeenAt: payload.lastSeenAt,
-        });
-      } else {
-        await SnmpOnu.create(payload);
-      }
-    }
-
-    // Cleanup: Hapus ONU yang sudah tidak terdaftar di OLT
-    await SnmpOnu.destroy({
-      where: {
-        deviceId: device.id,
-        onuIndex: { [Op.notIn]: foundOnuIndexes },
-      },
-    });
-  }
-
-  // --- 3. Sinkronisasi System Metrics ---
-  const systemPayload = { lastSeenAt: new Date() };
-  const scalarMetrics = [
-    { key: "cpuUsage", metric: "cpuUsage" },
-    { key: "memoryUsage", metric: "memoryUsage" },
-    { key: "chassisTemp", metric: "chassisTemp" },
-    { key: "fanStatus", metric: "fanStatus" },
-  ];
-
-  const getScalar = (oid, key) => {
-    return new Promise((resolve) => {
-      session.get([oid], (err, varbinds) => {
-        if (!err && varbinds && varbinds.length > 0) {
-          let val = varbinds[0].value;
-          if (Buffer.isBuffer(val)) val = val.toString();
-          if (key === "cpuUsage" || key === "memoryUsage") {
-            const num = parseInt(val);
-            if (!isNaN(num)) systemPayload[key] = num;
-          } else systemPayload[key] = val;
-        }
-        resolve();
-      });
-    });
-  };
-
-  const formatTicks = (ticks) => {
-    const totalSeconds = Math.floor(parseInt(ticks) / 100);
-    const days = Math.floor(totalSeconds / 86400);
-    const hours = Math.floor((totalSeconds % 86400) / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const parts = [];
-    if (days > 0) parts.push(`${days}d`);
-    if (hours > 0) parts.push(`${hours}h`);
-    if (minutes > 0) parts.push(`${minutes}m`);
-    return parts.join(" ") || `${totalSeconds}s`;
-  };
-
-  const sysUpTimeOid = "1.3.6.1.2.1.1.3.0";
-  await new Promise((resolve) => {
-    session.get([sysUpTimeOid], (err, varbinds) => {
-      if (!err && varbinds.length > 0)
-        systemPayload.uptime = formatTicks(varbinds[0].value);
-      resolve();
-    });
-  });
-
-  await Promise.all(
-    scalarMetrics
-      .filter((m) => oidMap[m.metric])
-      .map((m) => getScalar(oidMap[m.metric], m.key)),
-  );
-  await device.update(systemPayload);
-  session.close();
-  return {
-    interfaceCount: interfaces.length,
-    onuCount: tableOids.length > 0 ? Array.from(ifData.values()).length : 0,
-  };
-};
-
-// Fungsi untuk sinkronisasi interface & data OLT (Discovery)
 export const syncOltInterfaces = async (req, res) => {
   try {
     const { deviceId } = req.params;
     const device = await SnmpDevice.findByPk(deviceId);
-    if (!device)
+    if (!device) {
       return res
         .status(404)
         .json({ success: false, message: "Device tidak ditemukan" });
+    }
 
-    const result = await performSync(device);
+    await performTelnetSync(device);
 
     return res.json({
       success: true,
-      message: `Sinkronisasi berhasil diperbarui`,
+      message: "Sinkronisasi berhasil diperbarui",
     });
   } catch (error) {
     console.log(error);
     Sentry.captureException(error);
+    return res.status(500).json({ success: false, message: error.toString() });
+  }
+};
+
+export const executeCommands = async (req, res) => {
+  try {
+    const { deviceId } = req.params;
+    const { commands } = req.body;
+
+    if (!commands || !Array.isArray(commands) || commands.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Tidak ada perintah yang dikirim",
+      });
+    }
+
+    const device = await SnmpDevice.findByPk(deviceId);
+    if (!device) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Device tidak ditemukan" });
+    }
+
+    let executeCmd;
+    if (device.connectionType === "ssh_direct") {
+      executeCmd = (cmd) => executeDirectSsh(device, cmd);
+    } else if (device.connectionType === "telnet_direct") {
+      executeCmd = (cmd) => executeDirectTelnet(device, cmd);
+    } else if (device.connectionType === "ssh_mikrotik" || device.connectionType === "telnet_mikrotik") {
+      const mikrotik = await VendorMikrotik.findByPk(device.vendorMikrotikId);
+      if (!mikrotik) {
+        return res.status(400).json({ success: false, message: "MikroTik jump host tidak ditemukan" });
+      }
+      const viaMik = (cmd) => executeViaMikrotik(mikrotik, device, cmd);
+      executeCmd = viaMik;
+    } else {
+      executeCmd = (cmd) => executeDirectSsh(device, cmd);
+    }
+
+    const results = {};
+    for (const cmd of commands) {
+      try {
+        const output = await executeCmd(cmd);
+        results[cmd] = { success: true, output };
+      } catch (err) {
+        results[cmd] = { success: false, output: err.message };
+      }
+    }
+
+    return res.json({ success: true, results });
+  } catch (error) {
+    console.error(error);
     return res.status(500).json({ success: false, message: error.toString() });
   }
 };
@@ -679,7 +931,7 @@ export const getOltOnus = async (req, res) => {
       ],
       order: [
         [sortField, sortOrder],
-        ["id", "ASC"], // Sortir kedua agar urutan data stabil
+        ["id", "ASC"],
       ],
       limit: parseInt(limit),
       offset: parseInt(offset),
@@ -692,6 +944,50 @@ export const getOltOnus = async (req, res) => {
     });
   } catch (error) {
     console.error("Error fetching paginated ONUs:", error);
+    return res.status(500).json({ success: false, message: error.toString() });
+  }
+};
+
+export const upsertOnus = async (req, res) => {
+  try {
+    const { deviceId } = req.params;
+    const { onus } = req.body;
+
+    const device = await SnmpDevice.findByPk(deviceId);
+    if (!device) {
+      return res.status(404).json({ success: false, message: "Device tidak ditemukan" });
+    }
+
+    const company = await CompanyInformation.findOne({ where: { userId: req.userId } });
+
+    const results = [];
+    for (const onu of onus) {
+      if (!onu.onuIndex) continue;
+      const existing = await SnmpOnu.findOne({
+        where: { deviceId, onuIndex: onu.onuIndex },
+      });
+
+      const payload = {
+        deviceId,
+        onuIndex: onu.onuIndex,
+        onuSn: onu.onuSn || null,
+        onuDescription: onu.onuDescription || `ONU ${onu.onuIndex}`,
+        rawData: onu.rawData,
+        lastSeenAt: new Date(),
+      };
+
+      if (existing) {
+        await existing.update(payload);
+        results.push(existing);
+      } else {
+        const created = await SnmpOnu.create(payload);
+        results.push(created);
+      }
+    }
+
+    return res.json({ success: true, data: results });
+  } catch (error) {
+    console.error("Error upserting ONUs:", error);
     return res.status(500).json({ success: false, message: error.toString() });
   }
 };

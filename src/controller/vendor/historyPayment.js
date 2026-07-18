@@ -2611,20 +2611,23 @@ export const approvePayment = async (req, res) => {
         if (whatsappId) {
           const getDevice = await WhatsappModule.findByPk(whatsappId);
           if (getDevice) {
-            let messageWa = message || `Terima kasih pembayaran telah di terima dengan invoice ${getHistoryPayment.invoiceId}.`;
+            let rawMessage = message;
+            let messageWa;
 
-            // If automatic success is enabled and no custom message provided, use template
-            if (
-              vendorBilling?.isWhatsappSuccess &&
-              vendorBilling?.messageWhatsappSuccess &&
-              !message
-            ) {
+            // Prioritas: (1) custom message dari user (dropdown template), (2) billing default success, (3) fallback
+            if (rawMessage) {
+              // User pilih template dari dropdown → replace variable
+              messageWa = formatPaymentSuccessMessage(rawMessage, getMember, getHistoryPayment, getCompany);
+            } else if (vendorBilling?.isWhatsappSuccess && vendorBilling?.messageWhatsappSuccess) {
+              // Auto success dari billing
               messageWa = formatPaymentSuccessMessage(
                 vendorBilling.messageWhatsappSuccess,
                 getMember,
                 getHistoryPayment,
                 getCompany,
               );
+            } else {
+              messageWa = `Terima kasih pembayaran telah di terima dengan invoice ${getHistoryPayment.invoiceId}.`;
             }
 
             let target = [
@@ -2634,17 +2637,19 @@ export const approvePayment = async (req, res) => {
               },
             ];
             const deviceType = getDevice.deviceType;
+
             if (deviceType === "apico") {
               const tplName = vendorBilling?.tplSuccess;
               if (tplName) {
+                target[0].originalMessage = rawMessage || vendorBilling?.messageWhatsappSuccess || "";
+                target[0].replacements = {};
                 target[0].templateName = tplName;
                 WhatsappClient.sendMessage(target, getDevice.token);
               } else {
                 console.log(`[PAYMENT NOTIF SKIP] No tplSuccess for apico device`);
               }
-            } else if (deviceType === "official") {
-              console.log(`[PAYMENT NOTIF SKIP] Official device without success template`);
             } else {
+              // official, wiku, fonnte — kirim sebagai text biasa
               WhatsappClient.sendMessage(target, getDevice.token);
             }
           }

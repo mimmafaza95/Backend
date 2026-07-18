@@ -3,10 +3,14 @@
 /** @type {import('sequelize-cli').Migration} */
 module.exports = {
   async up (queryInterface, Sequelize) {
-    await queryInterface.addColumn('vendor_mikrotik', 'dstPort', {
-      type: Sequelize.TEXT('long'),
-      allowNull: true,
-    });
+    try {
+      await queryInterface.addColumn('vendor_mikrotik', 'dstPort', {
+        type: Sequelize.TEXT('long'),
+        allowNull: true,
+      });
+    } catch (e) {
+      console.log("Column dstPort already exists, skipping.");
+    }
   },
 
   async down (queryInterface, Sequelize) {
