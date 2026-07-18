@@ -2633,11 +2633,28 @@ export const approvePayment = async (req, res) => {
             if (deviceType === "apico") {
               const tplName = vendorBilling?.tplSuccess;
               if (tplName && vendorBilling?.messageWhatsappSuccess) {
+                const totalAmount = parseFloat(getHistoryPayment.totalAmount || 0) +
+                  parseFloat(getHistoryPayment.adminFee || 0) +
+                  parseFloat(getHistoryPayment.uniqueCode || 0);
+                const replacements = {
+                  nama_pelanggan: getMember.user?.name || getMember.name || "-",
+                  id_pelanggan: getMember.customerCode || "-",
+                  wilayah: getMember.vendorRegion?.name || getMember.vendor_region?.name || "-",
+                  odp: getMember.vendor_odp?.name || "-",
+                  paket: getMember.vendor_package?.name || "-",
+                  total: new Intl.NumberFormat("id-ID", {
+                    style: "currency", currency: "IDR", maximumFractionDigits: 0,
+                  }).format(totalAmount),
+                  invoice_id: getHistoryPayment.invoiceId,
+                  company_name: getCompany?.name || "-",
+                  company_email: getCompany?.email || "-",
+                  payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${getHistoryPayment.invoiceId}`,
+                };
                 await WhatsappClient.sendMessage([{
                   number: getMember.whatsappNo,
                   message: messageWa,
                   originalMessage: vendorBilling.messageWhatsappSuccess,
-                  replacements: {},
+                  replacements,
                   templateName: tplName,
                 }], getDevice.token);
               } else {
