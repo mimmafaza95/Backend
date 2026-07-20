@@ -91,7 +91,9 @@ export const getDashboardAnalytics = async (req, res) => {
       VendorSubscription.sequelize.query(
         `SELECT COALESCE(SUM(vs.price),0) as total FROM vendor_subcription vs
          INNER JOIN package p ON vs.packageId = p.id
-         WHERE vs.status = 'active' AND vs.endDate >= CURDATE() AND p.slug != 'free'`,
+         LEFT JOIN users u ON vs.userId = u.id
+         WHERE vs.status = 'active' AND vs.endDate >= CURDATE() AND p.slug != 'free'
+         AND (u.name IS NULL OR u.name NOT IN ('Abdul Rojak','RENGGANIS NETWORK MEDIA','Wiku ID','yosa'))`,
         { type: Sequelize.QueryTypes.SELECT, plain: true }
       ),
     ]);
