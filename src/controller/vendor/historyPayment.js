@@ -2508,11 +2508,11 @@ export const deleteInvoice = async (req, res) => {
   }
 };
 
-function formatMessage(template, member, historyPayment, companyInfo) {
+function formatMessage(template, member, historyPayment, companyInfo, includeUniqueCode = true) {
   if (!template) return "";
-  const totalAmount = parseFloat(historyPayment.totalAmount || 0) +
-    parseFloat(historyPayment.adminFee || 0) +
-    parseFloat(historyPayment.uniqueCode || 0);
+  const totalAmount = includeUniqueCode
+    ? parseFloat(historyPayment.totalAmount || 0)
+    : (parseFloat(historyPayment.totalAmount || 0) - parseFloat(historyPayment.uniqueCode || 0));
   const repl = {
     nama_pelanggan: member.user?.name || member.name || "-",
     id_pelanggan: member.customerCode || "-",
@@ -2539,6 +2539,7 @@ export const approvePayment = async (req, res) => {
       sendMessage = false,
       message,
       whatsappDeviceId = null,
+      includeUniqueCode = true,
     } = req.body;
 
     if (!chartOfAccountId) {
@@ -2643,7 +2644,7 @@ export const approvePayment = async (req, res) => {
 
             // Prioritas: (1) custom message dari user, (2) billing template (pakai messageWhatsappSuccess), (3) fallback
             if (rawMessage) {
-              messageWa = formatMessage(rawMessage, getMember, getHistoryPayment, getCompany);
+              messageWa = formatMessage(rawMessage, getMember, getHistoryPayment, getCompany, includeUniqueCode);
             } else if (vendorBilling?.messageWhatsappSuccess) {
               console.log(`[APPROVE WA] Using billing template: messageWhatsappSuccess exists, length=${vendorBilling.messageWhatsappSuccess.length}`);
               messageWa = formatMessage(
@@ -2651,6 +2652,7 @@ export const approvePayment = async (req, res) => {
                 getMember,
                 getHistoryPayment,
                 getCompany,
+                includeUniqueCode,
               );
             } else {
               console.log(`[APPROVE WA] No message provided and no billing template, using fallback`);
@@ -2869,6 +2871,7 @@ export const approveMultipleInvoice = async (req, res) => {
       sendMessage = false,
       message = "",
       whatsappDeviceId = null,
+      includeUniqueCode = true,
     } = req.body;
 
     if (!chartOfAccountId) {
@@ -2997,7 +3000,11 @@ export const approveMultipleInvoice = async (req, res) => {
                   style: "currency",
                   currency: "IDR",
                   maximumFractionDigits: 0,
-                }).format(invoice.totalAmount),
+                }).format(
+                  includeUniqueCode
+                    ? invoice.totalAmount
+                    : (parseFloat(invoice.totalAmount || 0) - parseFloat(invoice.uniqueCode || 0))
+                ),
               );
 
             // Get template name for apico device
