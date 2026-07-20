@@ -30,6 +30,7 @@ export const getDashboardAnalytics = async (req, res) => {
       pendingWithdraw,
       expiringSoon,
       paidCompaniesCount,
+      estimatedMonthlyRevenue,
     ] = await Promise.all([
       // Total Companies (Users with role vendor and no parent userId)
       Users.count({
@@ -86,6 +87,13 @@ export const getDashboardAnalytics = async (req, res) => {
           ],
         },
       }),
+      // Estimated monthly revenue from active subscriptions
+      VendorSubscription.sequelize.query(
+        `SELECT COALESCE(SUM(vs.price),0) as total FROM vendor_subcription vs
+         INNER JOIN package p ON vs.packageId = p.id
+         WHERE vs.status = 'active' AND vs.endDate >= CURDATE() AND p.slug != 'free'`,
+        { type: Sequelize.QueryTypes.SELECT, plain: true }
+      ),
     ]);
 
     // 2. Revenue This Month (from subscription payments)
@@ -140,7 +148,7 @@ export const getDashboardAnalytics = async (req, res) => {
       },
     });
 
-    // 14. Online users count
+    // 15. Online users count
     const onlineUsersList = await OnlineUsers.getListUser();
 
     // Calculate revenue growth percentage
@@ -166,6 +174,7 @@ export const getDashboardAnalytics = async (req, res) => {
           totalVendorBalance: totalVendorBalance || 0,
           paidCompaniesCount: paidCompaniesCount || 0,
         },
+        estimatedMonthlyRevenue: parseFloat(estimatedMonthlyRevenue?.total) || 0,
         revenue: {
           thisMonth: currentRevenue,
           lastMonth: lastRevenue,
