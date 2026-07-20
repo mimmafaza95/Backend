@@ -68,6 +68,16 @@ export const summaryCard = async (req, res) => {
       where: {
         status: "SUCCESS",
         paymentType: "purchase_voucher",
+        [Op.and]: [
+          Sequelize.where(
+            fn("MONTH", col("createdAt")),
+            new Date().getMonth() + 1,
+          ),
+          Sequelize.where(
+            fn("YEAR", col("createdAt")),
+            new Date().getFullYear(),
+          ),
+        ],
       },
     });
 
@@ -78,6 +88,16 @@ export const summaryCard = async (req, res) => {
       where: {
         status: "SUCCESS",
         paymentType: "purchase_voucher",
+        [Op.and]: [
+          Sequelize.where(
+            fn("MONTH", col("createdAt")),
+            new Date().getMonth() + 1,
+          ),
+          Sequelize.where(
+            fn("YEAR", col("createdAt")),
+            new Date().getFullYear(),
+          ),
+        ],
       },
       raw: true,
     });

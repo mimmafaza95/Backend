@@ -42,10 +42,16 @@ export const getDashboardAnalytics = async (req, res) => {
       Vendor.count(),
       // Total Members across all vendors
       Member.count(),
-      // Active Subscriptions
+      // Active Subscriptions (exclude expired & free package)
       VendorSubscription.count({
         where: {
           status: "active",
+          endDate: { [Op.gte]: Sequelize.literal('CURDATE()') },
+        },
+        include: {
+          model: Package,
+          where: { slug: { [Op.ne]: 'free' } },
+          required: true,
         },
       }),
       // Pending Withdraw Requests

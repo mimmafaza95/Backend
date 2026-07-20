@@ -96,6 +96,10 @@ class SocketManager {
       OnlineUsers.updateOnline(socket.user.id);
       const onlineList = await OnlineUsers.getListUser(socket.user.rootVendorId);
       this.io.to(roomIdentifier).emit("user:online", onlineList);
+
+      // Emit global online count for admin dashboard
+      const globalOnlineList = await OnlineUsers.getListUser();
+      this.io.emit("user:online:global", globalOnlineList);
     } else {
       console.log(`📡 Socket ${socket.id} connected as Guest`);
     }
@@ -191,10 +195,14 @@ class SocketManager {
       if (socket.user) {
         OnlineUsers.updateOffline(socket.user.id);
         OnlineUsers.removeUser(socket.id);
-        
+
         const roomIdentifier = `company_${socket.user.rootVendorId}`;
         const onlineList = await OnlineUsers.getListUser(socket.user.rootVendorId);
         this.io.to(roomIdentifier).emit("user:online", onlineList);
+
+        // Emit global online count for admin dashboard
+        const globalOnlineList = await OnlineUsers.getListUser();
+        this.io.emit("user:online:global", globalOnlineList);
       }
     console.log(`🔌 Socket ${socket.id} disconnected`);
   }
