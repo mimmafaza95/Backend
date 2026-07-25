@@ -205,6 +205,32 @@ export const updateBilling = async (req, res) => {
       });
     }
 
+    // Store variable orders in invoiceConfig for later use by sendBillingMessage
+    const varFields = [
+      { field: "messageWhatsapp", key: "varBilling" },
+      { field: "messageWhatsappDueDate", key: "varDueDate" },
+      { field: "messageWhatsappIsolir", key: "varIsolir" },
+      { field: "messageWhatsappSuccess", key: "varSuccess" },
+    ];
+    let configObj = {};
+    try { configObj = typeof invoiceConfig === "string" ? JSON.parse(invoiceConfig) : (invoiceConfig || {}); } catch (_) {}
+    for (const { field, key } of varFields) {
+      const content = req.body[field];
+      if (content) {
+        const matches = content.match(/\[([^\]]+)\]/g);
+        const vars = [];
+        const seen = new Set();
+        if (matches) {
+          for (const m of matches) {
+            const v = m.slice(1, -1).trim().toLowerCase();
+            if (!seen.has(v)) { seen.add(v); vars.push(v); }
+          }
+        }
+        configObj[key] = vars;
+      }
+    }
+    const invoiceConfigWithVars = JSON.stringify(configObj);
+
     // Ambil data LAMA sebelum update untuk perbandingan nama template
     const existingBillingBeforeUpdate = await VendorBilling.findOne({ where: { userId: req.userId } });
 
@@ -229,7 +255,7 @@ export const updateBilling = async (req, res) => {
       invoiceNote,
       invoiceTitle,
       successMessage,
-      invoiceConfig,
+      invoiceConfig: invoiceConfigWithVars,
       billingTime,
       pushNotification,
       tplBilling,

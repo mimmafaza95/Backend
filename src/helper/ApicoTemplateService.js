@@ -110,6 +110,26 @@ class ApicoTemplateService {
     }
   }
 
+  static async deleteTemplate(device, templateName) {
+    try {
+      // List templates to find ID
+      const listResp = await axios.get(`${APICO_BASE}/templates`, {
+        headers: { Authorization: `Bearer ${device.token}` },
+        timeout: 10000,
+      });
+      const existing = (listResp.data?.data || []).find(t => t.template_name === templateName);
+      if (existing?.id) {
+        await axios.delete(`${APICO_BASE}/templates/${existing.id}`, {
+          headers: { Authorization: `Bearer ${device.token}` },
+          timeout: 10000,
+        });
+      }
+      return { success: true };
+    } catch (e) {
+      return { success: false, message: e.message };
+    }
+  }
+
   static async submitTemplate(device, templateId) {
     const response = await axios.post(
       `${APICO_BASE}/templates/${templateId}/submit`, {},

@@ -38,6 +38,7 @@ import VendorOdp from "../../models/vendorOdp.js";
 import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
 import DiscountMasters from "../../models/DiscountMasters.js";
 import ApicoTemplateService from "../../helper/ApicoTemplateService.js";
+import axios from "axios";
 import { Op, fn, col, Sequelize } from "sequelize"; // Ensure Op is imported if not already
 import db from "../../config/database.js";
 
@@ -2498,15 +2499,20 @@ export const sendWhatsappCustomer = async (req, res) => {
 
 export const sendBillingMessage = async (req, res) => {
   try {
-    const { historyPaymentId, messageType } = req.body;
+    let { historyPaymentId, invoiceId, messageType } = req.body;
 
-    if (!historyPaymentId || !messageType) {
+    if (!messageType) {
       return res.json({ success: false, message: "Parameter tidak lengkap" });
     }
 
     const validTypes = ["tagihan", "jatuh_tempo", "isolir", "berhasil"];
     if (!validTypes.includes(messageType)) {
       return res.json({ success: false, message: "Tipe pesan tidak valid" });
+    }
+
+    // Accept either historyPaymentId (numeric) or invoiceId (string like INV-xxx)
+    if (!historyPaymentId && !invoiceId) {
+      return res.json({ success: false, message: "historyPaymentId atau invoiceId wajib diisi" });
     }
 
     const fieldMap = {
@@ -2528,9 +2534,17 @@ export const sendBillingMessage = async (req, res) => {
       berhasil: "Pembayaran Berhasil",
     };
 
-    const getInvoice = await HistoryPayment.findByPk(historyPaymentId, {
-      include: [{ model: HistoryPaymentDetail }],
-    });
+    let getInvoice;
+    if (historyPaymentId) {
+      getInvoice = await HistoryPayment.findByPk(historyPaymentId, {
+        include: [{ model: HistoryPaymentDetail }],
+      });
+    } else {
+      getInvoice = await HistoryPayment.findOne({
+        where: { invoiceId },
+        include: [{ model: HistoryPaymentDetail }],
+      });
+    }
     if (!getInvoice) {
       return res.json({ success: false, message: "Invoice tidak ditemukan" });
     }
@@ -2578,57 +2592,23 @@ export const sendBillingMessage = async (req, res) => {
 
     let sendResult;
     if (getDevice.deviceType === "apico") {
-      // Re-register Apico templates to ensure variable order matches
-      try {
-        const templatesToRegister = {
-          messageWhatsapp: billingConfig.messageWhatsapp,
-          messageWhatsappDueDate: billingConfig.messageWhatsappDueDate,
-          messageWhatsappIsolir: billingConfig.messageWhatsappIsolir,
-          messageWhatsappSuccess: billingConfig.messageWhatsappSuccess,
-        };
-        const customNames = {
-          tplBilling: billingConfig.tplBilling,
-          tplDueDate: billingConfig.tplDueDate,
-          tplIsolir: billingConfig.tplIsolir,
-          tplSuccess: billingConfig.tplSuccess,
-        };
-        await ApicoTemplateService.registerAllTemplates(getDevice.id, templatesToRegister, customNames);
-        // Re-fetch billing config to get updated tplName after registration
-        const updatedBilling = await VendorBilling.findOne({ where: { userId: req.userId }, raw: true });
-        if (updatedBilling) {
-          billingConfig[fieldMap[messageType]] = updatedBilling[fieldMap[messageType]];
-          billingConfig[tplFieldMap[messageType]] = updatedBilling[tplFieldMap[messageType]];
-        }
-      } catch (_) {}
-
       const tplName = billingConfig[tplFieldMap[messageType]];
-      const totalAmount =
-        parseFloat(getInvoice.totalAmount || 0) +
+      const totalAmount = parseFloat(getInvoice.totalAmount || 0) +
         parseFloat(getInvoice.adminFee || 0) +
         parseFloat(getInvoice.uniqueCode || 0);
       const amount = parseFloat(getInvoice.amount || getMember.price || 0);
-      const formatCurrency = (val) =>
-        new Intl.NumberFormat("id-ID", {
-          style: "currency",
-          currency: "IDR",
-          maximumFractionDigits: 0,
-        }).format(val);
-
-      let jatuhTempo = "-";
-      let tanggalTagihan = "-";
+      const formatCurrency = (val) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(val);
+      let jatuhTempo = "-", tanggalTagihan = "-";
       try {
         const billingDay = Number(getMember.billingDate) || 1;
         const dueDateInterval = Number(getMember.dueDateInterval) || 5;
-        const monthYear = getInvoice.monthYear
-          ? DateTime.fromISO(getInvoice.monthYear)
-          : DateTime.now();
+        const monthYear = getInvoice.monthYear ? DateTime.fromISO(getInvoice.monthYear) : DateTime.now();
         const safeDay = Math.min(billingDay, monthYear.daysInMonth);
         const billingDateObj = monthYear.set({ day: safeDay });
         const dueDate = billingDateObj.plus({ days: dueDateInterval });
         jatuhTempo = dueDate.setLocale("id").toFormat("dd MMMM yyyy");
         tanggalTagihan = billingDateObj.setLocale("id").toFormat("dd MMMM yyyy");
       } catch (_) {}
-
       const replacements = {
         nama_pelanggan: getMember.user?.name || getMember.name || "-",
         id_pelanggan: getMember.customerCode || "-",
@@ -2655,15 +2635,33 @@ export const sendBillingMessage = async (req, res) => {
         status_pembayaran: getInvoice.status === "SUCCESS" ? "Berhasil" : "Pending",
       };
 
+      // For Apico: send via template with parameter count from registered template
+      let paramCount = 0;
+      try {
+        const tplResp = await axios.get("https://chat.api.co.id/api/v1/public/templates", {
+          headers: { Authorization: `Bearer ${getDevice.token}` },
+          timeout: 10000,
+        });
+        const apicoTpl = (tplResp.data?.data || []).find(t => t.template_name === tplName);
+        if (apicoTpl?.content) {
+          const ms = apicoTpl.content.match(/\{\{(\d+)\}\}/g) || [];
+          paramCount = ms.reduce((mx, m) => Math.max(mx, parseInt(m.replace(/\D/g,""), 10) || 0), 0);
+        }
+      } catch (_) {}
+
+      // Build parameters matching the count Apico expects, using available replacements
+      const currentVars = ApicoTemplateService.parseVariables(templateMessage);
+      const safe = (s) => String(s ?? "-").replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024);
+      const count = paramCount || currentVars.length;
+      const parameters = [];
+      for (let i = 0; i < count; i++) {
+        const key = currentVars[i];
+        const val = key ? (replacements[key] || replacements[key.replace(/\s+/g, '_')] || "-") : "-";
+        parameters.push({ type: "text", text: safe(val) });
+      }
+
       sendResult = await WhatsappClient.sendMessage(
-        [{
-          number: getMember.whatsappNo,
-          message: templateMessage,
-          originalMessage: templateMessage,
-          replacements,
-          type: messageType,
-          templateName: tplName || undefined,
-        }],
+        [{ number: getMember.whatsappNo, message: messageWa, parameters, templateName: tplName }],
         getDevice.token,
       );
     } else {
