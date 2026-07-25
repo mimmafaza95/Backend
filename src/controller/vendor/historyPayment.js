@@ -2589,7 +2589,6 @@ export const sendBillingMessage = async (req, res) => {
           maximumFractionDigits: 0,
         }).format(val);
 
-      // Calculate due date
       let jatuhTempo = "-";
       let tanggalTagihan = "-";
       try {
@@ -2632,47 +2631,19 @@ export const sendBillingMessage = async (req, res) => {
       };
       const tplName = billingConfig[tplFieldMap[messageType]];
 
-      if (tplName) {
-        const varRegex = /\[([^\]]+)\]/g;
-        const parameters = [];
-        const usedKeys = new Set();
-        let m;
-        varRegex.lastIndex = 0;
-        while ((m = varRegex.exec(templateMessage)) !== null) {
-          const key = m[1].trim().toLowerCase();
-          if (!usedKeys.has(key)) {
-            usedKeys.add(key);
-            const val = replacements[key];
-            parameters.push({
-              type: "text",
-              text: String(val ?? "-")
-                .replace(/[\n\r\t]+/g, " ")
-                .replace(/\s{2,}/g, " ")
-                .trim()
-                .slice(0, 1024),
-            });
-          }
-        }
-        if (parameters.length === 0) {
-          parameters.push({
-            type: "text",
-            text: (messageWa || "")
-              .replace(/[\n\r\t]+/g, " ")
-              .replace(/\s{2,}/g, " ")
-              .trim()
-              .slice(0, 1024) || "-",
-          });
-        }
-        sendResult = await WhatsappClient.sendMessage(
-          [{ number: getMember.whatsappNo, message: messageWa, parameters, templateName: tplName }],
-          getDevice.token,
-        );
-      } else {
-        sendResult = await WhatsappClient.sendMessage(
-          [{ number: getMember.whatsappNo, message: templateMessage, originalMessage: templateMessage, replacements }],
-          getDevice.token,
-        );
-      }
+      // Always use originalMessage + replacements (like billing worker)
+      // This lets WhatsappClient handle variable mapping dynamically
+      sendResult = await WhatsappClient.sendMessage(
+        [{
+          number: getMember.whatsappNo,
+          message: templateMessage,
+          originalMessage: templateMessage,
+          replacements,
+          type: messageType,
+          templateName: tplName || undefined,
+        }],
+        getDevice.token,
+      );
     } else {
       sendResult = await WhatsappClient.sendMessage(
         [{ number: getMember.whatsappNo, message: messageWa }],
