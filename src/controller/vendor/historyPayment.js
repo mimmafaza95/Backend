@@ -37,6 +37,7 @@ import VendorRegion from "../../models/VendorRegion.js";
 import VendorOdp from "../../models/vendorOdp.js";
 import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
 import DiscountMasters from "../../models/DiscountMasters.js";
+import ApicoTemplateService from "../../helper/ApicoTemplateService.js";
 import { Op, fn, col, Sequelize } from "sequelize"; // Ensure Op is imported if not already
 import db from "../../config/database.js";
 
@@ -2577,6 +2578,30 @@ export const sendBillingMessage = async (req, res) => {
 
     let sendResult;
     if (getDevice.deviceType === "apico") {
+      // Re-register Apico templates to ensure variable order matches
+      try {
+        const templatesToRegister = {
+          messageWhatsapp: billingConfig.messageWhatsapp,
+          messageWhatsappDueDate: billingConfig.messageWhatsappDueDate,
+          messageWhatsappIsolir: billingConfig.messageWhatsappIsolir,
+          messageWhatsappSuccess: billingConfig.messageWhatsappSuccess,
+        };
+        const customNames = {
+          tplBilling: billingConfig.tplBilling,
+          tplDueDate: billingConfig.tplDueDate,
+          tplIsolir: billingConfig.tplIsolir,
+          tplSuccess: billingConfig.tplSuccess,
+        };
+        await ApicoTemplateService.registerAllTemplates(getDevice.id, templatesToRegister, customNames);
+        // Re-fetch billing config to get updated tplName after registration
+        const updatedBilling = await VendorBilling.findOne({ where: { userId: req.userId }, raw: true });
+        if (updatedBilling) {
+          billingConfig[fieldMap[messageType]] = updatedBilling[fieldMap[messageType]];
+          billingConfig[tplFieldMap[messageType]] = updatedBilling[tplFieldMap[messageType]];
+        }
+      } catch (_) {}
+
+      const tplName = billingConfig[tplFieldMap[messageType]];
       const totalAmount =
         parseFloat(getInvoice.totalAmount || 0) +
         parseFloat(getInvoice.adminFee || 0) +
@@ -2629,10 +2654,7 @@ export const sendBillingMessage = async (req, res) => {
         expired_date: jatuhTempo,
         status_pembayaran: getInvoice.status === "SUCCESS" ? "Berhasil" : "Pending",
       };
-      const tplName = billingConfig[tplFieldMap[messageType]];
 
-      // Always use originalMessage + replacements (like billing worker)
-      // This lets WhatsappClient handle variable mapping dynamically
       sendResult = await WhatsappClient.sendMessage(
         [{
           number: getMember.whatsappNo,
