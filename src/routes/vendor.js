@@ -290,6 +290,10 @@ router.post(
   "/history_payment/send_message_customer",
   HistoryPayments.sendWhatsappCustomer,
 );
+router.post(
+  "/history_payment/send_billing_message",
+  HistoryPayments.sendBillingMessage,
+);
 router.get(
   "/history_payment/get_history_balance",
   HistoryPayments.getHistoryBalance,

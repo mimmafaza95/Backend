@@ -2400,6 +2400,7 @@ export const sendWhatsappCustomer = async (req, res) => {
     historyPaymentId,
     imageBase64,
     selectedTemplateId,
+    billingTemplateName,
   } = req.body;
   let isResponse = false;
   try {
@@ -2437,17 +2438,24 @@ export const sendWhatsappCustomer = async (req, res) => {
           message: dataMessage,
         },
       ];
-      // Handle Apico template
-      if (getWhatsappDevice.deviceType === "apico" && selectedTemplateId) {
-        try {
-          const { default: MessageTemplate } = await import("../../models/MessageTemplate.js");
-          const company = await CompanyInformation.findOne({ where: { userId: getWhatsappDevice.userId } });
-          const tpl = await MessageTemplate.findByPk(selectedTemplateId);
-          if (tpl && tpl.platformType === "apico") {
-            const code = (company?.vendorCode || "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
-            target[0].templateName = `msg_${code}_${tpl.id}`;
-          }
-        } catch (_) {}
+      // Handle Apico/WABA Official template
+      if (getWhatsappDevice.deviceType === "apico" || getWhatsappDevice.deviceType === "official") {
+        // Priority 1: billingTemplateName passed directly from billing config
+        if (billingTemplateName) {
+          target[0].templateName = billingTemplateName;
+        }
+        // Priority 2: look up MessageTemplate by selectedTemplateId
+        else if (selectedTemplateId) {
+          try {
+            const { default: MessageTemplate } = await import("../../models/MessageTemplate.js");
+            const company = await CompanyInformation.findOne({ where: { userId: getWhatsappDevice.userId } });
+            const tpl = await MessageTemplate.findByPk(selectedTemplateId);
+            if (tpl && tpl.platformType === "apico") {
+              const code = (company?.vendorCode || "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
+              target[0].templateName = `msg_${code}_${tpl.id}`;
+            }
+          } catch (_) {}
+        }
       }
       // Tambahkan image jika ada
       if (imageBase64) {
@@ -2484,6 +2492,219 @@ export const sendWhatsappCustomer = async (req, res) => {
         message: error.toString(),
       });
     }
+  }
+};
+
+export const sendBillingMessage = async (req, res) => {
+  try {
+    const { historyPaymentId, messageType } = req.body;
+
+    if (!historyPaymentId || !messageType) {
+      return res.json({ success: false, message: "Parameter tidak lengkap" });
+    }
+
+    const validTypes = ["tagihan", "jatuh_tempo", "isolir", "berhasil"];
+    if (!validTypes.includes(messageType)) {
+      return res.json({ success: false, message: "Tipe pesan tidak valid" });
+    }
+
+    const fieldMap = {
+      tagihan: "messageWhatsapp",
+      jatuh_tempo: "messageWhatsappDueDate",
+      isolir: "messageWhatsappIsolir",
+      berhasil: "messageWhatsappSuccess",
+    };
+    const tplFieldMap = {
+      tagihan: "tplBilling",
+      jatuh_tempo: "tplDueDate",
+      isolir: "tplIsolir",
+      berhasil: "tplSuccess",
+    };
+    const labelMap = {
+      tagihan: "Tagihan",
+      jatuh_tempo: "Jatuh Tempo",
+      isolir: "Isolir",
+      berhasil: "Pembayaran Berhasil",
+    };
+
+    const getInvoice = await HistoryPayment.findByPk(historyPaymentId, {
+      include: [{ model: HistoryPaymentDetail }],
+    });
+    if (!getInvoice) {
+      return res.json({ success: false, message: "Invoice tidak ditemukan" });
+    }
+
+    const getMember = await Member.findByPk(getInvoice.memberId, {
+      include: [
+        { model: Users },
+        { model: VendorRegion, as: "vendorRegion" },
+        { model: VendorOdp, as: "vendor_odp" },
+        { model: VendorPackage, as: "vendor_package" },
+      ],
+    });
+    if (!getMember) {
+      return res.json({ success: false, message: "Pelanggan tidak ditemukan" });
+    }
+
+    const getCompany = await CompanyInformation.findOne({ where: { userId: req.userId } });
+    const billingConfig = await VendorBilling.findOne({ where: { userId: req.userId } });
+    if (!billingConfig) {
+      return res.json({ success: false, message: "Konfigurasi billing tidak ditemukan" });
+    }
+
+    let templateMessage = billingConfig[fieldMap[messageType]];
+    if (!templateMessage) {
+      return res.json({
+        success: false,
+        message: `Template pesan ${labelMap[messageType]} belum diatur, silahkan atur di pengaturan billing`,
+      });
+    }
+
+    if (!billingConfig.whatsappModuleId) {
+      return res.json({ success: false, message: "Device WhatsApp belum dikonfigurasi di pengaturan billing" });
+    }
+
+    const getDevice = await WhatsappModule.findByPk(billingConfig.whatsappModuleId);
+    if (!getDevice) {
+      return res.json({ success: false, message: "Device WhatsApp tidak ditemukan" });
+    }
+
+    if (!getMember.whatsappNo || getMember.whatsappNo === "null") {
+      return res.json({ success: false, message: "Nomor WhatsApp pelanggan tidak ditemukan" });
+    }
+
+    const messageWa = formatMessage(templateMessage, getMember, getInvoice, getCompany);
+
+    let sendResult;
+    if (getDevice.deviceType === "apico") {
+      const totalAmount =
+        parseFloat(getInvoice.totalAmount || 0) +
+        parseFloat(getInvoice.adminFee || 0) +
+        parseFloat(getInvoice.uniqueCode || 0);
+      const amount = parseFloat(getInvoice.amount || getMember.price || 0);
+      const formatCurrency = (val) =>
+        new Intl.NumberFormat("id-ID", {
+          style: "currency",
+          currency: "IDR",
+          maximumFractionDigits: 0,
+        }).format(val);
+
+      // Calculate due date
+      let jatuhTempo = "-";
+      let tanggalTagihan = "-";
+      try {
+        const billingDay = Number(getMember.billingDate) || 1;
+        const dueDateInterval = Number(getMember.dueDateInterval) || 5;
+        const monthYear = getInvoice.monthYear
+          ? DateTime.fromISO(getInvoice.monthYear)
+          : DateTime.now();
+        const safeDay = Math.min(billingDay, monthYear.daysInMonth);
+        const billingDateObj = monthYear.set({ day: safeDay });
+        const dueDate = billingDateObj.plus({ days: dueDateInterval });
+        jatuhTempo = dueDate.setLocale("id").toFormat("dd MMMM yyyy");
+        tanggalTagihan = billingDateObj.setLocale("id").toFormat("dd MMMM yyyy");
+      } catch (_) {}
+
+      const replacements = {
+        nama_pelanggan: getMember.user?.name || getMember.name || "-",
+        id_pelanggan: getMember.customerCode || "-",
+        wilayah: getMember.vendorRegion?.name || getMember.vendor_region?.name || "-",
+        odp: getMember.vendor_odp?.name || "-",
+        paket: getMember.vendor_package?.name || "-",
+        harga_paket: formatCurrency(getMember.price || amount),
+        jumlah_tagihan: formatCurrency(amount),
+        total: formatCurrency(totalAmount),
+        ppn: "-",
+        invoice_id: getInvoice.invoiceId,
+        company_name: getCompany?.name || "-",
+        company_email: getCompany?.email || "-",
+        company_whatsapp: getCompany?.whatsappNo || "-",
+        payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${getInvoice.invoiceId}`,
+        contact: getCompany?.email || "-",
+        username: getMember.username || "-",
+        password: getMember.password || "-",
+        jatuh_tempo: jatuhTempo,
+        jatuhtempo: jatuhTempo,
+        jatuhTempo: jatuhTempo,
+        tanggal_tagihan: tanggalTagihan,
+        expired_date: jatuhTempo,
+        status_pembayaran: getInvoice.status === "SUCCESS" ? "Berhasil" : "Pending",
+      };
+      const tplName = billingConfig[tplFieldMap[messageType]];
+
+      if (tplName) {
+        const varRegex = /\[([^\]]+)\]/g;
+        const parameters = [];
+        const usedKeys = new Set();
+        let m;
+        varRegex.lastIndex = 0;
+        while ((m = varRegex.exec(templateMessage)) !== null) {
+          const key = m[1].trim().toLowerCase();
+          if (!usedKeys.has(key)) {
+            usedKeys.add(key);
+            const val = replacements[key];
+            parameters.push({
+              type: "text",
+              text: String(val ?? "-")
+                .replace(/[\n\r\t]+/g, " ")
+                .replace(/\s{2,}/g, " ")
+                .trim()
+                .slice(0, 1024),
+            });
+          }
+        }
+        if (parameters.length === 0) {
+          parameters.push({
+            type: "text",
+            text: (messageWa || "")
+              .replace(/[\n\r\t]+/g, " ")
+              .replace(/\s{2,}/g, " ")
+              .trim()
+              .slice(0, 1024) || "-",
+          });
+        }
+        sendResult = await WhatsappClient.sendMessage(
+          [{ number: getMember.whatsappNo, message: messageWa, parameters, templateName: tplName }],
+          getDevice.token,
+        );
+      } else {
+        sendResult = await WhatsappClient.sendMessage(
+          [{ number: getMember.whatsappNo, message: templateMessage, originalMessage: templateMessage, replacements }],
+          getDevice.token,
+        );
+      }
+    } else {
+      sendResult = await WhatsappClient.sendMessage(
+        [{ number: getMember.whatsappNo, message: messageWa }],
+        getDevice.token,
+      );
+    }
+
+    await LogActivity.create({
+      title: `Kirim WA ${labelMap[messageType]} ke ${getMember.user?.name || getMember.name}`,
+      message: `Pesan ${labelMap[messageType]} telah dikirim ke ${getMember.whatsappNo}`,
+      logType: "send_message",
+      method: "POST",
+      payload: JSON.stringify({
+        memberId: getMember.id,
+        invoiceId: getInvoice.invoiceId,
+        messageType,
+        deviceType: getDevice.deviceType,
+      }),
+      action: `wa_${messageType}_manual_sent`,
+      icon: "pi pi-whatsapp",
+      severity: "info",
+      userId: req.userId,
+    });
+
+    return res.json({
+      success: sendResult?.success !== false,
+      message: sendResult?.success !== false ? "Pesan berhasil dikirim" : sendResult?.message || "Gagal mengirim pesan",
+    });
+  } catch (error) {
+    console.error(error);
+    Sentry.captureException(error);
+    return res.json({ success: false, message: error.message || "Terjadi kesalahan" });
   }
 };
 
@@ -2552,19 +2773,75 @@ function formatMessage(template, member, historyPayment, companyInfo, includeUni
   const totalAmount = includeUniqueCode
     ? parseFloat(historyPayment.totalAmount || 0)
     : (parseFloat(historyPayment.totalAmount || 0) - parseFloat(historyPayment.uniqueCode || 0));
+
+  // Calculate due date from billing date + interval
+  let jatuhTempo = "-";
+  try {
+    const billingDay = Number(member.billingDate) || 1;
+    const dueDateInterval = Number(member.dueDateInterval) || 5;
+    const monthYear = historyPayment.monthYear
+      ? DateTime.fromISO(historyPayment.monthYear)
+      : DateTime.now();
+    const safeDay = Math.min(billingDay, monthYear.daysInMonth);
+    const billingDateObj = monthYear.set({ day: safeDay });
+    const dueDate = billingDateObj.plus({ days: dueDateInterval });
+    jatuhTempo = dueDate.setLocale("id").toFormat("dd MMMM yyyy");
+  } catch (_) {}
+
+  // Estimate tax
+  let ppnAmount = 0;
+  if (member.taxable && member.tax_master) {
+    try {
+      const taxRate = member.tax_master.percentage / 100;
+      const amount = parseFloat(historyPayment.amount || member.price || 0);
+      if (member.inclusiveTax) {
+        const dpp = +(amount / (1 + taxRate)).toFixed(2);
+        ppnAmount = +(amount - dpp).toFixed(2);
+      } else {
+        ppnAmount = +(amount * taxRate).toFixed(2);
+      }
+    } catch (_) {}
+  }
+
+  const formatCurrency = (val) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(val);
+  const amount = parseFloat(historyPayment.amount || member.price || 0);
+
+  // Build tanggal_tagihan from billing date
+  let tanggalTagihan = "-";
+  try {
+    const monthYear = historyPayment.monthYear
+      ? DateTime.fromISO(historyPayment.monthYear)
+      : DateTime.now();
+    const billingDay = Number(member.billingDate) || 1;
+    const safeDay = Math.min(billingDay, monthYear.daysInMonth);
+    const tgl = monthYear.set({ day: safeDay });
+    tanggalTagihan = tgl.setLocale("id").toFormat("dd MMMM yyyy");
+  } catch (_) {}
+
   const repl = {
     nama_pelanggan: member.user?.name || member.name || "-",
     id_pelanggan: member.customerCode || "-",
     wilayah: member.vendorRegion?.name || member.vendor_region?.name || "-",
     odp: member.vendor_odp?.name || "-",
     paket: member.vendor_package?.name || "-",
-    total: new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(totalAmount),
+    harga_paket: formatCurrency(member.price || amount),
+    jumlah_tagihan: formatCurrency(amount),
+    total: formatCurrency(totalAmount),
+    ppn: formatCurrency(ppnAmount),
     invoice_id: historyPayment.invoiceId,
     company_name: companyInfo?.name || "-",
     company_email: companyInfo?.email || "-",
     company_whatsapp: companyInfo?.whatsappNo || "-",
     payment_link: `${process.env.HOST_FRONTEND}/member_payment?code=${historyPayment.invoiceId}`,
     contact: companyInfo?.email || "-",
+    username: member.username || "-",
+    password: member.password || "-",
+    jatuh_tempo: jatuhTempo,
+    jatuhtempo: jatuhTempo,
+    jatuhTempo: jatuhTempo,
+    tanggal_tagihan: tanggalTagihan,
+    expired_date: jatuhTempo,
+    status_pembayaran: historyPayment.status === "SUCCESS" ? "Berhasil" : historyPayment.status === "PENDING" ? "Pending" : historyPayment.status === "CANCEL" ? "Dibatalkan" : historyPayment.status === "FAILED" ? "Gagal" : historyPayment.status || "-",
   };
   return template.replace(/\[([^\]]+)\]/g, (m, k) => repl[k.trim().toLowerCase()] || m);
 }
