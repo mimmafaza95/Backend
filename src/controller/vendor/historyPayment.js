@@ -1355,25 +1355,43 @@ export const createInvoice = async (req, res) => {
 
       for (let i = 0; i < getAllMember.length; i++) {
         const member = getAllMember[i];
-        const getHistorys = await HistoryPayment.findOne({
-          where: {
-            memberId: member.id,
-            monthYear: monthYearBefore,
-            status: {
-              [Op.notIn]: ["SUCCESS"],
-            },
-          },
-        });
-
         let arrearsAmount = 0;
         let referencePayment = null;
-        if (getHistorys && cancelAll) {
-          arrearsAmount = parseFloat(getHistorys.amount);
-          referencePayment = getHistorys.id;
-          await HistoryPayment.update(
-            { status: "CANCEL" },
-            { where: { id: getHistorys.id } },
-          );
+
+        if (cancelAll) {
+          const lastSuccess = await HistoryPayment.findOne({
+            where: { memberId: member.id, status: "SUCCESS" },
+            order: [["monthYear", "DESC"]],
+            attributes: ["monthYear"],
+          });
+
+          const monthYearFilter = lastSuccess
+            ? { [Op.gt]: lastSuccess.monthYear, [Op.lt]: monthsYears }
+            : { [Op.lt]: monthsYears };
+
+          const unpaidInvoices = await HistoryPayment.findAll({
+            where: {
+              memberId: member.id,
+              monthYear: monthYearFilter,
+              status: { [Op.notIn]: ["SUCCESS"] },
+            },
+            order: [["monthYear", "DESC"]],
+          });
+
+          if (unpaidInvoices.length > 0) {
+            arrearsAmount = parseFloat(member.price) * unpaidInvoices.length;
+            referencePayment = unpaidInvoices[0].id;
+            await HistoryPayment.update(
+              { status: "CANCEL" },
+              {
+                where: {
+                  memberId: member.id,
+                  monthYear: monthYearFilter,
+                  status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
+                },
+              },
+            );
+          }
         }
 
         // --- CALCULATE BASE TOTAL (Amount + Arrears - Discount + Tax) ---
@@ -1532,21 +1550,42 @@ export const createInvoice = async (req, res) => {
       let referenceInvoiceIds = [];
       let totalArrears = 0;
 
-      // 1. Logic cancelAll (Single month before)
+      // 1. Logic cancelAll (all unpaid months)
       if (cancelAll && monthYearBefore) {
-        const getInvoiceBefore = await HistoryPayment.findOne({
+        const lastSuccess = await HistoryPayment.findOne({
+          where: { memberId, status: "SUCCESS" },
+          order: [["monthYear", "DESC"]],
+          attributes: ["monthYear"],
+        });
+
+        const monthYearFilter = lastSuccess
+          ? { [Op.gt]: lastSuccess.monthYear, [Op.lt]: monthsYears }
+          : { [Op.lt]: monthsYears };
+
+        const unpaidInvoices = await HistoryPayment.findAll({
           where: {
             memberId: memberId,
-            monthYear: monthYearBefore,
-            status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
+            monthYear: monthYearFilter,
+            status: { [Op.notIn]: ["SUCCESS"] },
           },
+          order: [["monthYear", "DESC"]],
         });
-        if (getInvoiceBefore) {
-          referenceInvoiceIds.push(getInvoiceBefore.id);
-          totalArrears += parseFloat(getInvoiceBefore.amount);
+
+        for (const inv of unpaidInvoices) {
+          referenceInvoiceIds.push(inv.id);
+          totalArrears += parseFloat(getMember.price);
+        }
+
+        if (unpaidInvoices.length > 0) {
           await HistoryPayment.update(
             { status: "CANCEL" },
-            { where: { id: getInvoiceBefore.id } },
+            {
+              where: {
+                memberId: memberId,
+                monthYear: monthYearFilter,
+                status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
+              },
+            },
           );
         }
       }
@@ -1561,7 +1600,7 @@ export const createInvoice = async (req, res) => {
           where: {
             id: { [Op.in]: previousInvoices },
             memberId: memberId,
-            status: { [Op.notIn]: ["SUCCESS"] },
+            status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
           },
         });
 

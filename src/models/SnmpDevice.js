@@ -39,13 +39,13 @@ const SnmpDevice = db.define("snmp_device", {
   },
 
   ipAddress: {
-    type: DataTypes.STRING(45),
+    type: DataTypes.STRING(255),
     allowNull: false,
   },
 
   connectionType: {
-    type: DataTypes.ENUM("ssh_mikrotik", "telnet_mikrotik", "ssh_direct", "telnet_direct"),
-    defaultValue: "ssh_direct",
+    type: DataTypes.ENUM("ssh", "telnet", "ssh_mikrotik", "telnet_mikrotik", "ssh_direct", "telnet_direct"),
+    defaultValue: "ssh",
   },
 
   telnetUsername: {

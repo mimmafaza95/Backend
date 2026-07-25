@@ -22,9 +22,10 @@ const COMMANDS = {
     uptime: "show system uptime",
   },
   hsgq: {
-    onuState: "show onu list",
-    cpu: "show cpu",
-    memory: "show memory",
+    onuState: "show ont-info all",
+    onuOptical: "show ont-optical all",
+    cpu: "show cpu-usage",
+    memory: "show memory all",
   },
 };
 
@@ -202,6 +203,41 @@ function convertDistance(rawDistance) {
   return Math.round(num);
 }
 
+function parseHsgqOnuState(output) {
+  const onus = [];
+  const lines = output.split("\n");
+  let started = false;
+  for (const line of lines) {
+    const raw = line.replace(/\r$/, "");
+    if (!raw.trim()) continue;
+    if (/^-{3,}/.test(raw.trim())) { started = true; continue; }
+    if (!started) continue;
+    if (/^Total:/i.test(raw.trim())) continue;
+    if (/^(PON\/ONU|Serial|Number)/.test(raw.trim())) continue;
+    if (/^OLT[#>]/.test(raw.trim())) continue;
+    const idx = raw.slice(0, 8).trim();
+    const sn = raw.slice(9, 21).trim();
+    const runState = raw.slice(37, 43).trim();
+    const name = raw.slice(86).trim();
+    const isOnline = runState === "Online" || runState === "online";
+    if (!idx || !sn || !/^\d/.test(idx)) continue;
+    onus.push({ index: idx, sn, status: isOnline ? "online" : "offline", name });
+  }
+  return onus;
+}
+
+function parseHsgqCpu(output) {
+  const match = output.match(/CPU\s+usage\s+is\s+([\d.]+)/i);
+  if (match) return Math.round(parseFloat(match[1]));
+  const pct = output.match(/([\d.]+)%/);
+  return pct ? Math.round(parseFloat(pct[1])) : 0;
+}
+
+function parseHsgqMemory(output) {
+  const match = output.match(/(\d+)\s*%/);
+  return match ? parseInt(match[1]) : 0;
+}
+
 import { Client as SshClient } from "ssh2";
 import net from "net";
 
@@ -272,17 +308,17 @@ async function executeViaSshTunnel(mikrotik, device, command) {
           const text = data.toString();
           output += text;
           if (step === "login" && /login:|Login:|Username:|user:/i.test(text)) {
-            tunnel.write((device.telnetUsername || "") + "\n");
+            tunnel.write((device.telnetUsername || "") + "\r\n");
             step = "password";
           } else if (step === "password" && /[Pp]assword:/i.test(text)) {
-            tunnel.write((device.telnetPassword || "") + "\n");
+            tunnel.write((device.telnetPassword || "") + "\r\n");
             step = "prompt";
           } else if (step === "prompt" && /[>#$]/i.test(text)) {
-            tunnel.write(command + "\n");
+            tunnel.write(command + "\r\n");
             step = "wait";
             setTimeout(() => { tunnel.end(); }, 3000);
           } else if (step === "prompt" && text.length > 10) {
-            tunnel.write(command + "\n");
+            tunnel.write(command + "\r\n");
             step = "wait";
             setTimeout(() => { tunnel.end(); }, 3000);
           }
@@ -313,20 +349,21 @@ async function executeTelnetViaTunnel(mikrotik, device, command) {
         let passwordSent = false;
 
         tunnelStream.on("data", (data) => {
-          const text = data.toString();
-          output += text;
+          const raw = data.toString();
+          output += raw;
+          const text = stripIac(data);
 
-          if (step === "login" && (text.includes("login:") || text.includes("Login:") || text.includes("Username:"))) {
-            tunnelStream.write(device.telnetUsername + "\n");
+          if (step === "login" && /login:|Login:|Username:|user:/i.test(text)) {
+            tunnelStream.write(device.telnetUsername + "\r\n");
             step = "password";
-          } else if (step === "password" && (text.includes("Password:") || text.includes("password:"))) {
-            tunnelStream.write((device.telnetPassword || "") + "\n");
+          } else if (step === "password" && /[Pp]assword:/i.test(text)) {
+            tunnelStream.write((device.telnetPassword || "") + "\r\n");
             step = "command";
-          } else if (step === "command" && (text.includes(">") || text.includes("#") || text.includes("$"))) {
-            tunnelStream.write(command + "\n");
+          } else if (step === "command" && /[>#$]/i.test(text)) {
+            tunnelStream.write(command + "\r\n");
             step = "output";
             setTimeout(() => {
-              tunnelStream.write("exit\n");
+              tunnelStream.write("exit\r\n");
             }, 2000);
           }
         });
@@ -361,33 +398,108 @@ async function executeTelnetViaTunnel(mikrotik, device, command) {
   });
 }
 
+function stripIac(data) {
+  const buf = Buffer.isBuffer(data) ? data : Buffer.from(data, "utf8");
+  const result = [];
+  let i = 0;
+  while (i < buf.length) {
+    if (buf[i] === 255) {
+      i++;
+      if (i >= buf.length) break;
+      const cmd = buf[i];
+      i++;
+      if (cmd >= 251 && cmd <= 254) {
+        if (i >= buf.length) break;
+        i++;
+      }
+    } else {
+      result.push(buf[i]);
+      i++;
+    }
+  }
+  return Buffer.from(result).toString("utf8");
+}
+
 async function executeDirectTelnet(device, command) {
   return new Promise((resolve, reject) => {
-    const sock = net.createConnection(device.telnetPort || 23, device.ipAddress, () => {
-      let output = "";
-      let step = "login";
+    const sock = net.createConnection(device.telnetPort || 23, device.ipAddress);
+    let output = "";
+    let step = "login";
+    let buf = Buffer.alloc(0);
 
+    sock.on("connect", () => {
       sock.on("data", (data) => {
-        const text = data.toString();
-        output += text;
+        buf = Buffer.concat([buf, data]);
+        const text = stripIac(buf);
+        output += stripIac(data);
 
         if (step === "login" && /login:|Login:|Username:|user:/i.test(text)) {
-          sock.write(device.telnetUsername + "\n");
+          sock.write(device.telnetUsername + "\r\n");
           step = "password";
+          buf = Buffer.alloc(0);
         } else if (step === "password" && /[Pp]assword:/i.test(text)) {
-          sock.write((device.telnetPassword || "") + "\n");
-          step = "prompt";
-        } else if (step === "prompt" && /[>#$]/i.test(text)) {
-          sock.write(command + "\n");
-          step = "wait_output";
-          setTimeout(() => {
-            sock.end();
-          }, 3000);
+          sock.write((device.telnetPassword || "") + "\r\n");
+          step = "post_login_prompt";
+          buf = Buffer.alloc(0);
+        } else if (step === "post_login_prompt" && /[#$>]/i.test(text)) {
+          if (/>/.test(text) && !/#/.test(text)) {
+            sock.write("enable\r\n");
+            step = "enable_prompt";
+          } else if (/#/.test(text) && /\(config\)#/.test(text)) {
+            sock.write(command + "\r\n");
+            step = "wait_output";
+            setTimeout(() => sock.end(), 4000);
+          } else if (/#/.test(text)) {
+            sock.write("configure\r\n");
+            step = "configure";
+          }
+          buf = Buffer.alloc(0);
+        } else if (step === "enable_prompt") {
+          if (/[Pp]assword:/i.test(text)) {
+            sock.write((device.telnetEnablePassword || "") + "\r\n");
+            step = "enable_wait";
+          } else if (/\(config\)#/.test(text)) {
+            sock.write(command + "\r\n");
+            step = "wait_output";
+            setTimeout(() => sock.end(), 4000);
+          } else if (/[#$]/i.test(text)) {
+            sock.write("configure\r\n");
+            step = "configure";
+          } else if (/[>]/i.test(text)) {
+            sock.write(command + "\r\n");
+            step = "wait_output";
+            setTimeout(() => sock.end(), 4000);
+          } else { buf = Buffer.alloc(0); return; }
+          buf = Buffer.alloc(0);
+        } else if (step === "enable_wait") {
+          if (/\(config\)#/.test(text)) {
+            sock.write(command + "\r\n");
+            step = "wait_output";
+          } else if (/[#$]/i.test(text)) {
+            sock.write("configure\r\n");
+            step = "configure";
+          } else if (/[>]/i.test(text)) {
+            sock.write(command + "\r\n");
+            step = "wait_output";
+          } else { buf = Buffer.alloc(0); return; }
+          buf = Buffer.alloc(0);
+          setTimeout(() => sock.end(), 4000);
+        } else if (step === "configure") {
+          if (/\(config\)#/.test(text)) {
+            sock.write(command + "\r\n");
+            step = "wait_output";
+          } else if (/[#$>]/i.test(text)) {
+            sock.write(command + "\r\n");
+            step = "wait_output";
+          } else { buf = Buffer.alloc(0); return; }
+          buf = Buffer.alloc(0);
+          setTimeout(() => sock.end(), 4000);
         }
       });
 
       sock.on("close", () => {
-        resolve(output);
+        const cleaned = output.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "").replace(/\x1b[][()]/g, "");
+        resolve(cleaned);
       });
     });
 
@@ -396,7 +508,7 @@ async function executeDirectTelnet(device, command) {
     setTimeout(() => {
       sock.destroy();
       reject(new Error("Telnet timeout"));
-    }, 15000);
+    }, 30000);
   });
 }
 
@@ -442,9 +554,9 @@ async function executeDirectSsh(device, command) {
 async function performTelnetSync(device) {
   let executeCmd;
 
-  if (device.connectionType === "ssh_direct") {
+  if (device.connectionType === "ssh" || device.connectionType === "ssh_direct") {
     executeCmd = (cmd) => executeDirectSsh(device, cmd);
-  } else if (device.connectionType === "telnet_direct") {
+  } else if (device.connectionType === "telnet" || device.connectionType === "telnet_direct") {
     executeCmd = (cmd) => executeDirectTelnet(device, cmd);
   } else if (device.connectionType === "ssh_mikrotik" || device.connectionType === "telnet_mikrotik") {
     const mikrotik = await VendorMikrotik.findByPk(device.vendorMikrotikId);
@@ -468,7 +580,8 @@ async function performTelnetSync(device) {
     console.error(`[OLT] Error fetching ONU state:`, e.message);
   }
 
-  const parsedOnus = parseZteOnuState(onuStateOutput);
+  const isHsgq = vendor === "hsgq";
+  const parsedOnus = isHsgq ? parseHsgqOnuState(onuStateOutput) : parseZteOnuState(onuStateOutput);
 
   // 2. Get ONU optical info
   let opticalOutput = "";
@@ -478,7 +591,7 @@ async function performTelnetSync(device) {
     console.error(`[OLT] Error fetching optical info:`, e.message);
   }
 
-  const opticalMap = parseZteOnuOptical(opticalOutput);
+  const opticalMap = isHsgq ? {} : parseZteOnuOptical(opticalOutput);
 
   const foundOnuIndexes = [];
   for (const onu of parsedOnus) {
@@ -531,26 +644,34 @@ async function performTelnetSync(device) {
   });
 
   // 3. System metrics
-  try {
-    const cpuOutput = await executeCmd(cmds.cpu);
-    systemPayload.cpuUsage = parseZteCpu(cpuOutput);
-  } catch (_) {}
-
-  try {
-    const memOutput = await executeCmd(cmds.memory);
-    systemPayload.memoryUsage = parseZteMemory(memOutput);
-  } catch (_) {}
-
-  try {
-    const envOutput = await executeCmd(cmds.environment);
-    systemPayload.chassisTemp = parseZteTemperature(envOutput);
-    systemPayload.fanStatus = envOutput.includes("fan") ? "normal" : "unknown";
-  } catch (_) {}
-
-  try {
-    const uptimeOutput = await executeCmd(cmds.uptime);
-    systemPayload.uptime = parseZteUptime(uptimeOutput);
-  } catch (_) {}
+  if (isHsgq) {
+    try {
+      const cpuOutput = await executeCmd(cmds.cpu);
+      systemPayload.cpuUsage = parseHsgqCpu(cpuOutput);
+    } catch (_) {}
+    try {
+      const memOutput = await executeCmd(cmds.memory);
+      systemPayload.memoryUsage = parseHsgqMemory(memOutput);
+    } catch (_) {}
+  } else {
+    try {
+      const cpuOutput = await executeCmd(cmds.cpu);
+      systemPayload.cpuUsage = parseZteCpu(cpuOutput);
+    } catch (_) {}
+    try {
+      const memOutput = await executeCmd(cmds.memory);
+      systemPayload.memoryUsage = parseZteMemory(memOutput);
+    } catch (_) {}
+    try {
+      const envOutput = await executeCmd(cmds.environment);
+      systemPayload.chassisTemp = parseZteTemperature(envOutput);
+      systemPayload.fanStatus = envOutput.includes("fan") ? "normal" : "unknown";
+    } catch (_) {}
+    try {
+      const uptimeOutput = await executeCmd(cmds.uptime);
+      systemPayload.uptime = parseZteUptime(uptimeOutput);
+    } catch (_) {}
+  }
 
   await device.update(systemPayload);
 
@@ -861,9 +982,9 @@ export const executeCommands = async (req, res) => {
     }
 
     let executeCmd;
-    if (device.connectionType === "ssh_direct") {
+    if (device.connectionType === "ssh" || device.connectionType === "ssh_direct") {
       executeCmd = (cmd) => executeDirectSsh(device, cmd);
-    } else if (device.connectionType === "telnet_direct") {
+    } else if (device.connectionType === "telnet" || device.connectionType === "telnet_direct") {
       executeCmd = (cmd) => executeDirectTelnet(device, cmd);
     } else if (device.connectionType === "ssh_mikrotik" || device.connectionType === "telnet_mikrotik") {
       const mikrotik = await VendorMikrotik.findByPk(device.vendorMikrotikId);

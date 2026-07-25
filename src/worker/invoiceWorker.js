@@ -25,6 +25,20 @@ const connection = {
   port: process.env.REDIS_PORT || 6379,
 };
 
+const memberLocks = new Map();
+
+async function withMemberLock(memberId, fn) {
+  while (memberLocks.get(memberId)) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  memberLocks.set(memberId, true);
+  try {
+    return await fn();
+  } finally {
+    memberLocks.set(memberId, false);
+  }
+}
+
 export const startInvoiceGenerateQueue = (companyId) => {
   const queueName = `invoiceGenerate-${companyId}`;
 
@@ -39,6 +53,8 @@ export const startInvoiceGenerateQueue = (companyId) => {
         billMonthIso,
       } = job.data;
       console.log(job.data, "ini data job");
+
+      await withMemberLock(memberId, async () => {
       try {
         const billMonth = DateTime.fromISO(billMonthIso);
 
@@ -326,6 +342,7 @@ export const startInvoiceGenerateQueue = (companyId) => {
         Sentry.captureException(error);
         throw error;
       }
+      });
     },
     { connection, concurrency: 10 },
   );
