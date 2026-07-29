@@ -39,6 +39,26 @@ async function withMemberLock(memberId, fn) {
   }
 }
 
+async function withDeadlockRetry(fn, maxRetries = 3) {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      const errno = error.parent?.errno;
+      const isDeadlock = errno === 1213 || errno === 1205;
+      if (isDeadlock && attempt < maxRetries) {
+        const delayMs = Math.min(100 * Math.pow(2, attempt - 1), 2000);
+        console.warn(
+          `[InvoiceWorker] Deadlock detected (attempt ${attempt}/${maxRetries}), retrying in ${delayMs}ms...`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
 export const startInvoiceGenerateQueue = (companyId) => {
   const queueName = `invoiceGenerate-${companyId}`;
 
@@ -55,7 +75,8 @@ export const startInvoiceGenerateQueue = (companyId) => {
       console.log(job.data, "ini data job");
 
       await withMemberLock(memberId, async () => {
-      try {
+        try {
+          await withDeadlockRetry(async () => {
         const billMonth = DateTime.fromISO(billMonthIso);
 
         const currentMonthYear = billMonth.toFormat("yyyy-MM");
@@ -334,17 +355,18 @@ export const startInvoiceGenerateQueue = (companyId) => {
             `[InvoiceWorker] Invoice for member ${memberId} ${targetMonthYear} skipped.`,
           );
         }
-      } catch (error) {
-        console.error(
-          `[InvoiceWorker] Failed generating invoice for member ${memberId}:`,
-          error,
-        );
-        Sentry.captureException(error);
-        throw error;
-      }
+          });
+        } catch (error) {
+          console.error(
+            `[InvoiceWorker] Failed generating invoice for member ${memberId}:`,
+            error,
+          );
+          Sentry.captureException(error);
+          throw error;
+        }
       });
     },
-    { connection, concurrency: 10 },
+    { connection, concurrency: 5 },
   );
 
   worker.on("completed", (job) => {

@@ -25,6 +25,18 @@ const db = new Sequelize(database, username, password, {
         idle: 10000,
         evict: 1000
     },
+    retry: {
+        max: 3,
+        match: [
+            /Deadlock/i,
+            /ER_LOCK_DEADLOCK/,
+            /ER_LOCK_WAIT_TIMEOUT/,
+            1213,
+            1205,
+        ],
+        backoffBase: 1000,
+        backoffExponent: 1.5,
+    },
     define: {
         charset: 'utf8mb4',
         collate: 'utf8mb4_unicode_ci',
