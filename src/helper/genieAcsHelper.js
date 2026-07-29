@@ -37,8 +37,10 @@ class GenieACSHelper {
 
     // Get single device by ID
     async getDevice(id) {
-        const res = await this.client.get(`/devices/${encodeURIComponent(id)}`);
-        return res.data;
+        const query = JSON.stringify({ _id: id });
+        const res = await this.client.get(`/devices?query=${encodeURIComponent(query)}`);
+        const devices = res.data;
+        return Array.isArray(devices) && devices.length > 0 ? devices[0] : null;
     }
 
     // Set parameters to device
@@ -62,6 +64,24 @@ class GenieACSHelper {
     async factoryResetDevice(id) {
         const res = await this.client.post(`/devices/${encodeURIComponent(id)}/tasks`, {
             name: 'factoryReset'
+        });
+        return res.data;
+    }
+
+    // Add object instance to device
+    async addObject(id, parameterKey) {
+        const res = await this.client.post(`/devices/${encodeURIComponent(id)}/tasks`, {
+            name: 'addObject',
+            parameterKey: parameterKey
+        });
+        return res.data;
+    }
+
+    // Delete object instance from device
+    async deleteObject(id, parameterKey) {
+        const res = await this.client.post(`/devices/${encodeURIComponent(id)}/tasks`, {
+            name: 'deleteObject',
+            parameterKey: parameterKey
         });
         return res.data;
     }

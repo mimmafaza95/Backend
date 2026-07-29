@@ -385,6 +385,7 @@ export const deviceDetail = async (req, res) => {
     let tampungActive = [];
     let overviewData = {};
     let networkList = {};
+    let wanConnectionList = [];
     const rawDeviceId = decodeURIComponent(getDevice.deviceId);
     const getAcs = await acsModule.getDevices(
       JSON.stringify({ _id: rawDeviceId }),
@@ -509,6 +510,36 @@ export const deviceDetail = async (req, res) => {
         parameterUsernamePPP: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.{i}.${wanConnType}.${wanConnIndex}.Username`,
         parameterPasswordPPP: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.{i}.${wanConnType}.${wanConnIndex}.Password`,
       };
+
+      // Extract all WAN connections for multi-instance display
+      for (const key of Object.keys(connDevices)) {
+        if (key === "_object" || key === "_timestamp" || key === "_writable") continue;
+        const connDevice = connDevices[key];
+        for (const connType of ["WANPPPConnection", "WANIPConnection", "WANPPPoE"]) {
+          const conn = connDevice?.[connType] || {};
+          for (const connKey of Object.keys(conn)) {
+            if (connKey.startsWith("_")) continue;
+            const c = conn[connKey];
+            const wanInfo = {
+              instance: Number(key),
+              type: connType,
+              subIndex: connKey,
+              Enable: c?.Enable?._value,
+              ConnectionType: c?.ConnectionType?._value,
+              Username: c?.Username?._value,
+              Password: c?.Password?._value,
+              ExternalIPAddress: c?.ExternalIPAddress?._value,
+              MACAddress: c?.MACAddress?._value,
+              NATEnabled: c?.NATEnabled?._value,
+              Name: c?.Name?._value,
+              Status: c?.Status?._value || c?.ConnectionStatus?._value,
+              Uptime: c?.Uptime?._value,
+            };
+            wanConnectionList.push(wanInfo);
+            break;
+          }
+        }
+      }
     }
 
     // Fallback: use stored parameters when device not found in GenieACS
@@ -568,6 +599,7 @@ export const deviceDetail = async (req, res) => {
       ssidList: tampungLan,
       overviewData,
       networkList,
+      wanConnectionList,
       arrayParameters, // NEW: Include array parameters
     });
   } catch (error) {
@@ -1863,6 +1895,59 @@ export const updateParameterTemplate = async (req, res) => {
 };
 
 /**
+ * Delete a parameter template
+ */
+export const deleteParameterTemplate = async (req, res) => {
+  try {
+    const templateId = req.params.id;
+
+    const getCompany = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+    });
+
+    const template = await AcsParameterTemplate.findOne({
+      where: {
+        id: templateId,
+        companyInformationId: getCompany.id,
+      },
+    });
+
+    if (!template) {
+      return res.status(404).json({
+        success: false,
+        message: "Parameter template tidak ditemukan",
+      });
+    }
+
+    // Prevent deleting default templates
+    if (template.isDefault) {
+      return res.status(400).json({
+        success: false,
+        message: "Parameter default tidak dapat dihapus",
+      });
+    }
+
+    await AcsParameterTemplate.destroy({
+      where: { id: templateId },
+    });
+
+    return res.json({
+      success: true,
+      message: "Parameter template berhasil dihapus",
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+/**
  * Refresh all existing device_acs parameters from GenieACS VirtualParameters
  */
 export const refreshAcsParameters = async (req, res) => {
@@ -1989,7 +2074,6 @@ export const refreshAcsParameters = async (req, res) => {
       nonaktifCount: nonaktifIds.length,
     });
   } catch (error) {
-    console.log(error);
     Sentry.captureException(
       error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
@@ -2000,51 +2084,312 @@ export const refreshAcsParameters = async (req, res) => {
   }
 };
 
-/**
- * Delete a parameter template
- */
-export const deleteParameterTemplate = async (req, res) => {
+export const addWanConnection = async (req, res) => {
   try {
-    const templateId = req.params.id;
+    const { serialNumber } = req.params;
+    const { connectionType, parameters } = req.body;
+
+    if (!connectionType) {
+      return res.status(400).json({
+        success: false,
+        message: "Tipe koneksi WAN harus diisi",
+      });
+    }
+
+    const getDevice = await DeviceAcs.findOne({
+      where: { serialNumber },
+    });
+
+    if (!getDevice) {
+      return res.status(404).json({
+        success: false,
+        message: "Device tidak ditemukan",
+      });
+    }
 
     const getCompany = await CompanyInformation.findOne({
       where: { userId: req.userId },
     });
 
-    const template = await AcsParameterTemplate.findOne({
-      where: {
-        id: templateId,
-        companyInformationId: getCompany.id,
-      },
+    const getAcsVendor = await VendorConfigAcs.findOne({
+      where: { companyInformationId: getCompany.id },
     });
 
-    if (!template) {
-      return res.status(404).json({
-        success: false,
-        message: "Parameter template tidak ditemukan",
-      });
+    let acsModule = null;
+    if (getAcsVendor?.url) {
+      acsModule = new GenieACSHelper(getAcsVendor.url, getAcsVendor.jwtToken);
+    } else {
+      acsModule = new GenieACSHelper();
     }
 
-    // Prevent deleting default templates
-    if (template.isDefault) {
+    const rawDeviceId = decodeURIComponent(getDevice.deviceId);
+
+    // Get current device data to determine next instance number
+    const deviceData = await acsModule.getDevice(rawDeviceId);
+    const wanDevicePath =
+      deviceData?.InternetGatewayDevice?.WANDevice?.["1"] ?
+        ["InternetGatewayDevice", "WANDevice", "1"] :
+        deviceData?.Device?.WANDevice?.["1"] ?
+          ["Device", "WANDevice", "1"] : null;
+
+    if (!wanDevicePath) {
       return res.status(400).json({
         success: false,
-        message: "Parameter default tidak dapat dihapus",
+        message: "Device tidak memiliki struktur WANDevice di GenieACS",
       });
     }
 
-    await AcsParameterTemplate.destroy({
-      where: { id: templateId },
-    });
+    const [rootObj, wanDeviceKey, wanIndex] = wanDevicePath;
+    const wanDevice = deviceData[rootObj]?.[wanDeviceKey]?.[wanIndex] || {};
+    const connDevices = wanDevice.WANConnectionDevice || {};
+
+    // Find existing instance numbers
+    const existingInstances = Object.keys(connDevices)
+      .filter(k => k !== "_object" && k !== "_timestamp" && k !== "_writable")
+      .map(Number)
+      .filter(n => !isNaN(n));
+
+    const nextInstance = existingInstances.length > 0 ? Math.max(...existingInstances) + 1 : 1;
+
+    // Build parameter paths based on connection type
+    const connTypeMap = {
+      "pppoe": { cwmpType: "WANPPPConnection", connType: "IP_Routed" },
+      "pppoa": { cwmpType: "WANPPPConnection", connType: "IP_Routed" },
+      "ipoe": { cwmpType: "WANIPConnection", connType: "IP_Routed" },
+      "dhcp": { cwmpType: "WANIPConnection", connType: "IP_Routed" },
+      "static": { cwmpType: "WANIPConnection", connType: "IP_Routed" },
+      "bridge": { cwmpType: "WANPPPConnection", connType: "Bridged" },
+    };
+
+    const selectedType = connTypeMap[connectionType];
+    if (!selectedType) {
+      return res.status(400).json({
+        success: false,
+        message: `Tipe koneksi ${connectionType} tidak dikenal`,
+      });
+    }
+    const baseWanConnPath = `${rootObj}.${wanDeviceKey}.${wanIndex}.WANConnectionDevice.${nextInstance}`;
+    const basePath = `${baseWanConnPath}.${selectedType.cwmpType}.1`;
+
+    // Submit addObject task
+    const addObjectPath = `${rootObj}.${wanDeviceKey}.${wanIndex}.WANConnectionDevice.`;
+    const addResult = await acsModule.addObject(rawDeviceId, addObjectPath);
+
+    // Build parameter value pairs from dynamic form data
+    const params = [];
+    if (parameters && Array.isArray(parameters)) {
+      parameters.forEach(p => {
+        if (p.path && p.value !== undefined && p.value !== null && p.value !== '') {
+          params.push([`${basePath}.${p.path}`, p.value]);
+        }
+      });
+    }
+
+    // Ensure core params always set
+    if (!params.some(p => p[0] === `${basePath}.Enable`)) {
+      params.push([`${basePath}.Enable`, true]);
+    }
+    if (!params.some(p => p[0] === `${basePath}.ConnectionType`)) {
+      params.push([`${basePath}.ConnectionType`, selectedType.connType]);
+    }
+
+    if (params.length > 0) {
+      await acsModule.setParameterValues(rawDeviceId, params);
+    }
+
+    // Submit reboot task
+    await acsModule.rebootDevice(rawDeviceId);
 
     return res.json({
       success: true,
-      message: "Parameter template berhasil dihapus",
+      message: `Koneksi ${connectionType.toUpperCase()} berhasil ditambahkan pada instance ${nextInstance}. Device akan reboot.`,
+      data: {
+        addTaskId: addResult?._id,
+        instanceNumber: nextInstance,
+        connectionType: selectedType.cwmpType,
+      },
     });
   } catch (error) {
     console.log(error);
     Sentry.captureException(
-      error?.["response"] ? JSON.stringify(error.response.data) : error,
+      error?.response ? JSON.stringify(error.response.data) : error,
+    );
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const detectWanParams = async (req, res) => {
+  try {
+    const { serialNumber } = req.params;
+
+    const getDevice = await DeviceAcs.findOne({
+      where: { serialNumber },
+    });
+
+    if (!getDevice) {
+      return res.status(404).json({
+        success: false,
+        message: "Device tidak ditemukan",
+      });
+    }
+
+    const getCompany = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+    });
+
+    const getAcsVendor = await VendorConfigAcs.findOne({
+      where: { companyInformationId: getCompany.id },
+    });
+
+    let acsModule = null;
+    if (getAcsVendor?.url) {
+      acsModule = new GenieACSHelper(getAcsVendor.url, getAcsVendor.jwtToken);
+    } else {
+      acsModule = new GenieACSHelper();
+    }
+
+    const rawDeviceId = decodeURIComponent(getDevice.deviceId);
+    const deviceData = await acsModule.getDevice(rawDeviceId);
+
+    // Detect WAN device path
+    const wanDevicePath =
+      deviceData?.InternetGatewayDevice?.WANDevice?.["1"] ?
+        ["InternetGatewayDevice", "WANDevice", "1"] :
+        deviceData?.Device?.WANDevice?.["1"] ?
+          ["Device", "WANDevice", "1"] : null;
+
+    // Device info
+    const devInfo = deviceData?.InternetGatewayDevice?.DeviceInfo ||
+                    deviceData?.Device?.DeviceInfo || {};
+    const manufacturer = devInfo?.Manufacturer?._value || "-";
+    const modelName = devInfo?.ModelName?._value || "-";
+    const softwareVersion = devInfo?.AdditionalSoftwareVersion?._value ||
+                           devInfo?.SoftwareVersion?._value || "-";
+
+    if (!wanDevicePath) {
+      return res.json({
+        success: true,
+        data: {
+          manufacturer,
+          modelName,
+          softwareVersion,
+          hasWanStructure: false,
+          message: "Device tidak memiliki struktur WANDevice",
+          connectionTypes: [],
+          parameters: [],
+        },
+      });
+    }
+
+    const [rootObj, wanDeviceKey, wanIndex] = wanDevicePath;
+    const wanDevice = deviceData[rootObj]?.[wanDeviceKey]?.[wanIndex] || {};
+    const connDevices = wanDevice.WANConnectionDevice || {};
+
+    // Count existing instances
+    const existingInstances = Object.keys(connDevices)
+      .filter(k => k !== "_object" && k !== "_timestamp" && k !== "_writable")
+      .map(Number)
+      .filter(n => !isNaN(n));
+
+    const nextInstance = existingInstances.length > 0 ? Math.max(...existingInstances) + 1 : 1;
+
+    // Look at the first existing connection to detect writable parameters
+    const firstConnKey = existingInstances.length > 0 ? String(Math.min(...existingInstances)) : null;
+    const firstConn = firstConnKey ? (connDevices[firstConnKey] || {}) : {};
+
+    // Detect available connection types from existing connections
+    const availableTypes = [];
+    for (const key of Object.keys(connDevices)) {
+      if (key === "_object" || key === "_timestamp" || key === "_writable") continue;
+      const conn = connDevices[key];
+      if (conn?.WANPPPConnection) availableTypes.push("pppoe");
+      if (conn?.WANIPConnection && !availableTypes.includes("ipoe")) availableTypes.push("ipoe");
+    }
+    if (availableTypes.length === 0) {
+      // Default: most devices support both
+      availableTypes.push("pppoe", "ipoe");
+    }
+
+    // Detect writable parameters from existing connection
+    const sampleConn = firstConn?.WANPPPConnection?.["1"] ||
+                       firstConn?.WANIPConnection?.["1"] || {};
+
+    const scannedParams = [];
+    for (const [key, val] of Object.entries(sampleConn)) {
+      if (key.startsWith("_") || !val?._writable) continue;
+      const path = key;
+      const writable = val._writable === true || val._writable === "true";
+      const type = val._type || "xsd:string";
+      let fieldType = "text";
+      if (type.includes("boolean")) fieldType = "boolean";
+      else if (type.includes("unsignedInt") || type.includes("int")) fieldType = "number";
+      scannedParams.push({ path, writable, type: fieldType, label: path });
+    }
+
+    // Standard WAN parameters (always shown if not detected)
+    const standardParams = [
+      { path: "Enable", label: "Aktifkan", type: "boolean", default: true },
+      { path: "ConnectionType", label: "Tipe Koneksi", type: "select", options: ["IP_Routed", "Bridged"], default: "IP_Routed" },
+      { path: "Username", label: "Username PPPoE", type: "text", placeholder: "Masukkan username" },
+      { path: "Password", label: "Password PPPoE", type: "password", placeholder: "Masukkan password" },
+      { path: "NATEnabled", label: "Aktifkan NAT", type: "boolean", default: true },
+      { path: "MACAddress", label: "MAC Address", type: "text", placeholder: "Contoh: 00:11:22:33:44:55" },
+      { path: "Name", label: "Nama Koneksi", type: "text", placeholder: "Contoh: INTERNET" },
+    ];
+
+    // Check for VLAN-related parameters (vendor-specific)
+    const vlanParams = [];
+    for (const key of Object.keys(sampleConn).concat(Object.keys(firstConn))) {
+      const lower = key.toLowerCase();
+      if (lower.includes("vlan") || lower.includes("vlanid")) {
+        vlanParams.push({ path: key, label: `VLAN ${key.replace(/[A-Z]/g, ' $&').trim()}`, type: "number", placeholder: "Contoh: 10" });
+      }
+    }
+
+    // Merge: standard params first, then scanned writable ones, then VLAN
+    const mergedParams = [];
+    const addedPaths = new Set();
+
+    for (const sp of standardParams) {
+      mergedParams.push(sp);
+      addedPaths.add(sp.path);
+    }
+
+    for (const sp of scannedParams) {
+      if (!addedPaths.has(sp.path)) {
+        mergedParams.push(sp);
+        addedPaths.add(sp.path);
+      }
+    }
+
+    for (const vp of vlanParams) {
+      if (!addedPaths.has(vp.path)) {
+        mergedParams.push(vp);
+        addedPaths.add(vp.path);
+      }
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        manufacturer,
+        modelName,
+        softwareVersion,
+        hasWanStructure: true,
+        connectionTypes: availableTypes,
+        nextInstance,
+        existingCount: existingInstances.length,
+        wanBasePath: `${rootObj}.${wanDeviceKey}.${wanIndex}`,
+        parameters: mergedParams,
+      },
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.response ? JSON.stringify(error.response.data) : error,
     );
     return res.status(500).json({
       success: false,

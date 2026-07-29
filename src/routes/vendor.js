@@ -102,6 +102,7 @@ router.put("/member/assign-odp", Members.assignMemberToOdp);
 router.get("/member/detail/:id", Members.detailMember);
 router.post("/member/create", Members.createMember);
 router.put("/member/update/:id", Members.updateMember);
+router.put("/member/update-simple/:id", Members.updateMemberSimple);
 router.put("/member/update-location/:id", Members.updateLocation);
 router.delete("/member/delete/:id", Members.deleteMember);
 router.put("/member/update-port/:id", Members.updateMemberPort);
@@ -459,6 +460,8 @@ router.post(
 router.get("/genieacs/get_config", AcsController.getConfig);
 router.post("/genieacs/save_config", AcsController.saveConfig);
 router.get("/genieacs/device_reboot/:id", AcsController.rebootDevices);
+router.post("/genieacs/device_add_wan/:serialNumber", AcsController.addWanConnection);
+router.get("/genieacs/detect_wan_params/:serialNumber", AcsController.detectWanParams);
 router.get("/genieacs/member_avalable_list", AcsController.getMemberAvalilable);
 router.post("/genieacs/ssid_visibility/:id", AcsController.saveSsidVisibility);
 

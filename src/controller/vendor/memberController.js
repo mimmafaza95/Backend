@@ -4343,8 +4343,57 @@ export const aiAnalyzeDisconnect = async (req, res) => {
     console.error("AI Analyze Error:", error);
     return res.status(500).json({
       success: false,
-      message: "Internal Server Error: " + error.message,
+      message: error.message,
     });
+  }
+};
+
+export const updateMemberSimple = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, latitude, longitude, memberId } = req.body;
+    const files = req.files || {};
+    const imageHomeFile = files.imageHomeFile;
+    const company = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+    });
+    if (!company) {
+      return res.status(404).json({ success: false, message: "Perusahaan tidak ditemukan" });
+    }
+    const member = await Member.findByPk(id);
+    if (!member) {
+      return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
+    }
+    // Update member coordinates and parent
+    const updateMember = {};
+    if (latitude !== undefined) updateMember.latitude = latitude;
+    if (longitude !== undefined) updateMember.longitude = longitude;
+    if (memberId !== undefined) updateMember.memberId = memberId || null;
+    if (Object.keys(updateMember).length > 0) {
+      await Member.update(updateMember, { where: { id } });
+    }
+    // Update user name
+    if (name) {
+      await Users.update({ name }, { where: { id: member.userId } });
+    }
+    // Upload image if provided
+    if (imageHomeFile) {
+      if (member.imageHome) {
+        try { await deleteFromGallery(member.imageHome); } catch (e) {}
+      }
+      const uploads = await uploadToGallery(
+        imageHomeFile.tempFilePath,
+        imageHomeFile.name,
+        imageHomeFile.mimetype,
+      );
+      if (uploads.success) {
+        await Member.update({ imageHome: uploads.url }, { where: { id } });
+      }
+    }
+    return res.json({ success: true, message: "Data pelanggan berhasil diperbarui" });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 

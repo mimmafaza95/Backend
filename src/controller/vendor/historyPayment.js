@@ -2012,6 +2012,7 @@ export const updateInvoice = async (req, res) => {
     skipDiscount = false,
     discountMasterId = null, // Custom discount untuk invoice ini
     previousInvoices = [], // List ID invoice sebelumnya yang akan digabung
+    approveDate = null,
   } = req.body;
   try {
     if (amount < 10000) {
@@ -2297,6 +2298,9 @@ export const updateInvoice = async (req, res) => {
       dataUpdate["adminFee"] = 0;
       dataUpdate["gatewayFee"] = 0;
       dataUpdate["uniqueCode"] = 0;
+      if (approveDate) {
+        dataUpdate["approveDate"] = DateTime.fromISO(approveDate).toJSDate();
+      }
 
       const journalResult = await createJournalPaymentSubs(getLastPayment.id, "101");
       if (!journalResult.success) {

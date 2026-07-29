@@ -18,6 +18,7 @@ export const getListODp = async (req, res) => {
       search = null,
       field = null,
       mikrotikId = null,
+      type = null,
     } = req.query;
 
     const getPermission = await UserPermissions.findOne({
@@ -47,7 +48,10 @@ export const getListODp = async (req, res) => {
     }
 
     let whereCondition = {
-      where: whereMikrotik,
+      where: {
+        ...whereMikrotik,
+        ...(type ? { type } : {}),
+      },
       order: [["createdAt", "DESC"]],
       include: [
         {
@@ -100,6 +104,8 @@ export const getListODp = async (req, res) => {
             [Op.like]: `%${search}%`,
           },
         },
+        ...(type ? { type } : {}),
+        ...whereMikrotik,
       };
     }
     let data = {
@@ -108,7 +114,7 @@ export const getListODp = async (req, res) => {
 
     if (pageSize) {
       data["count"] = await VendorOdp.count({
-        where: whereMikrotik,
+        where: whereCondition.where,
       });
       whereCondition.limit = Number(pageSize);
       whereCondition.offset = (Number(page) - 1) * Number(pageSize);
