@@ -87,12 +87,16 @@ export const getDashboardAnalytics = async (req, res) => {
           ],
         },
       }),
-      // Estimated monthly revenue from active subscriptions
+      // Estimated monthly revenue from monthly subscriptions only
+      // Annual subscriptions (p.termine = 'tahun') treated as bonus in payment month
       VendorSubscription.sequelize.query(
-        `SELECT COALESCE(SUM(vs.price),0) as total FROM vendor_subcription vs
+        `SELECT COALESCE(SUM(
+           vs.price / GREATEST(ROUND(DATEDIFF(vs.endDate, vs.startDate) / 30.44), 1)
+         ),0) as total FROM vendor_subcription vs
          INNER JOIN package p ON vs.packageId = p.id
          LEFT JOIN users u ON vs.userId = u.id
          WHERE vs.status = 'active' AND vs.endDate >= CURDATE() AND p.slug != 'free'
+         AND p.termine = 'bulan'
          AND (u.name IS NULL OR u.name NOT IN ('Abdul Rojak','RENGGANIS NETWORK MEDIA','Wiku ID','yosa'))`,
         { type: Sequelize.QueryTypes.SELECT, plain: true }
       ),
