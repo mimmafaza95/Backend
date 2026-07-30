@@ -536,7 +536,7 @@ export const deleteOdp = async (req, res) => {
 export const updateLocation = async (req, res) => {
   try {
     const { id } = req.params;
-    const { latitude, longitude } = req.body;
+    const { latitude, longitude, vendorOdpId } = req.body;
 
     if (!req.body.hasOwnProperty('latitude') || !req.body.hasOwnProperty('longitude')) {
       return res.status(400).json({
@@ -563,8 +563,13 @@ export const updateLocation = async (req, res) => {
       });
     }
 
+    const updateData = { latitude, longitude };
+    if (req.body.hasOwnProperty('vendorOdpId')) {
+      updateData.vendorOdpId = vendorOdpId ? Number(vendorOdpId) : null;
+    }
+
     const [affectedRows] = await VendorOdp.update(
-      { latitude, longitude },
+      updateData,
       { where: { id } }
     );
 
