@@ -82,6 +82,7 @@ import { receiveDataQueues } from "../services/polling/receiveQueues.js";
 import * as SnmpMonitor from "../controller/vendor/snmpMonitoring.js";
 import * as AiInstructions from "../controller/admin/aiInstructionController.js";
 import * as PublicRegister from "../controller/public/registerController.js";
+import * as PublicAffiliateShop from "../controller/public/affiliateShopController.js";
 import { createMemberDirect } from "../controller/isp/memberController.js";
 import Member from "../models/Member.js";
 import { Op } from "sequelize";
@@ -224,6 +225,10 @@ router.get(
   PublicRegister.getPublicSales,
 );
 router.post("/public/register/submit", PublicRegister.submitRegister);
+
+// PUBLIC AFFILIATE SHOP (No Auth Required)
+router.get("/public/shop/products", PublicAffiliateShop.getPublicProducts);
+router.get("/public/shop/categories", PublicAffiliateShop.getPublicCategories);
 
 router.post("/monitoring_receive", receiveDataQueues);
 

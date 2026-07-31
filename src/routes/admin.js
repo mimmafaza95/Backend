@@ -24,6 +24,7 @@ import * as FirewallController from "../controller/admin/firewallController.js";
 import * as SnmpOid from "../controller/admin/snmpOidController.js";
 import * as AffiliateController from "../controller/admin/affiliateController.js";
 import * as CrmController from "../controller/admin/crmController.js";
+import * as AffiliateShopController from "../controller/admin/affiliateShopController.js";
 import { runSettlePayment } from "../controller/scheduleController.js";
 
 const router = express.Router();
@@ -247,5 +248,15 @@ router.get("/crm/sales/list", CrmController.getSalesList);
 router.get("/crm/sales/targets", CrmController.getMyTargets); // For sales: get own targets
 router.post("/crm/sales/targets", CrmController.setSalesTarget); // For admin: set targets
 router.get("/crm/sales/targets/all", CrmController.getAllSalesTargets); // For admin: view all
+
+// ====== Affiliate Shop Management Routes ======
+router.get("/affiliate_shop/list", AffiliateShopController.listProducts);
+router.get("/affiliate_shop/detail/:id", AffiliateShopController.getProductDetail);
+router.post("/affiliate_shop/create", AffiliateShopController.createProduct);
+router.post("/affiliate_shop/create_crawl", AffiliateShopController.createProductWithCrawl);
+router.post("/affiliate_shop/crawl", AffiliateShopController.crawlProduct);
+router.put("/affiliate_shop/update/:id", AffiliateShopController.updateProduct);
+router.put("/affiliate_shop/toggle/:id", AffiliateShopController.toggleProductStatus);
+router.delete("/affiliate_shop/delete/:id", AffiliateShopController.deleteProduct);
 
 export default router;
