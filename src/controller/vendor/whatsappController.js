@@ -131,8 +131,8 @@ export const sendMessage = async (req, res) => {
         },
       ];
 
-      // Handle Apico template
-      if (getDevice.deviceType === "apico" && selectedTemplateId) {
+      // Handle Apico / General WABA template
+      if ((getDevice.deviceType === "apico" || (getDevice.deviceType === "general" && getDevice.isWaba)) && selectedTemplateId) {
         try {
           const { default: MessageTemplate } = await import("../../models/MessageTemplate.js");
           const { default: CompanyInformation } = await import("../../models/CompanyInformation.js");
@@ -331,7 +331,7 @@ function generateRandomString(length) {
 
 export const addDeviceWa = async (req, res) => {
   try {
-    let { name, number, deviceType, token, phoneNumberId, wabaId } = req.body;
+    let { name, number, deviceType, token, phoneNumberId, wabaId, apiUrl, apiMethod, apiHeaders, apiPayloadTemplate, isWaba } = req.body;
     let clientId = generateRandomString(20);
 
     const cekPermission = await cekPackagesVendors({
@@ -348,6 +348,9 @@ export const addDeviceWa = async (req, res) => {
 
     if (deviceType == "fonnte" || deviceType == "official" || deviceType == "apico") {
       clientId = token;
+    }
+    if (deviceType == "general") {
+      clientId = token || generateRandomString(20);
     }
 
     if (number) {
@@ -380,6 +383,11 @@ export const addDeviceWa = async (req, res) => {
         deviceType,
         phoneNumberId,
         wabaId,
+        apiUrl: deviceType === "general" ? apiUrl : null,
+        apiMethod: deviceType === "general" ? apiMethod : null,
+        apiHeaders: deviceType === "general" ? apiHeaders : null,
+        apiPayloadTemplate: deviceType === "general" ? apiPayloadTemplate : null,
+        isWaba: deviceType === "general" ? (isWaba === true || isWaba === "true" || isWaba === 1) : false,
         status: deviceType == "wiku" ? 0 : 1,
         userId: req.userId,
       };
@@ -460,7 +468,7 @@ export const addDeviceWa = async (req, res) => {
 export const updateDevice = async (req, res) => {
   try {
     const id = req.params.id;
-    let { name, deviceType, token, phoneNumberId, wabaId } = req.body;
+    let { name, deviceType, token, phoneNumberId, wabaId, apiUrl, apiMethod, apiHeaders, apiPayloadTemplate, isWaba } = req.body;
     const getWa = await WhatsappModule.findByPk(id);
 
     if (!getWa) {
@@ -618,8 +626,46 @@ export const updateDevice = async (req, res) => {
           message: "Token API wajib diisi untuk device Api.co.id",
         });
       }
-    } else if (oldDeviceType === "fonnte" || oldDeviceType === "apico") {
-      // FONNTE/APICO → APICO/FONNTE: Tidak perlu sinkronisasi ke whatsapp_api
+    } else if (oldDeviceType === "wiku" && (deviceType === "general" || deviceType === "official")) {
+      // WIKU → GENERAL/OFFICIAL: Hapus device lama di whatsapp_api server
+      try {
+        await axios.request({
+          method: "GET",
+          url: `${process.env.HOST_BACKEND_WHATSAPP}/logout_whatsapp`,
+          headers: { Authorization: oldToken },
+        });
+      } catch (err) {
+        console.log("Logout old wiku device (ignored):", err.message);
+      }
+      let remoteDeleted = false;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          await axios.request({
+            method: "DELETE",
+            url: `${process.env.HOST_BACKEND_WHATSAPP}/device_delete/${oldToken}`,
+            headers: { "Content-Type": "application/json" },
+            timeout: 7000,
+          });
+          remoteDeleted = true;
+          break;
+        } catch (err) {
+          console.error(`Gagal hapus device wiku dari remote (percobaan ${attempt}/2):`, err.message);
+          if (attempt === 1) {
+            await new Promise(r => setTimeout(r, 1000));
+          }
+        }
+      }
+      if (!remoteDeleted) {
+        console.error(`Device ${oldToken} gagal dihapus dari remote saat update ke ${deviceType}. Data lokal tetap diupdate.`);
+      }
+      if (!token && deviceType === "official") {
+        return res.status(400).json({
+          success: false,
+          message: "Permanent Access Token wajib diisi untuk device Official",
+        });
+      }
+    } else if (oldDeviceType === "fonnte" || oldDeviceType === "apico" || oldDeviceType === "general" || oldDeviceType === "official") {
+      // FONNTE/APICO/GENERAL/OFFICIAL → APICO/FONNTE/GENERAL/OFFICIAL: Tidak perlu sinkronisasi ke whatsapp_api
       // Pastikan token tidak kosong
       if (!token) {
         token = oldToken;
@@ -669,6 +715,11 @@ export const updateDevice = async (req, res) => {
         token,
         phoneNumberId,
         wabaId,
+        apiUrl: deviceType === "general" ? apiUrl : null,
+        apiMethod: deviceType === "general" ? apiMethod : null,
+        apiHeaders: deviceType === "general" ? apiHeaders : null,
+        apiPayloadTemplate: deviceType === "general" ? apiPayloadTemplate : null,
+        isWaba: deviceType === "general" ? (isWaba === true || isWaba === "true" || isWaba === 1) : false,
         status: deviceType === "wiku" ? 0 : 1,
         deviceType,
       },
@@ -807,7 +858,7 @@ export const logoutWhatsapp = async (req, res) => {
             ? "Disconnected success"
             : "Failed to disconnect"),
       });
-    } else if (getDevice.deviceType === "apico") {
+    } else if (getDevice.deviceType === "apico" || getDevice.deviceType === "general") {
       await WhatsappModule.update({ status: 0 }, { where: { id: deviceId } });
       return res.json({
         success: true,
@@ -863,12 +914,19 @@ export const testSendWhatsapp = async (req, res) => {
 
     console.log("DEBUG: Mengirim pesan ke nomor:", formattedNumber);
 
+    const resolvedTemplateName = templateName || "test_wiku_vendor";
+    const testMessage =
+      "*Wiku Test Message*\n\nHalo, ini adalah pesan percobaan untuk memastikan koneksi WhatsApp Anda di Wiku sudah aktif dan berjalan dengan baik. \n\n✅ Koneksi Berhasil!";
+
     const target = [
       {
         number: formattedNumber,
-        message:
-          "*Wiku Test Message*\n\nHalo, ini adalah pesan percobaan untuk memastikan koneksi WhatsApp Anda di Wiku sudah aktif dan berjalan dengan baik. \n\n✅ Koneksi Berhasil!",
-        templateName: templateName || "test_wiku_vendor",
+        message: testMessage,
+        templateName: resolvedTemplateName,
+        template: resolvedTemplateName,
+        parameters: [
+          testMessage.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024),
+        ],
       },
     ];
 

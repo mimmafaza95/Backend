@@ -255,12 +255,37 @@ export const startInvoiceGenerateQueue = (companyId) => {
             }
           }
 
-          // 5. Hitung kode unik (random 3 digit, tanpa lock)
+          // 5. Hitung kode unik (dengan collision check)
           let initialAdminFee = 0;
           let initialUniqueCode = 0;
 
           if (getBilling?.isUniqueCode) {
-            initialUniqueCode = Math.floor(Math.random() * 998) + 1; // 1-999
+            const effectiveVendorId = vendorId || itemMember.vendorId;
+            let isUnique = false;
+            let attempts = 0;
+            const maxAttempts = 50;
+            while (!isUnique && attempts < maxAttempts) {
+              const candidate = Math.floor(Math.random() * 899) + 100;
+              const collision = await HistoryPayment.findOne({
+                where: {
+                  vendorId: effectiveVendorId,
+                  status: "PENDING",
+                  uniqueCode: candidate,
+                },
+                attributes: ["id"],
+                transaction,
+              });
+              if (!collision) {
+                initialUniqueCode = candidate;
+                isUnique = true;
+              }
+              attempts++;
+            }
+            if (!isUnique) {
+              console.warn(
+                `[InvoiceWorker] Could not find unique uniqueCode for member ${memberId} after ${maxAttempts} attempts`,
+              );
+            }
           }
 
           // 6. Buat invoice (sudah aman di bawah member lock)

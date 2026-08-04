@@ -423,6 +423,67 @@ class WhatsappClient {
             }
           }
         }
+
+        if (getDevice.deviceType == "general") {
+          if (!getDevice.apiUrl) {
+            return { success: false, message: "API URL belum dikonfigurasi pada device ini." };
+          }
+
+          let headers = { "Content-Type": "application/json" };
+          if (getDevice.apiHeaders) {
+            try {
+              const parsedHeaders = JSON.parse(getDevice.apiHeaders);
+              headers = { ...headers, ...parsedHeaders };
+            } catch (e) {
+              return { success: false, message: "Format Headers API tidak valid (harus JSON)." };
+            }
+          }
+
+          for (const key in headers) {
+            headers[key] = String(headers[key])
+              .replace(/\[token\]/g, getDevice.token || "")
+              .replace(/\[device_id\]/g, String(getDevice.id || ""));
+          }
+
+          for (const item of target) {
+            let payload;
+            if (getDevice.apiPayloadTemplate) {
+              try {
+                const parametersJson = item.parameters && Array.isArray(item.parameters)
+                  ? JSON.stringify(item.parameters)
+                  : JSON.stringify([{ type: "text", text: (item.message || "").replace(/[\n\r\t]+/g, " ").trim().slice(0, 1024) || "-" }]);
+
+                const templateStr = getDevice.apiPayloadTemplate
+                  .replace(/\[number\]/g, item.number || "")
+                  .replace(/\[message\]/g, (item.message || "").replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t"))
+                  .replace(/\[template_name\]/g, item.templateName || "")
+                  .replace(/"?\[parameters_json\]"?/g, parametersJson)
+                  .replace(/\[token\]/g, getDevice.token || "")
+                  .replace(/\[device_id\]/g, String(getDevice.id || ""));
+                payload = JSON.parse(templateStr);
+              } catch (e) {
+                return { success: false, message: `Format Payload Template tidak valid: ${e.message}` };
+              }
+            } else {
+              payload = { number: item.number, message: item.message };
+            }
+
+            const options = {
+              method: getDevice.apiMethod || "POST",
+              url: getDevice.apiUrl,
+              headers,
+              data: payload,
+              timeout: 30000,
+            };
+
+            const sendData = await axios.request(options);
+            const isSuccess = sendData.status >= 200 && sendData.status < 300;
+            responseRess.success = isSuccess;
+            responseRess.message = isSuccess
+              ? "Pesan berhasil dikirim via General API"
+              : (sendData.data?.message || `Gagal mengirim: HTTP ${sendData.status}`);
+          }
+        }
       }
 
       return responseRess;

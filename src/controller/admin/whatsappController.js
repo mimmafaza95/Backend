@@ -263,7 +263,7 @@ export const sendMessage = async (req, res) => {
         status: 1
       },
       order: [
-        [Sequelize.literal("CASE WHEN deviceType = 'official' THEN 1 ELSE 2 END"), 'ASC']
+        [Sequelize.literal("CASE WHEN deviceType = 'official' OR (deviceType = 'general' AND isWaba = 1) THEN 1 ELSE 2 END"), 'ASC']
       ]
     });
 
@@ -272,7 +272,7 @@ export const sendMessage = async (req, res) => {
         return {
           number: item,
           message: message,
-          template: template || (getDevice.deviceType === 'official' ? {
+          template: template || (getDevice.deviceType === 'official' || (getDevice.deviceType === 'general' && getDevice.isWaba) ? {
             name: "hello_world",
             language: { code: "en_US" }
           } : null)

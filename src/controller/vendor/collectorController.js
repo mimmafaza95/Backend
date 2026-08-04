@@ -386,7 +386,7 @@ export const collectPayment = async (req, res) => {
             .replace(/\[status_pembayaran\]/gi, "Berhasil")
             .replace(/\[payment_link\]/gi, paymentLink);
 
-          if (whatsappDevice.deviceType === "apico") {
+          if (whatsappDevice.deviceType === "apico" || (whatsappDevice.deviceType === "general" && whatsappDevice.isWaba)) {
             // Get template name from billing config
             let tplName = null;
             try {

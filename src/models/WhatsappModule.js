@@ -43,12 +43,32 @@ const WhatsappModule = db.define('whatsapp_module', {
     allowNull: true
   },
   deviceType: {
-    type: DataTypes.ENUM('wiku', 'fonnte', 'official', 'apico'),
+    type: DataTypes.ENUM('wiku', 'fonnte', 'official', 'apico', 'general'),
     validate: {
       notEmpty: {
         msg: 'Tipe device wajib di isi'
       }
     }
+  },
+  apiUrl: {
+    type: DataTypes.STRING,
+    allowNull: true
+  },
+  apiMethod: {
+    type: DataTypes.STRING,
+    allowNull: true
+  },
+  apiHeaders: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+  apiPayloadTemplate: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+  isWaba: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: false
   },
   status: {
     type: DataTypes.INTEGER

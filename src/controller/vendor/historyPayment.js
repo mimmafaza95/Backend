@@ -2445,7 +2445,7 @@ export const sendWhatsappCustomer = async (req, res) => {
         },
       ];
       // Handle Apico/WABA Official template
-      if (getWhatsappDevice.deviceType === "apico" || getWhatsappDevice.deviceType === "official") {
+      if (getWhatsappDevice.deviceType === "apico" || getWhatsappDevice.deviceType === "official" || (getWhatsappDevice.deviceType === "general" && getWhatsappDevice.isWaba)) {
         // Priority 1: billingTemplateName passed directly from billing config
         if (billingTemplateName) {
           target[0].templateName = billingTemplateName;
@@ -2595,7 +2595,7 @@ export const sendBillingMessage = async (req, res) => {
     const messageWa = formatMessage(templateMessage, getMember, getInvoice, getCompany);
 
     let sendResult;
-    if (getDevice.deviceType === "apico") {
+    if (getDevice.deviceType === "apico" || (getDevice.deviceType === "general" && getDevice.isWaba)) {
       const tplName = billingConfig[tplFieldMap[messageType]];
       const totalAmount = parseFloat(getInvoice.totalAmount || 0) +
         parseFloat(getInvoice.adminFee || 0) +
@@ -2971,7 +2971,7 @@ export const approvePayment = async (req, res) => {
             }
 
             // Untuk Apico: kirim nama template + daftar parameter (variable)
-            if (deviceType === "apico") {
+            if (deviceType === "apico" || (deviceType === "general" && getDevice.isWaba)) {
               const tplName = vendorBilling?.tplSuccess;
               console.log(`[APPROVE WA] Apico: tplSuccess="${tplName}"`);
               if (tplName && vendorBilling?.messageWhatsappSuccess) {
@@ -3318,9 +3318,9 @@ export const approveMultipleInvoice = async (req, res) => {
                 ),
               );
 
-            // Get template name for apico device
+            // Get template name for apico/general WABA device
             let tplName = null;
-            if (whatsappDevice.deviceType === "apico") {
+            if (whatsappDevice.deviceType === "apico" || (whatsappDevice.deviceType === "general" && whatsappDevice.isWaba)) {
               try {
                 const vBilling = await VendorBilling.findOne({
                   where: { userId: req.userId },
@@ -3331,7 +3331,7 @@ export const approveMultipleInvoice = async (req, res) => {
               } catch (_) {}
             }
 
-            if (whatsappDevice.deviceType === "apico") {
+            if (whatsappDevice.deviceType === "apico" || (whatsappDevice.deviceType === "general" && whatsappDevice.isWaba)) {
               if (!tplName) {
                 console.log(`[MULTI PAYMENT NOTIF SKIP] No tplSuccess for apico device`);
               } else {

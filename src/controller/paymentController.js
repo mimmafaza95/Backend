@@ -2455,7 +2455,7 @@ async function sendNotifMember(req) {
         });
 
         if (getModule && member.whatsappNo) {
-          if (getModule.deviceType === "apico" && vendorBillings.messageWhatsappSuccess) {
+          if ((getModule.deviceType === "apico" || (getModule.deviceType === "general" && getModule.isWaba)) && vendorBillings.messageWhatsappSuccess) {
             // Apico: kirim originalMessage + replacements + templateName
             const replacements = {
               nama_pelanggan: member.user?.name || member.name || "-",

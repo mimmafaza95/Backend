@@ -350,7 +350,6 @@ export const startBillingMember = (companyId) => {
           if (getBilling.isWhatsapp && getBilling.messageWhatsapp && getDevice) {
             if (itemMember.whatsappNo && itemMember.whatsappNo != "null") {
               if (getDevice.deviceType === "apico") {
-                // Apico: kirim originalMessage + replacements, apico handler akan parse variable order
                 const sendResult = await WhatsappClient.sendMessage([{
                   number: formatWhatsAppNumber(itemMember.whatsappNo),
                   message: getBilling.messageWhatsapp,
@@ -361,6 +360,19 @@ export const startBillingMember = (companyId) => {
                 }], getDevice.token);
                 if (!sendResult.success) {
                   console.error(`[BillingWorker] Gagal kirim WA apico ke ${itemMember.whatsappNo}: ${sendResult.message}`);
+                }
+              } else if (getDevice.deviceType === "general" && getDevice.isWaba) {
+                const sendResult = await WhatsappClient.sendMessage([{
+                  number: formatWhatsAppNumber(itemMember.whatsappNo),
+                  message: dataMessageMobile,
+                  templateName: getBilling.tplBilling || undefined,
+                  parameters: Object.values(replacements).map(v => ({
+                    type: "text",
+                    text: String(v || "-").replace(/[\n\r\t]+/g, " ").trim().slice(0, 1024)
+                  })),
+                }], getDevice.token);
+                if (!sendResult.success) {
+                  console.error(`[BillingWorker] Gagal kirim WA general WABA ke ${itemMember.whatsappNo}: ${sendResult.message}`);
                 }
               } else {
                 // Device lain: replace variable inline lalu kirim
