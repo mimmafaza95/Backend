@@ -41,6 +41,7 @@ export const getBalanceSummary = async (req, res) => {
     }
 
     // return res.json(whereMikrotik)
+    // return res.json(whereMikrotik)
     const getBalance = await Vendor.findAll({
       where: whereVendor,
       attributes: ["balance", "balance_pending", "id"],

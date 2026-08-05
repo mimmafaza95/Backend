@@ -19,7 +19,7 @@ import VendorBilling from "../models/VendorBilling.js";
 import HistoryPayment from "../models/HistoryPayment.js";
 import Member from "../models/Member.js";
 import { DateTime } from "luxon";
-import { Op, Sequelize } from "sequelize";
+import { Op, Sequelize, fn, col } from "sequelize";
 import RekeningVendor from "../models/RekeningVendor.js";
 import WhatsappModule from "../models/WhatsappModule.js";
 import { createJobsBilling } from "../helper/job/JobsBilling.js";
@@ -1171,6 +1171,8 @@ export const runSettlePayment = async () => {
     });
 
     let settledCount = 0;
+    const settledVendorIds = new Set();
+
     for (const payment of pendingPayments) {
       const vendor = payment?.vendor;
       const company = vendor?.company_information;
@@ -1241,8 +1243,37 @@ export const runSettlePayment = async () => {
         });
 
         settledCount++;
+        settledVendorIds.add(vendor.id);
       });
     }
+
+    // Safety: Recalculate balance_pending for all affected vendors
+    // Ini mencegah inkonsistensi jika ada race condition atau sync error
+    if (settledVendorIds.size > 0) {
+      const vendorIds = Array.from(settledVendorIds);
+      await db.transaction(async (t) => {
+        for (const vendorId of vendorIds) {
+          const result = await HistoryPayment.findOne({
+            where: {
+              vendorId,
+              isSettled: false,
+              paymentType: "payment_subscription",
+            },
+            attributes: [
+              [fn("COALESCE", fn("SUM", col("totalAmount")), 0), "correctPending"],
+            ],
+            raw: true,
+            transaction: t,
+          });
+          const correctPending = parseFloat(result?.correctPending || 0);
+          await Vendor.update(
+            { balance_pending: correctPending },
+            { where: { id: vendorId }, transaction: t }
+          );
+        }
+      });
+    }
+
     return settledCount;
   } catch (error) {
     console.error("[CRON] Settle Payment ERROR:", error);

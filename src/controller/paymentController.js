@@ -1083,7 +1083,7 @@ Selamat menggunakan internet! 😊`;
                   );
                 }
 
-                sendNotifMember({
+                await sendNotifMember({
                   memberId: getPaymentList.memberId,
                   historyPayment: getPaymentList,
                 });
@@ -1546,7 +1546,7 @@ export const danaNotifListener = async (req, res) => {
       }
     }
 
-    sendNotifMember({
+    await sendNotifMember({
       memberId: payment.memberId,
       historyPayment: payment,
       skipBalance: true, // Manual payment: uang langsung masuk ke rekening vendor, tidak perlu increment balance_pending
