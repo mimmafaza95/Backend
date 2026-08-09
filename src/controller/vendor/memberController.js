@@ -718,6 +718,7 @@ export const createMember = async (req, res) => {
     inventoryItemId,
     odpPort,
     memberId,
+    uniqueCodes,
   } = req.body;
 
   // Normalize booleans
@@ -916,6 +917,45 @@ export const createMember = async (req, res) => {
         message: "SequelizeValidationError",
         error: validateData,
       });
+    }
+
+    if (uniqueCodes) {
+      const companyInfo = await CompanyInformation.findOne({
+        where: { userId: req.userId },
+        attributes: ["id"],
+        transaction,
+      });
+
+      const vendors = await Vendor.findAll({
+        where: { companyInformationId: companyInfo?.id },
+        attributes: ["id"],
+        raw: true,
+        transaction,
+      });
+
+      const vendorIds = vendors.map((v) => v.id);
+
+      const existingUniqueCodes = await Member.findOne({
+        where: {
+          vendorId: { [Op.in]: vendorIds },
+          uniqueCodes: uniqueCodes.toString(),
+        },
+        transaction,
+      });
+
+      if (existingUniqueCodes) {
+        await transaction.rollback();
+        return res.status(400).json({
+          success: false,
+          message: "SequelizeValidationError",
+          error: [
+            {
+              message: `Kode unik ${uniqueCodes} sudah digunakan oleh pelanggan lain`,
+              path: "uniqueCodes",
+            },
+          ],
+        });
+      }
     }
 
     // Validate mikrotik config early before any operations
@@ -1618,6 +1658,7 @@ export const updateMember = async (req, res) => {
     installationFee,
     odpPort,
     memberId,
+    uniqueCodes,
   } = req.body;
 
   // Normalize booleans
@@ -1728,6 +1769,39 @@ export const updateMember = async (req, res) => {
             });
           }
         }
+      }
+    }
+
+    if (uniqueCodes) {
+      const companyInfo = await CompanyInformation.findOne({
+        where: { userId: req.userId },
+        attributes: ["id"],
+        transaction,
+      });
+
+      const vendors = await Vendor.findAll({
+        where: { companyInformationId: companyInfo?.id },
+        attributes: ["id"],
+        raw: true,
+        transaction,
+      });
+
+      const vendorIds = vendors.map((v) => v.id);
+
+      const existingUniqueCodes = await Member.findOne({
+        where: {
+          vendorId: { [Op.in]: vendorIds },
+          uniqueCodes: uniqueCodes.toString(),
+          id: { [Op.not]: Number(id) },
+        },
+        transaction,
+      });
+
+      if (existingUniqueCodes) {
+        validateData.push({
+          message: `Kode unik ${uniqueCodes} sudah digunakan oleh pelanggan lain`,
+          path: "uniqueCodes",
+        });
       }
     }
 
@@ -1894,6 +1968,7 @@ export const updateMember = async (req, res) => {
       installationFee: installationFee || 0,
       coaAccountId: coaAccountId || null,
       memberId: memberId || null,
+      uniqueCodes: uniqueCodes ? uniqueCodes.toString() : null,
     };
 
     if (customerCode) {

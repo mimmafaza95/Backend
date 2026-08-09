@@ -180,7 +180,7 @@ export const startInvoiceGenerateQueue = (companyId) => {
             }),
           ]);
 
-          // Hitung tunggakan
+          // Hitung tunggakan (dari invoice sebelumnya, berhenti saat ketemu SUCCESS)
           const lastSuccess = await HistoryPayment.findOne({
             where: { memberId: itemMember.id, status: "SUCCESS" },
             order: [["monthYear", "DESC"]],
@@ -203,18 +203,37 @@ export const startInvoiceGenerateQueue = (companyId) => {
             transaction,
           });
 
-          const latestUnpaid = await HistoryPayment.findOne({
+          // Get all previous invoices ordered chronologically to detect gaps
+          const allPreviousInvoices = await HistoryPayment.findAll({
             where: {
               memberId: itemMember.id,
               monthYear: { [Op.lt]: targetMonthYear },
-              status: { [Op.notIn]: ["SUCCESS"] },
             },
+            attributes: ["id", "monthYear", "status", "amount"],
             order: [["monthYear", "DESC"]],
-            attributes: ["id"],
             transaction,
           });
 
-          const baseAmount = parseFloat(lockedMember.price) * (unpaidMonthCount + 1);
+          // Sum amounts from consecutive unpaid invoices (stop at first SUCCESS)
+          // This ensures: Jan(SUCCESS), Feb(CANCEL), Mar(CANCEL), Apr(target) 
+          // Arrears = 0 because Feb/Mar are after SUCCESS
+          let arrearsAmount = 0;
+          let latestUnpaidId = null;
+          for (const invoice of allPreviousInvoices) {
+            if (invoice.status === "SUCCESS") {
+              break; // Stop at first SUCCESS encountered (going backwards from target)
+            }
+            // Only count non-SUCCESS invoices (PENDING, CANCEL, etc.)
+            arrearsAmount += parseFloat(invoice.amount || 0);
+            // Track the latest unpaid invoice ID (will be set to first iteration = most recent)
+            if (!latestUnpaidId) {
+              latestUnpaidId = invoice.id;
+            }
+          }
+
+          // Base amount = current month price + arrears from consecutive unpaid invoices
+          const currentMonthAmount = parseFloat(lockedMember.price);
+          const baseAmount = currentMonthAmount + arrearsAmount;
 
           // 4. Hitung diskon
           let discountAmount = 0;
@@ -260,31 +279,35 @@ export const startInvoiceGenerateQueue = (companyId) => {
           let initialUniqueCode = 0;
 
           if (getBilling?.isUniqueCode) {
-            const effectiveVendorId = vendorId || itemMember.vendorId;
-            let isUnique = false;
-            let attempts = 0;
-            const maxAttempts = 50;
-            while (!isUnique && attempts < maxAttempts) {
-              const candidate = Math.floor(Math.random() * 899) + 100;
-              const collision = await HistoryPayment.findOne({
-                where: {
-                  vendorId: effectiveVendorId,
-                  status: "PENDING",
-                  uniqueCode: candidate,
-                },
-                attributes: ["id"],
-                transaction,
-              });
-              if (!collision) {
-                initialUniqueCode = candidate;
-                isUnique = true;
+            if (getBilling?.uniqueCodeMode === "fixed") {
+              initialUniqueCode = getMember.uniqueCodes || 0;
+            } else {
+              const effectiveVendorId = vendorId || itemMember.vendorId;
+              let isUnique = false;
+              let attempts = 0;
+              const maxAttempts = 50;
+              while (!isUnique && attempts < maxAttempts) {
+                const candidate = Math.floor(Math.random() * 899) + 100;
+                const collision = await HistoryPayment.findOne({
+                  where: {
+                    vendorId: effectiveVendorId,
+                    status: "PENDING",
+                    uniqueCode: candidate,
+                  },
+                  attributes: ["id"],
+                  transaction,
+                });
+                if (!collision) {
+                  initialUniqueCode = candidate;
+                  isUnique = true;
+                }
+                attempts++;
               }
-              attempts++;
-            }
-            if (!isUnique) {
-              console.warn(
-                `[InvoiceWorker] Could not find unique uniqueCode for member ${memberId} after ${maxAttempts} attempts`,
-              );
+              if (!isUnique) {
+                console.warn(
+                  `[InvoiceWorker] Could not find unique uniqueCode for member ${memberId} after ${maxAttempts} attempts`,
+                );
+              }
             }
           }
 
@@ -304,24 +327,12 @@ export const startInvoiceGenerateQueue = (companyId) => {
             description: "Tagihan Internet " + itemMember.user.name,
             vendorId: vendorId || itemMember.vendorId,
             invoiceId: await generateInvoiceIDCustomer(),
-            referencePayment: latestUnpaid?.id || null,
+            referencePayment: latestUnpaidId,
           }, { transaction });
 
-          // 7. Cancel invoice lama (lebih dari 2 bulan)
-          const twoMonthsAgo = billMonth.minus({ months: 2 }).toFormat("yyyy-MM");
-          await HistoryPayment.update(
-            { status: "CANCEL" },
-            {
-              where: {
-                memberId: itemMember.id,
-                monthYear: { [Op.lt]: twoMonthsAgo },
-                status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
-              },
-              transaction,
-            },
-          );
-
-          // Cancel invoice bulan sebelumnya yg belum dibayar (digabung ke invoice baru)
+          // 7. Cancel invoice bulan sebelumnya yg belum dibayar (digabung ke invoice baru)
+          // Note: This replaces the previous redundant "cancel > 2 months" logic since
+          // we cancel ALL unpaid invoices from before targetMonthYear in one operation
           await HistoryPayment.update(
             { status: "CANCEL" },
             {

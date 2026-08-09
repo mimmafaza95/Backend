@@ -5,6 +5,56 @@ import WhatsappModule from "../../models/WhatsappModule.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
 import ApicoTemplateService from "../../helper/ApicoTemplateService.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
+import Member from "../../models/Member.js";
+import Vendor from "../../models/Vendor.js";
+import { Op } from "sequelize";
+
+const generateSequentialUniqueCodes = async (userId) => {
+  const companyInfo = await CompanyInformation.findOne({
+    where: { userId },
+    attributes: ["id"],
+    raw: true,
+  });
+
+  if (!companyInfo?.id) return;
+
+  const vendors = await Vendor.findAll({
+    where: { companyInformationId: companyInfo.id },
+    attributes: ["id"],
+    raw: true,
+  });
+
+  if (vendors.length === 0) return;
+
+  const vendorIds = vendors.map((v) => v.id);
+
+  const membersWithoutCode = await Member.findAll({
+    where: {
+      vendorId: { [Op.in]: vendorIds },
+      uniqueCodes: { [Op.or]: [{ [Op.eq]: null }, { [Op.eq]: 0 }] },
+    },
+    order: [["id", "ASC"]],
+  });
+
+  if (membersWithoutCode.length === 0) return;
+
+  const maxCodeRow = await Member.findOne({
+    where: {
+      vendorId: { [Op.in]: vendorIds },
+      uniqueCodes: { [Op.not]: null },
+    },
+    order: [["uniqueCodes", "DESC"]],
+    attributes: ["uniqueCodes"],
+    raw: true,
+  });
+
+  let nextNum = maxCodeRow?.uniqueCodes ? parseInt(maxCodeRow.uniqueCodes) + 1 : 1;
+
+  for (const member of membersWithoutCode) {
+    await member.update({ uniqueCodes: nextNum });
+    nextNum++;
+  }
+};
 
 export const billingList = async (req, res) => {
   try {
@@ -28,6 +78,8 @@ export const billingList = async (req, res) => {
         "messageWhatsappIsolir",
         "messageWhatsappDueDate",
         "isUniqueCode",
+        "uniqueCodeMode",
+        "fixedUniqueCode",
         "isWhatsappSuccess",
         "messageWhatsappSuccess",
         "invoiceFooter",
@@ -143,6 +195,8 @@ export const updateBilling = async (req, res) => {
       messageWhatsappIsolir,
       messageWhatsappDueDate,
       isUniqueCode,
+      uniqueCodeMode,
+      fixedUniqueCode,
       isWhatsappSuccess,
       messageWhatsappSuccess,
       invoiceFooter,
@@ -186,6 +240,8 @@ export const updateBilling = async (req, res) => {
       messageWhatsappIsolir,
       messageWhatsappDueDate,
       isUniqueCode,
+      uniqueCodeMode,
+      fixedUniqueCode,
       isWhatsappSuccess,
       messageWhatsappSuccess,
       invoiceFooter,
@@ -249,6 +305,8 @@ export const updateBilling = async (req, res) => {
       messageWhatsappIsolir,
       messageWhatsappDueDate,
       isUniqueCode,
+      uniqueCodeMode,
+      fixedUniqueCode,
       isWhatsappSuccess,
       messageWhatsappSuccess,
       invoiceFooter,
@@ -373,6 +431,12 @@ export const updateBilling = async (req, res) => {
           });
         }
       }
+    }
+
+    if (isUniqueCode && uniqueCodeMode === "fixed") {
+      generateSequentialUniqueCodes(req.userId).catch((err) =>
+        console.error("[Billing] Failed to generate sequential unique codes:", err),
+      );
     }
 
     return res.status(200).json({

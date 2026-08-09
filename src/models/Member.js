@@ -197,6 +197,11 @@ const Member = db.define(
       allowNull: true,
       comment: "Catatan dari pelanggan",
     },
+    uniqueCodes: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      comment: "Kode unik per pelanggan untuk invoice",
+    },
   },
   {
     freezeTableName: true,

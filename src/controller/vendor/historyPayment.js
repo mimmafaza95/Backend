@@ -543,7 +543,7 @@ export const getHistoryPayment = async (req, res) => {
           "status",
           [
             Sequelize.literal(
-              "SUM(totalAmount + COALESCE(adminFee, 0) + COALESCE(uniqueCode, 0))",
+              "SUM(`history_payment`.`totalAmount` + COALESCE(`history_payment`.`adminFee`, 0) + COALESCE(`history_payment`.`uniqueCode`, 0))",
             ),
             "totalAmount",
           ],
@@ -1304,7 +1304,7 @@ export const createInvoice = async (req, res) => {
       }),
       VendorBilling.findOne({
         where: { userId: req.userId },
-        attributes: ["isUniqueCode"],
+        attributes: ["isUniqueCode", "uniqueCodeMode"],
       }),
     ]);
 
@@ -1479,33 +1479,37 @@ export const createInvoice = async (req, res) => {
         let initialUniqueCode = 0;
 
         if (getBilling?.isUniqueCode) {
-          let isUnique = false;
-          let attempts = 0;
-          const maxAttempts = 50;
-          while (!isUnique && attempts < maxAttempts) {
-            const uniqueCodeVal = Math.floor(Math.random() * 899) + 100;
+          if (getBilling?.uniqueCodeMode === "fixed") {
+            initialUniqueCode = member.uniqueCodes || 0;
+          } else {
+            let isUnique = false;
+            let attempts = 0;
+            const maxAttempts = 50;
+            while (!isUnique && attempts < maxAttempts) {
+              const uniqueCodeVal = Math.floor(Math.random() * 899) + 100;
 
-            const collision = await HistoryPayment.findOne({
-              where: {
-                status: "PENDING",
-                [db.literal("1")]: db.literal(
-                  `1 AND totalAmount + adminFee + uniqueCode = ${finalBaseNominal + initialAdminFee + uniqueCodeVal}`,
-                ),
-              },
-              include: [
-                {
-                  model: Member,
-                  where: { vendorId: member.vendorId },
-                  required: true,
+              const collision = await HistoryPayment.findOne({
+                where: {
+                  status: "PENDING",
+                  [db.literal("1")]: db.literal(
+                    `1 AND totalAmount + adminFee + uniqueCode = ${finalBaseNominal + initialAdminFee + uniqueCodeVal}`,
+                  ),
                 },
-              ],
-            });
+                include: [
+                  {
+                    model: Member,
+                    where: { vendorId: member.vendorId },
+                    required: true,
+                  },
+                ],
+              });
 
-            if (!collision) {
-              initialUniqueCode = uniqueCodeVal;
-              isUnique = true;
+              if (!collision) {
+                initialUniqueCode = uniqueCodeVal;
+                isUnique = true;
+              }
+              attempts++;
             }
-            attempts++;
           }
         }
 
@@ -1717,33 +1721,37 @@ export const createInvoice = async (req, res) => {
       let initialUniqueCode = 0;
 
       if (getBilling?.isUniqueCode) {
-        let isUnique = false;
-        let attempts = 0;
-        const maxAttempts = 50;
-        while (!isUnique && attempts < maxAttempts) {
-          const uniqueCodeVal = Math.floor(Math.random() * 899) + 100;
+        if (getBilling?.uniqueCodeMode === "fixed") {
+          initialUniqueCode = getMember.uniqueCodes || 0;
+        } else {
+          let isUnique = false;
+          let attempts = 0;
+          const maxAttempts = 50;
+          while (!isUnique && attempts < maxAttempts) {
+            const uniqueCodeVal = Math.floor(Math.random() * 899) + 100;
 
-          const collision = await HistoryPayment.findOne({
-            where: {
-              status: "PENDING",
-              [db.literal("1")]: db.literal(
-                `1 AND totalAmount + adminFee + uniqueCode = ${finalBaseNominal + initialAdminFee + uniqueCodeVal}`,
-              ),
-            },
-            include: [
-              {
-                model: Member,
-                where: { vendorId: getMember.vendorId },
-                required: true,
+            const collision = await HistoryPayment.findOne({
+              where: {
+                status: "PENDING",
+                [db.literal("1")]: db.literal(
+                  `1 AND totalAmount + adminFee + uniqueCode = ${finalBaseNominal + initialAdminFee + uniqueCodeVal}`,
+                ),
               },
-            ],
-          });
+              include: [
+                {
+                  model: Member,
+                  where: { vendorId: getMember.vendorId },
+                  required: true,
+                },
+              ],
+            });
 
-          if (!collision) {
-            initialUniqueCode = uniqueCodeVal;
-            isUnique = true;
+            if (!collision) {
+              initialUniqueCode = uniqueCodeVal;
+              isUnique = true;
+            }
+            attempts++;
           }
-          attempts++;
         }
       }
 

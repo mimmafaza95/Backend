@@ -199,7 +199,10 @@ class WhatsappClient {
               parameters = [{ type: "text", text: sanitized || "-" }];
             }
             // Sanitasi parameter: newline tidak diizinkan di value
-            parameters = parameters.map(p => ({ ...p, text: p.text.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-" }));
+            parameters = parameters.map(p => {
+              const text = typeof p === 'string' ? p : (p.text || '-');
+              return { type: 'text', text: text.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-" };
+            });
 
             const data = {
               phone_number: targetNumber,

@@ -811,6 +811,11 @@ export const createInvoice = async (req, res) => {
       },
     });
 
+    const getBilling = await VendorBilling.findOne({
+      where: { userId: getCompany.userId },
+      attributes: ["isUniqueCode", "uniqueCodeMode"],
+    });
+
     let initialAdminFee = 0; // Admin fee 0 dulu sesuai request
 
     // Use current month
@@ -882,6 +887,45 @@ export const createInvoice = async (req, res) => {
       }
     }
 
+    // --- UNIQUE CODE GENERATION ---
+    let initialUniqueCode = 0;
+
+    if (getBilling?.isUniqueCode) {
+      if (getBilling?.uniqueCodeMode === "fixed") {
+        initialUniqueCode = getMember.uniqueCodes || 0;
+      } else {
+        const finalBaseNominal = totalAmountBase;
+        let isUnique = false;
+        let attempts = 0;
+        const maxAttempts = 50;
+        while (!isUnique && attempts < maxAttempts) {
+          const uniqueCodeVal = Math.floor(Math.random() * 899) + 100;
+
+          const collision = await HistoryPayment.findOne({
+            where: {
+              status: "PENDING",
+              [db.literal("1")]: db.literal(
+                `1 AND totalAmount + adminFee + uniqueCode = ${finalBaseNominal + initialAdminFee + uniqueCodeVal}`,
+              ),
+            },
+            include: [
+              {
+                model: Member,
+                where: { vendorId: getMember.vendorId },
+                required: true,
+              },
+            ],
+          });
+
+          if (!collision) {
+            initialUniqueCode = uniqueCodeVal;
+            isUnique = true;
+          }
+          attempts++;
+        }
+      }
+    }
+
     let body = {
       invoiceId: await generateInvoiceIDCustomer(),
       title: `Tagihan Bulan ${monthYearDisplay}`,
@@ -893,7 +937,7 @@ export const createInvoice = async (req, res) => {
       memberId: getMember.id,
       vendorId: Number(getMember.vendorId),
       adminFee: initialAdminFee,
-      uniqueCode: 0,
+      uniqueCode: initialUniqueCode,
       monthYear: monthYearDb,
       status: "PENDING",
     };

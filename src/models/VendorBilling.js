@@ -93,6 +93,14 @@ const VendorBilling = db.define(
       type: DataTypes.BOOLEAN,
       defaultValue: false,
     },
+    uniqueCodeMode: {
+      type: DataTypes.ENUM("random", "fixed"),
+      defaultValue: "random",
+    },
+    fixedUniqueCode: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
     isWhatsappSuccess: {
       type: DataTypes.BOOLEAN,
       defaultValue: false,
