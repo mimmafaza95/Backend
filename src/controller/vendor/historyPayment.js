@@ -2339,6 +2339,17 @@ export const updateInvoice = async (req, res) => {
       },
     });
 
+    // Sync updated amount to CollectorCollection (if exists and not yet verified)
+    await CollectorCollection.update(
+      { amount: dataUpdate.totalAmount },
+      {
+        where: {
+          historyPaymentId: paymentId,
+          status: { [Op.lt]: 3 }, // Only sync if not yet verified (status 1 or 2)
+        },
+      }
+    );
+
     if (historyDetail.length > 0) {
       await HistoryPaymentDetail.destroy({
         where: { historyPaymentId: paymentId },
