@@ -814,7 +814,7 @@ export const sendMessageBot = async (req, res) => {
       if (getModule.status == 1) {
         if (getModule.deviceType === 'official' || getModule.deviceType === 'apico' || getModule.deviceType === 'general' || getModule.deviceType === 'wiku_official') {
           // Direct API: Send directly in background (it's fast and doesn't need human-like delays)
-          WhatsappClient.sendMessage(target, getModule.token).catch(err => {
+          WhatsappClient.sendMessage(target, getModule.token, undefined, getModule.id).catch(err => {
             console.error(`[OFFICIAL BROADCAST ERROR] Bot ID: ${getBot.id}`, err);
           });
         } else {

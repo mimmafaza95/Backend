@@ -3482,6 +3482,8 @@ export const approveMultipleInvoice = async (req, res) => {
                 WhatsappClient.sendMessage(
                   target,
                   whatsappDevice.token,
+                  undefined,
+                  whatsappDevice.id,
                 ).catch((err) => {
                   console.error(
                     `[APICO PAYMENT NOTIF ERROR] Member ${getMember.id}:`,

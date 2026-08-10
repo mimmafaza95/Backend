@@ -1065,7 +1065,9 @@ class LiveChatController {
           number: normalizedPhone,
           message: message
         }],
-        device.token
+        device.token,
+        undefined,
+        device.id
       );
 
       if (!sendResult.success) {

@@ -146,7 +146,7 @@ export const sendMessage = async (req, res) => {
         } catch (_) {}
       }
 
-      await WhatsappClient.sendMessage(target, getDevice.token);
+      await WhatsappClient.sendMessage(target, getDevice.token, undefined, getDevice.id);
 
       let listType = ["billing", "more"];
       if (listType.includes(type)) {

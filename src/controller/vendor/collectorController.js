@@ -412,6 +412,8 @@ export const collectPayment = async (req, res) => {
               WhatsappClient.sendMessage(
                 target,
                 whatsappDevice.token,
+                undefined,
+                whatsappDevice.id,
               ).catch((err) => {
                 console.error(
                   `[APICO COLLECTOR NOTIF ERROR] Member ${member.id}:`,

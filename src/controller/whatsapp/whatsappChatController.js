@@ -238,7 +238,7 @@ export const sendMessage = async (req, res) => {
         } else {
             result = await WhatsappClient.sendMessage([
                 { number: normalizedTo, message: message }
-            ], device.token);
+            ], device.token, undefined, device.id);
         }
 
         if (result.success) {

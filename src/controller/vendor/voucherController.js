@@ -474,12 +474,13 @@ export const sendVoucher = async (req, res) => {
     if (getPaymentList.vendorId) {
       const vendor = await Vendor.findByPk(getPaymentList.vendorId);
       let whatsappDeviceToken = process.env.ACCESS_TOKEN_WA;
+      let whatsappDeviceId = null;
       if (vendor.whatsappModuleId) {
         const getWhatsappModule = await WhatsappModule.findByPk(vendor.whatsappModuleId);
         if (getWhatsappModule?.token) {
-          // Hanya override dengan device vendor jika bukan tipe wiku (Baileys tidak stabil)
           if (getWhatsappModule.deviceType !== 'wiku') {
             whatsappDeviceToken = getWhatsappModule.token;
+            whatsappDeviceId = getWhatsappModule.id;
           }
         }
       }
@@ -611,7 +612,7 @@ Selamat menggunakan internet! 😊`;
           },
         ];
         console.log(whatsappDeviceToken,'ini token nya')
-        const sendResult = await WhatsappClient.sendMessage(target, whatsappDeviceToken);
+        const sendResult = await WhatsappClient.sendMessage(target, whatsappDeviceToken, undefined, whatsappDeviceId);
         if (!sendResult.success) {
           throw new Error(sendResult.message || 'Gagal mengirim pesan WhatsApp');
         }

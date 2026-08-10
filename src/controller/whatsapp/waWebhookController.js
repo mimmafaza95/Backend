@@ -108,7 +108,9 @@ export const receiveWebhook = async (req, res) => {
                 // Send reply
                 await WhatsappClient.sendMessage(
                     [{ number: from, message: replyMessage }],
-                    targetDevice.token
+                    targetDevice.token,
+                    undefined,
+                    targetDevice.id
                 );
             }
         }
