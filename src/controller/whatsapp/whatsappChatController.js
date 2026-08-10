@@ -8,6 +8,7 @@ import WhatsappBalanceHistory from "../../models/WhatsappBalanceHistory.js";
 import { setPaymentTripayBusiness } from "../../helper/paymentGetway.js";
 import { Sequelize, Op } from "sequelize";
 import WhatsappClient from "../../helper/WhatsapClient.js";
+import Vendor from "../../models/Vendor.js";
 
 export const getConversations = async (req, res) => {
     try {
@@ -51,12 +52,28 @@ export const getConversations = async (req, res) => {
             order: [[Sequelize.literal('lastMessageAt'), 'DESC']],
         });
 
+        const getCompany = await CompanyInformation.findOne({
+            where: {
+                userId: device?.userId
+            }
+        });
+
+        const getVendor = await Vendor.findAll({
+            where: {
+                companyInformationId: getCompany?.id
+            }
+        })
+
         // Preload members untuk device's userId aja
-        const members = device?.userId ? await Member.findAll({
-            where: { userId: device.userId },
+        const members = await Member.findAll({
+            where: {
+                vendorId: {
+                    [Op.in]: getVendor.map(v => v.id)
+                }
+            },
             attributes: ["id", "whatsappNo"],
             include: [{ model: Users, attributes: ["name"] }],
-        }) : [];
+        });
 
         const getMemberByPhone = (phone) => {
             let clean = phone.replace(/\D/g, "");
@@ -77,7 +94,7 @@ export const getConversations = async (req, res) => {
             if (cleanNumber.startsWith('0')) cleanNumber = '62' + cleanNumber.slice(1);
             const alternativeNumber = cleanNumber.startsWith('62') ? '0' + cleanNumber.slice(2) : cleanNumber;
             const plusNumber = '+' + cleanNumber;
-            
+
             const lastMsg = await WhatsappHistory.findOne({
                 where: {
                     whatsapp_module_id: deviceId,
@@ -189,11 +206,11 @@ export const getCustomerChats = async (req, res) => {
 export const getMessages = async (req, res) => {
     try {
         const { deviceId, contactNumber } = req.query;
-        
+
         // Normalize search number
         let cleanNumber = contactNumber.replace(/\D/g, ""); // strip anything non-digit
         if (cleanNumber.startsWith('0')) cleanNumber = '62' + cleanNumber.slice(1);
-        
+
         const alternativeNumber = cleanNumber.startsWith('62') ? '0' + cleanNumber.slice(2) : cleanNumber;
         const plusNumber = '+' + cleanNumber;
 
@@ -254,7 +271,7 @@ export const sendMessage = async (req, res) => {
 export const markAsRead = async (req, res) => {
     try {
         const { deviceId, contactNumber } = req.body;
-        
+
         let cleanNumber = contactNumber.replace(/\D/g, "");
         if (cleanNumber.startsWith('0')) cleanNumber = '62' + cleanNumber.slice(1);
         const alternativeNumber = cleanNumber.startsWith('62') ? '0' + cleanNumber.slice(2) : cleanNumber;
@@ -287,11 +304,11 @@ export const getBalance = async (req, res) => {
                 include: { model: CompanyInformation }
             }
         });
-        
+
         if (!device || !device.user || !device.user.company_information) {
             return res.json({ success: true, balance: 0.00 });
         }
-        
+
         res.json({ success: true, balance: parseFloat(device.user.company_information.wa_balance) || 0.00 });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
@@ -313,7 +330,7 @@ export const createTopUp = async (req, res) => {
         }
 
         const invoiceId = `INV-WA-${Date.now()}`;
-        
+
         const history = await BussinessHistoryPayment.create({
             title: "Top Up Saldo WhatsApp",
             invoiceId: invoiceId,
