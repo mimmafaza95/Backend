@@ -355,11 +355,19 @@ export const addDeviceWa = async (req, res) => {
     }
     if (deviceType == "wiku_official") {
       clientId = `wo_${process.env.ACCESS_TOKEN_WA}`;
-      // Untuk wiku_official, pastikan number unique per device
-      number = number || `wiku_official_${Date.now()}`;
+      // Override number dengan unique ID per device
+      number = `wa_${Date.now()}`;
     }
 
-    if (number && deviceType != "wiku_official") {
+    if (!number) {
+      return res.status(400).json({
+        success: false,
+        message: "SequelizeValidationError",
+        error: [{ path: "number", message: "Nomor whatsapp sudah terdaftar" }],
+      });
+    }
+
+    if (deviceType != "wiku_official") {
       const cekNumber = await WhatsappModule.findOne({
         where: {
           number: number,
@@ -370,85 +378,69 @@ export const addDeviceWa = async (req, res) => {
         return res.status(400).json({
           success: false,
           message: "SequelizeValidationError",
-          error: [
-            {
-              path: "number",
-              message: "Nomor whatsapp sudah terdaftar",
-            },
-          ],
+          error: [{ path: "number", message: "Nomor whatsapp sudah terdaftar" }],
         });
       }
+    }
 
-      if (deviceType === "apico" && !wabaId) {
-        wabaId = APICO_DEFAULT_TEMPLATE;
-      }
-      let dataCreate = {
-        name,
-        number,
-        token: clientId.trim(),
-        deviceType,
-        phoneNumberId: deviceType === "wiku_official" ? null : phoneNumberId,
-        wabaId: deviceType === "wiku_official" ? null : wabaId,
-        apiUrl: deviceType === "general" ? apiUrl : null,
-        apiMethod: deviceType === "general" ? apiMethod : null,
-        apiHeaders: deviceType === "general" ? apiHeaders : null,
-        apiPayloadTemplate: deviceType === "general" ? apiPayloadTemplate : null,
-        isWaba: deviceType === "general" ? (isWaba === true || isWaba === "true" || isWaba === 1) : false,
-        status: deviceType == "wiku" ? 0 : 1,
-        userId: req.userId,
-      };
+    if (deviceType === "apico" && !wabaId) {
+      wabaId = APICO_DEFAULT_TEMPLATE;
+    }
+    let dataCreate = {
+      name,
+      number,
+      token: clientId.trim(),
+      deviceType,
+      phoneNumberId: deviceType === "wiku_official" ? null : phoneNumberId,
+      wabaId: deviceType === "wiku_official" ? null : wabaId,
+      apiUrl: deviceType === "general" ? apiUrl : null,
+      apiMethod: deviceType === "general" ? apiMethod : null,
+      apiHeaders: deviceType === "general" ? apiHeaders : null,
+      apiPayloadTemplate: deviceType === "general" ? apiPayloadTemplate : null,
+      isWaba: deviceType === "general" ? (isWaba === true || isWaba === "true" || isWaba === 1) : false,
+      status: deviceType == "wiku" ? 0 : 1,
+      userId: req.userId,
+    };
 
-      if (deviceType == "wiku") {
+    if (deviceType == "wiku") {
+      try {
+        await axios.request({
+          method: "POST",
+          url: `${process.env.HOST_BACKEND_WHATSAPP}/device_create`,
+          headers: { "Content-Type": "application/json" },
+          data: { name, number, token: clientId },
+        });
+      } catch (remoteErr) {
+        console.log(`Remote device_create gagal: ${remoteErr?.response?.data?.message || remoteErr.message}. Mengecek apakah nomor sudah ada di remote...`);
+        let synced = false;
         try {
-          await axios.request({
-            method: "POST",
-            url: `${process.env.HOST_BACKEND_WHATSAPP}/device_create`,
-            headers: { "Content-Type": "application/json" },
-            data: { name, number, token: clientId },
-          });
-        } catch (remoteErr) {
-          console.log(`Remote device_create gagal: ${remoteErr?.response?.data?.message || remoteErr.message}. Mengecek apakah nomor sudah ada di remote...`);
-          let synced = false;
-          try {
-            const listResp = await axios.get(`${process.env.HOST_BACKEND_WHATSAPP}/device_list`);
-            const existing = listResp.data?.data?.find(d => d.number === number);
-            if (existing) {
-              clientId = existing.token;
-              dataCreate.token = clientId.trim();
-              synced = true;
-              console.log(`Sinkron: nomor ${number} sudah ada di remote, gunakan token ${clientId}`);
-            }
-          } catch (listErr) {
-            console.log("Gagal mengambil device list dari remote:", listErr.message);
+          const listResp = await axios.get(`${process.env.HOST_BACKEND_WHATSAPP}/device_list`);
+          const existing = listResp.data?.data?.find(d => d.number === number);
+          if (existing) {
+            clientId = existing.token;
+            dataCreate.token = clientId.trim();
+            synced = true;
+            console.log(`Sinkron: nomor ${number} sudah ada di remote, gunakan token ${clientId}`);
           }
-          if (!synced) {
-            throw remoteErr;
-          }
+        } catch (listErr) {
+          console.log("Gagal mengambil device list dari remote:", listErr.message);
+        }
+        if (!synced) {
+          throw remoteErr;
         }
       }
-
-      await WhatsappModule.create(dataCreate);
-
-      if (deviceType === "apico" && wabaId) {
-        await registerApicoTemplate(token, wabaId);
-      }
-
-      return res.json({
-        success: true,
-        message: "Device berhasil di tambahkan",
-      });
-    } else {
-      return res.status(400).json({
-        success: false,
-        message: "SequelizeValidationError",
-        error: [
-          {
-            path: "number",
-            message: "Nomor whatsapp sudah terdaftar",
-          },
-        ],
-      });
     }
+
+    await WhatsappModule.create(dataCreate);
+
+    if (deviceType === "apico" && wabaId) {
+      await registerApicoTemplate(token, wabaId);
+    }
+
+    return res.json({
+      success: true,
+      message: "Device berhasil di tambahkan",
+    });
   } catch (error) {
     console.log(error);
     if (error["name"] === "SequelizeValidationError") {
