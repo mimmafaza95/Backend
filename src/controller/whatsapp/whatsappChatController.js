@@ -329,6 +329,21 @@ export const createTopUp = async (req, res) => {
             })
         });
 
+        // Manual payment - skip Tripay, generate unique code
+        if (paymentMethod.startsWith('MANUAL_')) {
+            const uniqueCode = String(Math.floor(100 + Math.random() * 900));
+            const totalAmount = parseFloat(amount) + parseInt(uniqueCode);
+            await history.update({
+                amount: totalAmount,
+                payload: JSON.stringify({ ...JSON.parse(history.payload || '{}'), uniqueCode, originalAmount: parseFloat(amount) })
+            });
+            return res.json({
+                success: true,
+                message: "Instruksi pembayaran berhasil dibuat",
+                data: { isManual: true, invoiceId, uniqueCode, totalAmount, originalAmount: parseFloat(amount) }
+            });
+        }
+
         const result = await setPaymentTripayBusiness({
             user: device.user,
             amount: parseFloat(amount),

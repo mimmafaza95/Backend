@@ -1203,12 +1203,11 @@ export const danaNotifListener = async (req, res) => {
     BCA: "MANUAL_BCA",
     MANDIRI: "MANUAL_MANDIRI",
     BNI: "MANUAL_BNI",
-    BRI: "MANUAL_BRI",
     CIMB: "MANUAL_CIMB",
     SEABANK: "MANUAL_SEABANK",
   };
   const detectedPaymentMethod =
-    paymentTypeMap[senderUpper] || "MANUAL_BRI";
+    paymentTypeMap[senderUpper] || "MANUAL_SEABANK";
 
   try {
     // 1. Authenticate Request

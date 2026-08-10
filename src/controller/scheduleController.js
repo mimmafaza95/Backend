@@ -243,7 +243,7 @@ export const reminderVendor = async (req, res) => {
             getSubscript[i].paymentStatus !== "PENDING"
           ) {
             const invoiceId = generateInvoiceID();
-            const selectedMethod = "MANUAL_BRI";
+            const selectedMethod = "MANUAL_SEABANK";
 
             if (selectedMethod.startsWith("MANUAL_")) {
               const uniqueCode = Math.floor(Math.random() * 900) + 100;
@@ -287,7 +287,7 @@ export const reminderVendor = async (req, res) => {
                     listenerToken: listenerToken,
                     manualBank: {
                       bankName: "BRI",
-                      accountNumber: "135501008583509",
+                      accountNumber: "901851439516",
                       accountHolder: "Ade Abdurahman",
                     },
                   }),

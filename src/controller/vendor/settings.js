@@ -542,7 +542,7 @@ export const updatePackageVendor = async (req, res) => {
           order: [["createdAt", "DESC"]],
         });
 
-        const selectedMethod = paymentMethod || "MANUAL_BRI";
+        const selectedMethod = paymentMethod || "MANUAL_SEABANK";
 
         if (getPaymentBefore) {
           // Cek apakah payment sebelumnya sudah expired
@@ -585,8 +585,8 @@ export const updatePackageVendor = async (req, res) => {
                   payload.uniqueCode = uniqueCode;
                   payload.originalAmount = parseFloat(getPaymentBefore.amount);
                   payload.manualBank = {
-                    bankName: "BRI",
-                    accountNumber: "135501008583509",
+                    bankName: "Seabank",
+                    accountNumber: "901851439516",
                     accountHolder: "Ade Abdurahman",
                   };
 
@@ -677,8 +677,8 @@ export const updatePackageVendor = async (req, res) => {
               uniqueCode: uniqueCode,
               originalAmount: parseFloat(getPackage.price),
               manualBank: {
-                bankName: "BRI",
-                accountNumber: "135501008583509",
+                bankName: "Seabank",
+                accountNumber: "901851439516",
                 accountHolder: "Ade Abdurahman",
               },
             }),
@@ -701,8 +701,8 @@ export const updatePackageVendor = async (req, res) => {
               uniqueCode: uniqueCode,
               originalAmount: parseFloat(getPackage.price),
               manualBank: {
-                bankName: "BRI",
-                accountNumber: "135501008583509",
+                bankName: "Seabank",
+                accountNumber: "901851439516",
                 accountHolder: "Ade Abdurahman",
               },
               listenerToken: listenerToken,
@@ -1103,7 +1103,7 @@ export const updatePreferences = async (req, res) => {
 export const createBalanceTopup = async (req, res) => {
   try {
     const { amount, paymentMethod } = req.body;
-    const selectedMethod = paymentMethod || "MANUAL_BRI";
+    const selectedMethod = paymentMethod || "MANUAL_SEABANK";
 
     if (!amount || amount < 1000) {
       return res.status(400).json({
@@ -1138,8 +1138,8 @@ export const createBalanceTopup = async (req, res) => {
           uniqueCode: uniqueCode,
           originalAmount: parseFloat(amount),
           manualBank: {
-            bankName: "BRI",
-            accountNumber: "135501008583509",
+            bankName: "Seabank",
+            accountNumber: "901851439516",
             accountHolder: "Ade Abdurahman",
           },
         }),
@@ -1162,8 +1162,8 @@ export const createBalanceTopup = async (req, res) => {
           uniqueCode: uniqueCode,
           originalAmount: parseFloat(amount),
           manualBank: {
-            bankName: "BRI",
-            accountNumber: "135501008583509",
+            bankName: "Seabank",
+            accountNumber: "901851439516",
             accountHolder: "Ade Abdurahman",
           },
           listenerToken: listenerToken,
