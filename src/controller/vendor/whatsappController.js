@@ -355,9 +355,11 @@ export const addDeviceWa = async (req, res) => {
     }
     if (deviceType == "wiku_official") {
       clientId = `wo_${process.env.ACCESS_TOKEN_WA}`;
+      // Untuk wiku_official, pastikan number unique per device
+      number = number || `wiku_official_${Date.now()}`;
     }
 
-    if (number) {
+    if (number && deviceType != "wiku_official") {
       const cekNumber = await WhatsappModule.findOne({
         where: {
           number: number,
