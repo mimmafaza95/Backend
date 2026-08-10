@@ -300,6 +300,14 @@ export const getDeviceList = async (req, res) => {
       }
     }
 
+    // Mask token untuk wiku_official
+    dataDevice = dataDevice.map(d => {
+      if (d.deviceType === 'wiku_official') {
+        d.token = '••••••••••••••••';
+      }
+      return d;
+    });
+
     return res.json({
       success: true,
       data: dataDevice,
