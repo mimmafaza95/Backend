@@ -93,9 +93,19 @@ class WhatsappClient {
       });
 
       // Prioritaskan device by ID jika diberikan, lalu user-owned
-      const getDevice = deviceId 
-        ? (allDevices.find(d => d.id == deviceId) || allDevices.find(d => d.userId != null) || allDevices[0])
-        : (allDevices.find(d => d.userId != null) || allDevices[0] || null);
+      let getDevice;
+      if (deviceId) {
+        getDevice = allDevices.find(d => d.id == deviceId) || allDevices.find(d => d.userId != null) || allDevices[0];
+      } else {
+        // Cek apakah token adalah untuk wiku_official (semua device share token sama)
+        const wikuDevices = allDevices.filter(d => d.deviceType === 'wiku_official');
+        if (wikuDevices.length > 0) {
+          // Untuk wiku_official: pastikan pakai device yang punya saldo customer-specific
+          getDevice = wikuDevices[0];
+        } else {
+          getDevice = allDevices.find(d => d.userId != null) || allDevices[0] || null;
+        }
+      }
 
       let responseRess = {
         success: false,

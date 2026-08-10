@@ -2486,7 +2486,7 @@ export const sendWhatsappCustomer = async (req, res) => {
       if (imageBase64) {
         target[0].image = imageBase64;
       }
-      await WhatsappClient.sendMessage(target, getWhatsappDevice.token);
+      await WhatsappClient.sendMessage(target, getWhatsappDevice.token, undefined, getWhatsappDevice.id);
       await sendNotifUser([getMember.userId], dataMessage);
     } else {
       await LogActivity.create({
@@ -2685,12 +2685,12 @@ export const sendBillingMessage = async (req, res) => {
 
       sendResult = await WhatsappClient.sendMessage(
         [{ number: getMember.whatsappNo, message: messageWa, parameters, templateName: tplName }],
-        getDevice.token,
+        getDevice.token, undefined, getDevice.id,
       );
     } else {
       sendResult = await WhatsappClient.sendMessage(
         [{ number: getMember.whatsappNo, message: messageWa }],
-        getDevice.token,
+        getDevice.token, undefined, getDevice.id,
       );
     }
 
@@ -3070,7 +3070,7 @@ export const approvePayment = async (req, res) => {
                   message: messageWa,
                   parameters,
                   templateName: tplName,
-                }], getDevice.token);
+                }], getDevice.token, undefined, getDevice.id);
                 console.log(`[APPROVE WA] Apico send result:`, JSON.stringify(sendResult));
               } else {
                 console.log(`[PAYMENT NOTIF SKIP] Apico but missing tplSuccess or messageWhatsappSuccess for invoice ${getHistoryPayment.invoiceId}`);
@@ -3078,7 +3078,7 @@ export const approvePayment = async (req, res) => {
             } else {
               // official, wiku, fonnte — kirim sebagai text biasa
               console.log(`[APPROVE WA] Sending ${deviceType} message to ${getMember.whatsappNo}`);
-              const sendResult = await WhatsappClient.sendMessage([{ number: getMember.whatsappNo, message: messageWa }], getDevice.token);
+              const sendResult = await WhatsappClient.sendMessage([{ number: getMember.whatsappNo, message: messageWa }], getDevice.token, undefined, getDevice.id);
               console.log(`[APPROVE WA] ${deviceType} send result:`, JSON.stringify(sendResult));
             }
           } else {
