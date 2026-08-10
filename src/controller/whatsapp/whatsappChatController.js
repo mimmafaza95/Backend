@@ -51,11 +51,12 @@ export const getConversations = async (req, res) => {
             order: [[Sequelize.literal('lastMessageAt'), 'DESC']],
         });
 
-        // Preload all members to map names (not filtered by userId)
-        const members = await Member.findAll({
-            attributes: ["id", "whatsappNo", "userId"],
+        // Preload members untuk device's userId aja
+        const members = device?.userId ? await Member.findAll({
+            where: { userId: device.userId },
+            attributes: ["id", "whatsappNo"],
             include: [{ model: Users, attributes: ["name"] }],
-        });
+        }) : [];
 
         const getMemberByPhone = (phone) => {
             let clean = phone.replace(/\D/g, "");
