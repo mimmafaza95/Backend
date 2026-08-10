@@ -1369,19 +1369,37 @@ export const danaNotifListener = async (req, res) => {
 
         await bhpRecord.update({ status: "SUCCESS", paymentMethod: detectedPaymentMethod });
 
-        const rekeningVendor = await RekeningVendor.findOne({
-          where: { userId: bhpRecord.userId },
-        });
-
-        if (rekeningVendor) {
-          const newBalance = Number(rekeningVendor.balance) + topUpAmount;
-          await rekeningVendor.update({ balance: newBalance });
-
-          SocketIo.sendToUser(bhpRecord.userId, `topup_balance_success_${bhpRecord.userId}`, {
-            balance: newBalance, amount: topUpAmount,
-            message: `Topup saldo sebesar Rp ${topUpAmount.toLocaleString("id-ID")} berhasil dikonfirmasi otomatis!`,
+        if (bhpRecord.paymentType === "whatsapp_topup") {
+          // WhatsApp topup → tambah ke wa_balance
+          const companyInfo = await CompanyInformation.findOne({ where: { userId: bhpRecord.userId } });
+          if (companyInfo) {
+            const newBalance = parseFloat(companyInfo.wa_balance || 0) + topUpAmount;
+            await companyInfo.update({ wa_balance: newBalance });
+            await WhatsappBalanceHistory.create({
+              company_information_id: companyInfo.id,
+              type: "credit",
+              amount: topUpAmount,
+              description: `Top Up via ${detectedPaymentMethod} - ${bhpRecord.invoiceId}`,
+            });
+            SocketIo.sendToUser(bhpRecord.userId, `topup_balance_success_${bhpRecord.userId}`, {
+              balance: newBalance, amount: topUpAmount,
+              message: `Topup WA saldo Rp ${topUpAmount.toLocaleString("id-ID")} berhasil!`,
+            });
+          }
+        } else {
+          // balance_topup → tambah ke rekening_vendor.balance
+          const rekeningVendor = await RekeningVendor.findOne({
+            where: { userId: bhpRecord.userId },
           });
-          SocketIo.sendToUser(bhpRecord.userId, `balance_update_${bhpRecord.userId}`, { balance: newBalance });
+          if (rekeningVendor) {
+            const newBalance = Number(rekeningVendor.balance) + topUpAmount;
+            await rekeningVendor.update({ balance: newBalance });
+            SocketIo.sendToUser(bhpRecord.userId, `topup_balance_success_${bhpRecord.userId}`, {
+              balance: newBalance, amount: topUpAmount,
+              message: `Topup saldo sebesar Rp ${topUpAmount.toLocaleString("id-ID")} berhasil dikonfirmasi otomatis!`,
+            });
+            SocketIo.sendToUser(bhpRecord.userId, `balance_update_${bhpRecord.userId}`, { balance: newBalance });
+          }
         }
 
         await LogActivity.create({
