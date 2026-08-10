@@ -952,7 +952,7 @@ export const testSendWhatsapp = async (req, res) => {
 
     const target = [targetItem];
 
-    const response = await WhatsappClient.sendMessage(target, device.token);
+    const response = await WhatsappClient.sendMessage(target, device.token, undefined, device.id);
 
     if (response.success) {
       return res.json({

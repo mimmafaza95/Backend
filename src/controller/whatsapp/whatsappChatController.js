@@ -233,7 +233,7 @@ export const sendMessage = async (req, res) => {
         } else if (device.deviceType === 'wiku_official') {
             result = await WhatsappClient.sendMessage([
                 { number: normalizedTo, message: message }
-            ], device.token);
+            ], device.token, undefined, device.id);
         } else {
             result = await WhatsappClient.sendMessage([
                 { number: normalizedTo, message: message }

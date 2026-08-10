@@ -77,7 +77,7 @@ class WhatsappClient {
   }
 
   // Mengirim pesan ke nomor WhatsApp
-  static async sendMessage(target, sessionId, templateName = "penagihan") {
+  static async sendMessage(target, sessionId, templateName = "penagihan", deviceId = null) {
     try {
       // Cari semua device yang cocok dengan token (bisa ada duplikat: admin + user)
       const allDevices = await WhatsappModule.findAll({
@@ -92,8 +92,10 @@ class WhatsappClient {
         order: [['userId', 'ASC']], // userId ASC → null (admin) duluan, lalu user
       });
 
-      // Prioritaskan device yang punya userId (user-owned) daripada admin (userId=null)
-      const getDevice = allDevices.find(d => d.userId != null) || allDevices[0] || null;
+      // Prioritaskan device by ID jika diberikan, lalu user-owned
+      const getDevice = deviceId 
+        ? (allDevices.find(d => d.id == deviceId) || allDevices.find(d => d.userId != null) || allDevices[0])
+        : (allDevices.find(d => d.userId != null) || allDevices[0] || null);
 
       let responseRess = {
         success: false,
