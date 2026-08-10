@@ -126,6 +126,30 @@ export const getConversations = async (req, res) => {
     }
 };
 
+export const deleteConversation = async (req, res) => {
+    try {
+        const { deviceId, contactNumber } = req.body;
+        let cleanNumber = contactNumber.replace(/\D/g, "");
+        if (cleanNumber.startsWith('0')) cleanNumber = '62' + cleanNumber.slice(1);
+        const alternativeNumber = cleanNumber.startsWith('62') ? '0' + cleanNumber.slice(2) : cleanNumber;
+        const plusNumber = '+' + cleanNumber;
+
+        await WhatsappHistory.destroy({
+            where: {
+                whatsapp_module_id: deviceId,
+                [Op.or]: [
+                    { from: [cleanNumber, alternativeNumber, plusNumber] },
+                    { to: [cleanNumber, alternativeNumber, plusNumber] }
+                ]
+            }
+        });
+
+        res.json({ success: true, message: "Percakapan dihapus" });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};
+
 export const getCustomerChats = async (req, res) => {
     try {
         const { deviceId, page = 1, pageSize = 20 } = req.query;

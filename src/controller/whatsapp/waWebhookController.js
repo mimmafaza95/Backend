@@ -43,10 +43,31 @@ export const receiveWebhook = async (req, res) => {
       ) {
         const message = body.entry[0].changes[0].value.messages[0];
         const from = message.from; // User's number
-        const textContent = message.text?.body || "";
-        const text = textContent.toUpperCase();
+        let textContent = message.text?.body || "";
+        let msgType = message.type || 'text';
+        let mediaUrl = null;
+        let mimeType = null;
+
+        // Handle image/video/document
+        if (message.image) {
+          msgType = 'image';
+          mediaUrl = `https://graph.facebook.com/v22.0/${message.image.id}`;
+          mimeType = message.image.mime_type || 'image/jpeg';
+          textContent = message.image.caption || '[Gambar]';
+        } else if (message.video) {
+          msgType = 'video';
+          mediaUrl = `https://graph.facebook.com/v22.0/${message.video.id}`;
+          mimeType = message.video.mime_type || 'video/mp4';
+          textContent = message.video.caption || '[Video]';
+        } else if (message.document) {
+          msgType = 'document';
+          mediaUrl = `https://graph.facebook.com/v22.0/${message.document.id}`;
+          mimeType = message.document.mime_type || 'application/octet-stream';
+          textContent = message.document.filename || '[Dokumen]';
+        }
         const phoneNumberId = body.entry[0].changes[0].value.metadata.phone_number_id;
         const displayPhoneNumber = body.entry[0].changes[0].value.metadata.display_phone_number;
+        const text = textContent.toUpperCase();
 
         // Find device in our DB
         let getDevice = await WhatsappModule.findOne({
@@ -77,11 +98,12 @@ export const receiveWebhook = async (req, res) => {
                 whatsapp_module_id: targetDevice.id,
                 from: from,
                 to: displayPhoneNumber || targetDevice.number,
-                message: textContent,
+                message: textContent || '[Media]',
                 messageId: message.id,
-                type: message.type || 'text',
+                type: msgType,
                 isIncoming: true,
-                status: 'read'
+                status: 'read',
+                rawResponse: JSON.stringify({ mediaUrl, mimeType, messageType: msgType })
             });
 
             // Emit socket event for real-time dashboard

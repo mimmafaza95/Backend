@@ -29,5 +29,6 @@ router.get("/topup-history", waChat.getTopUpHistory);
 router.post("/create-topup", waChat.createTopUp);
 router.post("/send-message", waChat.sendMessage);
 router.post("/mark-as-read", waChat.markAsRead);
+router.post("/delete-conversation", waChat.deleteConversation);
 
 export default router;
