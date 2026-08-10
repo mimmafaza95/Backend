@@ -49,7 +49,7 @@ export const receiveWebhook = async (req, res) => {
         const displayPhoneNumber = body.entry[0].changes[0].value.metadata.display_phone_number;
 
         // Find device in our DB
-        const getDevice = await WhatsappModule.findOne({
+        let getDevice = await WhatsappModule.findOne({
           where: { phoneNumberId: phoneNumberId },
           include: {
             model: Users,
@@ -57,12 +57,26 @@ export const receiveWebhook = async (req, res) => {
           }
         });
 
-        if (getDevice) {
+        // Also find wiku_official device if phoneNumberId matches env
+        let wikuOfficialDevice = null;
+        if (phoneNumberId === process.env.PHONE_NUMBER_ID) {
+          wikuOfficialDevice = await WhatsappModule.findOne({
+            where: { deviceType: "wiku_official" },
+            include: {
+              model: Users,
+              include: { model: CompanyInformation }
+            }
+          });
+        }
+
+        // Save to wiku_official device if exists
+        const targetDevice = wikuOfficialDevice || getDevice;
+        if (targetDevice) {
             // Save incoming message to history
             const savedMessage = await WhatsappHistory.create({
-                whatsapp_module_id: getDevice.id,
+                whatsapp_module_id: targetDevice.id,
                 from: from,
-                to: displayPhoneNumber || getDevice.number,
+                to: displayPhoneNumber || targetDevice.number,
                 message: textContent,
                 messageId: message.id,
                 type: message.type || 'text',
@@ -71,7 +85,7 @@ export const receiveWebhook = async (req, res) => {
             });
 
             // Emit socket event for real-time dashboard
-            const vendorCode = getDevice?.user?.company_information?.vendorCode;
+            const vendorCode = targetDevice?.user?.company_information?.vendorCode;
             const eventName = vendorCode ? `whatsapp:new-message:${vendorCode}` : "whatsapp:new-message";
             SocketManager.emit(eventName, savedMessage);
 
@@ -94,7 +108,7 @@ export const receiveWebhook = async (req, res) => {
                 // Send reply
                 await WhatsappClient.sendMessage(
                     [{ number: from, message: replyMessage }],
-                    getDevice.token
+                    targetDevice.token
                 );
             }
         }

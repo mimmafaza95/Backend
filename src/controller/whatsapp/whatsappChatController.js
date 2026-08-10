@@ -2,6 +2,7 @@ import WhatsappHistory from "../../models/WhatsappHistory.js";
 import WhatsappModule from "../../models/WhatsappModule.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import Users from "../../models/Users.js";
+import Member from "../../models/Member.js";
 import BussinessHistoryPayment from "../../models/BussinessHistoryPayment.js";
 import WhatsappBalanceHistory from "../../models/WhatsappBalanceHistory.js";
 import { setPaymentTripayBusiness } from "../../helper/paymentGetway.js";
@@ -11,6 +12,8 @@ import WhatsappClient from "../../helper/WhatsapClient.js";
 export const getConversations = async (req, res) => {
     try {
         const { deviceId } = req.query;
+
+        const device = await WhatsappModule.findByPk(deviceId, { attributes: ["id", "userId"] });
 
         const conversations = await WhatsappHistory.findAll({
             where: { whatsapp_module_id: deviceId },
@@ -48,7 +51,25 @@ export const getConversations = async (req, res) => {
             order: [[Sequelize.literal('lastMessageAt'), 'DESC']],
         });
 
-        // Get latest message for each contact
+        // Preload all members to map names (not filtered by userId)
+        const members = await Member.findAll({
+            attributes: ["id", "whatsappNo", "userId"],
+            include: [{ model: Users, attributes: ["name"] }],
+        });
+
+        const getMemberByPhone = (phone) => {
+            let clean = phone.replace(/\D/g, "");
+            if (clean.startsWith("0")) clean = clean.slice(1);
+            if (!clean.startsWith("62")) clean = "62" + clean;
+            return members.find(m => {
+                let memberPhone = (m.whatsappNo || "").replace(/\D/g, "");
+                if (!memberPhone) return false;
+                if (memberPhone.startsWith("0")) memberPhone = memberPhone.slice(1);
+                if (!memberPhone.startsWith("62")) memberPhone = "62" + memberPhone;
+                return memberPhone === clean;
+            });
+        };
+
         const contactList = await Promise.all(conversations.map(async (conv) => {
             const contactNumber = conv.getDataValue('contactNumber');
             let cleanNumber = contactNumber.replace(/\D/g, "");
@@ -67,8 +88,13 @@ export const getConversations = async (req, res) => {
                 order: [['createdAt', 'DESC']]
             });
 
+            const member = getMemberByPhone(contactNumber);
+
             return {
-                contactNumber,
+                phone: cleanNumber,
+                contactNumber: cleanNumber,
+                name: member?.user?.name || cleanNumber,
+                memberId: member?.id || null,
                 lastMessage: lastMsg.message,
                 lastMessageAt: lastMsg.createdAt,
                 isIncoming: lastMsg.isIncoming,
@@ -77,6 +103,83 @@ export const getConversations = async (req, res) => {
         }));
 
         res.json({ success: true, data: contactList });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+export const getCustomerChats = async (req, res) => {
+    try {
+        const { deviceId, page = 1, pageSize = 20 } = req.query;
+        const offset = (parseInt(page) - 1) * parseInt(pageSize);
+        const limit = parseInt(pageSize);
+
+        const device = await WhatsappModule.findByPk(deviceId, {
+            attributes: ["id", "userId"],
+        });
+        if (!device) return res.json({ success: false, message: "Device tidak ditemukan" });
+
+        const { count, rows: members } = await Member.findAndCountAll({
+            where: { userId: device.userId },
+            attributes: ["id", "whatsappNo"],
+            include: [{
+                model: Users,
+                attributes: ["name"],
+            }],
+            limit,
+            offset,
+            order: [["id", "ASC"]],
+        });
+
+        const contactList = [];
+
+        for (const m of members) {
+            const phone = (m.whatsappNo || "").replace(/\D/g, "");
+            if (!phone) continue;
+
+            let normalized = phone;
+            if (normalized.startsWith("0")) normalized = "62" + normalized.slice(1);
+            if (!normalized.startsWith("62")) normalized = "62" + normalized;
+            const plus = "+" + normalized;
+            const zero = "0" + normalized.slice(2);
+
+            const lastMsg = await WhatsappHistory.findOne({
+                where: {
+                    whatsapp_module_id: deviceId,
+                    [Op.or]: [
+                        { from: [normalized, plus, zero] },
+                        { to: [normalized, plus, zero] },
+                    ],
+                },
+                attributes: ["message", "createdAt", "isIncoming", "status"],
+                order: [["createdAt", "DESC"]],
+            });
+
+            contactList.push({
+                id: m.id,
+                name: m.user?.name || phone,
+                phone: normalized,
+                lastMessage: lastMsg?.message || null,
+                lastMessageAt: lastMsg?.createdAt || null,
+                isIncoming: lastMsg?.isIncoming || false,
+                status: lastMsg?.status || null,
+            });
+        }
+
+        contactList.sort((a, b) => {
+            if (!a.lastMessageAt) return 1;
+            if (!b.lastMessageAt) return -1;
+            return new Date(b.lastMessageAt) - new Date(a.lastMessageAt);
+        });
+
+        res.json({
+            success: true,
+            data: contactList,
+            total: count,
+            page: parseInt(page),
+            pageSize: limit,
+            hasMore: offset + limit < count,
+        });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -117,15 +220,23 @@ export const sendMessage = async (req, res) => {
         const device = await WhatsappModule.findByPk(deviceId);
         if (!device) return res.status(404).json({ success: false, message: "Device not found" });
 
+        // Normalize to 62 format
+        let normalizedTo = to.replace(/\D/g, "");
+        if (normalizedTo.startsWith("0")) normalizedTo = "62" + normalizedTo.slice(1);
+        if (!normalizedTo.startsWith("62")) normalizedTo = "62" + normalizedTo;
+
         let result;
-        // Jika device adalah official admin (userId null), gunakan function khusus
         if (device.deviceType === 'official' && device.userId === null) {
             result = await WhatsappClient.sendDirectOfficialAdminMessage([
-                { number: to, message: message }
+                { number: normalizedTo, message: message }
             ]);
+        } else if (device.deviceType === 'wiku_official') {
+            result = await WhatsappClient.sendMessage([
+                { number: normalizedTo, message: message }
+            ], device.token);
         } else {
             result = await WhatsappClient.sendMessage([
-                { number: to, message: message }
+                { number: normalizedTo, message: message }
             ], device.token);
         }
 

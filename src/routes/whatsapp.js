@@ -21,6 +21,7 @@ router.post("/facebook-callback", waWebhook.handleFacebookCallback);
 
 // Chat History & Dashboard
 router.get("/chats", waChat.getConversations);
+router.get("/customer-chats", waChat.getCustomerChats);
 router.get("/messages", waChat.getMessages);
 router.get("/balance", waChat.getBalance);
 router.get("/balance-history", waChat.getBalanceHistory);

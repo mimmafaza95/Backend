@@ -215,14 +215,35 @@ class ApicoTemplateService {
         const customName = customNames?.[cfg.customField];
         const baseName = customName || `${cfg.suffix}_${code}`;
         let templateName = baseName;
-        let version = 0;
 
-        // Cari nama yang available (hindari 409 Conflict)
+        // Cek apakah sudah ada template APPROVED dengan nama ini → skip, jangan diubah
+        const approvedExisting = existingTemplates.find(
+          t => t.template_name === baseName && t.status === "APPROVED"
+        );
+        if (approvedExisting) {
+          console.log(`[ApicoTemplate] Template "${baseName}" sudah APPROVED, skip`);
+          templateName = baseName;
+          templateNames.push(templateName);
+          continue;
+        }
+
+        // Cek apakah ada template PENDING → skip juga (sedang review)
+        const pendingExisting = existingTemplates.find(
+          t => t.template_name === baseName && t.status === "PENDING"
+        );
+        if (pendingExisting) {
+          console.log(`[ApicoTemplate] Template "${baseName}" sedang PENDING, skip`);
+          templateName = baseName;
+          templateNames.push(templateName);
+          continue;
+        }
+
+        // Template belum ada atau REJECTED → register baru dengan version suffix
+        let version = 0;
         while (true) {
           const candidate = version === 0 ? baseName : `${baseName}_v${version}`;
           const existing = existingTemplates.find(t => t.template_name === candidate);
           if (existing && (existing.status === "APPROVED" || existing.status === "PENDING")) {
-            // Template sudah aktif, skip
             templateName = candidate;
             break;
           }

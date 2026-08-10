@@ -18,6 +18,7 @@ import VendorBilling from "../../models/VendorBilling.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
 import { sendNotifUser } from "../../helper/WebPush.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
+import WikuOfficialTemplateService from "../../helper/WikuOfficialTemplateService.js";
 dotenv.config();
 
 const APICO_DEFAULT_TEMPLATE = "test_wiku_vendor";
@@ -352,6 +353,9 @@ export const addDeviceWa = async (req, res) => {
     if (deviceType == "general") {
       clientId = token || generateRandomString(20);
     }
+    if (deviceType == "wiku_official") {
+      clientId = `wo_${process.env.ACCESS_TOKEN_WA}`;
+    }
 
     if (number) {
       const cekNumber = await WhatsappModule.findOne({
@@ -381,8 +385,8 @@ export const addDeviceWa = async (req, res) => {
         number,
         token: clientId.trim(),
         deviceType,
-        phoneNumberId,
-        wabaId,
+        phoneNumberId: deviceType === "wiku_official" ? null : phoneNumberId,
+        wabaId: deviceType === "wiku_official" ? null : wabaId,
         apiUrl: deviceType === "general" ? apiUrl : null,
         apiMethod: deviceType === "general" ? apiMethod : null,
         apiHeaders: deviceType === "general" ? apiHeaders : null,
@@ -626,8 +630,8 @@ export const updateDevice = async (req, res) => {
           message: "Token API wajib diisi untuk device Api.co.id",
         });
       }
-    } else if (oldDeviceType === "wiku" && (deviceType === "general" || deviceType === "official")) {
-      // WIKU → GENERAL/OFFICIAL: Hapus device lama di whatsapp_api server
+    } else if (oldDeviceType === "wiku" && (deviceType === "general" || deviceType === "official" || deviceType === "wiku_official")) {
+      // WIKU → GENERAL/OFFICIAL/WIKU_OFFICIAL: Hapus device lama di whatsapp_api server
       try {
         await axios.request({
           method: "GET",
@@ -664,9 +668,19 @@ export const updateDevice = async (req, res) => {
           message: "Permanent Access Token wajib diisi untuk device Official",
         });
       }
-    } else if (oldDeviceType === "fonnte" || oldDeviceType === "apico" || oldDeviceType === "general" || oldDeviceType === "official") {
-      // FONNTE/APICO/GENERAL/OFFICIAL → APICO/FONNTE/GENERAL/OFFICIAL: Tidak perlu sinkronisasi ke whatsapp_api
-      // Pastikan token tidak kosong
+      if (deviceType === "wiku_official") {
+        token = process.env.ACCESS_TOKEN_WA;
+      }
+    } else if (oldDeviceType === "fonnte" || oldDeviceType === "apico" || oldDeviceType === "general" || oldDeviceType === "official" || oldDeviceType === "wiku_official") {
+      // FONNTE/APICO/GENERAL/OFFICIAL/WIKU_OFFICIAL → type lainnya: Tidak perlu sinkronisasi ke whatsapp_api
+      // Untuk wiku_official, token selalu wo_ + ACCESS_TOKEN_WA
+      if (deviceType === "wiku_official") {
+        token = `wo_${process.env.ACCESS_TOKEN_WA}`;
+      } else if (!token) {
+        token = oldToken;
+      }
+    } else if (oldDeviceType === "wiku_official" && deviceType !== "wiku_official") {
+      // WIKU_OFFICIAL → type lain: perlu token dari user
       if (!token) {
         token = oldToken;
       }
@@ -698,6 +712,11 @@ export const updateDevice = async (req, res) => {
       token = oldToken;
     }
 
+    // wiku_official selalu pakai token wo_ + ACCESS_TOKEN_WA
+    if (deviceType === "wiku_official" && !token) {
+      token = `wo_${process.env.ACCESS_TOKEN_WA}`;
+    }
+
     // Default template name untuk apico
     if (deviceType === "apico" && !wabaId) {
       wabaId = APICO_DEFAULT_TEMPLATE;
@@ -713,8 +732,8 @@ export const updateDevice = async (req, res) => {
         name: name,
         userId: req.userId,
         token,
-        phoneNumberId,
-        wabaId,
+        phoneNumberId: deviceType === "wiku_official" ? null : phoneNumberId,
+        wabaId: deviceType === "wiku_official" ? null : wabaId,
         apiUrl: deviceType === "general" ? apiUrl : null,
         apiMethod: deviceType === "general" ? apiMethod : null,
         apiHeaders: deviceType === "general" ? apiHeaders : null,
@@ -881,7 +900,7 @@ export const logoutWhatsapp = async (req, res) => {
 
 export const testSendWhatsapp = async (req, res) => {
   const { id } = req.params;
-  const { targetNumber, templateName } = req.body;
+  const { targetNumber, templateName, includeParameters } = req.body;
 
   try {
     const device = await WhatsappModule.findOne({
@@ -898,7 +917,7 @@ export const testSendWhatsapp = async (req, res) => {
       });
     }
 
-    const isOfficial = device.deviceType === 'official';
+    const isOfficial = device.deviceType === 'official' || device.deviceType === 'wiku_official';
     
     // Format nomor: hilangkan '+', spasi, dan karakter non-angka
     let formattedNumber = targetNumber.toString().replace(/[^0-9]/g, '');
@@ -918,17 +937,20 @@ export const testSendWhatsapp = async (req, res) => {
     const testMessage =
       "*Wiku Test Message*\n\nHalo, ini adalah pesan percobaan untuk memastikan koneksi WhatsApp Anda di Wiku sudah aktif dan berjalan dengan baik. \n\n✅ Koneksi Berhasil!";
 
-    const target = [
-      {
-        number: formattedNumber,
-        message: testMessage,
-        templateName: resolvedTemplateName,
-        template: resolvedTemplateName,
-        parameters: [
-          testMessage.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024),
-        ],
-      },
-    ];
+    const targetItem = {
+      number: formattedNumber,
+      message: testMessage,
+      templateName: resolvedTemplateName,
+      template: resolvedTemplateName,
+    };
+
+    if (includeParameters) {
+      targetItem.parameters = [
+        testMessage.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024),
+      ];
+    }
+
+    const target = [targetItem];
 
     const response = await WhatsappClient.sendMessage(target, device.token);
 
@@ -955,11 +977,26 @@ export const testSendWhatsapp = async (req, res) => {
 export const checkApicoTemplates = async (req, res) => {
   try {
     const device = await WhatsappModule.findOne({
-      where: { id: req.params.id, userId: req.userId, deviceType: "apico" },
+      where: {
+        id: req.params.id,
+        userId: req.userId,
+        deviceType: { [Op.in]: ["apico", "wiku_official"] },
+      },
     });
     if (!device) return res.json({ success: true, hasTemplates: false });
 
-    // Ambil custom template names dari billing (jika user setting manual)
+    // wiku_official: use Meta Graph API directly
+    if (device.deviceType === "wiku_official") {
+      const result = await WikuOfficialTemplateService.checkTemplates(device.id);
+      return res.json({
+        success: true,
+        hasTemplates: result.templates.length > 0,
+        templateNames: result.templates.map(t => t.name),
+        templates: result.templates,
+      });
+    }
+
+    // apico: use Apico API
     const billing = await VendorBilling.findOne({ where: { userId: device.userId } });
     const customNames = [
       billing?.tplBilling,
@@ -995,7 +1032,7 @@ export const checkApicoTemplates = async (req, res) => {
       })),
     });
   } catch (error) {
-    console.error("Check Apico templates error:", error);
+    console.error("Check templates error:", error);
     return res.json({ success: true, hasTemplates: false });
   }
 };
