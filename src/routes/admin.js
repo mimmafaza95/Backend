@@ -255,6 +255,7 @@ router.get("/affiliate_shop/detail/:id", AffiliateShopController.getProductDetai
 router.post("/affiliate_shop/create", AffiliateShopController.createProduct);
 router.post("/affiliate_shop/create_crawl", AffiliateShopController.createProductWithCrawl);
 router.post("/affiliate_shop/crawl", AffiliateShopController.crawlProduct);
+router.post("/affiliate_shop/bulk_import", AffiliateShopController.bulkImport);
 router.put("/affiliate_shop/update/:id", AffiliateShopController.updateProduct);
 router.put("/affiliate_shop/toggle/:id", AffiliateShopController.toggleProductStatus);
 router.delete("/affiliate_shop/delete/:id", AffiliateShopController.deleteProduct);

@@ -243,7 +243,7 @@ export const reminderVendor = async (req, res) => {
             getSubscript[i].paymentStatus !== "PENDING"
           ) {
             const invoiceId = generateInvoiceID();
-            const selectedMethod = "MANUAL_SEABANK";
+            const selectedMethod = "MANUAL_QRIS";
 
             if (selectedMethod.startsWith("MANUAL_")) {
               const uniqueCode = Math.floor(Math.random() * 900) + 100;

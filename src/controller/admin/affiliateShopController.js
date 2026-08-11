@@ -174,6 +174,59 @@ export const deleteProduct = async (req, res) => {
   }
 };
 
+export const bulkImport = async (req, res) => {
+  try {
+    const { urls, category } = req.body;
+    if (!urls || !Array.isArray(urls) || urls.length === 0) {
+      return res.status(400).json({ success: false, message: "URL produk wajib diisi" });
+    }
+
+    const results = { imported: 0, failed: 0, details: [] };
+
+    for (const url of urls) {
+      if (!url || !url.includes("shopee")) {
+        results.failed++;
+        results.details.push({ url, status: "failed", message: "URL tidak valid" });
+        continue;
+      }
+
+      const existing = await AffiliateShopProduct.findOne({ where: { affiliateUrl: url } });
+      if (existing) {
+        results.details.push({ url, status: "skipped", message: "Produk sudah ada", productId: existing.id });
+        continue;
+      }
+
+      const crawlResult = await crawlShopeeProduct(url);
+      if (!crawlResult.success) {
+        results.failed++;
+        results.details.push({ url, status: "failed", message: crawlResult.message || "Gagal crawl" });
+        continue;
+      }
+
+      const data = await AffiliateShopProduct.create({
+        title: crawlResult.data.title || "Produk Shopee",
+        description: crawlResult.data.description,
+        price: crawlResult.data.price,
+        priceRaw: crawlResult.data.priceRaw,
+        imageUrl: crawlResult.data.imageUrl,
+        affiliateUrl: url,
+        category: category || "lainnya",
+        sortOrder: 0,
+        isActive: true,
+        crawledAt: new Date(),
+      });
+
+      results.imported++;
+      results.details.push({ url, status: "imported", message: "Berhasil", productId: data.id, title: data.title });
+    }
+
+    return res.json({ success: true, message: `${results.imported} produk berhasil diimport, ${results.failed} gagal`, data: results });
+  } catch (error) {
+    Sentry.captureException(error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 export const toggleProductStatus = async (req, res) => {
   try {
     const { id } = req.params;

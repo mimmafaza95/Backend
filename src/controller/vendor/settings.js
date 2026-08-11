@@ -542,7 +542,7 @@ export const updatePackageVendor = async (req, res) => {
           order: [["createdAt", "DESC"]],
         });
 
-        const selectedMethod = paymentMethod || "MANUAL_SEABANK";
+        const selectedMethod = paymentMethod || "MANUAL_QRIS";
 
         if (getPaymentBefore) {
           // Cek apakah payment sebelumnya sudah expired
@@ -1103,7 +1103,7 @@ export const updatePreferences = async (req, res) => {
 export const createBalanceTopup = async (req, res) => {
   try {
     const { amount, paymentMethod } = req.body;
-    const selectedMethod = paymentMethod || "MANUAL_SEABANK";
+    const selectedMethod = paymentMethod || "MANUAL_QRIS";
 
     if (!amount || amount < 1000) {
       return res.status(400).json({
