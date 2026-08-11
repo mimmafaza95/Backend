@@ -27,6 +27,28 @@ const formatPriceFromCents = (cents) => {
   }).format(cents);
 };
 
+const isShortUrl = (url) => {
+  return /s\.shopee\.(co\.id|com|vn|ph|th|tw|sg|my|co\.th)\/[A-Za-z0-9]+/.test(url);
+};
+
+const resolveShortUrl = async (url) => {
+  try {
+    const response = await axios.head(url, {
+      headers: { "User-Agent": getRandomUA() },
+      maxRedirects: 0,
+      timeout: 10000,
+      validateStatus: (status) => status >= 200 && status < 400,
+    });
+    const location = response.headers.location;
+    if (location) return location;
+  } catch (err) {
+    if (err.response?.headers?.location) {
+      return err.response.headers.location;
+    }
+  }
+  return url;
+};
+
 const extractIdsFromUrl = (url) => {
   const patterns = [
     /shopee\.co\.id\/.*?(\d+)\/(\d+)/,
@@ -99,7 +121,7 @@ const crawlViaApi = async (url) => {
 const crawlViaMetaTags = async (url) => {
   const response = await axios.get(url, {
     headers: {
-      "User-Agent": getRandomUA(),
+      "User-Agent": "WhatsApp/2.24.2.76 iOS/17.4.1",
       Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       "Accept-Language": "id-ID,id;q=0.9",
     },
@@ -273,11 +295,21 @@ export const crawlShopeeProduct = async (url) => {
       return { success: false, message: "URL harus berupa link produk Shopee" };
     }
 
-    const strategies = [crawlViaApi, crawlViaMetaTags, crawlViaPuppeteer];
+    try {
+      const metaResult = await crawlViaMetaTags(url);
+      if (metaResult.success) {
+        return metaResult;
+      }
+    } catch (err) {
+      console.log(`[ShopeeCrawl] MetaTags failed:`, err.message);
+    }
 
-    for (const strategy of strategies) {
+    const resolvedUrl = isShortUrl(url) ? await resolveShortUrl(url) : url;
+    console.log(`[ShopeeCrawl] Resolved URL: ${resolvedUrl}`);
+
+    for (const strategy of [crawlViaApi, crawlViaPuppeteer]) {
       try {
-        const result = await strategy(url);
+        const result = await strategy(resolvedUrl);
         if (result.success) {
           return result;
         }

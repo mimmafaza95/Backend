@@ -7,6 +7,7 @@ import BussinessHistoryPayment from "../../models/BussinessHistoryPayment.js";
 import WhatsappBalanceHistory from "../../models/WhatsappBalanceHistory.js";
 import { setPaymentTripayBusiness } from "../../helper/paymentGetway.js";
 import { Sequelize, Op } from "sequelize";
+import axios from "axios";
 import WhatsappClient from "../../helper/WhatsapClient.js";
 import Vendor from "../../models/Vendor.js";
 
@@ -449,6 +450,23 @@ export const getBalanceHistory = async (req, res) => {
             totalPages: Math.ceil(history.count / limitNum),
             currentPage: pageNum
         });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+export const getMedia = async (req, res) => {
+    try {
+        const { mediaId } = req.params;
+        // Get media URL dari Meta
+        const metaResp = await axios.get(`https://graph.facebook.com/v22.0/${mediaId}`, {
+            headers: { Authorization: `Bearer ${process.env.ACCESS_TOKEN_WA}` },
+        });
+        const downloadUrl = metaResp.data?.url;
+        if (!downloadUrl) return res.status(404).json({ success: false, message: "Media not found" });
+
+        // Redirect ke download URL
+        res.redirect(downloadUrl);
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
