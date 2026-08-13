@@ -46,12 +46,12 @@ const MessageTemplate = db.define(
       defaultValue: true,
     },
     platformType: {
-      type: DataTypes.ENUM("wiku", "apico", "meta"),
+      type: DataTypes.ENUM("wiku", "apico", "meta", "wiku_official"),
       defaultValue: "wiku",
       allowNull: false,
       validate: {
         isIn: {
-          args: [["wiku", "apico", "meta"]],
+          args: [["wiku", "apico", "meta", "wiku_official"]],
           msg: "Platform template tidak valid",
         },
       },

@@ -110,7 +110,7 @@ class WikuOfficialTemplateService {
       let existingTemplates = [];
       try {
         const listResp = await axios.get(`${META_GRAPH_URL}/${wabaId}/message_templates`, {
-          params: { access_token: accessToken },
+          params: { access_token: accessToken, limit: 1000 },
           timeout: 15000,
         });
         existingTemplates = listResp.data?.data || [];
@@ -319,7 +319,7 @@ class WikuOfficialTemplateService {
       const allExpected = [...autoNames, ...customNames];
 
       const response = await axios.get(`${META_GRAPH_URL}/${wabaId}/message_templates`, {
-        params: { access_token: accessToken },
+        params: { access_token: accessToken, limit: 1000 },
         timeout: 15000,
       });
 

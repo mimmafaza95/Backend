@@ -125,6 +125,13 @@ export const startInvoiceGenerateQueue = (companyId) => {
           return;
         }
 
+        if (itemMember.createInvoice === false) {
+          console.log(
+            `[InvoiceWorker] Member ${memberId} auto invoice disabled, skip.`,
+          );
+          return;
+        }
+
         let existingInvoice = itemMember.history_payments.find(
           (hp) => hp.monthYear === targetMonthYear,
         );

@@ -728,6 +728,7 @@ export const createMember = async (req, res) => {
   const taxableBool = toBool(taxable);
   const inclusiveTaxBool = toBool(inclusiveTax);
   const autoSuspendBool = toBool(autoSuspend);
+  const createInvoiceBool = createInvoice === undefined ? true : toBool(createInvoice);
 
   // Start transaction for atomic operations
   const transaction = await db.transaction();
@@ -1097,6 +1098,7 @@ export const createMember = async (req, res) => {
       billingType: billingType || "fixed",
       dueDateInterval: dueDateInterval || 5,
       isolirInterval: isolirInterval || 3,
+      createInvoice: createInvoiceBool,
       discountMasterId: discountMasterId ? Number(discountMasterId) : null,
       discountStartDate: discountStartDate || null,
       registeredDate: formatToDate(registeredDate),
@@ -1200,7 +1202,7 @@ export const createMember = async (req, res) => {
       );
     }
 
-    if (createInvoice == "true") {
+    if (createInvoiceBool) {
       const createPayment = await HistoryPayment.create(
         {
           invoiceId: await generateInvoiceIDCustomer(),
@@ -1669,6 +1671,7 @@ export const updateMember = async (req, res) => {
   const inclusiveTaxBool = toBool(inclusiveTax);
   const autoSuspendBool = toBool(autoSuspend);
   const moveAccountBool = toBool(moveAccount);
+  const createInvoiceBool = createInvoice === undefined ? true : toBool(createInvoice);
 
   const transaction = await db.transaction();
   let clientMikrotik = null;
@@ -1958,6 +1961,7 @@ export const updateMember = async (req, res) => {
       billingType: billingType,
       dueDateInterval: dueDateInterval,
       isolirInterval: isolirInterval || 3,
+      createInvoice: createInvoiceBool,
       discountMasterId: discountMasterId ? Number(discountMasterId) : null,
       discountStartDate: discountStartDate || null,
       registeredDate: formatToDate(registeredDate),

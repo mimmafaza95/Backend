@@ -327,6 +327,14 @@ export const updateBilling = async (req, res) => {
       },
     });
 
+    // Generate kode unik berurutan untuk member yang belum punya kode
+    // (dijalankan sebelum registrasi template agar selalu terpanggil)
+    if (isUniqueCode && uniqueCodeMode === "fixed") {
+      await generateSequentialUniqueCodes(req.userId).catch((err) =>
+        console.error("[Billing] Failed to generate sequential unique codes:", err),
+      );
+    }
+
     // Auto-register universal templates on Meta if device is official
     // or create billing template on api.co.id if device is apico
     let templateResult = null;
@@ -460,12 +468,6 @@ export const updateBilling = async (req, res) => {
           });
         }
       }
-    }
-
-    if (isUniqueCode && uniqueCodeMode === "fixed") {
-      generateSequentialUniqueCodes(req.userId).catch((err) =>
-        console.error("[Billing] Failed to generate sequential unique codes:", err),
-      );
     }
 
     return res.status(200).json({

@@ -18,12 +18,13 @@ import RekeningVendor from "../../models/RekeningVendor.js";
 import BussinessHistoryPayment from "../../models/BussinessHistoryPayment.js";
 import VendorSubscription from "../../models/VendorSubscription.js";
 import { DateTime } from "luxon";
+import WhatsappClient from "../../helper/WhatsapClient.js";
+import CompanyInformation from "../../models/CompanyInformation.js";
 import { Op } from "sequelize";
 import * as Sentry from "@sentry/node";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import qs from "qs";
 import UserPermissions from "../../models/UserPermissions.js";
-import CompanyInformation from "../../models/CompanyInformation.js";
 
 dotenv.config();
 
@@ -1059,7 +1060,7 @@ export const getUserPreferences = async (req, res) => {
 
     return res.json({
       success: true,
-      data: user?.preferences || {},
+      data: formattedTransactions,
     });
   } catch (error) {
     console.log(error);
@@ -1068,6 +1069,61 @@ export const getUserPreferences = async (req, res) => {
       success: false,
       message: error.toString(),
     });
+  }
+};
+
+export const confirmPaid = async (req, res) => {
+  try {
+    const { invoiceId, amount, type } = req.body;
+    const user = req.user;
+
+    if (!invoiceId || !amount) {
+      return res.status(400).json({ success: false, message: "Invoice ID dan amount diperlukan" });
+    }
+
+    const payment = await BussinessHistoryPayment.findOne({
+      where: { invoiceId, status: "PENDING" },
+    });
+
+    if (!payment) {
+      return res.status(404).json({ success: false, message: "Pembayaran tidak ditemukan atau sudah diproses" });
+    }
+
+    let payload = {};
+    try {
+      payload = typeof payment.payload === "string"
+        ? JSON.parse(payment.payload)
+        : payment.payload || {};
+    } catch (e) {}
+
+    if (payload.confirmSent) {
+      return res.status(400).json({ success: false, message: "Konfirmasi sudah dikirim sebelumnya" });
+    }
+
+    const vendorName = user?.vendor?.name || user?.username || user?.email || "-";
+    const typeLabels = {
+      payment_package: "Pembelian Paket",
+      balance_topup: "Topup Saldo",
+      whatsapp_topup: "Topup WA",
+    };
+    const typeLabel = typeLabels[type] || type || "Pembayaran";
+
+    const message = `*Konfirmasi Pembayaran*\nInvoice: ${invoiceId}\nNominal: Rp ${Number(amount).toLocaleString("id-ID")}\nNama: ${vendorName}\nType: ${typeLabel}`;
+
+    await WhatsappClient.sendMessage(
+      [{ number: "0895626930305", message }],
+      process.env.ACCESS_TOKEN_WA,
+      "penagihan"
+    );
+
+    payload.confirmSent = true;
+    await payment.update({ payload: JSON.stringify(payload) });
+
+    return res.json({ success: true, message: "Konfirmasi pembayaran berhasil dikirim" });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({ success: false, message: error.toString() });
   }
 };
 

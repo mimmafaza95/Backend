@@ -650,4 +650,7 @@ router.post("/topup", Settings.createBalanceTopup);
 router.get("/topup/transactions", Settings.getTopupTransactions);
 router.get("/deduction/transactions", Settings.getDeductionTransactions);
 
+// Payment Confirmation
+router.post("/payment/confirm_paid", Settings.confirmPaid);
+
 export default router;

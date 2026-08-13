@@ -138,6 +138,11 @@ const Member = db.define(
       type: DataTypes.INTEGER,
       defaultValue: 0,
     },
+    createInvoice: {
+      type: DataTypes.BOOLEAN,
+      defaultValue: true,
+      comment: "Otomatis buat invoice bulanan untuk member ini",
+    },
     discountStartDate: {
       type: DataTypes.DATEONLY,
       allowNull: true,
