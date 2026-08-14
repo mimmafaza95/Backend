@@ -301,8 +301,29 @@ class WhatsappClient {
                     text: String(p ?? "-").replace(/[\n\r\t]+/g, " ").trim().slice(0, 1024) || "-"
                   }))
                 }];
+              } else if (item.originalMessage && item.replacements) {
+                // Bangun parameter sesuai urutan variabel [key] di template Meta
+                const varRegex = /\[([^\]]+)\]/g;
+                const varOrder = [];
+                const varSet = new Set();
+                let m;
+                while ((m = varRegex.exec(item.originalMessage)) !== null) {
+                  const key = m[1].trim().toLowerCase();
+                  if (!varSet.has(key)) { varSet.add(key); varOrder.push(key); }
+                }
+                components = [{
+                  type: "body",
+                  parameters: varOrder.map((key) => {
+                    let val = item.replacements[key];
+                    if (val === undefined) val = "-";
+                    return {
+                      type: "text",
+                      text: String(val).replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-",
+                    };
+                  }),
+                }];
               } else if (messageBody) {
-                // Kirim body pesan sebagai parameter template (1 param)
+                // Fallback: kirim body pesan sebagai 1 parameter template
                 components = [{
                   type: "body",
                   parameters: [{
@@ -562,7 +583,33 @@ class WhatsappClient {
             } else {
               // Di luar 24 jam → harus pakai template
               console.log(`[WIKU_OFFICIAL] No recent chat from ${toNumber}, sending via template`);
-              const sanitizedBody = messageBody.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-";
+
+              // Bangun parameter sesuai urutan variabel di template Meta ({{1}}, {{2}}, ...).
+              // Template wiku_official didaftarkan dengan satu parameter per variabel [key],
+              // jadi jumlah parameter HARUS sama dengan jumlah variabel di originalMessage.
+              let parameters;
+              if (item.originalMessage && item.replacements) {
+                const varRegex = /\[([^\]]+)\]/g;
+                const varOrder = [];
+                const varSet = new Set();
+                let m;
+                while ((m = varRegex.exec(item.originalMessage)) !== null) {
+                  const key = m[1].trim().toLowerCase();
+                  if (!varSet.has(key)) { varSet.add(key); varOrder.push(key); }
+                }
+                parameters = varOrder.map((key) => {
+                  let val = item.replacements[key];
+                  if (val === undefined) val = "-";
+                  return {
+                    type: "text",
+                    text: String(val).replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-",
+                  };
+                });
+              } else {
+                const sanitizedBody = messageBody.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-";
+                parameters = [{ type: "text", text: sanitizedBody }];
+              }
+
               messageData = {
                 type: "template",
                 template: {
@@ -570,7 +617,7 @@ class WhatsappClient {
                   language: { code: "id" },
                   components: [{
                     type: "body",
-                    parameters: [{ type: "text", text: sanitizedBody }],
+                    parameters,
                   }],
                 },
               };
