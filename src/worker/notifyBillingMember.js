@@ -379,7 +379,7 @@ export const startBillingMember = (companyId) => {
                 let dataMessage = getBilling.messageWhatsapp?.toString();
                 dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, (match, key) => replacements[key.trim().toLowerCase()] || match);
                 if (dataMessage && dataMessage != "null") {
-                  const sendResult = await WhatsappClient.sendMessage([{ number: formatWhatsAppNumber(itemMember.whatsappNo), message: dataMessage }], getDevice.token, undefined, getDevice.id);
+                  const sendResult = await WhatsappClient.sendMessage([{ number: formatWhatsAppNumber(itemMember.whatsappNo), message: dataMessage, templateName: getBilling.tplBilling || undefined }], getDevice.token, undefined, getDevice.id);
                   if (!sendResult.success) {
                     console.error(`[BillingWorker] Gagal kirim WA ke ${itemMember.whatsappNo}: ${sendResult.message}`);
                   }

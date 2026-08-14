@@ -16,6 +16,7 @@ import VendorOdp from "../models/vendorOdp.js";
 import VendorPackage from "../models/VendorPackage.js";
 import VendorBilling from "../models/VendorBilling.js";
 import { generateInvoiceIDCustomer } from "../helper/HelperAll.js";
+import { calculateInvoiceDiscount } from "../helper/InvoiceDiscountHelper.js";
 import dotenv from "dotenv";
 import db from "../config/database.js";
 dotenv.config();
@@ -242,32 +243,14 @@ export const startInvoiceGenerateQueue = (companyId) => {
           const currentMonthAmount = parseFloat(lockedMember.price);
           const baseAmount = currentMonthAmount + arrearsAmount;
 
-          // 4. Hitung diskon
-          let discountAmount = 0;
-          if (getMember?.discountMasterId && getMember?.discount_master) {
-            const discount = getMember.discount_master;
-            const discountStartDate = DateTime.fromISO(getMember.discountStartDate || "1970-01-01");
-            const invoiceDate = DateTime.fromISO(targetMonthYear + "-01");
-
-            let isValid = true;
-            if (invoiceDate < discountStartDate.startOf("month")) isValid = false;
-            if (isValid && discount.endDate) {
-              const discountEndDate = DateTime.fromISO(discount.endDate);
-              if (invoiceDate > discountEndDate.endOf("month")) isValid = false;
-            }
-            if (isValid && discount.durationMonths) {
-              const diff = invoiceDate.diff(discountStartDate, "months").months;
-              if (diff >= discount.durationMonths) isValid = false;
-            }
-
-            if (isValid && discount.isActive) {
-              let val = discount.discountType === "percentage"
-                ? baseAmount * (parseFloat(discount.discountValue) / 100)
-                : parseFloat(discount.discountValue);
-              if (val > baseAmount) val = baseAmount;
-              discountAmount = val;
-            }
-          }
+          // 4. Hitung diskon (konsisten dengan flow lain)
+          const discountCalc = await calculateInvoiceDiscount(
+            getMember,
+            baseAmount,
+            targetMonthYear,
+          );
+          const discountAmount = discountCalc.discountAmount;
+          const discountUsed = discountCalc.discount;
 
           let priceAfterDiscount = baseAmount - discountAmount;
           if (priceAfterDiscount < 0) priceAfterDiscount = 0;
@@ -335,6 +318,7 @@ export const startInvoiceGenerateQueue = (companyId) => {
             vendorId: vendorId || itemMember.vendorId,
             invoiceId: await generateInvoiceIDCustomer(),
             referencePayment: latestUnpaidId,
+            discountMasterId: discountUsed?.id ?? null,
           }, { transaction });
 
           // 7. Cancel invoice bulan sebelumnya yg belum dibayar (digabung ke invoice baru)
@@ -355,15 +339,8 @@ export const startInvoiceGenerateQueue = (companyId) => {
           // 8. Simpan detail diskon/PPN (di dalam transaction agar atomic)
           let historyDetail = [];
 
-          if (discountAmount > 0 && getMember.discount_master) {
-            historyDetail.push({
-              title: `Diskon: ${getMember.discount_master.name}`,
-              amount: -discountAmount,
-              description: getMember.discount_master.description,
-              inclusiveTax: false,
-              showInvoice: true,
-              historyPaymentId: inv.id,
-            });
+          if (discountCalc.detail) {
+            historyDetail.push({ ...discountCalc.detail, historyPaymentId: inv.id });
           }
 
           if (getMember.taxable && getMember.tax_master) {

@@ -26,6 +26,7 @@ import TaxMasters from "../../models/TaxModule.js";
 import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import VendorBilling from "../../models/VendorBilling.js";
+import { calculateInvoiceDiscount } from "../../helper/InvoiceDiscountHelper.js";
 
 export const getBilling = async (req, res) => {
   try {
@@ -838,23 +839,28 @@ export const createInvoice = async (req, res) => {
       });
     }
 
-    // Calculate Tax and Total Amount first
-    let totalAmountBase = parseFloat(getMember.price);
+    // Calculate Discount, Tax and Total Amount
+    const basePrice = parseFloat(getMember.price || 0);
+    const discountCalc = await calculateInvoiceDiscount(getMember, basePrice, monthYearDb);
+
+    let priceAfterDiscount = basePrice - discountCalc.discountAmount;
+    if (priceAfterDiscount < 0) priceAfterDiscount = 0;
+
+    let totalAmountBase = priceAfterDiscount;
     let taxAmount = 0;
     let historyDetail = [];
+    if (discountCalc.detail) historyDetail.push(discountCalc.detail);
 
     if (getMember.taxable) {
-      let harga = parseFloat(getMember.price);
       const getTax = await TaxMasters.findByPk(Number(getMember.taxMasterId));
       if (getTax) {
         const taxRate = getTax.percentage / 100;
         if (getMember.inclusiveTax) {
-          const dpp = +(harga / (1 + taxRate)).toFixed(2);
-          taxAmount = +(harga - dpp).toFixed(2);
-          totalAmountBase = harga;
+          const dpp = +(priceAfterDiscount / (1 + taxRate)).toFixed(2);
+          taxAmount = +(priceAfterDiscount - dpp).toFixed(2);
         } else {
-          taxAmount = +(harga * taxRate).toFixed(2);
-          totalAmountBase = +(harga + taxAmount).toFixed(2);
+          taxAmount = +(priceAfterDiscount * taxRate).toFixed(2);
+          totalAmountBase = +(priceAfterDiscount + taxAmount).toFixed(2);
         }
 
         historyDetail.push({
@@ -870,7 +876,7 @@ export const createInvoice = async (req, res) => {
         if (getTax.isBhpUso) {
           historyDetail.push({
             title: "Utang BHP",
-            amount: +(harga * (getTax.bhpPercentage / 100)).toFixed(2),
+            amount: +(priceAfterDiscount * (getTax.bhpPercentage / 100)).toFixed(2),
             description: getTax.description,
             inclusiveTax: false,
             showInvoice: getTax.showBhpUso,
@@ -878,7 +884,7 @@ export const createInvoice = async (req, res) => {
 
           historyDetail.push({
             title: "Utang USO",
-            amount: +(harga * (getTax.usoPercentage / 100)).toFixed(2),
+            amount: +(priceAfterDiscount * (getTax.usoPercentage / 100)).toFixed(2),
             description: getTax.description,
             inclusiveTax: false,
             showInvoice: getTax.showBhpUso,
@@ -938,6 +944,7 @@ export const createInvoice = async (req, res) => {
       vendorId: Number(getMember.vendorId),
       adminFee: initialAdminFee,
       uniqueCode: initialUniqueCode,
+      discountMasterId: discountCalc.discount?.id ?? null,
       monthYear: monthYearDb,
       status: "PENDING",
     };

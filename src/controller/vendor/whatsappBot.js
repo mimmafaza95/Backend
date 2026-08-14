@@ -722,19 +722,23 @@ export const sendMessageBot = async (req, res) => {
       let target = getMember
         .filter((items) => items.whatsappNo)
         .map((item) => {
+          const hp = item.history_payments?.[0];
           const harga = parseFloat(item?.price);
+          // Gunakan totalAmount dari invoice (sudah termasuk diskon & pajak)
+          const invoiceTotal = hp?.totalAmount != null && hp.totalAmount !== ''
+            ? parseFloat(hp.totalAmount)
+            : null;
+          let totalAmount = invoiceTotal ?? harga;
+
           let taxAmount = 0;
-          let totalAmount = harga;
-         
-          if (item.taxable) {
-            const taxRate = item.tax_master?.percentage / 100;
+          if (item.taxable && item.tax_master) {
+            const taxRate = item.tax_master.percentage / 100;
+            const base = invoiceTotal ?? harga;
             if (item?.inclusiveTax) {
-              const dpp = +(harga / (1 + taxRate)).toFixed(2);
-              taxAmount = +(harga - dpp).toFixed(2);
-              totalAmount = harga;
+              const dpp = +(base / (1 + taxRate)).toFixed(2);
+              taxAmount = +(base - dpp).toFixed(2);
             } else {
-              taxAmount = +(harga * taxRate).toFixed(2);
-              totalAmount = +(harga + taxAmount).toFixed(2);
+              taxAmount = +(base * taxRate).toFixed(2);
             }
           }
 
@@ -743,12 +747,12 @@ export const sendMessageBot = async (req, res) => {
           let suspendDays = item.dueDateInterval ?? getVendorBilling?.numberOfDaySuspend ?? 0;
           let timezone = getCompany?.timeZone || "Asia/Jakarta";
 
-          if(item.history_payments?.[0]?.adminFee){
-            totalAmount += parseFloat(item.history_payments?.[0]?.adminFee);
+          if (hp?.adminFee) {
+            totalAmount += parseFloat(hp.adminFee);
           }
 
-          if(item.history_payments?.[0]?.uniqueCode){
-            totalAmount += parseFloat(item.history_payments?.[0]?.uniqueCode);
+          if (hp?.uniqueCode) {
+            totalAmount += parseFloat(hp.uniqueCode);
           }
           
           let now = DateTime.now().setZone(timezone);

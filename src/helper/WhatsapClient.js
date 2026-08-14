@@ -286,10 +286,11 @@ class WhatsappClient {
             const messageBody = item.message;
             console.log(messageBody, "ini messageBody");
 
-            if (item.template) {
-              const templateName = typeof item.template === "string"
-                ? item.template
-                : (item.template.name || "voucher_pembelian");
+            const effectiveTemplate = item.template || item.templateName;
+            if (effectiveTemplate) {
+              const templateName = typeof effectiveTemplate === "string"
+                ? effectiveTemplate
+                : (effectiveTemplate.name || "voucher_pembelian");
 
               let components;
               if (item.parameters && Array.isArray(item.parameters)) {
@@ -565,7 +566,7 @@ class WhatsappClient {
               messageData = {
                 type: "template",
                 template: {
-                  name: templateName,
+                  name: item.templateName || templateName,
                   language: { code: "id" },
                   components: [{
                     type: "body",

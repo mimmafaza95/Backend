@@ -41,6 +41,7 @@ import ApicoTemplateService from "../../helper/ApicoTemplateService.js";
 import axios from "axios";
 import { Op, fn, col, Sequelize } from "sequelize"; // Ensure Op is imported if not already
 import db from "../../config/database.js";
+import { calculateInvoiceDiscount } from "../../helper/InvoiceDiscountHelper.js";
 
 const buildOrderClause = (sortKey, sortOrder, defaultBillingDate) => {
   // Jika sortKey mengandung titik (.), berarti sorting dari tabel relasi
@@ -1398,48 +1399,16 @@ export const createInvoice = async (req, res) => {
 
         // --- CALCULATE BASE TOTAL (Amount + Arrears - Discount + Tax) ---
         let basePrice = parseFloat(member.price);
-        let discountAmount = 0;
+        const discountCalc = await calculateInvoiceDiscount(
+          member,
+          basePrice,
+          monthsYears,
+        );
+        let discountAmount = discountCalc.discountAmount;
+        const discountUsed = discountCalc.discount;
         let taxAmount = 0;
         let historyDetail = [];
-
-        // 1. Discount
-        if (member.discountMasterId && member.discount_master) {
-          const discount = member.discount_master;
-          const discountStartDate = DateTime.fromISO(
-            member.discountStartDate || "1970-01-01",
-          );
-          const invoiceDate = DateTime.fromISO(monthsYears + "-01");
-          let isValid = true;
-          if (invoiceDate < discountStartDate.startOf("month")) isValid = false;
-          if (isValid) {
-            if (
-              discount.endDate &&
-              invoiceDate > DateTime.fromISO(discount.endDate).endOf("month")
-            )
-              isValid = false;
-            if (
-              discount.durationMonths &&
-              invoiceDate.diff(discountStartDate, "months").months >=
-                discount.durationMonths
-            )
-              isValid = false;
-          }
-
-          if (isValid && discount.isActive) {
-            discountAmount =
-              discount.discountType === "percentage"
-                ? basePrice * (parseFloat(discount.discountValue) / 100)
-                : parseFloat(discount.discountValue);
-            if (discountAmount > basePrice) discountAmount = basePrice;
-            historyDetail.push({
-              title: `Diskon: ${discount.name}`,
-              amount: -discountAmount,
-              description: discount.description,
-              inclusiveTax: false,
-              showInvoice: true,
-            });
-          }
-        }
+        if (discountCalc.detail) historyDetail.push(discountCalc.detail);
 
         let priceAfterDiscount = basePrice - discountAmount;
         if (priceAfterDiscount < 0) priceAfterDiscount = 0;
@@ -1525,6 +1494,7 @@ export const createInvoice = async (req, res) => {
           vendorId: Number(member.vendorId),
           adminFee: initialAdminFee,
           uniqueCode: initialUniqueCode,
+          discountMasterId: discountUsed?.id ?? null,
           monthYear: monthsYears,
           status: "PENDING",
           referencePayment: referencePayment,
@@ -2784,9 +2754,10 @@ export const deleteInvoice = async (req, res) => {
 
 function formatMessage(template, member, historyPayment, companyInfo, includeUniqueCode = true) {
   if (!template) return "";
-  const totalAmount = includeUniqueCode
-    ? parseFloat(historyPayment.totalAmount || 0)
-    : (parseFloat(historyPayment.totalAmount || 0) - parseFloat(historyPayment.uniqueCode || 0));
+  const discounted = parseFloat(historyPayment.totalAmount || 0);
+  const adminFee = parseFloat(historyPayment.adminFee || 0);
+  const uniqueCode = includeUniqueCode ? parseFloat(historyPayment.uniqueCode || 0) : 0;
+  const totalAmount = discounted + adminFee + uniqueCode;
 
   // Calculate due date from billing date + interval
   let jatuhTempo = "-";
@@ -2839,7 +2810,7 @@ function formatMessage(template, member, historyPayment, companyInfo, includeUni
     odp: member.vendor_odp?.name || "-",
     paket: member.vendor_package?.name || "-",
     harga_paket: formatCurrency(member.price || amount),
-    jumlah_tagihan: formatCurrency(amount),
+    jumlah_tagihan: formatCurrency(discounted),
     total: formatCurrency(totalAmount),
     ppn: formatCurrency(ppnAmount),
     invoice_id: historyPayment.invoiceId,

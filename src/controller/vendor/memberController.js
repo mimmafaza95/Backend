@@ -39,6 +39,7 @@ import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
 import TaxMasters from "../../models/TaxModule.js";
 import MemberSession from "../../models/MemberSession.js";
 import DiscountMasters from "../../models/DiscountMasters.js";
+import { calculateInvoiceDiscount } from "../../helper/InvoiceDiscountHelper.js";
 import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
 import InventoryStock from "../../models/InventoryStock.js";
 import InventoryMutation from "../../models/InventoryMutation.js";
@@ -1203,6 +1204,21 @@ export const createMember = async (req, res) => {
     }
 
     if (createInvoiceBool) {
+      const invoiceMonth = (() => {
+        const now = DateTime.now().setZone("Asia/Jakarta");
+        const bDate = Number(billingDate || 1);
+        // Jika tanggal billing lebih kecil dari hari ini, tagihan ini untuk bulan depan
+        if (bDate < now.day) {
+          return now.plus({ month: 1 }).toFormat("yyyy-MM");
+        }
+        return now.toFormat("yyyy-MM");
+      })();
+
+      const basePrice = parseFloat(price) || 0;
+
+      // Hitung diskon konsisten dengan flow invoice lain
+      const discountCalc = await calculateInvoiceDiscount(createMembers, basePrice, invoiceMonth);
+
       const createPayment = await HistoryPayment.create(
         {
           invoiceId: await generateInvoiceIDCustomer(),
@@ -1213,29 +1229,26 @@ export const createMember = async (req, res) => {
             .toLocaleString({ month: "long", year: "numeric" })}`,
           name: name,
           paymentType: "payment_subscription",
-          amount: price,
-          totalAmount: price,
+          amount: basePrice,
+          totalAmount: basePrice,
           adminFee: adminFee,
           description: "Tagihan Internet " + name,
           status: "PENDING",
-          monthYear: (() => {
-            const now = DateTime.now().setZone("Asia/Jakarta");
-            const bDate = Number(billingDate || 1);
-            // Jika tanggal billing lebih kecil dari hari ini, tagihan ini untuk bulan depan
-            if (bDate < now.day) {
-              return now.plus({ month: 1 }).toFormat("yyyy-MM");
-            }
-            return now.toFormat("yyyy-MM");
-          })(),
+          monthYear: invoiceMonth,
           memberId: createMembers.id,
           vendorId: getVendor.id,
+          discountMasterId: discountCalc.discount?.id ?? null,
         },
         { transaction },
       );
 
-      let totalAmount = parseFloat(price) + (parseFloat(installationFee) || 0);
+      let priceAfterDiscount = basePrice - discountCalc.discountAmount;
+      if (priceAfterDiscount < 0) priceAfterDiscount = 0;
+
+      let totalAmount = priceAfterDiscount + (parseFloat(installationFee) || 0);
       let taxAmount = 0;
       let historyDetail = [];
+      if (discountCalc.detail) historyDetail.push(discountCalc.detail);
 
       if (parseFloat(installationFee) > 0) {
         historyDetail.push({
@@ -1249,17 +1262,15 @@ export const createMember = async (req, res) => {
       }
 
       if (taxable == "true") {
-        let harga = parseFloat(price);
         const getTax = await TaxMasters.findByPk(Number(taxMasterId));
         if (getTax) {
           const taxRate = getTax.percentage / 100;
           if (inclusiveTax === true || inclusiveTax === "true") {
-            const dpp = +(harga / (1 + taxRate)).toFixed(2);
-            taxAmount = +(harga - dpp).toFixed(2);
-            totalAmount = harga;
+            const dpp = +(priceAfterDiscount / (1 + taxRate)).toFixed(2);
+            taxAmount = +(priceAfterDiscount - dpp).toFixed(2);
           } else {
-            taxAmount = +(harga * taxRate).toFixed(2);
-            totalAmount = +(harga + taxAmount).toFixed(2);
+            taxAmount = +(priceAfterDiscount * taxRate).toFixed(2);
+            totalAmount = +(totalAmount + taxAmount).toFixed(2);
           }
 
           historyDetail.push({
@@ -1275,7 +1286,7 @@ export const createMember = async (req, res) => {
           });
 
           if (getTax.isBhpUso) {
-            const taxBhp = harga * (getTax.bhpPercentage / 100);
+            const taxBhp = priceAfterDiscount * (getTax.bhpPercentage / 100);
             historyDetail.push({
               title: "Utang BHP",
               amount: taxBhp,
@@ -1285,7 +1296,7 @@ export const createMember = async (req, res) => {
               showInvoice: getTax.showBhpUso,
             });
 
-            const taxUso = harga * (getTax.usoPercentage / 100);
+            const taxUso = priceAfterDiscount * (getTax.usoPercentage / 100);
             historyDetail.push({
               title: "Utang USO",
               amount: taxUso,
@@ -1301,6 +1312,7 @@ export const createMember = async (req, res) => {
       await HistoryPayment.update(
         {
           totalAmount,
+          discountMasterId: discountCalc.discount?.id ?? null,
         },
         {
           where: {
