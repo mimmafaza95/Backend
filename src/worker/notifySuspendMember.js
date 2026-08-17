@@ -485,7 +485,7 @@ async function checkMemberDuedateWithSuspend(data) {
         if (whatsappModule.deviceType === "official" || whatsappModule.deviceType === "apico" || (whatsappModule.deviceType === "general" && whatsappModule.isWaba)) {
           await WhatsappClient.sendMessage(target, whatsappModule.token, undefined, whatsappModule.id);
         } else {
-          await createJobsWhatsappSuspend({ companyId: company.vendorCode, token: whatsappModule.token, body: target, invoiceId: getInvoice.id });
+          await createJobsWhatsappSuspend({ companyId: company.vendorCode, token: whatsappModule.token, body: target, invoiceId: getInvoice.id, deviceId: whatsappModule.id });
         }
         await LogActivity.create({
           title: `WA ${waType} terkirim ke ${memberData.user?.name || memberData.customerCode}`,
@@ -534,7 +534,7 @@ async function checkMemberDuedate(data) {
         if (whatsappModule.deviceType === "official" || whatsappModule.deviceType === "apico" || (whatsappModule.deviceType === "general" && whatsappModule.isWaba)) {
           await WhatsappClient.sendMessage(target, whatsappModule.token, undefined, whatsappModule.id);
         } else {
-          await createJobsWhatsappSuspend({ companyId: company.vendorCode, token: whatsappModule.token, body: target, invoiceId: getInvoice.id });
+          await createJobsWhatsappSuspend({ companyId: company.vendorCode, token: whatsappModule.token, body: target, invoiceId: getInvoice.id, deviceId: whatsappModule.id });
         }
         await LogActivity.create({
           title: `WA duedate terkirim ke ${memberData.user?.name || memberData.customerCode}`,
@@ -583,7 +583,7 @@ async function checkMemberSuspend(data) {
         if (whatsappModule.deviceType === "official" || whatsappModule.deviceType === "apico" || (whatsappModule.deviceType === "general" && whatsappModule.isWaba)) {
           await WhatsappClient.sendMessage(target, whatsappModule.token, undefined, whatsappModule.id);
         } else {
-          await createJobsWhatsappSuspend({ companyId: company.vendorCode, token: whatsappModule.token, body: target, invoiceId: getInvoice.id });
+          await createJobsWhatsappSuspend({ companyId: company.vendorCode, token: whatsappModule.token, body: target, invoiceId: getInvoice.id, deviceId: whatsappModule.id });
         }
         await LogActivity.create({
           title: `WA isolir terkirim ke ${memberData.user?.name || memberData.customerCode}`,

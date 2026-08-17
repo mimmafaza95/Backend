@@ -19,7 +19,7 @@ export const startWhatsappQueue = (companyId) => {
   const worker = new Worker(
     `whatsappListQueue-${companyId}`,
     async (job) => {
-      const { body, token, invoiceId } = job.data;
+      const { body, token, invoiceId, deviceId } = job.data;
 
       if (invoiceId) {
         const checkInvoice = await HistoryPayment.findByPk(invoiceId);
@@ -34,7 +34,7 @@ export const startWhatsappQueue = (companyId) => {
         }
       }
 
-      const sendMessage = await WhatsappClient.sendMessage(body, token);
+      const sendMessage = await WhatsappClient.sendMessage(body, token, undefined, deviceId);
       if (!sendMessage?.success) {
         throw new Error(sendMessage?.message || "Gagal mengirim pesan");
       }

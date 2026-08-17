@@ -1,11 +1,10 @@
 import WhatsappModule from "../../models/WhatsappModule.js";
-import Member from "../../models/Member.js";
-import WhatsappClient from "../../helper/WhatsapClient.js";
 import * as Sentry from "@sentry/node";
 import WhatsappHistory from "../../models/WhatsappHistory.js";
 import SocketManager from "../../helper/Socket-io.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import Users from "../../models/Users.js";
+import { Op } from "sequelize";
 
 export const verifyWebhook = async (req, res) => {
   console.log("Incoming Webhook Verification Request:", req.query);
@@ -26,6 +25,51 @@ export const verifyWebhook = async (req, res) => {
   
   console.log("WEBHOOK_VERIFICATION_FAILED: Missing mode or token");
   return res.sendStatus(400);
+};
+
+// Normalisasi nomor ke format 62xxxxxxxx (tanpa 0, +, atau karakter non-digit).
+const normalizeNumber = (num) => {
+  if (!num) return null;
+  let clean = String(num).replace(/\D/g, "");
+  if (!clean) return null;
+  if (clean.startsWith("0")) clean = "62" + clean.slice(1);
+  else if (!clean.startsWith("62")) clean = "62" + clean;
+  return clean;
+};
+
+// Nomor resmi (wiku_official) dipakai bersama oleh banyak company. Balasan masuk
+// tidak bisa diarahkan langsung ke device yang benar lewat phoneNumberId, jadi
+// kita rute berdasarkan pesan keluar terakhir ke nomor pengirim.
+const resolveWikuOfficialIncomingDevice = async (from) => {
+  const target = normalizeNumber(from);
+  if (!target) return null;
+
+  const variants = [target, "0" + target.slice(2), "+" + target];
+
+  const lastOutgoing = await WhatsappHistory.findOne({
+    where: {
+      isIncoming: false,
+      to: { [Op.in]: variants },
+    },
+    include: {
+      model: WhatsappModule,
+      where: { deviceType: "wiku_official" },
+      required: true,
+      include: { model: Users, include: { model: CompanyInformation } },
+    },
+    order: [["createdAt", "DESC"]],
+  });
+
+  if (lastOutgoing?.whatsapp_module) {
+    return lastOutgoing.whatsapp_module;
+  }
+
+  // Tidak ada riwayat keluar (kontak baru): arahkan ke inbox admin agar tidak
+  // menumpuk di device company tertentu.
+  return WhatsappModule.findOne({
+    where: { deviceType: "official", userId: null },
+    include: { model: Users, include: { model: CompanyInformation } },
+  });
 };
 
 export const receiveWebhook = async (req, res) => {
@@ -67,7 +111,6 @@ export const receiveWebhook = async (req, res) => {
         }
         const phoneNumberId = body.entry[0].changes[0].value.metadata.phone_number_id;
         const displayPhoneNumber = body.entry[0].changes[0].value.metadata.display_phone_number;
-        const text = textContent.toUpperCase();
 
         // Find device in our DB
         let getDevice = await WhatsappModule.findOne({
@@ -78,16 +121,11 @@ export const receiveWebhook = async (req, res) => {
           }
         });
 
-        // Also find wiku_official device if phoneNumberId matches env
+        // Nomor resmi bersama (wiku_official): arahkan balasan ke company yang
+        // terakhir mengirim pesan ke customer ini, bukan selalu device pertama.
         let wikuOfficialDevice = null;
         if (phoneNumberId === process.env.PHONE_NUMBER_ID) {
-          wikuOfficialDevice = await WhatsappModule.findOne({
-            where: { deviceType: "wiku_official" },
-            include: {
-              model: Users,
-              include: { model: CompanyInformation }
-            }
-          });
+          wikuOfficialDevice = await resolveWikuOfficialIncomingDevice(from);
         }
 
         // Save to wiku_official device if exists
@@ -111,30 +149,6 @@ export const receiveWebhook = async (req, res) => {
             const eventName = vendorCode ? `whatsapp:new-message:${vendorCode}` : "whatsapp:new-message";
             SocketManager.emit(eventName, savedMessage);
 
-            if (text.includes("JOIN") || text.includes("DAFTAR")) {
-                // Search member by number
-                // Number from Meta usually starts with 62...
-                const formattedNumber = from.startsWith("62") ? "0" + from.slice(2) : from;
-                
-                const getMember = await Member.findOne({
-                    where: { whatsappNo: formattedNumber }
-                });
-
-                let replyMessage = "";
-                if (getMember) {
-                    replyMessage = `Halo ${getMember.username}, nomor Anda sudah terhubung dengan Wiku! Terima kasih sudah mendaftar.`;
-                } else {
-                    replyMessage = "Halo, nomor Anda belum terdaftar di sistem kami. Silakan hubungi admin atau daftar melalui website kami.";
-                }
-
-                // Send reply
-                await WhatsappClient.sendMessage(
-                    [{ number: from, message: replyMessage }],
-                    targetDevice.token,
-                    undefined,
-                    targetDevice.id
-                );
-            }
         }
       }
 
