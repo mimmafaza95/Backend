@@ -250,7 +250,71 @@ export const getFinancialOverview = async (req, res) => {
       raw: true,
     });
 
-    // 9. Top paying companies
+    // 9. Expired subscriptions (users who haven't renewed)
+    const firstDayOfMonth = new Date(currentYear, currentMonth - 1, 1);
+    const expiredSubscriptions = await VendorSubscription.findAll({
+      attributes: ["id", "userId", "endDate", "price", "status"],
+      include: [
+        {
+          model: Package,
+          attributes: ["id", "name", "slug", "price"],
+          where: { slug: { [Op.ne]: "free" } },
+          required: true,
+        },
+        {
+          model: Users,
+          attributes: ["id", "name", "email", "imageProfile"],
+          include: [
+            {
+              model: CompanyInformation,
+              attributes: ["name", "vendorLogo"],
+            },
+          ],
+        },
+      ],
+      where: {
+        endDate: { [Op.lt]: firstDayOfMonth },
+        [Op.or]: [
+          { status: "active" },
+          { status: "disable" },
+        ],
+      },
+      order: [["endDate", "DESC"]],
+      raw: true,
+      nest: true,
+    });
+
+    const expiredSubscriptionsData = expiredSubscriptions.map((sub) => {
+      const endDate = new Date(sub.endDate);
+      const now = new Date();
+      const daysExpired = Math.floor(
+        (now - endDate) / (1000 * 60 * 60 * 24)
+      );
+      return {
+        userId: sub.userId,
+        companyName: sub.user?.company_information?.name || sub.user?.name,
+        email: sub.user?.email,
+        logo: sub.user?.company_information?.vendorLogo || sub.user?.imageProfile,
+        packageName: sub.package?.name,
+        packageSlug: sub.package?.slug,
+        endDate: sub.endDate,
+        daysExpired,
+        price: sub.price || sub.package?.price || 0,
+      };
+    });
+
+    // 10. Revenue projection up to day 30
+    const daysElapsed = new Date().getDate();
+    const daysInMonth = 30;
+    const daysRemaining = daysInMonth - daysElapsed;
+    const totalDailyRevenue = dailyRevenue.reduce(
+      (sum, item) => sum + parseFloat(item.total || 0),
+      0
+    );
+    const dailyAverage = daysElapsed > 0 ? totalDailyRevenue / daysElapsed : 0;
+    const projectedTotal = dailyAverage * daysInMonth;
+
+    // 11. Top paying companies
     const topPayingCompanies = await BussinessHistoryPayment.findAll({
       attributes: [
         "userId",
@@ -362,6 +426,17 @@ export const getFinancialOverview = async (req, res) => {
             total: item.total,
             count: item.count,
           })),
+        },
+        // Expired subscriptions
+        expiredSubscriptions: expiredSubscriptionsData,
+        // Revenue projection
+        revenueProjection: {
+          dailyAverage: Math.round(dailyAverage),
+          projectedTotal: Math.round(projectedTotal),
+          daysElapsed,
+          daysRemaining,
+          daysInMonth,
+          currentMonthRevenue: totalDailyRevenue,
         },
         // Rankings
         topPayingCompanies: topPayingCompanies.map((item) => ({
