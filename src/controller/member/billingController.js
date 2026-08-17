@@ -22,11 +22,10 @@ import {
 import Vendor from "../../models/Vendor.js";
 import axios from "axios";
 import RekeningVendor from "../../models/RekeningVendor.js";
-import TaxMasters from "../../models/TaxModule.js";
 import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import VendorBilling from "../../models/VendorBilling.js";
-import { calculateInvoiceDiscount } from "../../helper/InvoiceDiscountHelper.js";
+import { calculateInvoiceDiscount, calculateInvoiceTax } from "../../helper/InvoiceDiscountHelper.js";
 
 export const getBilling = async (req, res) => {
   try {
@@ -847,51 +846,13 @@ export const createInvoice = async (req, res) => {
     if (priceAfterDiscount < 0) priceAfterDiscount = 0;
 
     let totalAmountBase = priceAfterDiscount;
-    let taxAmount = 0;
     let historyDetail = [];
     if (discountCalc.detail) historyDetail.push(discountCalc.detail);
 
-    if (getMember.taxable) {
-      const getTax = await TaxMasters.findByPk(Number(getMember.taxMasterId));
-      if (getTax) {
-        const taxRate = getTax.percentage / 100;
-        if (getMember.inclusiveTax) {
-          const dpp = +(priceAfterDiscount / (1 + taxRate)).toFixed(2);
-          taxAmount = +(priceAfterDiscount - dpp).toFixed(2);
-        } else {
-          taxAmount = +(priceAfterDiscount * taxRate).toFixed(2);
-          totalAmountBase = +(priceAfterDiscount + taxAmount).toFixed(2);
-        }
-
-        historyDetail.push({
-          title: getMember.inclusiveTax
-            ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
-            : `PPN (${parseFloat(getTax.percentage)}%)`,
-          amount: taxAmount,
-          description: getTax.description,
-          inclusiveTax: getMember.inclusiveTax,
-          showInvoice: true,
-        });
-
-        if (getTax.isBhpUso) {
-          historyDetail.push({
-            title: "Utang BHP",
-            amount: +(priceAfterDiscount * (getTax.bhpPercentage / 100)).toFixed(2),
-            description: getTax.description,
-            inclusiveTax: false,
-            showInvoice: getTax.showBhpUso,
-          });
-
-          historyDetail.push({
-            title: "Utang USO",
-            amount: +(priceAfterDiscount * (getTax.usoPercentage / 100)).toFixed(2),
-            description: getTax.description,
-            inclusiveTax: false,
-            showInvoice: getTax.showBhpUso,
-          });
-        }
-      }
-    }
+    const taxCalc = await calculateInvoiceTax(getMember, priceAfterDiscount);
+    if (taxCalc.detail) historyDetail.push(taxCalc.detail);
+    historyDetail.push(...taxCalc.bhpUsoDetails);
+    totalAmountBase = taxCalc.totalAfterTax;
 
     // --- UNIQUE CODE GENERATION ---
     let initialUniqueCode = 0;

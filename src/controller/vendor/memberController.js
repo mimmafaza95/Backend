@@ -39,7 +39,7 @@ import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
 import TaxMasters from "../../models/TaxModule.js";
 import MemberSession from "../../models/MemberSession.js";
 import DiscountMasters from "../../models/DiscountMasters.js";
-import { calculateInvoiceDiscount } from "../../helper/InvoiceDiscountHelper.js";
+import { calculateInvoiceDiscount, calculateInvoiceTax } from "../../helper/InvoiceDiscountHelper.js";
 import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
 import InventoryStock from "../../models/InventoryStock.js";
 import InventoryMutation from "../../models/InventoryMutation.js";
@@ -1245,8 +1245,6 @@ export const createMember = async (req, res) => {
       let priceAfterDiscount = basePrice - discountCalc.discountAmount;
       if (priceAfterDiscount < 0) priceAfterDiscount = 0;
 
-      let totalAmount = priceAfterDiscount + (parseFloat(installationFee) || 0);
-      let taxAmount = 0;
       let historyDetail = [];
       if (discountCalc.detail) historyDetail.push(discountCalc.detail);
 
@@ -1261,53 +1259,21 @@ export const createMember = async (req, res) => {
         });
       }
 
-      if (taxable == "true") {
-        const getTax = await TaxMasters.findByPk(Number(taxMasterId));
-        if (getTax) {
-          const taxRate = getTax.percentage / 100;
-          if (inclusiveTax === true || inclusiveTax === "true") {
-            const dpp = +(priceAfterDiscount / (1 + taxRate)).toFixed(2);
-            taxAmount = +(priceAfterDiscount - dpp).toFixed(2);
-          } else {
-            taxAmount = +(priceAfterDiscount * taxRate).toFixed(2);
-            totalAmount = +(totalAmount + taxAmount).toFixed(2);
-          }
-
-          historyDetail.push({
-            title:
-              inclusiveTax == "true"
-                ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
-                : `PPN (${parseFloat(getTax.percentage)}%)`,
-            amount: taxAmount,
-            description: getTax.description,
-            inclusiveTax: inclusiveTax == "true",
-            historyPaymentId: createPayment.id,
-            showInvoice: true,
-          });
-
-          if (getTax.isBhpUso) {
-            const taxBhp = priceAfterDiscount * (getTax.bhpPercentage / 100);
-            historyDetail.push({
-              title: "Utang BHP",
-              amount: taxBhp,
-              description: getTax.description,
-              inclusiveTax: false,
-              historyPaymentId: createPayment.id,
-              showInvoice: getTax.showBhpUso,
-            });
-
-            const taxUso = priceAfterDiscount * (getTax.usoPercentage / 100);
-            historyDetail.push({
-              title: "Utang USO",
-              amount: taxUso,
-              description: getTax.description,
-              inclusiveTax: false,
-              historyPaymentId: createPayment.id,
-              showInvoice: getTax.showBhpUso,
-            });
-          }
-        }
+      const taxCalc = await calculateInvoiceTax(createMembers, priceAfterDiscount);
+      if (taxCalc.detail) {
+        historyDetail.push({
+          ...taxCalc.detail,
+          historyPaymentId: createPayment.id,
+        });
       }
+      for (const bhpDetail of taxCalc.bhpUsoDetails) {
+        historyDetail.push({
+          ...bhpDetail,
+          historyPaymentId: createPayment.id,
+        });
+      }
+      const totalAmount =
+        taxCalc.totalAfterTax + (parseFloat(installationFee) || 0);
 
       await HistoryPayment.update(
         {
@@ -2258,56 +2224,19 @@ export const updateMember = async (req, res) => {
     }
 
     // Taxes and History Payment updates
-    let totalAmount = parseFloat(price);
-    let taxAmount = 0;
+    const harga = parseFloat(price);
+    const taxCalc = await calculateInvoiceTax(
+      {
+        taxable: taxableBool,
+        inclusiveTax: inclusiveTaxBool,
+        taxMasterId: Number(taxMasterId) || null,
+      },
+      harga,
+    );
+    let totalAmount = taxCalc.totalAfterTax;
     let historyDetail = [];
-    if (taxableBool) {
-      let harga = parseFloat(price);
-      const getTax = await TaxMasters.findByPk(Number(taxMasterId), {
-        transaction,
-      });
-      if (getTax) {
-        const taxRate = getTax.percentage / 100;
-        if (inclusiveTaxBool) {
-          const dpp = +(harga / (1 + taxRate)).toFixed(2);
-          taxAmount = +(harga - dpp).toFixed(2);
-          totalAmount = harga;
-        } else {
-          taxAmount = +(harga * taxRate).toFixed(2);
-          totalAmount = +(harga + taxAmount).toFixed(2);
-        }
-
-        historyDetail.push({
-          title: inclusiveTaxBool
-            ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
-            : `PPN (${parseFloat(getTax.percentage)}%)`,
-          amount: taxAmount,
-          description: getTax.description,
-          inclusiveTax: inclusiveTaxBool,
-          showInvoice: true,
-        });
-
-        if (getTax.isBhpUso) {
-          const taxBhp = harga * (getTax.bhpPercentage / 100);
-          historyDetail.push({
-            title: "Utang BHP",
-            amount: taxBhp,
-            description: getTax.description,
-            inclusiveTax: false,
-            showInvoice: getTax.showBhpUso,
-          });
-
-          const taxUso = harga * (getTax.usoPercentage / 100);
-          historyDetail.push({
-            title: "Utang USO",
-            amount: taxUso,
-            description: getTax.description,
-            inclusiveTax: false,
-            showInvoice: getTax.showBhpUso,
-          });
-        }
-      }
-    }
+    if (taxCalc.detail) historyDetail.push(taxCalc.detail);
+    historyDetail.push(...taxCalc.bhpUsoDetails);
 
     // Update member attachments
     const getAttach = await MemberAttachment.findAll({

@@ -1,5 +1,6 @@
 import { DateTime } from "luxon";
 import DiscountMasters from "../models/DiscountMasters.js";
+import TaxMasters from "../models/TaxModule.js";
 
 /**
  * Hitung diskon untuk sebuah invoice secara konsisten di semua flow.
@@ -84,4 +85,78 @@ export const calculateInvoiceDiscount = async (member, baseAmount, invoiceMonth,
   }
 
   return { discount, discountAmount, detail };
+};
+
+/**
+ * Hitung pajak (PPN + BHP/USO) untuk sebuah invoice secara konsisten di semua flow.
+ *
+ * @param {Object}  member            - data member (boleh sudah include tax_master atau belum)
+ * @param {number}  priceAfterDiscount - nominal setelah diskon
+ * @returns {Promise<{taxAmount: number, detail: object|null, bhpUsoDetails: object[], totalAfterTax: number}>}
+ */
+export const calculateInvoiceTax = async (member, priceAfterDiscount) => {
+  let taxAmount = 0;
+  let detail = null;
+  const bhpUsoDetails = [];
+  let totalAfterTax = priceAfterDiscount;
+
+  if (!member || !member.taxable) {
+    return { taxAmount, detail, bhpUsoDetails, totalAfterTax };
+  }
+
+  let tax = null;
+  if (member.tax_master && member.tax_master.id) {
+    tax = member.tax_master;
+  } else if (member.taxMasterId) {
+    tax = await TaxMasters.findByPk(Number(member.taxMasterId));
+  }
+
+  if (!tax) {
+    return { taxAmount, detail, bhpUsoDetails, totalAfterTax };
+  }
+
+  const taxRate = parseFloat(tax.percentage || 0) / 100;
+
+  if (member.inclusiveTax) {
+    taxAmount = +(
+      priceAfterDiscount -
+      priceAfterDiscount / (1 + taxRate)
+    ).toFixed(2);
+  } else {
+    taxAmount = +(priceAfterDiscount * taxRate).toFixed(2);
+    totalAfterTax = +(priceAfterDiscount + taxAmount).toFixed(2);
+  }
+
+  detail = {
+    title: member.inclusiveTax
+      ? `Termasuk PPN (${parseFloat(tax.percentage)}%)`
+      : `PPN (${parseFloat(tax.percentage)}%)`,
+    amount: taxAmount,
+    description: tax.description,
+    inclusiveTax: member.inclusiveTax,
+    showInvoice: true,
+  };
+
+  if (tax.isBhpUso) {
+    bhpUsoDetails.push({
+      title: "Utang BHP",
+      amount: +(
+        priceAfterDiscount * (parseFloat(tax.bhpPercentage || 0) / 100)
+      ).toFixed(2),
+      description: tax.description,
+      inclusiveTax: false,
+      showInvoice: tax.showBhpUso,
+    });
+    bhpUsoDetails.push({
+      title: "Utang USO",
+      amount: +(
+        priceAfterDiscount * (parseFloat(tax.usoPercentage || 0) / 100)
+      ).toFixed(2),
+      description: tax.description,
+      inclusiveTax: false,
+      showInvoice: tax.showBhpUso,
+    });
+  }
+
+  return { taxAmount, detail, bhpUsoDetails, totalAfterTax };
 };

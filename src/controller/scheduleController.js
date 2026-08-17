@@ -29,6 +29,9 @@ import { backupAndUploadToDrive } from "../helper/dbBackupDrive.js";
 import { changeMemberActive } from "./paymentController.js";
 import JournalVoucher from "../models/JournalVoucher.js";
 import db from "../config/database.js";
+import DiscountMasters from "../models/DiscountMasters.js";
+import HistoryPaymentDetail from "../models/HistoryPaymentDetail.js";
+import { calculateInvoiceDiscount, calculateInvoiceTax } from "../helper/InvoiceDiscountHelper.js";
 
 // di jalankan 1 kali sehari setiap jam 1 malam
 export const scheduleVendorSubscription = async (req, res) => {
@@ -741,6 +744,10 @@ export const ResetMemberBillings = async (req, res) => {
                   model: Users,
                   required: true,
                 },
+                {
+                  model: DiscountMasters,
+                  required: false,
+                },
               ],
               limit: item.user.vendor_subcription.maxCustomer,
               raw: true,
@@ -844,9 +851,32 @@ export const ResetMemberBillings = async (req, res) => {
                 .plus({ month: 1 })
                 .toFormat("yyyy-MM");
             }
+            // Hitung diskon & pajak per member (konsisten dengan flow lain)
+            for (let i = 0; i < listMembers.length; i++) {
+              const mbr = listMembers[i];
+              const basePrice = parseFloat(mbr.price || 0);
+              const discountCalc = await calculateInvoiceDiscount(
+                mbr,
+                basePrice,
+                monthInvoice,
+              );
+              const discountAmount = discountCalc.discountAmount;
+              let priceAfterDiscount = basePrice - discountAmount;
+              if (priceAfterDiscount < 0) priceAfterDiscount = 0;
+
+              const taxCalc = await calculateInvoiceTax(mbr, priceAfterDiscount);
+
+              mbr["discountDetail"] = discountCalc.detail;
+              mbr["taxDetail"] = taxCalc.detail;
+              mbr["bhpUsoDetails"] = taxCalc.bhpUsoDetails;
+              mbr["discountMasterId"] = discountCalc.discount?.id ?? null;
+              mbr["totalAmount"] = taxCalc.totalAfterTax;
+            }
+
             // return res.json(listMembers)
             await HistoryPayment.bulkCreate(
               listMembers.map((mbr) => {
+                const basePrice = parseFloat(mbr.price || 0);
                 return {
                   invoiceId: mbr.invoiceId,
                   paymentId: null,
@@ -856,16 +886,49 @@ export const ResetMemberBillings = async (req, res) => {
                     .toLocaleString({ month: "long", year: "numeric" })}`,
                   name: mbr.user.name,
                   paymentType: "payment_subscription",
-                  amount: mbr.price,
+                  amount: basePrice,
+                  totalAmount: mbr.totalAmount,
                   adminFee: adminFee,
                   description: "Tagihan Internet " + mbr.user.name,
                   status: "PENDING",
                   monthYear: monthInvoice,
                   referencePayment: mbr.referencePayment,
                   memberId: mbr.id,
+                  discountMasterId: mbr.discountMasterId,
                 };
               }),
             );
+
+            // Buat detail diskon & pajak (konsisten dengan flow lain)
+            const invoiceIds = listMembers.map((m) => m.invoiceId);
+            const createdInvoices = await HistoryPayment.findAll({
+              where: { invoiceId: { [Op.in]: invoiceIds } },
+              attributes: ["id", "invoiceId"],
+              raw: true,
+            });
+
+            const detailRows = [];
+            for (const mbr of listMembers) {
+              const inv = createdInvoices.find(
+                (c) => c.invoiceId === mbr.invoiceId,
+              );
+              if (!inv) continue;
+              if (mbr.discountDetail) {
+                detailRows.push({
+                  ...mbr.discountDetail,
+                  historyPaymentId: inv.id,
+                });
+              }
+              if (mbr.taxDetail) {
+                detailRows.push({ ...mbr.taxDetail, historyPaymentId: inv.id });
+              }
+              for (const bhp of mbr.bhpUsoDetails || []) {
+                detailRows.push({ ...bhp, historyPaymentId: inv.id });
+              }
+            }
+            if (detailRows.length > 0) {
+              await HistoryPaymentDetail.bulkCreate(detailRows);
+            }
 
             resolve({
               success: true,

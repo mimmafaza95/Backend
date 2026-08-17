@@ -41,7 +41,7 @@ import ApicoTemplateService from "../../helper/ApicoTemplateService.js";
 import axios from "axios";
 import { Op, fn, col, Sequelize } from "sequelize"; // Ensure Op is imported if not already
 import db from "../../config/database.js";
-import { calculateInvoiceDiscount } from "../../helper/InvoiceDiscountHelper.js";
+import { calculateInvoiceDiscount, calculateInvoiceTax } from "../../helper/InvoiceDiscountHelper.js";
 
 const buildOrderClause = (sortKey, sortOrder, defaultBillingDate) => {
   // Jika sortKey mengandung titik (.), berarti sorting dari tabel relasi
@@ -1406,39 +1406,17 @@ export const createInvoice = async (req, res) => {
         );
         let discountAmount = discountCalc.discountAmount;
         const discountUsed = discountCalc.discount;
-        let taxAmount = 0;
         let historyDetail = [];
         if (discountCalc.detail) historyDetail.push(discountCalc.detail);
 
         let priceAfterDiscount = basePrice - discountAmount;
         if (priceAfterDiscount < 0) priceAfterDiscount = 0;
-        let totalAmountWithoutFee = priceAfterDiscount;
 
         // 2. Tax
-        if (member.taxable) {
-          const getTax = await TaxMasters.findByPk(Number(member.taxMasterId));
-          if (getTax) {
-            const taxRate = getTax.percentage / 100;
-            if (member.inclusiveTax) {
-              taxAmount = +(
-                priceAfterDiscount -
-                priceAfterDiscount / (1 + taxRate)
-              ).toFixed(2);
-            } else {
-              taxAmount = +(priceAfterDiscount * taxRate).toFixed(2);
-              totalAmountWithoutFee += taxAmount;
-            }
-            historyDetail.push({
-              title: member.inclusiveTax
-                ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
-                : `PPN (${parseFloat(getTax.percentage)}%)`,
-              amount: taxAmount,
-              description: getTax.description,
-              inclusiveTax: member.inclusiveTax,
-              showInvoice: true,
-            });
-          }
-        }
+        const taxCalc = await calculateInvoiceTax(member, priceAfterDiscount);
+        if (taxCalc.detail) historyDetail.push(taxCalc.detail);
+        historyDetail.push(...taxCalc.bhpUsoDetails);
+        let totalAmountWithoutFee = taxCalc.totalAfterTax;
 
         // Final nominal before unique code
         const finalBaseNominal = totalAmountWithoutFee + arrearsAmount;
@@ -1598,91 +1576,27 @@ export const createInvoice = async (req, res) => {
 
       // --- CALCULATE BASE TOTAL (Amount + Arrears - Discount + Tax) ---
       let basePrice = parseFloat(amount);
-      let discountAmount = 0;
-      let taxAmount = 0;
       let historyDetail = [];
-      let discountUsed = null;
 
       // 1. Discount
-      if (!skipDiscount) {
-        if (getMember.discountMasterId && getMember.discount_master) {
-          discountUsed = getMember.discount_master;
-        } else if (discountMasterId) {
-          discountUsed = await DiscountMasters.findByPk(discountMasterId);
-        }
-
-        if (discountUsed && discountUsed.isActive) {
-          const discountStartDate =
-            getMember.discountMasterId === discountUsed.id
-              ? DateTime.fromISO(getMember.discountStartDate || "1970-01-01")
-              : DateTime.fromISO(monthsYears + "-01");
-          const invoiceDate = DateTime.fromISO(monthsYears + "-01");
-
-          let isValid = true;
-          if (invoiceDate < discountStartDate.startOf("month")) isValid = false;
-          if (isValid) {
-            if (
-              discountUsed.endDate &&
-              invoiceDate >
-                DateTime.fromISO(discountUsed.endDate).endOf("month")
-            )
-              isValid = false;
-            if (
-              discountUsed.durationMonths &&
-              invoiceDate.diff(discountStartDate, "months").months >=
-                discountUsed.durationMonths
-            )
-              isValid = false;
-          }
-
-          if (isValid) {
-            discountAmount =
-              discountUsed.discountType === "percentage"
-                ? basePrice * (parseFloat(discountUsed.discountValue) / 100)
-                : parseFloat(discountUsed.discountValue);
-            if (discountAmount > basePrice) discountAmount = basePrice;
-            historyDetail.push({
-              title: `Diskon: ${discountUsed.name}`,
-              amount: -discountAmount,
-              description: discountUsed.description,
-              inclusiveTax: false,
-              showInvoice: true,
-            });
-          } else {
-            discountUsed = null;
-          }
-        }
-      }
+      const discountCalc = await calculateInvoiceDiscount(
+        getMember,
+        basePrice,
+        monthsYears,
+        { skipDiscount, discountMasterId },
+      );
+      const discountAmount = discountCalc.discountAmount;
+      const discountUsed = discountCalc.discount;
+      if (discountCalc.detail) historyDetail.push(discountCalc.detail);
 
       let priceAfterDiscount = basePrice - discountAmount;
       if (priceAfterDiscount < 0) priceAfterDiscount = 0;
-      let totalAmountWithoutFee = priceAfterDiscount;
 
       // 2. Tax
-      if (getMember.taxable) {
-        const getTax = await TaxMasters.findByPk(Number(getMember.taxMasterId));
-        if (getTax) {
-          const taxRate = getTax.percentage / 100;
-          if (getMember.inclusiveTax) {
-            taxAmount = +(
-              priceAfterDiscount -
-              priceAfterDiscount / (1 + taxRate)
-            ).toFixed(2);
-          } else {
-            taxAmount = +(priceAfterDiscount * taxRate).toFixed(2);
-            totalAmountWithoutFee += taxAmount;
-          }
-          historyDetail.push({
-            title: getMember.inclusiveTax
-              ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
-              : `PPN (${parseFloat(getTax.percentage)}%)`,
-            amount: taxAmount,
-            description: getTax.description,
-            inclusiveTax: getMember.inclusiveTax,
-            showInvoice: true,
-          });
-        }
-      }
+      const taxCalc = await calculateInvoiceTax(getMember, priceAfterDiscount);
+      if (taxCalc.detail) historyDetail.push(taxCalc.detail);
+      historyDetail.push(...taxCalc.bhpUsoDetails);
+      const totalAmountWithoutFee = taxCalc.totalAfterTax;
 
       const finalBaseNominal = totalAmountWithoutFee + totalArrears;
 
@@ -1835,122 +1749,45 @@ const updateInvoiceLast = async (id) => {
   });
 
   let basePrice = finalNewAmount;
-  let totalAmount = basePrice;
-  let discountAmount = 0;
   let historyDetail = [];
   const monthsYears = getRelationInvoice.monthYear; // yyyy-MM
 
   // 5. Recalculate DISCOUNT untuk invoice Februari
-  let discount = null;
-  let discountStartDate = null;
-
-  if (!getRelationInvoice.skipDiscount && getMember) {
-    if (getMember.discountMasterId && getMember.discount_master) {
-      discount = getMember.discount_master;
-      discountStartDate = DateTime.fromISO(
-        getMember.discountStartDate || "1970-01-01",
-      );
-    } else if (getRelationInvoice.discountMasterId) {
-      discount = await DiscountMasters.findByPk(
-        getRelationInvoice.discountMasterId,
-      );
-      discountStartDate = DateTime.fromISO(monthsYears + "-01");
-    }
-  }
-
-  if (discount) {
-    const invoiceDate = DateTime.fromISO(monthsYears + "-01");
-    let isValid = true;
-
-    if (invoiceDate < discountStartDate.startOf("month")) isValid = false;
-
-    if (isValid) {
-      if (discount.endDate) {
-        const discountEndDate = DateTime.fromISO(discount.endDate);
-        if (invoiceDate > discountEndDate.endOf("month")) isValid = false;
-      }
-      if (discount.durationMonths) {
-        const diff = invoiceDate.diff(discountStartDate, "months").months;
-        if (diff >= discount.durationMonths) isValid = false;
-      }
-    }
-
-    if (isValid && discount.isActive) {
-      let val = 0;
-      if (discount.discountType === "percentage") {
-        val = basePrice * (parseFloat(discount.discountValue) / 100);
-      } else {
-        val = parseFloat(discount.discountValue);
-      }
-      if (val > basePrice) val = basePrice;
-
-      discountAmount = val;
-
-      historyDetail.push({
-        title: `Diskon: ${discount.name}`,
-        amount: -discountAmount,
-        description: discount.description,
-        inclusiveTax: false,
-        showInvoice: true,
-        historyPaymentId: getRelationInvoice.id,
-      });
-    }
+  const discountCalc = await calculateInvoiceDiscount(
+    getMember,
+    basePrice,
+    monthsYears,
+    {
+      skipDiscount: getRelationInvoice.skipDiscount,
+      discountMasterId: getRelationInvoice.discountMasterId,
+    },
+  );
+  const discount = discountCalc.discount;
+  const discountAmount = discountCalc.discountAmount;
+  if (discountCalc.detail) {
+    historyDetail.push({
+      ...discountCalc.detail,
+      historyPaymentId: getRelationInvoice.id,
+    });
   }
 
   let priceAfterDiscount = basePrice - discountAmount;
   if (priceAfterDiscount < 0) priceAfterDiscount = 0;
-  totalAmount = priceAfterDiscount;
 
   // 6. Recalculate TAX / PPN untuk invoice Februari
-  if (getMember && getMember.taxable) {
-    const getTax = getMember.tax_master;
-    if (getTax) {
-      const harga = priceAfterDiscount;
-      const taxRate = getTax.percentage / 100;
-      let taxAmount = 0;
-
-      if (getMember.inclusiveTax) {
-        const dpp = +(harga / (1 + taxRate)).toFixed(2);
-        taxAmount = +(harga - dpp).toFixed(2);
-        totalAmount = priceAfterDiscount;
-      } else {
-        taxAmount = +(harga * taxRate).toFixed(2);
-        totalAmount = +(priceAfterDiscount + taxAmount).toFixed(2);
-      }
-
-      historyDetail.push({
-        title: getMember.inclusiveTax
-          ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
-          : `PPN (${parseFloat(getTax.percentage)}%)`,
-        amount: taxAmount,
-        description: getTax.description,
-        inclusiveTax: getMember.inclusiveTax,
-        showInvoice: true,
-        historyPaymentId: getRelationInvoice.id,
-      });
-
-      if (getTax.isBhpUso) {
-        const taxBhp = harga * (getTax.bhpPercentage / 100);
-        historyDetail.push({
-          title: "Utang BHP",
-          amount: taxBhp,
-          description: getTax.description,
-          inclusiveTax: false,
-          showInvoice: getTax.showBhpUso,
-          historyPaymentId: getRelationInvoice.id,
-        });
-
-        const taxUso = harga * (getTax.usoPercentage / 100);
-        historyDetail.push({
-          title: "Utang USO",
-          amount: taxUso,
-          description: getTax.description,
-          inclusiveTax: false,
-          showInvoice: getTax.showBhpUso,
-          historyPaymentId: getRelationInvoice.id,
-        });
-      }
-    }
+  const taxCalc = await calculateInvoiceTax(getMember, priceAfterDiscount);
+  let totalAmount = taxCalc.totalAfterTax;
+  if (taxCalc.detail) {
+    historyDetail.push({
+      ...taxCalc.detail,
+      historyPaymentId: getRelationInvoice.id,
+    });
+  }
+  for (const bhpDetail of taxCalc.bhpUsoDetails) {
+    historyDetail.push({
+      ...bhpDetail,
+      historyPaymentId: getRelationInvoice.id,
+    });
   }
 
   // 7. Update invoice Februari di database
@@ -2129,132 +1966,37 @@ export const updateInvoice = async (req, res) => {
 
     if (basePrice < 0) basePrice = 0;
 
-    let totalAmount = basePrice + totalArrears;
     let historyDetail = [];
-    let discountAmount = 0;
 
     // --- DISCOUNT LOGIC (Update Invoice) ---
     // Prioritas: 1) Member punya discount, 2) Custom discountMasterId dari frontend
     // Skip discount if skipDiscount is true
-    let discount = null;
-    let discountStartDate = null;
-
-    if (!skipDiscount) {
-      if (
-        getMember &&
-        getMember.discountMasterId &&
-        getMember.discount_master
-      ) {
-        // Pelanggan sudah punya diskon dari master
-        discount = getMember.discount_master;
-        discountStartDate = DateTime.fromISO(
-          getMember.discountStartDate || "1970-01-01",
-        );
-      } else if (discountMasterId) {
-        // Gunakan custom discount dari frontend
-        discount = await DiscountMasters.findByPk(discountMasterId);
-        // Untuk custom discount, gunakan tanggal invoice sebagai start date
-        discountStartDate = DateTime.fromISO(monthsYears + "-01");
-      }
-    }
-
-    if (discount) {
-      const invoiceDate = DateTime.fromISO(monthsYears + "-01");
-
-      let isValid = true;
-
-      if (invoiceDate < discountStartDate.startOf("month")) isValid = false;
-
-      if (isValid) {
-        if (discount.endDate) {
-          const discountEndDate = DateTime.fromISO(discount.endDate);
-          if (invoiceDate > discountEndDate.endOf("month")) isValid = false;
-        }
-        if (discount.durationMonths) {
-          const diff = invoiceDate.diff(discountStartDate, "months").months;
-          if (diff >= discount.durationMonths) isValid = false;
-        }
-      }
-
-      if (isValid && discount.isActive) {
-        let val = 0;
-        if (discount.discountType === "percentage") {
-          val = basePrice * (parseFloat(discount.discountValue) / 100);
-        } else {
-          val = parseFloat(discount.discountValue);
-        }
-        if (val > basePrice) val = basePrice;
-
-        discountAmount = val;
-
-        historyDetail.push({
-          title: `Diskon: ${discount.name}`,
-          amount: -discountAmount,
-          description: discount.description,
-          inclusiveTax: false,
-          showInvoice: true,
-          historyPaymentId: paymentId,
-        });
-      }
+    const discountCalc = await calculateInvoiceDiscount(
+      getMember,
+      basePrice,
+      monthsYears,
+      { skipDiscount, discountMasterId },
+    );
+    const discount = discountCalc.discount;
+    const discountAmount = discountCalc.discountAmount;
+    if (discountCalc.detail) {
+      historyDetail.push({
+        ...discountCalc.detail,
+        historyPaymentId: paymentId,
+      });
     }
 
     let priceAfterDiscount = basePrice - discountAmount;
     if (priceAfterDiscount < 0) priceAfterDiscount = 0;
-    totalAmount = priceAfterDiscount + totalArrears;
 
-    if (getMember && getMember.taxable) {
-      const getTax = getMember.tax_master;
-      if (getTax) {
-        const harga = priceAfterDiscount; // Use discounted price
-        const taxRate = getTax.percentage / 100;
-        let taxAmount = 0;
-
-        if (getMember.inclusiveTax) {
-          const dpp = +(harga / (1 + taxRate)).toFixed(2);
-          taxAmount = +(harga - dpp).toFixed(2);
-          totalAmount = priceAfterDiscount + totalArrears;
-        } else {
-          taxAmount = +(harga * taxRate).toFixed(2);
-          totalAmount = +(
-            priceAfterDiscount +
-            taxAmount +
-            totalArrears
-          ).toFixed(2);
-        }
-
-        historyDetail.push({
-          title: getMember.inclusiveTax
-            ? `Termasuk PPN (${parseFloat(getTax.percentage)}%)`
-            : `PPN (${parseFloat(getTax.percentage)}%)`,
-          amount: taxAmount,
-          description: getTax.description,
-          inclusiveTax: getMember.inclusiveTax,
-          showInvoice: true,
-          historyPaymentId: paymentId,
-        });
-
-        if (getTax.isBhpUso) {
-          const taxBhp = harga * (getTax.bhpPercentage / 100);
-          historyDetail.push({
-            title: "Utang BHP",
-            amount: taxBhp,
-            description: getTax.description,
-            inclusiveTax: false,
-            showInvoice: getTax.showBhpUso,
-            historyPaymentId: paymentId,
-          });
-
-          const taxUso = harga * (getTax.usoPercentage / 100);
-          historyDetail.push({
-            title: "Utang USO",
-            amount: taxUso,
-            description: getTax.description,
-            inclusiveTax: false,
-            showInvoice: getTax.showBhpUso,
-            historyPaymentId: paymentId,
-          });
-        }
-      }
+    // --- TAX LOGIC (Update Invoice) ---
+    const taxCalc = await calculateInvoiceTax(getMember, priceAfterDiscount);
+    let totalAmount = taxCalc.totalAfterTax + totalArrears;
+    if (taxCalc.detail) {
+      historyDetail.push({ ...taxCalc.detail, historyPaymentId: paymentId });
+    }
+    for (const bhpDetail of taxCalc.bhpUsoDetails) {
+      historyDetail.push({ ...bhpDetail, historyPaymentId: paymentId });
     }
 
     let dataUpdate = {

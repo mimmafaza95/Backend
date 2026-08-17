@@ -16,7 +16,7 @@ import VendorOdp from "../models/vendorOdp.js";
 import VendorPackage from "../models/VendorPackage.js";
 import VendorBilling from "../models/VendorBilling.js";
 import { generateInvoiceIDCustomer } from "../helper/HelperAll.js";
-import { calculateInvoiceDiscount } from "../helper/InvoiceDiscountHelper.js";
+import { calculateInvoiceDiscount, calculateInvoiceTax } from "../helper/InvoiceDiscountHelper.js";
 import dotenv from "dotenv";
 import db from "../config/database.js";
 dotenv.config();
@@ -255,14 +255,9 @@ export const startInvoiceGenerateQueue = (companyId) => {
           let priceAfterDiscount = baseAmount - discountAmount;
           if (priceAfterDiscount < 0) priceAfterDiscount = 0;
 
-          let expectedTotalAmount = priceAfterDiscount;
-          if (getMember.taxable && getMember.tax_master) {
-            const taxRate = getMember.tax_master.percentage / 100;
-            if (!itemMember.inclusiveTax) {
-              const taxAmount = +(priceAfterDiscount * taxRate).toFixed(2);
-              expectedTotalAmount = +(priceAfterDiscount + taxAmount).toFixed(2);
-            }
-          }
+          // 5. Hitung pajak (konsisten dengan flow lain)
+          const taxCalc = await calculateInvoiceTax(getMember, priceAfterDiscount);
+          const expectedTotalAmount = taxCalc.totalAfterTax;
 
           // 5. Hitung kode unik (dengan collision check)
           let initialAdminFee = 0;
@@ -343,20 +338,11 @@ export const startInvoiceGenerateQueue = (companyId) => {
             historyDetail.push({ ...discountCalc.detail, historyPaymentId: inv.id });
           }
 
-          if (getMember.taxable && getMember.tax_master) {
-            const taxRate = getMember.tax_master.percentage / 100;
-            const taxAmount = itemMember.inclusiveTax
-              ? +(priceAfterDiscount - (priceAfterDiscount / (1 + taxRate))).toFixed(2)
-              : +(priceAfterDiscount * taxRate).toFixed(2);
-
-            historyDetail.push({
-              title: `${itemMember.inclusiveTax ? "Termasuk " : ""}PPN (${parseFloat(getMember.tax_master.percentage)}%)`,
-              amount: taxAmount,
-              description: getMember.tax_master.description,
-              inclusiveTax: itemMember.inclusiveTax,
-              showInvoice: true,
-              historyPaymentId: inv.id,
-            });
+          if (taxCalc.detail) {
+            historyDetail.push({ ...taxCalc.detail, historyPaymentId: inv.id });
+          }
+          for (const bhpDetail of taxCalc.bhpUsoDetails) {
+            historyDetail.push({ ...bhpDetail, historyPaymentId: inv.id });
           }
 
           if (historyDetail.length > 0) {
