@@ -250,8 +250,9 @@ export const getFinancialOverview = async (req, res) => {
       raw: true,
     });
 
-    // 9. Expired subscriptions (users who haven't renewed)
+    // 9. Expired subscriptions (users who haven't renewed this month)
     const firstDayOfMonth = new Date(currentYear, currentMonth - 1, 1);
+    const firstDayOfNextMonth = new Date(currentYear, currentMonth, 1);
     const expiredSubscriptions = await VendorSubscription.findAll({
       attributes: ["id", "userId", "endDate", "price", "status"],
       include: [
@@ -273,7 +274,10 @@ export const getFinancialOverview = async (req, res) => {
         },
       ],
       where: {
-        endDate: { [Op.lt]: firstDayOfMonth },
+        endDate: {
+          [Op.gte]: firstDayOfMonth,
+          [Op.lt]: firstDayOfNextMonth,
+        },
         [Op.or]: [
           { status: "active" },
           { status: "disable" },
@@ -313,6 +317,7 @@ export const getFinancialOverview = async (req, res) => {
     );
     const dailyAverage = daysElapsed > 0 ? totalDailyRevenue / daysElapsed : 0;
     const projectedTotal = dailyAverage * daysInMonth;
+    const remainingRevenue = Math.max(0, projectedTotal - totalDailyRevenue);
 
     // 11. Top paying companies
     const topPayingCompanies = await BussinessHistoryPayment.findAll({
@@ -433,6 +438,7 @@ export const getFinancialOverview = async (req, res) => {
         revenueProjection: {
           dailyAverage: Math.round(dailyAverage),
           projectedTotal: Math.round(projectedTotal),
+          remainingRevenue: Math.round(remainingRevenue),
           daysElapsed,
           daysRemaining,
           daysInMonth,
