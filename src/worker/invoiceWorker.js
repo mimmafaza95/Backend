@@ -211,36 +211,24 @@ export const startInvoiceGenerateQueue = (companyId) => {
             transaction,
           });
 
-          // Get all previous invoices ordered chronologically to detect gaps
-          const allPreviousInvoices = await HistoryPayment.findAll({
-            where: {
-              memberId: itemMember.id,
-              monthYear: { [Op.lt]: targetMonthYear },
-            },
-            attributes: ["id", "monthYear", "status", "amount"],
-            order: [["monthYear", "DESC"]],
-            transaction,
-          });
-
-          // Sum amounts from consecutive unpaid invoices (stop at first SUCCESS)
-          // This ensures: Jan(SUCCESS), Feb(CANCEL), Mar(CANCEL), Apr(target) 
-          // Arrears = 0 because Feb/Mar are after SUCCESS
-          let arrearsAmount = 0;
-          let latestUnpaidId = null;
-          for (const invoice of allPreviousInvoices) {
-            if (invoice.status === "SUCCESS") {
-              break; // Stop at first SUCCESS encountered (going backwards from target)
-            }
-            // Only count non-SUCCESS invoices (PENDING, CANCEL, etc.)
-            arrearsAmount += parseFloat(invoice.amount || 0);
-            // Track the latest unpaid invoice ID (will be set to first iteration = most recent)
-            if (!latestUnpaidId) {
-              latestUnpaidId = invoice.id;
-            }
-          }
-
-          // Base amount = current month price (arrears ditambahkan SETELAH diskon+tax)
+          // Arrears = price × jumlah bulan tak berbayar (konsisten dengan createAll)
           const currentMonthAmount = parseFloat(lockedMember.price);
+          const arrearsAmount = currentMonthAmount * unpaidMonthCount;
+
+          // Ambil ID invoice tak berbayar terbaru untuk referencePayment
+          const latestUnpaid = unpaidMonthCount > 0
+            ? await HistoryPayment.findOne({
+                where: {
+                  memberId: itemMember.id,
+                  monthYear: monthYearFilter,
+                  status: { [Op.notIn]: ["SUCCESS"] },
+                },
+                order: [["monthYear", "DESC"]],
+                attributes: ["id"],
+                transaction,
+              })
+            : null;
+          const latestUnpaidId = latestUnpaid?.id ?? null;
 
           // 4. Hitung diskon dari harga bulan ini saja (konsisten dengan createAll/single)
           const discountCalc = await calculateInvoiceDiscount(
