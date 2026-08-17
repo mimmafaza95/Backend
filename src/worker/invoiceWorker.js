@@ -239,27 +239,28 @@ export const startInvoiceGenerateQueue = (companyId) => {
             }
           }
 
-          // Base amount = current month price + arrears from consecutive unpaid invoices
+          // Base amount = current month price (arrears ditambahkan SETELAH diskon+tax)
           const currentMonthAmount = parseFloat(lockedMember.price);
-          const baseAmount = currentMonthAmount + arrearsAmount;
 
-          // 4. Hitung diskon (konsisten dengan flow lain)
+          // 4. Hitung diskon dari harga bulan ini saja (konsisten dengan createAll/single)
           const discountCalc = await calculateInvoiceDiscount(
             getMember,
-            baseAmount,
+            currentMonthAmount,
             targetMonthYear,
           );
           const discountAmount = discountCalc.discountAmount;
           const discountUsed = discountCalc.discount;
 
-          let priceAfterDiscount = baseAmount - discountAmount;
+          let priceAfterDiscount = currentMonthAmount - discountAmount;
           if (priceAfterDiscount < 0) priceAfterDiscount = 0;
 
-          // 5. Hitung pajak (konsisten dengan flow lain)
+          // 5. Hitung pajak dari harga setelah diskon (konsisten dengan flow lain)
           const taxCalc = await calculateInvoiceTax(getMember, priceAfterDiscount);
-          const expectedTotalAmount = taxCalc.totalAfterTax;
 
-          // 5. Hitung kode unik (dengan collision check)
+          // 6. Tambahkan arrears SETELAH diskon+tax (konsisten dengan createAll)
+          const expectedTotalAmount = taxCalc.totalAfterTax + arrearsAmount;
+
+          // 7. Hitung kode unik (dengan collision check)
           let initialAdminFee = 0;
           let initialUniqueCode = 0;
 
@@ -301,7 +302,7 @@ export const startInvoiceGenerateQueue = (companyId) => {
             memberId: itemMember.id,
             monthYear: targetMonthYear,
             userId: itemMember.userId,
-            amount: baseAmount,
+            amount: currentMonthAmount + arrearsAmount,
             title: `Tagihan bulan ${billMonth.toLocaleString({ month: "long", year: "numeric" })}`,
             status: "PENDING",
             adminFee: initialAdminFee,
