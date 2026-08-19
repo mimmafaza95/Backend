@@ -55,7 +55,7 @@ export const getHistoryPayment = async (req, res) => {
         ? [
             {
               model: Vendor,
-              attributes: ["id", "name", "vendorCode", "balance", "balance_pending"],
+              attributes: ["id", "name", "vendorCode", "balance", "balance_pending", "userId"],
               required: false,
             },
           ]
@@ -95,8 +95,8 @@ export const getHistoryPayment = async (req, res) => {
       }
     }
 
-    // Summary: pending settlement
-    const pendingSettlement = await HistoryPayment.sum("amount", {
+    // Summary: pending settlement (gunakan totalAmount bukan amount)
+    const pendingSettlement = await HistoryPayment.sum("totalAmount", {
       where: {
         status: "SUCCESS",
         isSettled: false,

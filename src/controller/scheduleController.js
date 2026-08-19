@@ -1261,6 +1261,10 @@ export const runSettlePayment = async () => {
           } catch (e) {}
         }
 
+        // Hitung settlement fee (0.5%)
+        const SETTLEMENT_FEE_PERCENT = parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005");
+        const settlementFee = Math.ceil((parseFloat(payment.totalAmount || 0) + actualGatewayFee) * SETTLEMENT_FEE_PERCENT / (1 - SETTLEMENT_FEE_PERCENT));
+
         const feePolicy = vendorRekening.feePolicy || 'full';
         if (feePolicy === 'subsidi') {
           const cap = parseFloat(vendorRekening.customerAdminFee || 0);
@@ -1268,6 +1272,8 @@ export const runSettlePayment = async () => {
         } else if (feePolicy === 'free') {
           netIncrement -= actualGatewayFee;
         }
+        // Potong settlement fee untuk semua policy
+        netIncrement -= settlementFee;
         netIncrement = Math.max(0, netIncrement);
       }
 
@@ -1321,10 +1327,10 @@ export const runSettlePayment = async () => {
           const [result] = await db.query(`
             SELECT COALESCE(SUM(
               CASE 
-                WHEN rv.feePolicy = 'full' THEN hp.totalAmount
-                WHEN rv.feePolicy = 'subsidi' THEN hp.totalAmount - GREATEST(0, COALESCE(hp.gatewayFee, 0) - COALESCE(rv.customerAdminFee, 0))
-                WHEN rv.feePolicy = 'free' THEN hp.totalAmount - COALESCE(hp.gatewayFee, 0)
-                ELSE hp.totalAmount
+                WHEN rv.feePolicy = 'full' THEN hp.totalAmount - CEIL((hp.totalAmount + COALESCE(hp.gatewayFee, 0)) * ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")} / (1 - ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")}))
+                WHEN rv.feePolicy = 'subsidi' THEN hp.totalAmount - GREATEST(0, COALESCE(hp.gatewayFee, 0) - COALESCE(rv.customerAdminFee, 0)) - CEIL((hp.totalAmount + COALESCE(hp.gatewayFee, 0)) * ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")} / (1 - ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")}))
+                WHEN rv.feePolicy = 'free' THEN hp.totalAmount - COALESCE(hp.gatewayFee, 0) - CEIL((hp.totalAmount + COALESCE(hp.gatewayFee, 0)) * ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")} / (1 - ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")}))
+                ELSE hp.totalAmount - CEIL((hp.totalAmount + COALESCE(hp.gatewayFee, 0)) * ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")} / (1 - ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")}))
               END
             ), 0) AS correctPending
             FROM history_payment hp

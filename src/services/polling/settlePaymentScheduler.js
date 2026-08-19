@@ -3,7 +3,7 @@ import { runSettlePayment } from "../../controller/scheduleController.js";
 
 /**
  * Scheduler to settle pending balances
- * Runs every day at 02:00 AM
+ * Runs every day at 21:00 WIB (14:00 UTC)
  */
 export const startSettlePaymentScheduler = () => {
   cron.schedule("0 14 * * *", async () => {
