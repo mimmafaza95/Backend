@@ -45,6 +45,11 @@ const BussinessHistoryPayment = db.define('bussiness_history_payment', {
         type: DataTypes.INTEGER,
         allowNull: true
     },
+    confirmSent: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false
+    },
 }, {
     freezeTableName: true
 });

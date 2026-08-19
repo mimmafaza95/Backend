@@ -1250,8 +1250,9 @@ export const runSettlePayment = async () => {
       });
 
       if (vendorRekening && vendorRekening.vendorPaymentType === "default") {
-        let actualGatewayFee = 0;
-        if (payment.payload) {
+        // Prioritas dari kolom gatewayFee, fallback ke payload
+        let actualGatewayFee = parseFloat(payment.gatewayFee || 0);
+        if (actualGatewayFee === 0 && payment.payload) {
           try {
             const payload = typeof payment.payload === "string"
               ? JSON.parse(payment.payload)
@@ -1316,16 +1317,24 @@ export const runSettlePayment = async () => {
       const vendorIds = Array.from(settledVendorIds);
       await db.transaction(async (t) => {
         for (const vendorId of vendorIds) {
-          const result = await HistoryPayment.findOne({
-            where: {
-              vendorId,
-              isSettled: false,
-              paymentType: "payment_subscription",
-            },
-            attributes: [
-              [fn("COALESCE", fn("SUM", col("totalAmount")), 0), "correctPending"],
-            ],
-            raw: true,
+          // Hitung correct pending berdasarkan fee policy vendor (bukan SUM totalAmount mentah)
+          const [result] = await db.query(`
+            SELECT COALESCE(SUM(
+              CASE 
+                WHEN rv.feePolicy = 'full' THEN hp.totalAmount
+                WHEN rv.feePolicy = 'subsidi' THEN hp.totalAmount - GREATEST(0, COALESCE(hp.gatewayFee, 0) - COALESCE(rv.customerAdminFee, 0))
+                WHEN rv.feePolicy = 'free' THEN hp.totalAmount - COALESCE(hp.gatewayFee, 0)
+                ELSE hp.totalAmount
+              END
+            ), 0) AS correctPending
+            FROM history_payment hp
+            JOIN vendor v ON hp.vendorId = v.id
+            JOIN rekening_vendor rv ON v.userId = rv.userId
+            WHERE hp.vendorId = :vendorId
+              AND hp.isSettled = false
+              AND hp.paymentType = 'payment_subscription'
+          `, {
+            replacements: { vendorId },
             transaction: t,
           });
           const correctPending = parseFloat(result?.correctPending || 0);

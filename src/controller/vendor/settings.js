@@ -442,6 +442,12 @@ export const getPackageList = async (req, res) => {
       item.dataValues["tripay"] = getHistoryBusinessPayment?.payload
         ? JSON.parse(getHistoryBusinessPayment.payload).tripay
         : null;
+      item.dataValues["confirmSent"] = getHistoryBusinessPayment
+        ? getHistoryBusinessPayment.confirmSent
+        : false;
+      item.dataValues["invoiceId"] = getHistoryBusinessPayment
+        ? getHistoryBusinessPayment.invoiceId
+        : null;
     });
 
     return res.json({
@@ -606,6 +612,7 @@ export const updatePackageVendor = async (req, res) => {
                     uniqueCode: payload.uniqueCode,
                     originalAmount: payload.originalAmount,
                     manualBank: payload.manualBank,
+                    invoiceId: getPaymentBefore.invoiceId,
                     listenerToken: jwt.sign(
                       {
                         type: "package_purchase",
@@ -706,6 +713,7 @@ export const updatePackageVendor = async (req, res) => {
                 accountNumber: "901851439516",
                 accountHolder: "Ade Abdurahman",
               },
+              invoiceId: getPaymentList.invoiceId,
               listenerToken: listenerToken,
             },
             message:
@@ -727,6 +735,7 @@ export const updatePackageVendor = async (req, res) => {
                 link_url: result.paymentUrl.replace("https://", ""),
                 link_id: getPaymentList.paymentId,
                 tripay: result.data,
+                invoiceId: getPaymentList.invoiceId,
               },
               message: "Instruksi pembayaran berhasil dibuat",
             };
@@ -1076,7 +1085,7 @@ export const confirmPaid = async (req, res) => {
   try {
     const { invoiceId, amount, type } = req.body;
     const user = req.user;
-
+   
     if (!invoiceId || !amount) {
       return res.status(400).json({ success: false, message: "Invoice ID dan amount diperlukan" });
     }
@@ -1089,18 +1098,12 @@ export const confirmPaid = async (req, res) => {
       return res.status(404).json({ success: false, message: "Pembayaran tidak ditemukan atau sudah diproses" });
     }
 
-    let payload = {};
-    try {
-      payload = typeof payment.payload === "string"
-        ? JSON.parse(payment.payload)
-        : payment.payload || {};
-    } catch (e) {}
+    const getCompany = await CompanyInformation.findOne({
+      where: { userId: payment.userId },
+    });
 
-    if (payload.confirmSent) {
-      return res.status(400).json({ success: false, message: "Konfirmasi sudah dikirim sebelumnya" });
-    }
-
-    const vendorName = user?.vendor?.name || user?.username || user?.email || "-";
+    const vendorName = getCompany?.name ?? "-";
+    // return res.json(vendorName);
     const typeLabels = {
       payment_package: "Pembelian Paket",
       balance_topup: "Topup Saldo",
@@ -1110,14 +1113,63 @@ export const confirmPaid = async (req, res) => {
 
     const message = `*Konfirmasi Pembayaran*\nInvoice: ${invoiceId}\nNominal: Rp ${Number(amount).toLocaleString("id-ID")}\nNama: ${vendorName}\nType: ${typeLabel}`;
 
-    await WhatsappClient.sendMessage(
-      [{ number: "0895626930305", message }],
-      process.env.ACCESS_TOKEN_WA,
-      "penagihan"
-    );
+    console.log("[confirmPaid] Sending WA template to 62895626930305");
 
-    payload.confirmSent = true;
-    await payment.update({ payload: JSON.stringify(payload) });
+    const axios = (await import("axios")).default;
+    const targetNumber = "62895626930305";
+    const phoneNumberId = process.env.PHONE_NUMBER_ID;
+    const accessToken = process.env.ACCESS_TOKEN_WA;
+
+    let waResult = { success: false, message: "Unknown error" };
+    try {
+      const sanitizedBody = message.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-";
+      const response = await axios.post(
+        `https://graph.facebook.com/v22.0/${phoneNumberId}/messages`,
+        {
+          messaging_product: "whatsapp",
+          recipient_type: "individual",
+          to: targetNumber,
+          type: "template",
+          template: {
+            name: "penagihan",
+            language: { code: "id" },
+            components: [
+              {
+                type: "body",
+                parameters: [
+                  { type: "text", text: sanitizedBody },
+                ],
+              },
+            ],
+          },
+        },
+        {
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+          },
+          timeout: 30000,
+        }
+      );
+
+      if (response.data?.messages) {
+        waResult = { success: true, message: "Message sent successfully" };
+      } else {
+        waResult = { success: false, message: response.data?.error?.message || "Failed" };
+      }
+    } catch (waError) {
+      console.error("[confirmPaid] WA API error:", waError.response?.data || waError.message);
+      waResult = { success: false, message: waError.response?.data?.error?.message || waError.message };
+    }
+
+    console.log("[confirmPaid] WA result:", JSON.stringify(waResult));
+
+    await payment.update({ confirmSent: true });
+
+    if (!waResult?.success) {
+      console.error("[confirmPaid] WA send failed:", waResult?.message);
+      return res.json({ success: true, message: "Konfirmasi pembayaran tersimpan, namun gagal mengirim WhatsApp. Silakan hubungi admin." });
+    }
 
     return res.json({ success: true, message: "Konfirmasi pembayaran berhasil dikirim" });
   } catch (error) {

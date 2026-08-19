@@ -2331,9 +2331,9 @@ async function sendNotifMember(req) {
     });
 
     if (getRekening && getRekening.vendorPaymentType === "default" && !req.skipBalance) {
-      // Hitung biaya gateway dari payload Tripay
-      let actualGatewayFee = 0;
-      if (historyPayment.payload) {
+      // Hitung biaya gateway: prioritas dari kolom gatewayFee, fallback ke payload
+      let actualGatewayFee = parseFloat(historyPayment.gatewayFee || 0);
+      if (actualGatewayFee === 0 && historyPayment.payload) {
         try {
           const payload = typeof historyPayment.payload === "string"
             ? JSON.parse(historyPayment.payload)
