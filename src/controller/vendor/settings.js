@@ -1060,7 +1060,7 @@ export const getUserPreferences = async (req, res) => {
 
     return res.json({
       success: true,
-      data: formattedTransactions,
+      data: user.preferences,
     });
   } catch (error) {
     console.log(error);
