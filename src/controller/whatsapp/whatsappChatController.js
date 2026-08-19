@@ -15,43 +15,111 @@ export const getConversations = async (req, res) => {
     try {
         const { deviceId } = req.query;
 
-        const device = await WhatsappModule.findByPk(deviceId, { attributes: ["id", "userId"] });
+        const device = await WhatsappModule.findByPk(deviceId, { attributes: ["id", "userId", "deviceType", "number"] });
 
-        const conversations = await WhatsappHistory.findAll({
-            where: { whatsapp_module_id: deviceId },
-            attributes: [
-                [Sequelize.fn('MAX', Sequelize.col('createdAt')), 'lastMessageAt'],
-                [Sequelize.literal(`CASE 
-                    WHEN isIncoming = 1 THEN 
-                        CASE 
-                            WHEN \`from\` LIKE '+%' THEN SUBSTRING(\`from\`, 2)
-                            WHEN \`from\` LIKE '0%' THEN CONCAT('62', SUBSTRING(\`from\`, 2)) 
-                            ELSE \`from\` 
-                        END
-                    ELSE 
-                        CASE 
-                            WHEN \`to\` LIKE '+%' THEN SUBSTRING(\`to\`, 2)
-                            WHEN \`to\` LIKE '0%' THEN CONCAT('62', SUBSTRING(\`to\`, 2)) 
-                            ELSE \`to\` 
-                        END
-                END`), 'contactNumber']
-            ],
-            group: [Sequelize.literal(`CASE 
-                    WHEN isIncoming = 1 THEN 
-                        CASE 
-                            WHEN \`from\` LIKE '+%' THEN SUBSTRING(\`from\`, 2)
-                            WHEN \`from\` LIKE '0%' THEN CONCAT('62', SUBSTRING(\`from\`, 2)) 
-                            ELSE \`from\` 
-                        END
-                    ELSE 
-                        CASE 
-                            WHEN \`to\` LIKE '+%' THEN SUBSTRING(\`to\`, 2)
-                            WHEN \`to\` LIKE '0%' THEN CONCAT('62', SUBSTRING(\`to\`, 2)) 
-                            ELSE \`to\` 
-                        END
-                END`)],
-            order: [[Sequelize.literal('lastMessageAt'), 'DESC']],
-        });
+        // Helper: check if this is admin official device (shared number)
+        const isAdminOfficial = device?.deviceType === 'official' && device?.userId === null;
+
+        let conversations;
+
+        if (isAdminOfficial) {
+            // Admin official: query ALL messages involving the admin's phone number
+            // across ALL devices (official + wiku_official), not just matching by `number` field
+            const adminNumber = device.number; // e.g. '085177833891'
+            const normalized = adminNumber.startsWith('0')
+                ? '62' + adminNumber.slice(1)
+                : adminNumber;
+            const plusNumber = '+' + normalized;
+            const altNumber = normalized.startsWith('62') ? '0' + normalized.slice(2) : normalized;
+
+            const adminPhoneVariants = [adminNumber, normalized, plusNumber, altNumber];
+
+            // Find ALL whatsapp_module IDs (official + wiku_official)
+            const allDevices = await WhatsappModule.findAll({
+                where: { deviceType: { [Op.in]: ['official', 'wiku_official'] } },
+                attributes: ["id"],
+            });
+            const allDeviceIds = allDevices.map(d => d.id);
+
+            conversations = await WhatsappHistory.findAll({
+                where: {
+                    whatsapp_module_id: { [Op.in]: allDeviceIds },
+                    [Op.or]: [
+                        { from: { [Op.in]: adminPhoneVariants } },
+                        { to: { [Op.in]: adminPhoneVariants } }
+                    ]
+                },
+                attributes: [
+                    [Sequelize.fn('MAX', Sequelize.col('createdAt')), 'lastMessageAt'],
+                    [Sequelize.literal(`CASE 
+                        WHEN isIncoming = 1 THEN 
+                            CASE 
+                                WHEN \`from\` LIKE '+%' THEN SUBSTRING(\`from\`, 2)
+                                WHEN \`from\` LIKE '0%' THEN CONCAT('62', SUBSTRING(\`from\`, 2)) 
+                                ELSE \`from\` 
+                            END
+                        ELSE 
+                            CASE 
+                                WHEN \`to\` LIKE '+%' THEN SUBSTRING(\`to\`, 2)
+                                WHEN \`to\` LIKE '0%' THEN CONCAT('62', SUBSTRING(\`to\`, 2)) 
+                                ELSE \`to\` 
+                            END
+                    END`), 'contactNumber']
+                ],
+                group: [Sequelize.literal(`CASE 
+                        WHEN isIncoming = 1 THEN 
+                            CASE 
+                                WHEN \`from\` LIKE '+%' THEN SUBSTRING(\`from\`, 2)
+                                WHEN \`from\` LIKE '0%' THEN CONCAT('62', SUBSTRING(\`from\`, 2)) 
+                                ELSE \`from\` 
+                            END
+                        ELSE 
+                            CASE 
+                                WHEN \`to\` LIKE '+%' THEN SUBSTRING(\`to\`, 2)
+                                WHEN \`to\` LIKE '0%' THEN CONCAT('62', SUBSTRING(\`to\`, 2)) 
+                                ELSE \`to\` 
+                            END
+                    END`)],
+                order: [[Sequelize.literal('lastMessageAt'), 'DESC']],
+            });
+        } else {
+            // Regular device: query only messages for this device
+            conversations = await WhatsappHistory.findAll({
+                where: { whatsapp_module_id: deviceId },
+                attributes: [
+                    [Sequelize.fn('MAX', Sequelize.col('createdAt')), 'lastMessageAt'],
+                    [Sequelize.literal(`CASE 
+                        WHEN isIncoming = 1 THEN 
+                            CASE 
+                                WHEN \`from\` LIKE '+%' THEN SUBSTRING(\`from\`, 2)
+                                WHEN \`from\` LIKE '0%' THEN CONCAT('62', SUBSTRING(\`from\`, 2)) 
+                                ELSE \`from\` 
+                            END
+                        ELSE 
+                            CASE 
+                                WHEN \`to\` LIKE '+%' THEN SUBSTRING(\`to\`, 2)
+                                WHEN \`to\` LIKE '0%' THEN CONCAT('62', SUBSTRING(\`to\`, 2)) 
+                                ELSE \`to\` 
+                            END
+                    END`), 'contactNumber']
+                ],
+                group: [Sequelize.literal(`CASE 
+                        WHEN isIncoming = 1 THEN 
+                            CASE 
+                                WHEN \`from\` LIKE '+%' THEN SUBSTRING(\`from\`, 2)
+                                WHEN \`from\` LIKE '0%' THEN CONCAT('62', SUBSTRING(\`from\`, 2)) 
+                                ELSE \`from\` 
+                            END
+                        ELSE 
+                            CASE 
+                                WHEN \`to\` LIKE '+%' THEN SUBSTRING(\`to\`, 2)
+                                WHEN \`to\` LIKE '0%' THEN CONCAT('62', SUBSTRING(\`to\`, 2)) 
+                                ELSE \`to\` 
+                            END
+                    END`)],
+                order: [[Sequelize.literal('lastMessageAt'), 'DESC']],
+            });
+        }
 
         const getCompany = await CompanyInformation.findOne({
             where: {
@@ -89,6 +157,52 @@ export const getConversations = async (req, res) => {
             });
         };
 
+        // For admin official: find last message across all devices
+        const findLastMsgForContact = async (contactNumber) => {
+            let cleanNumber = contactNumber.replace(/\D/g, "");
+            if (cleanNumber.startsWith('0')) cleanNumber = '62' + cleanNumber.slice(1);
+            const alternativeNumber = cleanNumber.startsWith('62') ? '0' + cleanNumber.slice(2) : cleanNumber;
+            const plusNumber = '+' + cleanNumber;
+
+            let whereCondition;
+
+            if (isAdminOfficial) {
+                // Query across ALL official/wiku_official devices by admin phone number
+                const adminNumber = device.number;
+                const normalizedAdmin = adminNumber.startsWith('0')
+                    ? '62' + adminNumber.slice(1)
+                    : adminNumber;
+                const plusAdmin = '+' + normalizedAdmin;
+                const altAdmin = normalizedAdmin.startsWith('62') ? '0' + normalizedAdmin.slice(2) : normalizedAdmin;
+
+                whereCondition = {
+                    [Op.or]: [
+                        { from: [cleanNumber, alternativeNumber, plusNumber] },
+                        { to: [cleanNumber, alternativeNumber, plusNumber] }
+                    ],
+                    [Op.and]: [
+                        { [Op.or]: [
+                            { from: [adminNumber, normalizedAdmin, plusAdmin, altAdmin] },
+                            { to: [adminNumber, normalizedAdmin, plusAdmin, altAdmin] }
+                        ]}
+                    ]
+                };
+            } else {
+                whereCondition = {
+                    whatsapp_module_id: deviceId,
+                    [Op.or]: [
+                        { from: [cleanNumber, alternativeNumber, plusNumber] },
+                        { to: [cleanNumber, alternativeNumber, plusNumber] }
+                    ]
+                };
+            }
+
+            return await WhatsappHistory.findOne({
+                where: whereCondition,
+                order: [['createdAt', 'DESC']]
+            });
+        };
+
         const contactList = await Promise.all(conversations.map(async (conv) => {
             const contactNumber = conv.getDataValue('contactNumber');
             let cleanNumber = contactNumber.replace(/\D/g, "");
@@ -96,16 +210,7 @@ export const getConversations = async (req, res) => {
             const alternativeNumber = cleanNumber.startsWith('62') ? '0' + cleanNumber.slice(2) : cleanNumber;
             const plusNumber = '+' + cleanNumber;
 
-            const lastMsg = await WhatsappHistory.findOne({
-                where: {
-                    whatsapp_module_id: deviceId,
-                    [Op.or]: [
-                        { from: [cleanNumber, alternativeNumber, plusNumber] },
-                        { to: [cleanNumber, alternativeNumber, plusNumber] }
-                    ]
-                },
-                order: [['createdAt', 'DESC']]
-            });
+            const lastMsg = await findLastMsgForContact(contactNumber);
 
             const member = getMemberByPhone(contactNumber);
 
@@ -130,20 +235,48 @@ export const getConversations = async (req, res) => {
 export const deleteConversation = async (req, res) => {
     try {
         const { deviceId, contactNumber } = req.body;
+
+        const device = await WhatsappModule.findByPk(deviceId, { attributes: ["id", "userId", "deviceType", "number"] });
+        const isAdminOfficial = device?.deviceType === 'official' && device?.userId === null;
+
         let cleanNumber = contactNumber.replace(/\D/g, "");
         if (cleanNumber.startsWith('0')) cleanNumber = '62' + cleanNumber.slice(1);
         const alternativeNumber = cleanNumber.startsWith('62') ? '0' + cleanNumber.slice(2) : cleanNumber;
         const plusNumber = '+' + cleanNumber;
 
-        await WhatsappHistory.destroy({
-            where: {
+        let whereCondition;
+
+        if (isAdminOfficial) {
+            const adminNumber = device.number;
+            const normalizedAdmin = adminNumber.startsWith('0')
+                ? '62' + adminNumber.slice(1)
+                : adminNumber;
+            const plusAdmin = '+' + normalizedAdmin;
+            const altAdmin = normalizedAdmin.startsWith('62') ? '0' + normalizedAdmin.slice(2) : normalizedAdmin;
+
+            whereCondition = {
+                [Op.and]: [
+                    { [Op.or]: [
+                        { from: [cleanNumber, alternativeNumber, plusNumber] },
+                        { to: [cleanNumber, alternativeNumber, plusNumber] }
+                    ]},
+                    { [Op.or]: [
+                        { from: [adminNumber, normalizedAdmin, plusAdmin, altAdmin] },
+                        { to: [adminNumber, normalizedAdmin, plusAdmin, altAdmin] }
+                    ]}
+                ]
+            };
+        } else {
+            whereCondition = {
                 whatsapp_module_id: deviceId,
                 [Op.or]: [
                     { from: [cleanNumber, alternativeNumber, plusNumber] },
                     { to: [cleanNumber, alternativeNumber, plusNumber] }
                 ]
-            }
-        });
+            };
+        }
+
+        await WhatsappHistory.destroy({ where: whereCondition });
 
         res.json({ success: true, message: "Percakapan dihapus" });
     } catch (error) {
@@ -232,6 +365,9 @@ export const getMessages = async (req, res) => {
     try {
         const { deviceId, contactNumber } = req.query;
 
+        const device = await WhatsappModule.findByPk(deviceId, { attributes: ["id", "userId", "deviceType", "number"] });
+        const isAdminOfficial = device?.deviceType === 'official' && device?.userId === null;
+
         // Normalize search number
         let cleanNumber = contactNumber.replace(/\D/g, ""); // strip anything non-digit
         if (cleanNumber.startsWith('0')) cleanNumber = '62' + cleanNumber.slice(1);
@@ -239,14 +375,41 @@ export const getMessages = async (req, res) => {
         const alternativeNumber = cleanNumber.startsWith('62') ? '0' + cleanNumber.slice(2) : cleanNumber;
         const plusNumber = '+' + cleanNumber;
 
-        const messages = await WhatsappHistory.findAll({
-            where: {
+        let whereCondition;
+
+        if (isAdminOfficial) {
+            // Admin official: find all messages involving this contact AND the admin's phone number
+            const adminNumber = device.number;
+            const normalizedAdmin = adminNumber.startsWith('0')
+                ? '62' + adminNumber.slice(1)
+                : adminNumber;
+            const plusAdmin = '+' + normalizedAdmin;
+            const altAdmin = normalizedAdmin.startsWith('62') ? '0' + normalizedAdmin.slice(2) : normalizedAdmin;
+
+            whereCondition = {
+                [Op.and]: [
+                    { [Op.or]: [
+                        { from: [cleanNumber, alternativeNumber, plusNumber] },
+                        { to: [cleanNumber, alternativeNumber, plusNumber] }
+                    ]},
+                    { [Op.or]: [
+                        { from: [adminNumber, normalizedAdmin, plusAdmin, altAdmin] },
+                        { to: [adminNumber, normalizedAdmin, plusAdmin, altAdmin] }
+                    ]}
+                ]
+            };
+        } else {
+            whereCondition = {
                 whatsapp_module_id: deviceId,
                 [Op.or]: [
                     { from: [cleanNumber, alternativeNumber, plusNumber] },
                     { to: [cleanNumber, alternativeNumber, plusNumber] }
                 ]
-            },
+            };
+        }
+
+        const messages = await WhatsappHistory.findAll({
+            where: whereCondition,
             order: [['createdAt', 'ASC']]
         });
 
@@ -297,21 +460,47 @@ export const markAsRead = async (req, res) => {
     try {
         const { deviceId, contactNumber } = req.body;
 
+        const device = await WhatsappModule.findByPk(deviceId, { attributes: ["id", "userId", "deviceType", "number"] });
+        const isAdminOfficial = device?.deviceType === 'official' && device?.userId === null;
+
         let cleanNumber = contactNumber.replace(/\D/g, "");
         if (cleanNumber.startsWith('0')) cleanNumber = '62' + cleanNumber.slice(1);
         const alternativeNumber = cleanNumber.startsWith('62') ? '0' + cleanNumber.slice(2) : cleanNumber;
         const plusNumber = '+' + cleanNumber;
 
+        let whereCondition;
+
+        if (isAdminOfficial) {
+            const adminNumber = device.number;
+            const normalizedAdmin = adminNumber.startsWith('0')
+                ? '62' + adminNumber.slice(1)
+                : adminNumber;
+            const plusAdmin = '+' + normalizedAdmin;
+            const altAdmin = normalizedAdmin.startsWith('62') ? '0' + normalizedAdmin.slice(2) : normalizedAdmin;
+
+            whereCondition = {
+                isIncoming: true,
+                status: { [Op.ne]: 'read' },
+                [Op.and]: [
+                    { from: [cleanNumber, alternativeNumber, plusNumber] },
+                    { [Op.or]: [
+                        { from: [adminNumber, normalizedAdmin, plusAdmin, altAdmin] },
+                        { to: [adminNumber, normalizedAdmin, plusAdmin, altAdmin] }
+                    ]}
+                ]
+            };
+        } else {
+            whereCondition = {
+                whatsapp_module_id: deviceId,
+                isIncoming: true,
+                status: { [Op.ne]: 'read' },
+                from: [cleanNumber, alternativeNumber, plusNumber]
+            };
+        }
+
         await WhatsappHistory.update(
             { status: 'read' },
-            {
-                where: {
-                    whatsapp_module_id: deviceId,
-                    isIncoming: true,
-                    status: { [Op.ne]: 'read' },
-                    from: [cleanNumber, alternativeNumber, plusNumber]
-                }
-            }
+            { where: whereCondition }
         );
 
         res.json({ success: true });

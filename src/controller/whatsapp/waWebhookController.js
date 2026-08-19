@@ -149,6 +149,11 @@ export const receiveWebhook = async (req, res) => {
             const eventName = vendorCode ? `whatsapp:new-message:${vendorCode}` : "whatsapp:new-message";
             SocketManager.emit(eventName, savedMessage);
 
+            // Also emit to admin official dashboard when routed to wiku_official device
+            if (targetDevice?.deviceType === 'wiku_official') {
+                SocketManager.emit("whatsapp:new-message", savedMessage);
+            }
+
         }
       }
 
