@@ -1268,7 +1268,8 @@ export const runSettlePayment = async () => {
         const feePolicy = vendorRekening.feePolicy || 'full';
         if (feePolicy === 'subsidi') {
           const cap = parseFloat(vendorRekening.customerAdminFee || 0);
-          netIncrement -= Math.max(0, actualGatewayFee - cap);
+          // Vendor mensubsidi sebesar cap, sehingga dikurangi dari netIncrement
+          netIncrement -= cap;
         } else if (feePolicy === 'free') {
           netIncrement -= actualGatewayFee;
         }
@@ -1328,7 +1329,7 @@ export const runSettlePayment = async () => {
             SELECT COALESCE(SUM(
               CASE 
                 WHEN rv.feePolicy = 'full' THEN hp.totalAmount - CEIL((hp.totalAmount + COALESCE(hp.gatewayFee, 0)) * ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")} / (1 - ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")}))
-                WHEN rv.feePolicy = 'subsidi' THEN hp.totalAmount - GREATEST(0, COALESCE(hp.gatewayFee, 0) - COALESCE(rv.customerAdminFee, 0)) - CEIL((hp.totalAmount + COALESCE(hp.gatewayFee, 0)) * ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")} / (1 - ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")}))
+                WHEN rv.feePolicy = 'subsidi' THEN hp.totalAmount - COALESCE(rv.customerAdminFee, 0) - CEIL((hp.totalAmount + COALESCE(hp.gatewayFee, 0)) * ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")} / (1 - ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")}))
                 WHEN rv.feePolicy = 'free' THEN hp.totalAmount - COALESCE(hp.gatewayFee, 0) - CEIL((hp.totalAmount + COALESCE(hp.gatewayFee, 0)) * ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")} / (1 - ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")}))
                 ELSE hp.totalAmount - CEIL((hp.totalAmount + COALESCE(hp.gatewayFee, 0)) * ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")} / (1 - ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")}))
               END

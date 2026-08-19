@@ -306,9 +306,9 @@ export const paymentBilling = async (req, res) => {
             if (policy === "full") {
               finalAdminFee = actualGatewayFee;
             } else if (policy === "subsidi") {
-              // Subsidi: Pelanggan dibebankan sebesar customerAdminFee (adminFeeCap)
-              // Namun jika biaya aktual lebih kecil, pelanggan hanya dibebankan sebesar biaya aktual
-              finalAdminFee = Math.min(actualGatewayFee, adminFeeCap);
+              // Subsidi: Vendor mensubsidi sebesar adminFeeCap dari actualGatewayFee
+              // Pelanggan membayar selisih (actualGatewayFee - subsidi)
+              finalAdminFee = Math.max(0, actualGatewayFee - adminFeeCap);
             }
           }
         }

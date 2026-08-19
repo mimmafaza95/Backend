@@ -611,7 +611,7 @@ export const receiveNotif = async (req, res) => {
                       getPaymentList.adminFee = actualGatewayFee;
                     } else if (fp === 'subsidi') {
                       const cap = parseFloat(rv.customerAdminFee || 0);
-                      getPaymentList.adminFee = Math.min(actualGatewayFee, cap);
+                      getPaymentList.adminFee = Math.max(0, actualGatewayFee - cap);
                     } else if (fp === 'free') {
                       getPaymentList.adminFee = 0;
                     }
@@ -2348,8 +2348,8 @@ async function sendNotifMember(req) {
 
       if (feePolicy === 'subsidi') {
         const cap = parseFloat(getRekening.customerAdminFee || 0);
-        const subsidiVendor = Math.max(0, actualGatewayFee - cap);
-        netIncrement -= subsidiVendor;
+        // Vendor mensubsidi sebesar cap, sehingga dikurangi dari netIncrement
+        netIncrement -= cap;
       } else if (feePolicy === 'free') {
         netIncrement -= actualGatewayFee;
       }
