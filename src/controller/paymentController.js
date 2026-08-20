@@ -2619,16 +2619,16 @@ export const changeMemberActive = async (member) => {
         });
 
         await clientMikrotik.connect();
-
-        await isolateCustomer({
-          clientMikrotik: clientMikrotik,
-          getMember: member,
-          connectionType: member?.["memberType"],
-          redirectUrl: "203.194.112.96",
-          isolir: false,
-          isDisabled: false,
-        });
-
+        if(member.isolir){
+          await isolateCustomer({
+            clientMikrotik: clientMikrotik,
+            getMember: member,
+            connectionType: member?.["memberType"],
+            redirectUrl: "203.194.112.96",
+            isolir: false,
+            isDisabled: false,
+          });
+        }
         await clientMikrotik.close();
       }
     }

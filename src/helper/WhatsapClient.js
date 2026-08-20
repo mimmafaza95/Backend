@@ -196,11 +196,10 @@ class WhatsappClient {
               // oleh ApicoTemplateService.buildTemplateBody yang replace per unique variable
               const varRegex = /\[([^\]]+)\]/g;
               const varOrder = [];
-              const varSet = new Set();
               let m;
               while ((m = varRegex.exec(item.originalMessage)) !== null) {
                 const key = m[1].trim().toLowerCase();
-                if (!varSet.has(key)) { varSet.add(key); varOrder.push(key); }
+                varOrder.push(key);
               }
               parameters = varOrder.map(key => {
                 let val = item.replacements[key];
@@ -305,11 +304,10 @@ class WhatsappClient {
                 // Bangun parameter sesuai urutan variabel [key] di template Meta
                 const varRegex = /\[([^\]]+)\]/g;
                 const varOrder = [];
-                const varSet = new Set();
                 let m;
                 while ((m = varRegex.exec(item.originalMessage)) !== null) {
                   const key = m[1].trim().toLowerCase();
-                  if (!varSet.has(key)) { varSet.add(key); varOrder.push(key); }
+                  varOrder.push(key);
                 }
                 components = [{
                   type: "body",
@@ -591,11 +589,10 @@ class WhatsappClient {
               if (item.originalMessage && item.replacements) {
                 const varRegex = /\[([^\]]+)\]/g;
                 const varOrder = [];
-                const varSet = new Set();
                 let m;
                 while ((m = varRegex.exec(item.originalMessage)) !== null) {
                   const key = m[1].trim().toLowerCase();
-                  if (!varSet.has(key)) { varSet.add(key); varOrder.push(key); }
+                  varOrder.push(key);
                 }
                 parameters = varOrder.map((key) => {
                   let val = item.replacements[key];
