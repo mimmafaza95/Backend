@@ -112,6 +112,10 @@ const HistoryPayment = db.define(
       type: DataTypes.INTEGER,
       defaultValue: 1500,
     },
+    remainingAmount: {
+      type: DataTypes.FLOAT,
+      defaultValue: 0,
+    },
   },
   {
     freezeTableName: true,

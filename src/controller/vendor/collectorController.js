@@ -31,6 +31,14 @@ import VendorOdp from "../../models/vendorOdp.js";
 import TaxMasters from "../../models/TaxModule.js";
 import VendorBilling from "../../models/VendorBilling.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
+import DiscountMasters from "../../models/DiscountMasters.js";
+
+const formatCurrencyIdr = (val) =>
+  new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(val);
 
 /**
  * Get list of members for collection
@@ -91,9 +99,12 @@ export const getCollectionList = async (req, res) => {
       include: [
         {
           model: HistoryPayment,
-          where: { status: "PENDING" },
+          where: { status: { [Op.in]: ["PENDING", "PARTIAL"] } },
           required: true,
-          include: [{ model: HistoryPaymentDetail }],
+          include: [
+            { model: HistoryPaymentDetail },
+            { model: DiscountMasters, as: "discount_master" },
+          ],
         },
         {
           model: Users,
@@ -143,6 +154,7 @@ export const collectPayment = async (req, res) => {
     memberId,
     historyPaymentIds,
     amount,
+    paidAmountPerInvoice,
     paymentImage,
     note,
     isSendWa,
@@ -219,82 +231,180 @@ export const collectPayment = async (req, res) => {
       });
       if (!invoice) continue;
 
-      // Create Journal FIRST before updating status
-      const journalResult = await createJournalPaymentSubs(invoice.id, getCoaCollector?.accountNo);
-      if (!journalResult.success) {
-        Sentry.captureException(new Error(`Gagal buat jurnal kolektor: ${journalResult.message}`));
-        return res.json({
-          success: false,
-          message: `Gagal membuat jurnal: ${journalResult.message}`,
+      // Determine paid amount for this invoice
+      const paidAmount = paidAmountPerInvoice
+        ? parseFloat(paidAmountPerInvoice[hpId] || invoice.totalAmount)
+        : parseFloat(amount || invoice.totalAmount);
+
+      const invoiceTotal = parseFloat(invoice.totalAmount || 0);
+
+      // Calculate existing payments from detail records
+      const existingPaidDetails = (invoice.history_payment_details || [])
+        .filter((d) => d.category === "payment")
+        .reduce((sum, d) => sum + Math.abs(parseFloat(d.amount || 0)), 0);
+
+      const actualRemaining = invoiceTotal - existingPaidDetails;
+      const isPartialPayment = paidAmount > 0 && paidAmount < actualRemaining && actualRemaining > 0;
+
+      if (isPartialPayment) {
+        // === PARTIAL PAYMENT ===
+        const remaining = actualRemaining - paidAmount;
+
+        // Create payment detail record (category: 'payment', negative amount to reduce total)
+        await HistoryPaymentDetail.create({
+          historyPaymentId: invoice.id,
+          title: `Pembayaran Kolektor - ${DateTime.now().setZone("Asia/Jakarta").toFormat("dd MMM yyyy")}`,
+          amount: -paidAmount,
+          category: "payment",
+          description: `Pembayaran parsial oleh kolektor ${approveByName}`,
         });
-      }
 
-      // Update HistoryPayment status
-      await invoice.update({
-        status: "SUCCESS",
-        paymentMethod: "Collector",
-        approveBy: approveByName,
-        approveByUserId: collectorId,
-        approveDate: DateTime.now()
-          .setZone("Asia/Jakarta")
-          .toFormat("yyyy-MM-dd"),
-        adminFee: 0,
-        gatewayFee: 0,
-        uniqueCode: 0,
-        isSettled: true,
-      });
-
-      // Record in collector_collections
-      const collection = await CollectorCollection.create({
-        vendorId: member.vendorId,
-        collectorId: collectorId,
-        memberId: member.id,
-        historyPaymentId: invoice.id,
-        amount: invoice.totalAmount,
-        commissionEarned: commissionPerInvoice,
-        status: 1, // Collected
-        paymentImage: paymentImage || null,
-        note: note || null,
-      });
-      processedCollections.push(collection);
-
-      // Send Push & In-app Notifications per invoice
-      const messageMember = {
-        icon: "success",
-        title: `Pembayaran Diterima`,
-        message: `Terima kasih, pembayaran ${invoice.invoiceId} telah diterima oleh ${approveByName}.`,
-        type: "notif",
-        isStore: false,
-        store: [],
-      };
-      sendNotifUser([member.userId], messageMember);
-
-      sendNotification({
-        title: `Pembayaran ${invoice.invoiceId} Sukses`,
-        description: `Terima kasih ${member.user?.name} telah melakukan pembayaran melalui petugas kami.`,
-        slug: "payment_subscription",
-        payload: JSON.stringify(invoice),
-        route: "/member_payment?mobile=t&code=" + invoice.invoiceId,
-        userId: member.userId,
-      });
-
-      // Log Activity
-      if (req.userChildId) {
-        await LogActivity.create({
-          title: `${approveByName} - Menerima Pembayaran`,
-          message: `Invoice <b>${invoice.invoiceId} (${member?.user?.name ?? '-' })</b> berhasil diterima oleh <b>${approveByName}</b>`,
-          logType: "receive_payment",
-          method: "POST",
-          payload: JSON.stringify({
-            memberId: member.id,
-            name: member.user?.name,
-            invoiceId: invoice.invoiceId,
-          }),
-          action: "receive",
-          icon: "bi bi-cash",
-          severity: "success",
-          userId: req.userId,
+        // Update invoice status to PARTIAL
+        await invoice.update({
+          status: "PARTIAL",
+          paymentMethod: "Collector",
+          approveBy: approveByName,
+          approveByUserId: collectorId,
+          approveDate: DateTime.now()
+            .setZone("Asia/Jakarta")
+            .toFormat("yyyy-MM-dd"),
+          remainingAmount: remaining,
         });
+
+        // Record in collector_collections with actual paid amount
+        const collection = await CollectorCollection.create({
+          vendorId: member.vendorId,
+          collectorId: collectorId,
+          memberId: member.id,
+          historyPaymentId: invoice.id,
+          amount: paidAmount,
+          commissionEarned: commissionPerInvoice,
+          status: 1, // Collected
+          paymentImage: paymentImage || null,
+          note: note || null,
+        });
+        processedCollections.push(collection);
+
+        // Log Activity
+        if (req.userChildId) {
+          await LogActivity.create({
+            title: `${approveByName} - Pembayaran Parsial`,
+            message: `Invoice <b>${invoice.invoiceId} (${member?.user?.name ?? '-'})</b> dibayar sebagian <b>${formatCurrencyIdr(paidAmount)}</b> oleh <b>${approveByName}</b>. Sisa: <b>${formatCurrencyIdr(remaining)}</b>`,
+            logType: "receive_partial_payment",
+            method: "POST",
+            payload: JSON.stringify({
+              memberId: member.id,
+              name: member.user?.name,
+              invoiceId: invoice.invoiceId,
+              paidAmount,
+              remaining,
+            }),
+            action: "receive",
+            icon: "bi bi-cash-stack",
+            severity: "warning",
+            userId: req.userId,
+          });
+        }
+      } else {
+        // === FULL PAYMENT (existing flow) ===
+
+        // If this invoice was previously PARTIAL, add final payment detail
+        if (existingPaidDetails > 0 && paidAmount > 0) {
+          const finalPaymentAmount = Math.min(paidAmount, actualRemaining);
+          if (finalPaymentAmount > 0) {
+            await HistoryPaymentDetail.create({
+              historyPaymentId: invoice.id,
+              title: `Pembayaran Kolektor - ${DateTime.now().setZone("Asia/Jakarta").toFormat("dd MMM yyyy")}`,
+              amount: -finalPaymentAmount,
+              category: "payment",
+              description: `Pelunasan oleh kolektor ${approveByName}`,
+            });
+          }
+        }
+
+        // Create Journal ONLY for full payment
+        const journalResult = await createJournalPaymentSubs(
+          invoice.id,
+          getCoaCollector?.accountNo,
+        );
+        if (!journalResult.success) {
+          Sentry.captureException(
+            new Error(`Gagal buat jurnal kolektor: ${journalResult.message}`),
+          );
+          return res.json({
+            success: false,
+            message: `Gagal membuat jurnal: ${journalResult.message}`,
+          });
+        }
+
+        // Update HistoryPayment status
+        await invoice.update({
+          status: "SUCCESS",
+          paymentMethod: "Collector",
+          approveBy: approveByName,
+          approveByUserId: collectorId,
+          approveDate: DateTime.now()
+            .setZone("Asia/Jakarta")
+            .toFormat("yyyy-MM-dd"),
+          adminFee: 0,
+          gatewayFee: 0,
+          uniqueCode: 0,
+          isSettled: true,
+          remainingAmount: 0,
+        });
+
+        // Record in collector_collections
+        const collection = await CollectorCollection.create({
+          vendorId: member.vendorId,
+          collectorId: collectorId,
+          memberId: member.id,
+          historyPaymentId: invoice.id,
+          amount: invoice.totalAmount,
+          commissionEarned: commissionPerInvoice,
+          status: 1, // Collected
+          paymentImage: paymentImage || null,
+          note: note || null,
+        });
+        processedCollections.push(collection);
+
+        // Send Push & In-app Notifications per invoice
+        const messageMember = {
+          icon: "success",
+          title: `Pembayaran Diterima`,
+          message: `Terima kasih, pembayaran ${invoice.invoiceId} telah diterima oleh ${approveByName}.`,
+          type: "notif",
+          isStore: false,
+          store: [],
+        };
+        sendNotifUser([member.userId], messageMember);
+
+        sendNotification({
+          title: `Pembayaran ${invoice.invoiceId} Sukses`,
+          description: `Terima kasih ${member.user?.name} telah melakukan pembayaran melalui petugas kami.`,
+          slug: "payment_subscription",
+          payload: JSON.stringify(invoice),
+          route: "/member_payment?mobile=t&code=" + invoice.invoiceId,
+          userId: member.userId,
+        });
+
+        // Log Activity
+        if (req.userChildId) {
+          await LogActivity.create({
+            title: `${approveByName} - Menerima Pembayaran`,
+            message: `Invoice <b>${invoice.invoiceId} (${member?.user?.name ?? '-'})</b> berhasil diterima oleh <b>${approveByName}</b>`,
+            logType: "receive_payment",
+            method: "POST",
+            payload: JSON.stringify({
+              memberId: member.id,
+              name: member.user?.name,
+              invoiceId: invoice.invoiceId,
+            }),
+            action: "receive",
+            icon: "bi bi-cash",
+            severity: "success",
+            userId: req.userId,
+          });
+        }
       }
 
       // Send WhatsApp message if requested and allowed
@@ -381,8 +491,8 @@ export const collectPayment = async (req, res) => {
                 ? `${member.billingDate || ""} ${formatMonthYear(invoice.monthYear)}`
                 : "-",
             )
-            .replace(/\[total\]/gi, formatCurrency(invoice.totalAmount))
-            .replace(/\[jumlah\]/gi, formatCurrency(invoice.totalAmount))
+            .replace(/\[total\]/gi, formatCurrency(isPartialPayment ? paidAmount : invoice.totalAmount))
+            .replace(/\[jumlah\]/gi, formatCurrency(isPartialPayment ? paidAmount : invoice.totalAmount))
             .replace(/\[invoice_id\]/gi, invoice.invoiceId || "")
             .replace(/\[status_pembayaran\]/gi, "Berhasil")
             .replace(/\[payment_link\]/gi, paymentLink);
@@ -443,15 +553,27 @@ export const collectPayment = async (req, res) => {
     }
 
     // 6. Update member status and handle Mikrotik (Once per batch)
-    const dataUpdateMember = { isolir: false };
+    // Only reconnect if there are fully paid invoices (SUCCESS), not just partial
+    const anyFullyPaid = await HistoryPayment.findOne({
+      where: {
+        id: { [Op.in]: ids },
+        status: "SUCCESS",
+      },
+    });
 
-    if (member.billingType === "rolling") {
-      dataUpdateMember["billingDate"] = DateTime.now()
-        .setZone("Asia/Jakarta")
-        .toFormat("dd");
+    const dataUpdateMember = {};
+
+    if (anyFullyPaid) {
+      dataUpdateMember["isolir"] = false;
+
+      if (member.billingType === "rolling") {
+        dataUpdateMember["billingDate"] = DateTime.now()
+          .setZone("Asia/Jakarta")
+          .toFormat("dd");
+      }
     }
 
-    if (member.isolir) {
+    if (anyFullyPaid && member.isolir) {
       const getMikrotikConfig = await VendorMikrotik.findOne({
         where: { id: Number(member.vendor.vendorMikrotikId) },
       });
@@ -531,6 +653,8 @@ export const getCollectorSummary = async (req, res) => {
 
     let pendingInvoicesCount = 0;
     let totalPendingAmount = 0;
+    let totalPiutang = 0;
+    let piutangCount = 0;
 
     if (permission) {
       let mikrotikId = [];
@@ -574,7 +698,7 @@ export const getCollectorSummary = async (req, res) => {
             "total",
           ],
         ],
-        where: { status: "PENDING" },
+        where: { status: { [Op.in]: ["PENDING", "PARTIAL"] } },
         include: [
           {
             model: Member,
@@ -588,6 +712,39 @@ export const getCollectorSummary = async (req, res) => {
 
       pendingInvoicesCount = parseInt(pendingSummary?.count || 0);
       totalPendingAmount = parseFloat(pendingSummary?.total || 0);
+
+      // Hitung total piutang dari invoice PARTIAL
+      const piutangSummary = await HistoryPayment.findOne({
+        attributes: [
+          [
+            HistoryPayment.sequelize.fn(
+              "SUM",
+              HistoryPayment.sequelize.col("history_payment.remainingAmount"),
+            ),
+            "totalPiutang",
+          ],
+          [
+            HistoryPayment.sequelize.fn(
+              "COUNT",
+              HistoryPayment.sequelize.col("history_payment.id"),
+            ),
+            "piutangCount",
+          ],
+        ],
+        where: { status: "PARTIAL" },
+        include: [
+          {
+            model: Member,
+            where: whereMember,
+            required: true,
+            attributes: [],
+          },
+        ],
+        raw: true,
+      });
+
+      totalPiutang = parseFloat(piutangSummary?.totalPiutang || 0);
+      piutangCount = parseInt(piutangSummary?.piutangCount || 0);
     }
 
     return res.json({
@@ -598,6 +755,8 @@ export const getCollectorSummary = async (req, res) => {
         pendingCommission: totalCommission || 0,
         pendingInvoicesCount,
         totalPendingAmount,
+        totalPiutang: totalPiutang || 0,
+        piutangCount: piutangCount || 0,
       },
     });
   } catch (error) {
@@ -1267,12 +1426,26 @@ export const getCollectorHistory = async (req, res) => {
       distinct: true,
     });
 
+    // Add piutang fields to each member
+    const dataWithPiutang = rows.map((member) => {
+      const payments = member.history_payments || [];
+      const hasPiutang = payments.some((p) => p.status === "PARTIAL");
+      const totalRemaining = payments
+        .filter((p) => p.status === "PARTIAL")
+        .reduce((acc, p) => acc + (p.remainingAmount || 0), 0);
+      return {
+        ...member.toJSON(),
+        hasPiutang,
+        totalRemaining,
+      };
+    });
+
     return res.json({
       success: true,
-      data: rows,
+      data: dataWithPiutang,
       total: count,
+      totalPages: Math.ceil(count / pageSize),
       currentPage: parseInt(page),
-      totalPages: Math.ceil(count / limit),
     });
   } catch (error) {
     Sentry.captureException(error);

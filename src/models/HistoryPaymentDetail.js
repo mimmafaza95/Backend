@@ -23,6 +23,11 @@ const HistoryPaymentDetail = db.define('history_payment_detail', {
     showInvoice : {
         type: DataTypes.BOOLEAN,
         allowNull: true
+    },
+    category: {
+        type: DataTypes.STRING,
+        allowNull: true,
+        defaultValue: 'item'
     }
 }, {
     freezeTableName: true
