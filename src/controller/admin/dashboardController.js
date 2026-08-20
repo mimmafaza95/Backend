@@ -104,23 +104,37 @@ export const summaryCard = async (req, res) => {
 
     const currentMonthYear = new Date().toLocaleDateString("en-CA").slice(0, 7); // YYYY-MM in local time
 
-    const pendingSettlement = await HistoryPayment.sum("totalAmount", {
+    // Hitung pending settlement bersih (net vendor) per-invoice
+    const pendingPayments = await HistoryPayment.findAll({
       where: {
         status: "SUCCESS",
         isSettled: false,
         approveBy: "system",
         paymentType: "payment_subscription",
       },
+      attributes: ["id", "totalAmount", "adminFee", "gatewayFee", "vendorId"],
+      include: [
+        {
+          model: Vendor,
+          attributes: ["id", "userId"],
+        },
+      ],
     });
 
-    const pendingSettlementCount = await HistoryPayment.count({
-      where: {
-        status: "SUCCESS",
-        isSettled: false,
-        approveBy: "system",
-        paymentType: "payment_subscription",
-      },
-    });
+    const pendingSettlementCount = pendingPayments.length;
+
+    // Hitung net vendor per-invoice
+    // adminFee sudah termasuk settlement fee (di billingController: percent = tripayPercent + settlementPercent)
+    // Jadi net vendor = totalAmount + adminFee - gatewayFee (tidak perlu kurangi settlementFee lagi)
+    let pendingSettlementNet = 0;
+    for (const payment of pendingPayments) {
+      const totalAmount = parseFloat(payment.totalAmount || 0);
+      const adminFee = parseFloat(payment.adminFee || 0);
+      const gatewayFee = parseFloat(payment.gatewayFee || 0);
+
+      const net = totalAmount + adminFee - gatewayFee;
+      pendingSettlementNet += Math.max(0, net);
+    }
 
     const successSystemApproved = await HistoryPayment.sum("totalAmount", {
       where: {
@@ -148,7 +162,7 @@ export const summaryCard = async (req, res) => {
       countSales,
       sumVoucherOnline: sumVoucherOnline.totalSales,
       pendingSettlement: {
-        amount: pendingSettlement || 0,
+        amount: pendingSettlementNet || 0,
         count: pendingSettlementCount || 0,
       },
       successSystemApproved: {

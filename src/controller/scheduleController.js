@@ -1261,20 +1261,12 @@ export const runSettlePayment = async () => {
           } catch (e) {}
         }
 
-        // Hitung settlement fee (0.5%)
-        const SETTLEMENT_FEE_PERCENT = parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005");
-        const settlementFee = Math.ceil((parseFloat(payment.totalAmount || 0) + actualGatewayFee) * SETTLEMENT_FEE_PERCENT / (1 - SETTLEMENT_FEE_PERCENT));
-
-        const feePolicy = vendorRekening.feePolicy || 'full';
-        if (feePolicy === 'subsidi') {
-          const cap = parseFloat(vendorRekening.customerAdminFee || 0);
-          // Vendor mensubsidi sebesar cap, sehingga dikurangi dari netIncrement
-          netIncrement -= cap;
-        } else if (feePolicy === 'free') {
-          netIncrement -= actualGatewayFee;
-        }
-        // Potong settlement fee untuk semua policy
-        netIncrement -= settlementFee;
+        // Net vendor = totalAmount + adminFee - gatewayFee
+        // adminFee di DB sudah disesuaikan per policy (full=subsiGatewayFee, subsidi=max(0,gw-cap), free=0)
+        // Settlement fee tidak perlu dikurangi lagi — sudah terangkum dalam selisih adminFee vs gatewayFee
+        const totalAmount = parseFloat(payment.totalAmount || 0);
+        const adminFee = parseFloat(payment.adminFee || 0);
+        netIncrement = totalAmount + adminFee - actualGatewayFee;
         netIncrement = Math.max(0, netIncrement);
       }
 
@@ -1324,19 +1316,13 @@ export const runSettlePayment = async () => {
       const vendorIds = Array.from(settledVendorIds);
       await db.transaction(async (t) => {
         for (const vendorId of vendorIds) {
-          // Hitung correct pending berdasarkan fee policy vendor (bukan SUM totalAmount mentah)
+          // Recalculate correct pending: net = totalAmount + adminFee - gatewayFee
+          // Semua policy punya formula sama karena adminFee di DB sudah disesuaikan
           const [result] = await db.query(`
             SELECT COALESCE(SUM(
-              CASE 
-                WHEN rv.feePolicy = 'full' THEN hp.totalAmount - CEIL((hp.totalAmount + COALESCE(hp.gatewayFee, 0)) * ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")} / (1 - ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")}))
-                WHEN rv.feePolicy = 'subsidi' THEN hp.totalAmount - COALESCE(rv.customerAdminFee, 0) - CEIL((hp.totalAmount + COALESCE(hp.gatewayFee, 0)) * ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")} / (1 - ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")}))
-                WHEN rv.feePolicy = 'free' THEN hp.totalAmount - COALESCE(hp.gatewayFee, 0) - CEIL((hp.totalAmount + COALESCE(hp.gatewayFee, 0)) * ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")} / (1 - ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")}))
-                ELSE hp.totalAmount - CEIL((hp.totalAmount + COALESCE(hp.gatewayFee, 0)) * ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")} / (1 - ${parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.005")}))
-              END
+              hp.totalAmount + COALESCE(hp.adminFee, 0) - COALESCE(hp.gatewayFee, 0)
             ), 0) AS correctPending
             FROM history_payment hp
-            JOIN vendor v ON hp.vendorId = v.id
-            JOIN rekening_vendor rv ON v.userId = rv.userId
             WHERE hp.vendorId = :vendorId
               AND hp.isSettled = false
               AND hp.paymentType = 'payment_subscription'

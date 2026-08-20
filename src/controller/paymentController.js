@@ -630,9 +630,21 @@ export const receiveNotif = async (req, res) => {
               }
             }
 
-            // Simpan gatewayFee & uniqueCode ke database (adminFee tetap asli untuk display)
+            // Simpan gatewayFee, adminFee, & uniqueCode ke database
             dataUpdate["gatewayFee"] = getPaymentList.gatewayFee;
+            dataUpdate["adminFee"] = getPaymentList.adminFee;
             dataUpdate["uniqueCode"] = getPaymentList.uniqueCode;
+
+            // Update payload dengan data koreksi (adminFee, gatewayFee) agar frontend & settlement konsisten
+            try {
+              const currentPayload = typeof dataUpdate["payload"] === "string"
+                ? JSON.parse(dataUpdate["payload"])
+                : (dataUpdate["payload"] || {});
+              currentPayload.adminFee = getPaymentList.adminFee;
+              currentPayload.gatewayFee = getPaymentList.gatewayFee;
+              currentPayload.totalAmount = getPaymentList.totalAmount;
+              dataUpdate["payload"] = JSON.stringify(currentPayload);
+            } catch (e) {}
 
             // Use instance update to keep the object in sync including computed fields
             await getPaymentList.update(dataUpdate);
