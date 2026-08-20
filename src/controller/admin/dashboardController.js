@@ -104,7 +104,7 @@ export const summaryCard = async (req, res) => {
 
     const currentMonthYear = new Date().toLocaleDateString("en-CA").slice(0, 7); // YYYY-MM in local time
 
-    const pendingSettlement = await HistoryPayment.sum("amount", {
+    const pendingSettlement = await HistoryPayment.sum("totalAmount", {
       where: {
         status: "SUCCESS",
         isSettled: false,
@@ -122,7 +122,7 @@ export const summaryCard = async (req, res) => {
       },
     });
 
-    const successSystemApproved = await HistoryPayment.sum("amount", {
+    const successSystemApproved = await HistoryPayment.sum("totalAmount", {
       where: {
         status: "SUCCESS",
         approveBy: "system",
