@@ -1134,7 +1134,7 @@ export const getVendorCollections = async (req, res) => {
           attributes: ["customerCode"],
           include: [{ model: Users, as: "user", attributes: ["name"] }],
         },
-        { model: HistoryPayment, attributes: ["invoiceId", "monthYear"] },
+        { model: HistoryPayment, attributes: ["invoiceId", "monthYear", "status", "remainingAmount", "totalAmount", "amount"] },
       ],
       order: [["createdAt", "DESC"]],
       limit: parseInt(pageSize),

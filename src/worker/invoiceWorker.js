@@ -200,33 +200,34 @@ export const startInvoiceGenerateQueue = (companyId) => {
             ? { [Op.gt]: lastSuccess.monthYear, [Op.lt]: targetMonthYear }
             : { [Op.lt]: targetMonthYear };
 
-          const unpaidMonthCount = await HistoryPayment.count({
+          // Fetch semua invoice tak berbayar untuk hitung arrears aktual
+          const unpaidInvoices = await HistoryPayment.findAll({
             where: {
               memberId: itemMember.id,
               monthYear: monthYearFilter,
-              status: { [Op.notIn]: ["SUCCESS"] },
+              status: { [Op.notIn]: ["SUCCESS", "CANCEL"] },
             },
-            distinct: true,
-            col: "monthYear",
+            attributes: ["id", "monthYear", "status", "totalAmount", "remainingAmount"],
             transaction,
           });
 
-          // Arrears = price × jumlah bulan tak berbayar (konsisten dengan createAll)
+          // Arrears = sum sisa tagihan aktual (bukan price × count)
+          // PARTIAL → pakai remainingAmount (sudah dibayar sebagian)
+          // PENDING → pakai totalAmount (belum dibayar sama sekali)
           const currentMonthAmount = parseFloat(lockedMember.price);
-          const arrearsAmount = currentMonthAmount * unpaidMonthCount;
+          let arrearsAmount = 0;
+          for (const inv of unpaidInvoices) {
+            if (inv.status === "PARTIAL" && inv.remainingAmount != null) {
+              arrearsAmount += parseFloat(inv.remainingAmount);
+            } else {
+              arrearsAmount += parseFloat(inv.totalAmount || 0);
+            }
+          }
 
           // Ambil ID invoice tak berbayar terbaru untuk referencePayment
+          const unpaidMonthCount = unpaidInvoices.length;
           const latestUnpaid = unpaidMonthCount > 0
-            ? await HistoryPayment.findOne({
-                where: {
-                  memberId: itemMember.id,
-                  monthYear: monthYearFilter,
-                  status: { [Op.notIn]: ["SUCCESS"] },
-                },
-                order: [["monthYear", "DESC"]],
-                attributes: ["id"],
-                transaction,
-              })
+            ? unpaidInvoices.sort((a, b) => b.monthYear.localeCompare(a.monthYear))[0]
             : null;
           const latestUnpaidId = latestUnpaid?.id ?? null;
 

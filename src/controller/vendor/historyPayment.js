@@ -1378,11 +1378,21 @@ export const createInvoice = async (req, res) => {
               monthYear: monthYearFilter,
               status: { [Op.notIn]: ["SUCCESS"] },
             },
+            attributes: ["id", "monthYear", "status", "totalAmount", "remainingAmount"],
             order: [["monthYear", "DESC"]],
           });
 
           if (unpaidInvoices.length > 0) {
-            arrearsAmount = parseFloat(member.price) * unpaidInvoices.length;
+            // Hitung arrears berdasarkan sisa tagihan aktual
+            // PARTIAL → pakai remainingAmount (sudah dibayar sebagian)
+            // PENDING → pakai totalAmount (belum dibayar sama sekali)
+            for (const inv of unpaidInvoices) {
+              if (inv.status === "PARTIAL" && inv.remainingAmount != null) {
+                arrearsAmount += parseFloat(inv.remainingAmount);
+              } else {
+                arrearsAmount += parseFloat(inv.totalAmount || 0);
+              }
+            }
             referencePayment = unpaidInvoices[0].id;
             await HistoryPayment.update(
               { status: "CANCEL" },
@@ -1522,12 +1532,18 @@ export const createInvoice = async (req, res) => {
             monthYear: monthYearFilter,
             status: { [Op.notIn]: ["SUCCESS"] },
           },
+          attributes: ["id", "monthYear", "status", "totalAmount", "remainingAmount"],
           order: [["monthYear", "DESC"]],
         });
 
         for (const inv of unpaidInvoices) {
           referenceInvoiceIds.push(inv.id);
-          totalArrears += parseFloat(getMember.price);
+          // PARTIAL → pakai remainingAmount; PENDING → pakai totalAmount
+          if (inv.status === "PARTIAL" && inv.remainingAmount != null) {
+            totalArrears += parseFloat(inv.remainingAmount);
+          } else {
+            totalArrears += parseFloat(inv.totalAmount || 0);
+          }
         }
 
         if (unpaidInvoices.length > 0) {
@@ -2851,6 +2867,8 @@ export const approvePayment = async (req, res) => {
       return res.json({ success: false, message: `Gagal membuat jurnal: ${journalResult.message}` });
     }
 
+    const wasPartial = getHistoryPayment.status === "PARTIAL";
+
     await HistoryPayment.update(
       {
         status: "SUCCESS",
@@ -2861,6 +2879,7 @@ export const approvePayment = async (req, res) => {
         uniqueCode: 0,
         paymentUrl: null,
         isSettled: true,
+        remainingAmount: 0,
         approveDate: DateTime.now()
           .setZone(getCompany.timeZone || "Asia/Jakarta")
           .toFormat("yyyy-MM-dd HH:mm:ss"),
@@ -3291,6 +3310,7 @@ export const approveMultipleInvoice = async (req, res) => {
         uniqueCode: 0,
         paymentUrl: null,
         isSettled: true,
+        remainingAmount: 0,
         approveDate: DateTime.now()
           .setZone(getCompany.timeZone || "Asia/Jakarta")
           .toFormat("yyyy-MM-dd HH:mm:ss"),
