@@ -543,6 +543,18 @@ export const createTopUp = async (req, res) => {
             return res.json({ success: false, message: "Device tidak ditemukan" });
         }
 
+        // Cancel any previous PENDING top-up invoices for this user
+        await BussinessHistoryPayment.update(
+            { status: "CANCEL" },
+            {
+                where: {
+                    userId: device.userId,
+                    paymentType: "whatsapp_topup",
+                    status: "PENDING",
+                },
+            }
+        );
+
         const invoiceId = `INV-WA-${Date.now()}`;
 
         const history = await BussinessHistoryPayment.create({

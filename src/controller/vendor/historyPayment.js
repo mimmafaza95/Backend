@@ -2693,10 +2693,11 @@ export const approvePayment = async (req, res) => {
         raw: true,
       });
 
-      console.log(`[APPROVE WA] sendMessage=${sendMessage}, member=${getMember?.id}, whatsappNo=${getMember?.whatsappNo}`);
+      const shouldSendWA = sendMessage !== false && (sendMessage || vendorBilling?.isWhatsappSuccess);
+      console.log(`[APPROVE WA] sendMessage=${sendMessage}, shouldSendWA=${shouldSendWA}, member=${getMember?.id}, whatsappNo=${getMember?.whatsappNo}`);
 
       if (
-        (sendMessage || vendorBilling?.isWhatsappSuccess) &&
+        shouldSendWA &&
         getMember &&
         getMember?.["whatsappNo"]
       ) {
@@ -2886,7 +2887,7 @@ export const approvePayment = async (req, res) => {
         approveBy: getUser ? getUser.name : "admin",
         adminFee: 0,
         gatewayFee: 0,
-        uniqueCode: 0,
+        uniqueCode: includeUniqueCode ? (getHistoryPayment.uniqueCode || 0) : 0,
         paymentUrl: null,
         isSettled: true,
         remainingAmount: 0,
@@ -3310,29 +3311,29 @@ export const approveMultipleInvoice = async (req, res) => {
     }
 
     // All journals created - update status SUCCESS
-    await HistoryPayment.update(
-      {
-        status: "SUCCESS",
-        approveByUserId: getUser ? getUser.id : req.userId,
-        approveBy: getUser ? getUser.name : "admin",
-        adminFee: 0,
-        gatewayFee: 0,
-        uniqueCode: 0,
-        paymentUrl: null,
-        isSettled: true,
-        remainingAmount: 0,
-        approveDate: DateTime.now()
-          .setZone(getCompany.timeZone || "Asia/Jakarta")
-          .toFormat("yyyy-MM-dd HH:mm:ss"),
-      },
-      {
-        where: {
-          id: {
-            [Op.in]: invoiceIds,
-          },
+    const bulkUpdateData = {
+      status: "SUCCESS",
+      approveByUserId: getUser ? getUser.id : req.userId,
+      approveBy: getUser ? getUser.name : "admin",
+      adminFee: 0,
+      gatewayFee: 0,
+      paymentUrl: null,
+      isSettled: true,
+      remainingAmount: 0,
+      approveDate: DateTime.now()
+        .setZone(getCompany.timeZone || "Asia/Jakarta")
+        .toFormat("yyyy-MM-dd HH:mm:ss"),
+    };
+    if (!includeUniqueCode) {
+      bulkUpdateData.uniqueCode = 0;
+    }
+    await HistoryPayment.update(bulkUpdateData, {
+      where: {
+        id: {
+          [Op.in]: invoiceIds,
         },
       },
-    );
+    });
 
     return res.json({
       success: true,
