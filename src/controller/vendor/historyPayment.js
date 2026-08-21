@@ -934,6 +934,14 @@ export const getHistoryPaymentByMember = async (req, res) => {
             attributes: ["imageProfile", "id", "name", "email"],
           },
         },
+        {
+          model: HistoryPaymentDetail,
+        },
+        {
+          model: DiscountMasters,
+          as: "discount_master",
+          required: false,
+        },
       ],
       order: [[sortKey, sortOrder]],
     };
@@ -2033,7 +2041,9 @@ export const updateInvoice = async (req, res) => {
     if (status == "SUCCESS") {
       dataUpdate["adminFee"] = 0;
       dataUpdate["gatewayFee"] = 0;
-      dataUpdate["uniqueCode"] = 0;
+      if (uniqueCode === undefined) {
+        dataUpdate["uniqueCode"] = 0;
+      }
       if (approveDate) {
         dataUpdate["approveDate"] = DateTime.fromISO(approveDate).toJSDate();
       }
