@@ -70,18 +70,20 @@ const server = createServer(app);
 
 SocketIo.init(server);
 
-setBullBoardSetter(setQueues);
-startPollingMikrotik();
-startDailyBandwidthScheduler();
-startMonthlyBandwidthScheduler();
-startDbBackupScheduler();
-startCleanupScheduler();
-startFollowUpScheduler();
-startCrmSchedulers();
-startSettlePaymentScheduler();
-startBillingScheduler();
-startAutoWithdrawScheduler();
-startAcsRefreshScheduler();
+if (process.env.NODE_ENV === "production") {
+  setBullBoardSetter(setQueues);
+  startPollingMikrotik();
+  startDailyBandwidthScheduler();
+  startMonthlyBandwidthScheduler();
+  startDbBackupScheduler();
+  startCleanupScheduler();
+  startFollowUpScheduler();
+  startCrmSchedulers();
+  startSettlePaymentScheduler();
+  startBillingScheduler();
+  startAutoWithdrawScheduler();
+  startAcsRefreshScheduler();
+}
 
 app.use("/admin/queues", basicAuthMiddleware, serverAdapter.getRouter());
 initActiveQueuesFromRedis();

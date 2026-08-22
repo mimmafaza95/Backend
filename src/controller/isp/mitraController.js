@@ -5,6 +5,7 @@ import Member from "../../models/Member.js";
 import HistoryPayment from "../../models/HistoryPayment.js";
 import Users from "../../models/Users.js";
 import VendorPackage from "../../models/VendorPackage.js";
+import MemberAttachment from "../../models/MemberAttachment.js";
 
 export const getMitraList = async (req, res) => {
   try {
@@ -191,14 +192,47 @@ export const getOwnCustomers = async (req, res) => {
       status,
       memberType,
       vendorPackageId,
+      mitraCompanyId,
     } = req.query;
     const offset = (page - 1) * pageSize;
     const userId = req.userId;
 
-    const vendor = await Vendor.findOne({ where: { userId } });
-    if (!vendor) return res.json({ success: false, message: "Vendor tidak ditemukan" });
+    let vendorIds;
+    if (mitraCompanyId) {
+      const company = await CompanyInformation.findOne({
+        where: { id: mitraCompanyId, ispId: userId },
+        attributes: ["userId"],
+      });
+      if (!company) return res.json({ success: false, message: "Mitra tidak ditemukan" });
+      const vendors = await Vendor.findAll({ where: { userId: company.userId }, attributes: ["id"], raw: true });
+      vendorIds = vendors.map((v) => v.id);
+    } else {
+      const companies = await CompanyInformation.findAll({
+        where: { ispId: userId },
+        attributes: ["userId"],
+        raw: true,
+      });
+      const ownerIds = [userId, ...companies.map((c) => c.userId).filter(Boolean)];
+      const vendors = await Vendor.findAll({
+        where: { userId: { [Op.in]: ownerIds } },
+        attributes: ["id"],
+        raw: true,
+      });
+      vendorIds = vendors.map((v) => v.id);
+    }
 
-    const where = { vendorId: vendor.id };
+    if (!vendorIds.length) {
+      return res.json({
+        success: true,
+        data: { rows: [], count: 0 },
+        totalMember: 0,
+        countActive: 0,
+        countIsolir: 0,
+        countDisable: 0,
+      });
+    }
+
+    const where = { vendorId: { [Op.in]: vendorIds } };
 
     if (search) {
       where[Op.or] = [
@@ -224,6 +258,7 @@ export const getOwnCustomers = async (req, res) => {
     const include = [
       { model: Users, attributes: ["id", "name", "email"], required: !!search },
       { model: VendorPackage, required: false },
+      { model: MemberAttachment, required: false },
     ];
 
     const order = sortKey.includes(".")
@@ -239,7 +274,7 @@ export const getOwnCustomers = async (req, res) => {
       distinct: true,
     });
 
-    const baseCountWhere = { vendorId: vendor.id };
+    const baseCountWhere = { vendorId: { [Op.in]: vendorIds } };
     const countInclude = [{ model: Users, required: false }];
 
     const [totalMember, countActive, countIsolir, countDisable] = await Promise.all([

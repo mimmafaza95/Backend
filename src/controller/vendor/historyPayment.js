@@ -1852,6 +1852,7 @@ export const updateInvoice = async (req, res) => {
     discountMasterId = null, // Custom discount untuk invoice ini
     previousInvoices = [], // List ID invoice sebelumnya yang akan digabung
     approveDate = null,
+    remainingAmount = null, // Sisa tagihan untuk PARTIAL
   } = req.body;
   try {
     if (amount < 10000) {
@@ -2041,6 +2042,8 @@ export const updateInvoice = async (req, res) => {
     if (status == "SUCCESS") {
       dataUpdate["adminFee"] = 0;
       dataUpdate["gatewayFee"] = 0;
+      dataUpdate["remainingAmount"] = 0;
+      dataUpdate["isSettled"] = true;
       if (uniqueCode === undefined) {
         dataUpdate["uniqueCode"] = 0;
       }
@@ -2054,6 +2057,14 @@ export const updateInvoice = async (req, res) => {
       }
 
       await updateInvoiceLast(getLastPayment.id);
+    } else if (status == "PARTIAL") {
+      dataUpdate["adminFee"] = 0;
+      dataUpdate["gatewayFee"] = 0;
+      const resolvedRemaining = remainingAmount !== null && remainingAmount !== undefined
+        ? remainingAmount
+        : totalAmount;
+      dataUpdate["remainingAmount"] = resolvedRemaining;
+      dataUpdate["isSettled"] = false;
     } else {
       dataUpdate["adminFee"] = 0;
       dataUpdate["gatewayFee"] = 0;
@@ -2086,8 +2097,11 @@ export const updateInvoice = async (req, res) => {
     });
 
     // Sync updated amount to CollectorCollection (if exists and not yet verified)
+    const collectionAmount = status === "PARTIAL"
+      ? (dataUpdate.totalAmount - dataUpdate.remainingAmount)
+      : dataUpdate.totalAmount;
     await CollectorCollection.update(
-      { amount: dataUpdate.totalAmount },
+      { amount: collectionAmount },
       {
         where: {
           historyPaymentId: paymentId,
