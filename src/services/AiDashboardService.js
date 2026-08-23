@@ -85,7 +85,7 @@ ${JSON.stringify(data, null, 2)}
 Langsung kasih analisis dan saran Bos buat saya!`;
 
       const response = await hf.chatCompletion({
-        model: "Qwen/Qwen2.5-7B-Instruct",
+        model: "Qwen/Qwen3-4B-Instruct-2507",
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userMessage },

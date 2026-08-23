@@ -147,7 +147,7 @@ class AiSupportService {
       ];
 
       const response = await hf.chatCompletion({
-        model: "Qwen/Qwen2.5-7B-Instruct",
+        model: "Qwen/Qwen3-4B-Instruct-2507",
         messages: chatHistory,
         max_tokens: 1000,
         temperature: 0.5,

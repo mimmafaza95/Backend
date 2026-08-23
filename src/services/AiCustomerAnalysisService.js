@@ -122,7 +122,7 @@ Format jawaban:
 
 
       const response = await hf.chatCompletion({
-        model: "Qwen/Qwen2.5-7B-Instruct",
+        model: "Qwen/Qwen3-4B-Instruct-2507",
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt }
@@ -197,7 +197,7 @@ ${issues?.length > 0 ? issues.map(i => `• [${i.severity.toUpperCase()}] ${i.ti
 **Catatan:** [Tips pemeliharaan]`;
 
       const response = await hf.chatCompletion({
-        model: "Qwen/Qwen2.5-7B-Instruct",
+        model: "Qwen/Qwen3-4B-Instruct-2507",
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt }
