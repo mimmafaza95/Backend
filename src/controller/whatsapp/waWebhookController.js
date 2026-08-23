@@ -4,6 +4,8 @@ import WhatsappHistory from "../../models/WhatsappHistory.js";
 import SocketManager from "../../helper/Socket-io.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import Users from "../../models/Users.js";
+import Member from "../../models/Member.js";
+import Vendor from "../../models/Vendor.js";
 import { Op } from "sequelize";
 
 export const verifyWebhook = async (req, res) => {
@@ -37,39 +39,95 @@ const normalizeNumber = (num) => {
   return clean;
 };
 
-// Nomor resmi (wiku_official) dipakai bersama oleh banyak company. Balasan masuk
-// tidak bisa diarahkan langsung ke device yang benar lewat phoneNumberId, jadi
-// kita rute berdasarkan pesan keluar terakhir ke nomor pengirim.
+// Jendela waktu riwayat pesan keluar yang dianggap masih relevan untuk
+// tie-break routing balasan. Riwayat lebih lama dari ini tidak dipakai lagi.
+const ROUTING_HISTORY_DAYS = 90;
+
+// Ambil inbox admin (nomor resmi bersama) sebagai tujuan akhir untuk chat
+// yang tidak bisa dipastikan pemiliknya.
+const getAdminInbox = () =>
+  WhatsappModule.findOne({
+    where: { deviceType: "official", userId: null },
+    include: { model: Users, include: { model: CompanyInformation } },
+  });
+
+// Cari device wiku_official milik sebuah user/company (prioritaskan yang aktif).
+const findWikuOfficialDevice = (userId) =>
+  WhatsappModule.findOne({
+    where: { userId, deviceType: "wiku_official" },
+    order: [["status", "DESC"], ["id", "ASC"]],
+    include: { model: Users, include: { model: CompanyInformation } },
+  });
+
+// Nomor resmi (wiku_official) dipakai bersama oleh banyak company, jadi
+// phoneNumberId tidak bisa dipakai untuk menentukan device tujuan.
+// Routing dilakukan dari identitas pengirim:
+// nomor pengirim -> member -> vendor -> company -> device wiku_official company tsb.
 const resolveWikuOfficialIncomingDevice = async (from) => {
   const target = normalizeNumber(from);
   if (!target) return null;
 
-  const variants = [target, "0" + target.slice(2), "+" + target];
+  // Cocokkan berdasarkan 6 digit terakhir nomor agar kebal perbedaan format
+  // penyimpanan (08xxx, 62xxx, +62xxx, spasi/tanda hubung).
+  const suffix = target.slice(-6);
 
-  const lastOutgoing = await WhatsappHistory.findOne({
-    where: {
-      isIncoming: false,
-      to: { [Op.in]: variants },
-    },
-    include: {
-      model: WhatsappModule,
-      where: { deviceType: "wiku_official" },
-      required: true,
-      include: { model: Users, include: { model: CompanyInformation } },
-    },
-    order: [["createdAt", "DESC"]],
+  // 1. Cari member berdasarkan nomor whatsapp pengirim.
+  const members = await Member.findAll({
+    where: { whatsappNo: { [Op.like]: `%${suffix}` } },
+    attributes: ["vendorId"],
   });
+  const vendorIds = [...new Set(members.map((m) => m.vendorId).filter(Boolean))];
 
-  if (lastOutgoing?.whatsapp_module) {
-    return lastOutgoing.whatsapp_module;
+  let candidateUserIds = [];
+  if (vendorIds.length) {
+    // 2. Member tersebut company-nya apa?
+    const vendors = await Vendor.findAll({
+      where: { id: { [Op.in]: vendorIds } },
+      attributes: ["companyInformationId"],
+    });
+    const companyIds = [...new Set(vendors.map((v) => v.companyInformationId).filter(Boolean))];
+    if (companyIds.length) {
+      const companies = await CompanyInformation.findAll({
+        where: { id: { [Op.in]: companyIds } },
+        attributes: ["userId"],
+      });
+      candidateUserIds = [...new Set(companies.map((c) => c.userId).filter(Boolean))];
+    }
   }
 
-  // Tidak ada riwayat keluar (kontak baru): arahkan ke inbox admin agar tidak
-  // menumpuk di device company tertentu.
-  return WhatsappModule.findOne({
-    where: { deviceType: "official", userId: null },
-    include: { model: Users, include: { model: CompanyInformation } },
-  });
+  // 3. Satu company jelas -> langsung pakai device wiku_official miliknya.
+  if (candidateUserIds.length === 1) {
+    return (await findWikuOfficialDevice(candidateUserIds[0])) || getAdminInbox();
+  }
+
+  // 4. Cocok di lebih dari satu company (kebetulan 6 digit sama) ->
+  //    tentukan lewat riwayat pesan keluar terakhir ke nomor pengirim ini.
+  if (candidateUserIds.length > 1) {
+    const since = new Date(Date.now() - ROUTING_HISTORY_DAYS * 24 * 60 * 60 * 1000);
+    const lastOutgoing = await WhatsappHistory.findOne({
+      where: {
+        isIncoming: false,
+        to: { [Op.like]: `%${suffix}` },
+        createdAt: { [Op.gte]: since },
+      },
+      include: {
+        model: WhatsappModule,
+        required: true,
+        where: {
+          deviceType: "wiku_official",
+          userId: { [Op.in]: candidateUserIds },
+        },
+        include: { model: Users, include: { model: CompanyInformation } },
+      },
+      order: [["createdAt", "DESC"]],
+    });
+
+    if (lastOutgoing?.whatsapp_module) return lastOutgoing.whatsapp_module;
+  }
+
+  // 5. Bukan member siapa pun / tidak bisa dipastikan: inbox admin,
+  //    agar chat tidak salah menempel ke device company tertentu.
+  return getAdminInbox();
 };
 
 export const receiveWebhook = async (req, res) => {
@@ -112,24 +170,22 @@ export const receiveWebhook = async (req, res) => {
         const phoneNumberId = body.entry[0].changes[0].value.metadata.phone_number_id;
         const displayPhoneNumber = body.entry[0].changes[0].value.metadata.display_phone_number;
 
-        // Find device in our DB
-        let getDevice = await WhatsappModule.findOne({
-          where: { phoneNumberId: phoneNumberId },
-          include: {
-            model: Users,
-            include: { model: CompanyInformation }
-          }
-        });
-
-        // Nomor resmi bersama (wiku_official): arahkan balasan ke company yang
-        // terakhir mengirim pesan ke customer ini, bukan selalu device pertama.
-        let wikuOfficialDevice = null;
+        // Nomor resmi bersama (wiku_official): tentukan device dari identitas
+        // pengirim (nomor -> member -> company -> device wiku_official).
+        // Nomor milik company sendiri: tetap dicari lewat phoneNumberId-nya.
+        let targetDevice = null;
         if (phoneNumberId === process.env.PHONE_NUMBER_ID) {
-          wikuOfficialDevice = await resolveWikuOfficialIncomingDevice(from);
+          targetDevice = await resolveWikuOfficialIncomingDevice(from);
+        } else {
+          targetDevice = await WhatsappModule.findOne({
+            where: { phoneNumberId: phoneNumberId },
+            include: {
+              model: Users,
+              include: { model: CompanyInformation }
+            }
+          });
         }
 
-        // Save to wiku_official device if exists
-        const targetDevice = wikuOfficialDevice || getDevice;
         if (targetDevice) {
             // Save incoming message to history
             const savedMessage = await WhatsappHistory.create({

@@ -540,7 +540,15 @@ class WhatsappClient {
           const HARGA_MARKETING = 636;     // untung ~Rp50/pesan
 
           for (const item of target) {
-            const isMarketing = /\b(promo|diskon|sale|penawaran|spesial|gratis|limited|buruan|claim|voucher|cashback)\b/i.test(item.message);
+            // Konfirmasi pembelian voucher adalah pesan transaksional
+            // (utility), bukan marketing — kata "voucher" di dalamnya tidak
+            // boleh menaikkan tarif.
+            const isVoucherPurchaseMsg =
+              (item.message || "").includes("Terima kasih telah membeli voucher") ||
+              (item.message || "").includes("ID Pesanan:");
+            const isMarketing =
+              !isVoucherPurchaseMsg &&
+              /\b(promo|diskon|sale|penawaran|spesial|gratis|limited|buruan|claim|voucher|cashback)\b/i.test(item.message);
             const HARGA_PER_PESAN = isMarketing ? HARGA_MARKETING : HARGA_UTILITY_AUTH;
             const messageBody = item.message || "";
 
@@ -582,11 +590,39 @@ class WhatsappClient {
               // Di luar 24 jam → harus pakai template
               console.log(`[WIKU_OFFICIAL] No recent chat from ${toNumber}, sending via template`);
 
-              // Bangun parameter sesuai urutan variabel di template Meta ({{1}}, {{2}}, ...).
-              // Template wiku_official didaftarkan dengan satu parameter per variabel [key],
-              // jadi jumlah parameter HARUS sama dengan jumlah variabel di originalMessage.
+              let templateUsedName = item.templateName || templateName;
               let parameters;
-              if (item.originalMessage && item.replacements) {
+
+              if (isVoucherPurchaseMsg) {
+                // Pesan konfirmasi pembelian voucher → template
+                // voucher_pembelian(_v2) dengan jumlah parameter yang pas.
+                // Handling ini sama dengan branch "official"; tanpa ini Meta
+                // menolak karena template "penagihan" butuh 15 parameter.
+                const lines = messageBody.split("\n").filter((l) => l.trim());
+                const params = [];
+                params.push({ type: "text", text: lines[0]?.replace(/^Halo\s*/i, "").replace(/,$/, "").slice(0, 100) || "-" });
+                let invoiceId = "-", harga = "-", tanggal = "-", voucherName = "-", usernameLine = "", passwordLine = "";
+                for (const line of lines) {
+                  const l = line.trim();
+                  if (l.startsWith("ID Pesanan:")) invoiceId = l.replace("ID Pesanan:", "").trim().slice(0, 50);
+                  else if (l.startsWith("Harga:")) harga = l.replace("Harga:", "").trim().slice(0, 50);
+                  else if (l.startsWith("Tanggal")) tanggal = l.replace(/^Tanggal\s*:\s*/, "").trim().slice(0, 50);
+                  else if (l.startsWith("Voucher:")) voucherName = l.replace("Voucher:", "").trim().slice(0, 50);
+                  else if (l.startsWith("Kode Voucher") || l.startsWith("Username")) usernameLine = l.trim().slice(0, 100);
+                  else if (l.startsWith("Password")) passwordLine = l.trim().slice(0, 100);
+                }
+                params.push({ type: "text", text: invoiceId });
+                params.push({ type: "text", text: harga });
+                params.push({ type: "text", text: tanggal });
+                params.push({ type: "text", text: voucherName });
+                const hasPassword = !!passwordLine;
+                params.push({ type: "text", text: usernameLine || "-" });
+                if (hasPassword) {
+                  params.push({ type: "text", text: passwordLine });
+                }
+                templateUsedName = hasPassword ? "voucher_pembelian_v2" : "voucher_pembelian";
+                parameters = params;
+              } else if (item.originalMessage && item.replacements) {
                 const varRegex = /\[([^\]]+)\]/g;
                 const varOrder = [];
                 let m;
@@ -610,7 +646,7 @@ class WhatsappClient {
               messageData = {
                 type: "template",
                 template: {
-                  name: item.templateName || templateName,
+                  name: templateUsedName,
                   language: { code: "id" },
                   components: [{
                     type: "body",

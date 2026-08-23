@@ -898,6 +898,7 @@ Selamat menggunakan internet! 😊`;
                   });
 
                   let tokenDevices = process.env.ACCESS_TOKEN_WA;
+                  let waDeviceId = null;
                   if (getSubs?.["package"]) {
                     if (getSubs?.["package"]?.["slug"] == "free") {
                       const watermark = "\n\n_Sent via wiku.app_";
@@ -909,9 +910,21 @@ Selamat menggunakan internet! 😊`;
                         );
                         if (getdevice?.["status"] == 1) {
                           tokenDevices = getdevice.token;
+                          waDeviceId = getdevice.id;
                         }
                       }
                     }
+                  }
+
+                  // Tanpa device vendor (paket free / device non-aktif):
+                  // kirim eksplisit via inbox admin agar seleksi device di
+                  // sendMessage tidak salah memilih wiku_official company lain.
+                  if (!waDeviceId) {
+                    const adminWaDevice = await WhatsappModule.findOne({
+                      where: { deviceType: "official", userId: null },
+                      attributes: ["id"],
+                    });
+                    waDeviceId = adminWaDevice?.id || null;
                   }
 
                   let target = [
@@ -921,7 +934,12 @@ Selamat menggunakan internet! 😊`;
                     },
                   ];
 
-                  const sendResult = await WhatsappClient.sendMessage(target, tokenDevices);
+                  const sendResult = await WhatsappClient.sendMessage(
+                    target,
+                    tokenDevices,
+                    undefined,
+                    waDeviceId,
+                  );
 
                   try {
                     const transports = transporter(
