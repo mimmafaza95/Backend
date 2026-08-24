@@ -181,10 +181,10 @@ export const getConversations = async (req, res) => {
                         { to: [cleanNumber, alternativeNumber, plusNumber] }
                     ],
                     [Op.and]: [
-                        { [Op.or]: [
-                            { from: [adminNumber, normalizedAdmin, plusAdmin, altAdmin] },
-                            { to: [adminNumber, normalizedAdmin, plusAdmin, altAdmin] }
-                        ]}
+                    { [Op.or]: [
+                        { from: [adminNumber, normalizedAdmin, plusAdmin, altAdmin, 'OFFICIAL'] },
+                        { to: [adminNumber, normalizedAdmin, plusAdmin, altAdmin] }
+                    ]}
                     ]
                 };
             } else {
@@ -203,7 +203,11 @@ export const getConversations = async (req, res) => {
             });
         };
 
-        const contactList = await Promise.all(conversations.map(async (conv) => {
+        const limit = Math.min(parseInt(req.query.limit) || 20, 100);
+        const page = parseInt(req.query.page) || 1;
+        const total = conversations.length;
+
+        const contactList = await Promise.all(conversations.slice((page - 1) * limit, page * limit).map(async (conv) => {
             const contactNumber = conv.getDataValue('contactNumber');
             let cleanNumber = contactNumber.replace(/\D/g, "");
             if (cleanNumber.startsWith('0')) cleanNumber = '62' + cleanNumber.slice(1);
@@ -226,7 +230,7 @@ export const getConversations = async (req, res) => {
             };
         }));
 
-        res.json({ success: true, data: contactList });
+        res.json({ success: true, data: contactList, total, page, hasMore: page * limit < total });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -261,7 +265,7 @@ export const deleteConversation = async (req, res) => {
                         { to: [cleanNumber, alternativeNumber, plusNumber] }
                     ]},
                     { [Op.or]: [
-                        { from: [adminNumber, normalizedAdmin, plusAdmin, altAdmin] },
+                        { from: [adminNumber, normalizedAdmin, plusAdmin, altAdmin, 'OFFICIAL'] },
                         { to: [adminNumber, normalizedAdmin, plusAdmin, altAdmin] }
                     ]}
                 ]
@@ -393,7 +397,7 @@ export const getMessages = async (req, res) => {
                         { to: [cleanNumber, alternativeNumber, plusNumber] }
                     ]},
                     { [Op.or]: [
-                        { from: [adminNumber, normalizedAdmin, plusAdmin, altAdmin] },
+                        { from: [adminNumber, normalizedAdmin, plusAdmin, altAdmin, 'OFFICIAL'] },
                         { to: [adminNumber, normalizedAdmin, plusAdmin, altAdmin] }
                     ]}
                 ]
@@ -408,12 +412,19 @@ export const getMessages = async (req, res) => {
             };
         }
 
-        const messages = await WhatsappHistory.findAll({
+        const limit = Math.min(parseInt(req.query.limit) || 20, 100);
+        const page = parseInt(req.query.page) || 1;
+
+        const total = await WhatsappHistory.count({ where: whereCondition });
+
+        const rows = await WhatsappHistory.findAll({
             where: whereCondition,
-            order: [['createdAt', 'ASC']]
+            order: [['createdAt', 'DESC']],
+            limit,
+            offset: (page - 1) * limit
         });
 
-        res.json({ success: true, data: messages });
+        res.json({ success: true, data: rows.reverse(), total, page, hasMore: page * limit < total });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -659,15 +670,20 @@ export const getBalanceHistory = async (req, res) => {
 export const getMedia = async (req, res) => {
     try {
         const { mediaId } = req.params;
-        // Get media URL dari Meta
         const metaResp = await axios.get(`https://graph.facebook.com/v22.0/${mediaId}`, {
             headers: { Authorization: `Bearer ${process.env.ACCESS_TOKEN_WA}` },
         });
         const downloadUrl = metaResp.data?.url;
         if (!downloadUrl) return res.status(404).json({ success: false, message: "Media not found" });
 
-        // Redirect ke download URL
-        res.redirect(downloadUrl);
+        const mediaResp = await axios.get(downloadUrl, {
+            headers: { Authorization: `Bearer ${process.env.ACCESS_TOKEN_WA}` },
+            responseType: "stream",
+        });
+
+        res.setHeader("Content-Type", mediaResp.headers["content-type"] || metaResp.data.mime_type || "application/octet-stream");
+        res.setHeader("Cache-Control", "public, max-age=86400");
+        mediaResp.data.pipe(res);
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
