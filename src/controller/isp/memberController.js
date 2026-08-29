@@ -13,7 +13,7 @@ import JournalVoucher from "../../models/JournalVoucher.js";
 import bcrypt from "bcryptjs";
 import MemberAttachment from "../../models/MemberAttachment.js";
 import { generateCodeCustomer, decryptData, deleteUserMikrotik } from "../../helper/HelperAll.js";
-import { uploadToGallery } from "../../helper/GalleryHelper.js";
+import { uploadToGallery, deleteFromGallery } from "../../helper/GalleryHelper.js";
 
 const findIspCompanyIds = async (ispId) => {
   const companies = await CompanyInformation.findAll({
@@ -140,7 +140,24 @@ export const createMemberDirect = async (req, res) => {
     if (mikrotikId) {
       routerTarget = await VendorMikrotik.findOne({
         where: { id: mikrotikId, userId: { [Op.in]: ownerIds } },
+        attributes: ["id", "name", "userId"],
       });
+    }
+
+    if (routerTarget?.userId) {
+      targetUserId = routerTarget.userId;
+      targetVendor = await Vendor.findOne({ where: { userId: targetUserId } });
+      if (!targetVendor) {
+        targetVendor = await Vendor.create({
+          name: routerTarget.name || "Vendor ISP",
+          userId: targetUserId,
+          vendorCode: generateCodeCustomer(5),
+          status: 1,
+          vendorMikrotikId: routerTarget.id,
+        });
+      } else if (targetVendor.vendorMikrotikId !== routerTarget.id) {
+        await targetVendor.update({ vendorMikrotikId: routerTarget.id });
+      }
     }
 
     let selectedPackage = null;
@@ -180,7 +197,6 @@ export const createMemberDirect = async (req, res) => {
       vendorPackageId: selectedPackage?.id || null,
       vendorId: targetVendor.id,
       userId: userRecord?.id || null,
-      vendorMikrotikId: routerTarget?.id || null,
       vendorRegionId: vendorRegionId || null,
       vendorOdpId: vendorOdpId || null,
       odpPort: odpPort || null,
@@ -202,6 +218,14 @@ export const createMemberDirect = async (req, res) => {
       imageHome: imageHomeUrl,
       profile: memberProfile,
     });
+
+    // Deploy perangkat
+    if (inventoryStockId) {
+      const stock = await InventoryStock.findByPk(Number(inventoryStockId));
+      if (stock && stock.status === "ready") {
+        await stock.update({ status: "deployed", memberId: member.id });
+      }
+    }
 
     // Dokumen lampiran
     const files = req.files || {};
@@ -345,6 +369,8 @@ export const updateMemberDirect = async (req, res) => {
       vendorRegionId,
       price,
       installationFee,
+      coaAccountId,
+      uniqueCodes,
       autoSuspend,
       useRadius,
       billingDate,
@@ -362,6 +388,7 @@ export const updateMemberDirect = async (req, res) => {
       installationDate,
       imageHome,
       profile,
+      inventoryStockId,
     } = req.body;
 
     const validateData = [];
@@ -384,14 +411,30 @@ export const updateMemberDirect = async (req, res) => {
 
     const ownerIds = [ispId, ...(await findIspCompanyIds(ispId))];
 
-    let routerTarget = member.vendorMikrotikId;
+    let routerTarget = null;
+    let memberVendorId = member.vendorId;
     if (mikrotikId !== undefined) {
       if (mikrotikId) {
         const foundRouter = await VendorMikrotik.findOne({
           where: { id: mikrotikId, userId: { [Op.in]: ownerIds } },
-          attributes: ["id"],
+          attributes: ["id", "name", "userId"],
         });
-        routerTarget = foundRouter ? foundRouter.id : member.vendorMikrotikId;
+        routerTarget = foundRouter ? foundRouter.id : null;
+        if (foundRouter) {
+          let vendorForRouter = await Vendor.findOne({ where: { userId: foundRouter.userId } });
+          if (!vendorForRouter) {
+            vendorForRouter = await Vendor.create({
+              name: foundRouter.name || "Vendor ISP",
+              userId: foundRouter.userId,
+              vendorCode: generateCodeCustomer(5),
+              status: 1,
+              vendorMikrotikId: foundRouter.id,
+            });
+          } else if (vendorForRouter.vendorMikrotikId !== foundRouter.id) {
+            await vendorForRouter.update({ vendorMikrotikId: foundRouter.id });
+          }
+          memberVendorId = vendorForRouter.id;
+        }
       } else {
         routerTarget = null;
       }
@@ -472,6 +515,22 @@ export const updateMemberDirect = async (req, res) => {
       imageHomeUrl = imageHome;
     }
 
+    // Foto profil user
+    if (req.files?.imageProfile && member.userId) {
+      const user = await Users.findByPk(member.userId, { raw: true });
+      if (user?.imageProfile) {
+        await deleteFromGallery(user.imageProfile);
+      }
+      const profUpload = await uploadToGallery(
+        req.files.imageProfile.tempFilePath,
+        req.files.imageProfile.name,
+        req.files.imageProfile.mimetype,
+      );
+      if (profUpload.success) {
+        await Users.update({ imageProfile: profUpload.url }, { where: { id: member.userId } });
+      }
+    }
+
     await member.update({
       name,
       email: email ?? member.email,
@@ -481,11 +540,13 @@ export const updateMemberDirect = async (req, res) => {
       address: address ?? member.address,
       memberType: nextType,
       vendorPackageId: vendorPackageId ?? null,
+      vendorId: memberVendorId,
       userId: member.userId ?? null,
-      vendorMikrotikId: routerTarget ?? null,
       vendorRegionId: vendorRegionId || null,
       price: price ?? member.price,
       installationFee: installationFee ?? member.installationFee,
+      coaAccountId: coaAccountId || null,
+      uniqueCodes: uniqueCodes != null ? Number(uniqueCodes) : member.uniqueCodes,
       autoSuspend: autoSuspend !== undefined ? toBool(autoSuspend) : member.autoSuspend,
       useRadius: useRadius !== undefined ? toBool(useRadius) : member.useRadius,
       billingDate: billingDate ?? member.billingDate,
@@ -505,6 +566,23 @@ export const updateMemberDirect = async (req, res) => {
       profile: nextType === "static" ? null : memberProfile,
       hotspotId: hotspotId ?? null,
     });
+
+    // Deploy / release perangkat
+    if (inventoryStockId !== undefined) {
+      const newStockId = inventoryStockId ? Number(inventoryStockId) : null;
+      const currentStock = await InventoryStock.findOne({ where: { memberId: member.id } });
+      if (newStockId && (!currentStock || currentStock.id !== newStockId)) {
+        if (currentStock) {
+          await currentStock.update({ status: "ready", memberId: null });
+        }
+        const newStock = await InventoryStock.findByPk(newStockId);
+        if (newStock && newStock.status === "ready") {
+          await newStock.update({ status: "deployed", memberId: member.id });
+        }
+      } else if (!newStockId && currentStock) {
+        await currentStock.update({ status: "ready", memberId: null });
+      }
+    }
 
     // Sinkronisasi dokumen lampiran
     const files = req.files || {};
@@ -562,13 +640,18 @@ export const deleteMemberDirect = async (req, res) => {
       return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
     }
 
-    const member = await Member.findOne({ where: { id, vendorId: { [Op.in]: vendorIds } } });
+    const member = await Member.findOne({
+      where: { id, vendorId: { [Op.in]: vendorIds } },
+      include: [{ model: Vendor, as: "vendor", required: false, attributes: ["vendorMikrotikId"] }],
+    });
     if (!member) {
       return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
     }
 
-    if (isDeleteUsername && member.vendorMikrotikId && member.username) {
-      const device = await VendorMikrotik.findByPk(member.vendorMikrotikId, { raw: true });
+    const memberRouterId = member.vendor?.vendorMikrotikId || null;
+
+    if (isDeleteUsername && memberRouterId && member.username) {
+      const device = await VendorMikrotik.findByPk(memberRouterId, { raw: true });
       if (device) {
         const client = new RouterOSAPI({
           host: decryptData(device.host),

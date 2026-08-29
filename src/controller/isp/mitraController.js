@@ -1,11 +1,14 @@
 import { Op } from "sequelize";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import Vendor from "../../models/Vendor.js";
+import VendorMikrotik from "../../models/VendorMikrotik.js";
 import Member from "../../models/Member.js";
 import HistoryPayment from "../../models/HistoryPayment.js";
 import Users from "../../models/Users.js";
 import VendorPackage from "../../models/VendorPackage.js";
 import MemberAttachment from "../../models/MemberAttachment.js";
+import InventoryStock from "../../models/InventoryStock.js";
+import InventoryItem from "../../models/InventoryItem.js";
 
 export const getMitraList = async (req, res) => {
   try {
@@ -181,6 +184,69 @@ export const getMitraCustomers = async (req, res) => {
   }
 };
 
+const buildCustomerRows = async (rows) => {
+  const vendorUserIds = [...new Set(rows.map((m) => m.vendor?.userId).filter(Boolean))];
+  let routerByUser = {};
+  if (vendorUserIds.length) {
+    const routers = await VendorMikrotik.findAll({
+      where: { userId: { [Op.in]: vendorUserIds } },
+      attributes: ["id", "name", "userId"],
+      raw: true,
+    });
+    routers.forEach((r) => { routerByUser[r.userId] = { id: r.id, name: r.name }; });
+  }
+  return rows.map((m) => {
+    const plain = m.get ? m.get({ plain: true }) : m;
+    const vendor = plain.vendor || {};
+    const ownRouter = routerByUser[vendor.userId] || {};
+    const routerId = vendor.vendorMikrotikId || ownRouter.id || null;
+    const currentStock = plain.inventory_stock || plain.inventory_stocks?.[0] || null;
+    return {
+      ...plain,
+      mikrotikSelect: routerId,
+      routerName: vendor.name || ownRouter.name || null,
+      inventoryItemId: currentStock?.itemId ?? null,
+      inventoryStockId: currentStock?.id ?? null,
+      inventoryItem: currentStock?.inventory_item ?? null,
+    };
+  });
+};
+
+export const getOwnCustomerDetail = async (req, res) => {
+  try {
+    const ispId = req.userId;
+    const id = req.params.id;
+    const vendorIds = await (async () => {
+      const companies = await CompanyInformation.findAll({
+        where: { ispId },
+        attributes: ["userId"],
+        raw: true,
+      });
+      const ownerIds = [ispId, ...companies.map((c) => c.userId).filter(Boolean)];
+      const vendors = await Vendor.findAll({ where: { userId: { [Op.in]: ownerIds } }, attributes: ["id"], raw: true });
+      return vendors.map((v) => v.id);
+    })();
+    if (!vendorIds.length) return res.json({ success: false, message: "Pelanggan tidak ditemukan" });
+
+    const member = await Member.findOne({
+      where: { id, vendorId: { [Op.in]: vendorIds } },
+      include: [
+        { model: Users, attributes: ["id", "name", "email", "imageProfile"], required: false },
+        { model: VendorPackage, required: false },
+        { model: MemberAttachment, required: false },
+        { model: Vendor, as: "vendor", required: false, attributes: ["id", "name", "vendorMikrotikId", "userId"] },
+        { model: InventoryStock, include: [{ model: InventoryItem }], required: false },
+      ],
+    });
+    if (!member) return res.json({ success: false, message: "Pelanggan tidak ditemukan" });
+
+    const mapped = await buildCustomerRows([member]);
+    return res.json({ success: true, data: mapped[0] || null });
+  } catch (error) {
+    return res.json({ success: false, message: error.toString() });
+  }
+};
+
 export const getOwnCustomers = async (req, res) => {
   try {
     const {
@@ -256,9 +322,10 @@ export const getOwnCustomers = async (req, res) => {
     }
 
     const include = [
-      { model: Users, attributes: ["id", "name", "email"], required: !!search },
+      { model: Users, attributes: ["id", "name", "email", "imageProfile"], required: !!search },
       { model: VendorPackage, required: false },
       { model: MemberAttachment, required: false },
+      { model: Vendor, as: "vendor", required: false, attributes: ["id", "name", "vendorMikrotikId"] },
     ];
 
     const order = sortKey.includes(".")
@@ -274,6 +341,8 @@ export const getOwnCustomers = async (req, res) => {
       distinct: true,
     });
 
+    const mappedRows = await buildCustomerRows(rows);
+
     const baseCountWhere = { vendorId: { [Op.in]: vendorIds } };
     const countInclude = [{ model: Users, required: false }];
 
@@ -286,7 +355,7 @@ export const getOwnCustomers = async (req, res) => {
 
     return res.json({
       success: true,
-      data: { rows, count },
+      data: { rows: mappedRows, count },
       totalMember,
       countActive,
       countIsolir,

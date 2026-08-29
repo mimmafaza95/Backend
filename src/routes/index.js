@@ -57,6 +57,7 @@ import {
   getMitraStats,
   getMitraCustomers,
   getOwnCustomers,
+  getOwnCustomerDetail,
 } from "../controller/isp/mitraController.js";
 import {
   getIspMikrotikList,
@@ -85,6 +86,8 @@ import * as PublicRegister from "../controller/public/registerController.js";
 import * as PublicAffiliateShop from "../controller/public/affiliateShopController.js";
 import { createMemberDirect, updateMemberDirect, deleteMemberDirect } from "../controller/isp/memberController.js";
 import { getIspRegionList } from "../controller/isp/regionController.js";
+import * as Inventory from "../controller/vendor/inventoryController.js";
+import * as CoaController from "../controller/vendor/coaController.js";
 import Member from "../models/Member.js";
 import { Op } from "sequelize";
 import Vendor from "../models/Vendor.js";
@@ -152,6 +155,7 @@ router.get("/isp/mitra/detail/:id", getMitraDetail);
 router.get("/isp/mitra/stats/:id", getMitraStats);
 router.get("/isp/mitra/customer/:id", getMitraCustomers);
 router.get("/isp/customer/list", getOwnCustomers);
+router.get("/isp/customer/detail/:id", getOwnCustomerDetail);
 router.get("/isp/mikrotik/list", getIspMikrotikList);
 router.post("/isp/mikrotik/create", createIspMikrotik);
 router.put("/isp/mikrotik/update/:id", updateIspMikrotik);
@@ -178,6 +182,9 @@ router.post("/isp/member/create", createMemberDirect);
 router.put("/isp/member/update/:id", updateMemberDirect);
 router.delete("/isp/member/delete/:id", deleteMemberDirect);
 router.get("/isp/region/list", getIspRegionList);
+router.get("/isp/inventory/item/list", Inventory.getItems);
+router.get("/isp/inventory/item/available-stocks/:itemId", Inventory.getAvailableStocks);
+router.get("/isp/chart_of_account/list", CoaController.listCoa);
 
 router.post("/update_image_profile", verifyToken, updateImageProfile);
 router.get("/update_subs", updateSubs);
