@@ -1406,12 +1406,11 @@ export const getCollectorHistory = async (req, res) => {
     };
 
     if (search) {
-      memberInclude.where = {
-        [Op.or]: [
-          { customerCode: { [Op.like]: `%${search}%` } },
-          { "$member.user.name$": { [Op.like]: `%${search}%` } },
-        ],
-      };
+      where[Op.or] = [
+        { "$member.customerCode$": { [Op.like]: `%${search}%` } },
+        { "$member.user.name$": { [Op.like]: `%${search}%` } },
+        { "$history_payment.invoiceId$": { [Op.like]: `%${search}%` } },
+      ];
     }
 
     const { count, rows } = await CollectorCollection.findAndCountAll({
@@ -1424,6 +1423,7 @@ export const getCollectorHistory = async (req, res) => {
       limit: parseInt(limit),
       offset: offset,
       distinct: true,
+      subQuery: false,
     });
 
     // Add piutang fields to each member
@@ -1444,7 +1444,7 @@ export const getCollectorHistory = async (req, res) => {
       success: true,
       data: dataWithPiutang,
       total: count,
-      totalPages: Math.ceil(count / pageSize),
+      totalPages: Math.ceil(count / parseInt(limit)),
       currentPage: parseInt(page),
     });
   } catch (error) {
