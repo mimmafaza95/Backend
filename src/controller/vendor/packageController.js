@@ -122,7 +122,7 @@ export const createPackage = async (req, res) => {
       });
     }
 
-    if (mappingProfile.length == 0) {
+    if (packageType === "ppoe" && mappingProfile.length == 0) {
       return res.json({
         success: false,
         message: "mapping profile wajib di isi setidak nya 1 profile.",
@@ -138,16 +138,18 @@ export const createPackage = async (req, res) => {
       companyInformationId: getCompany.id,
     });
 
-    await MappingProfile.bulkCreate(
-      mappingProfile.map((item) => {
-        return {
-          vendorPackageId: savePackage.id,
-          profile: item.profile,
-          profileId: item.profileId,
-          vendorMikrotikId: item.vendorMikrotikId,
-        };
-      }),
-    );
+    if (packageType === "ppoe") {
+      await MappingProfile.bulkCreate(
+        mappingProfile.map((item) => {
+          return {
+            vendorPackageId: savePackage.id,
+            profile: item.profile,
+            profileId: item.profileId,
+            vendorMikrotikId: item.vendorMikrotikId,
+          };
+        }),
+      );
+    }
 
     return res.status(201).json({
       success: true,
@@ -209,7 +211,7 @@ export const updatePackage = async (req, res) => {
       });
     }
 
-    if (mappingProfile.length == 0) {
+    if (packageType === "ppoe" && mappingProfile.length == 0) {
       return res.json({
         success: false,
         message: "mapping profile wajib di isi setidak nya 1 profile.",
