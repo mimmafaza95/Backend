@@ -37,7 +37,7 @@ async function testNonWaba() {
   mockFindOne(device);
 
   const target = [{
-    number: "62895626930305",
+    number: "6281387912298",
     message: "Halo, ini test plain text dari General API!",
     templateName: "ignored_for_non_waba",
     parameters: ["ignored"]
@@ -93,7 +93,7 @@ async function testWaba() {
   mockFindOne(device);
 
   const target = [{
-    number: "62895626930305",
+    number: "6281387912298",
     message: "Test message WABA",
     templateName: "test_wiku_vendor",
     parameters: [
@@ -138,7 +138,7 @@ async function testNoPayloadTemplate() {
   mockFindOne(device);
 
   const target = [{
-    number: "62895626930305",
+    number: "6281387912298",
     message: "Test tanpa payload template"
   }];
 
@@ -176,7 +176,7 @@ async function testEmptyToken() {
   mockFindOne(device);
 
   const target = [{
-    number: "62895626930305",
+    number: "6281387912298",
     message: "Test tanpa token user"
   }];
 

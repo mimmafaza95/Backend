@@ -27,7 +27,7 @@ async function test() {
     // Simulate no parameters (includeParameters = false)
     const parametersJson = "[]";
     const templateStr = device.apiPayloadTemplate
-      .replace(/\[number\]/g, "62895626930305")
+      .replace(/\[number\]/g, "6281387912298")
       .replace(/\[message\]/g, "Test kirim pesan dari Wiku")
       .replace(/\[template_name\]/g, "1217_client_hubungi_kondar")
       .replace(/"?\[parameters_json\]"?/g, parametersJson)

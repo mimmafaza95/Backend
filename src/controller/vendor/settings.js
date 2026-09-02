@@ -1113,10 +1113,10 @@ export const confirmPaid = async (req, res) => {
 
     const message = `*Konfirmasi Pembayaran*\nInvoice: ${invoiceId}\nNominal: Rp ${Number(amount).toLocaleString("id-ID")}\nNama: ${vendorName}\nType: ${typeLabel}`;
 
-    console.log("[confirmPaid] Sending WA template to 62895626930305");
+    console.log("[confirmPaid] Sending WA template to 6281387912298");
 
     const axios = (await import("axios")).default;
-    const targetNumber = "62895626930305";
+    const targetNumber = "6281387912298";
     const phoneNumberId = process.env.PHONE_NUMBER_ID;
     const accessToken = process.env.ACCESS_TOKEN_WA;
 
