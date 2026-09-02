@@ -2718,7 +2718,17 @@ export const approvePayment = async (req, res) => {
         const whatsappId = whatsappDeviceId || vendorBilling?.whatsappModuleId;
         console.log(`[APPROVE WA] whatsaapId=${whatsappId}`);
         if (whatsappId) {
-          const getDevice = await WhatsappModule.findByPk(whatsappId);
+          let getDevice = await WhatsappModule.findByPk(whatsappId);
+          // SOLUSI kunci: device harus milik company yang memproses approve (req.userId).
+          // Kalau device nyangkut ke user/company lain (nomor wiku_official dipakai bersama),
+          // jangan simpan history di device itu — ganti ke device wiku_official milik company ini.
+          if (getDevice && getDevice.userId && Number(getDevice.userId) !== Number(req.userId)) {
+            console.warn(`[APPROVE WA] Device ${getDevice.id} milik user ${getDevice.userId}, bukan req.userId ${req.userId}. Redirect ke device company ini.`);
+            getDevice = await WhatsappModule.findOne({
+              where: { userId: req.userId, deviceType: 'wiku_official' },
+              order: [["status", "DESC"], ["id", "ASC"]],
+            }) || null;
+          }
           if (getDevice) {
             const deviceType = getDevice.deviceType;
             console.log(`[APPROVE WA] deviceType=${deviceType}, deviceId=${getDevice.id}, token=${getDevice.token?.substring(0, 20)}...`);

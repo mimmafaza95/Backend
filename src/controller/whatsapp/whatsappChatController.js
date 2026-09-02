@@ -161,10 +161,31 @@ export const getConversations = async (req, res) => {
         const findLastMsgForContact = async (contactNumber) => {
             let cleanNumber = contactNumber.replace(/\D/g, "");
             if (cleanNumber.startsWith('0')) cleanNumber = '62' + cleanNumber.slice(1);
-            const alternativeNumber = cleanNumber.startsWith('62') ? '0' + cleanNumber.slice(2) : cleanNumber;
-            const plusNumber = '+' + cleanNumber;
+        const alternativeNumber = cleanNumber.startsWith('62') ? '0' + cleanNumber.slice(2) : cleanNumber;
+        const plusNumber = '+' + cleanNumber;
 
-            let whereCondition;
+        // SOLUSI: isolasi per-company. Untuk device milik company (bukan admin official),
+        // hanya izinkan membuka percakapan dengan kontak yang merupakan MEMBER company tsb.
+        if (!isAdminOfficial) {
+            const company = await CompanyInformation.findOne({ where: { userId: device?.userId } });
+            const vendors = await Vendor.findAll({ where: { companyInformationId: company?.id } });
+            const memberPhones = await Member.findAll({
+                where: { vendorId: { [Op.in]: vendors.map(v => v.id) } },
+                attributes: ['whatsappNo'],
+            });
+            const norm = (p) => {
+                let c = String(p || '').replace(/\D/g, '');
+                if (c.startsWith('0')) c = c.slice(1);
+                if (!c.startsWith('62')) c = '62' + c;
+                return c;
+            };
+            const isCompanyMember = memberPhones.some(m => norm(m.whatsappNo) === cleanNumber);
+            if (!isCompanyMember) {
+                return res.json({ success: true, data: [], total: 0, page, hasMore: false });
+            }
+        }
+
+        let whereCondition;
 
             if (isAdminOfficial) {
                 // Query across ALL official/wiku_official devices by admin phone number
@@ -230,7 +251,17 @@ export const getConversations = async (req, res) => {
             };
         }));
 
-        res.json({ success: true, data: contactList, total, page, hasMore: page * limit < total });
+        // SOLUSI: isolasi per-company. Untuk device milik company (bukan admin official
+        // yang melihat semua), hanya tampilkan kontak yang merupakan MEMBER company tsb.
+        // Ini mencegah chat pelanggan company lain ikut tampil (nomor wiku_official dipakai bersama).
+        let result = contactList;
+        if (!isAdminOfficial) {
+            result = contactList.filter((c) => !!getMemberByPhone(c.contactNumber));
+        }
+
+        const filteredTotal = result.length;
+
+        res.json({ success: true, data: result, total: filteredTotal, page, hasMore: page * limit < filteredTotal });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }

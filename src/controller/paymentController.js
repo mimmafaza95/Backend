@@ -2525,14 +2525,14 @@ async function sendNotifMember(req) {
               replacements,
               type: "success",
               templateName: vendorBillings.tplSuccess || undefined,
-            }], getModule.token);
+            }], getModule.token, undefined, getModule.id);
           } else {
             let messageWa = `Terima kasih pembayaran telah di terima dengan invoice ${historyPayment.invoiceId}.`;
             if (vendorBillings.messageWhatsappSuccess) {
               messageWa = formatPaymentSuccessMessage(vendorBillings.messageWhatsappSuccess, member, historyPayment, getCompany);
             }
             if (member.whatsappNo) {
-              await WhatsappClient.sendMessage([{ number: member.whatsappNo, message: messageWa }], getModule.token);
+              await WhatsappClient.sendMessage([{ number: member.whatsappNo, message: messageWa }], getModule.token, undefined, getModule.id);
             }
           }
         }
