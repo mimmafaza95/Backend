@@ -615,6 +615,9 @@ export const clearQueue = async (req, res) => {
       await queue.clean(0, 0, "completed");
     } else if (type === "all") {
       await queue.drain(true);
+      await queue.clean(0, 0, "failed");
+      await queue.clean(0, 0, "completed");
+      await queue.clean(0, 0, "delayed");
     }
 
     return res.json({
