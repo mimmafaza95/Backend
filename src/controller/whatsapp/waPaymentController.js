@@ -476,7 +476,7 @@ export const fonntePaymentWebhook = async (req, res) => {
     }
 
     const send = async (msg) => {
-      await WhatsappClient.sendMessage([{ number: sender, message: msg }], deviceToken);
+      await WhatsappClient.sendMessage([{ number: sender, message: msg }], deviceToken, undefined, device.id);
     };
 
     // 1. /BAYAR

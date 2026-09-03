@@ -278,7 +278,7 @@ export const sendMessage = async (req, res) => {
           } : null)
         };
       });
-      await WhatsappClient.sendMessage(target, getDevice.token);
+      await WhatsappClient.sendMessage(target, getDevice.token, undefined, getDevice.id);
       return res.json({
         success: true,
         message: "Pesan berhasil di kirim",
@@ -350,7 +350,7 @@ export const testSendWhatsapp = async (req, res) => {
       },
     ];
 
-    const response = await WhatsappClient.sendMessage(target, device.token);
+    const response = await WhatsappClient.sendMessage(target, device.token, undefined, device.id);
 
     if (response.success) {
       return res.json({

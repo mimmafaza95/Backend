@@ -228,7 +228,16 @@ export const getConversations = async (req, res) => {
         const page = parseInt(req.query.page) || 1;
         const total = conversations.length;
 
-        const contactList = await Promise.all(conversations.slice((page - 1) * limit, page * limit).map(async (conv) => {
+        // SOLUSI: isolasi per-company. Untuk device milik company (bukan admin official
+        // yang melihat semua), hanya tampilkan kontak yang merupakan MEMBER company tsb.
+        // Ini mencegah chat pelanggan company lain ikut tampil (nomor wiku_official dipakai bersama).
+        // PENTING: filter dilakukan SEBELUM pagination, agar halaman 1 berisi member terbaru
+        // (bukan kosong karena kontak asing memenuhi halaman pertama).
+        const sourceConversations = isAdminOfficial
+            ? conversations
+            : conversations.filter(conv => !!getMemberByPhone(conv.getDataValue('contactNumber')));
+
+        const contactList = await Promise.all(sourceConversations.slice((page - 1) * limit, page * limit).map(async (conv) => {
             const contactNumber = conv.getDataValue('contactNumber');
             let cleanNumber = contactNumber.replace(/\D/g, "");
             if (cleanNumber.startsWith('0')) cleanNumber = '62' + cleanNumber.slice(1);
@@ -251,17 +260,9 @@ export const getConversations = async (req, res) => {
             };
         }));
 
-        // SOLUSI: isolasi per-company. Untuk device milik company (bukan admin official
-        // yang melihat semua), hanya tampilkan kontak yang merupakan MEMBER company tsb.
-        // Ini mencegah chat pelanggan company lain ikut tampil (nomor wiku_official dipakai bersama).
-        let result = contactList;
-        if (!isAdminOfficial) {
-            result = contactList.filter((c) => !!getMemberByPhone(c.contactNumber));
-        }
+        const totalShown = sourceConversations.length;
 
-        const filteredTotal = result.length;
-
-        res.json({ success: true, data: result, total: filteredTotal, page, hasMore: page * limit < filteredTotal });
+        res.json({ success: true, data: contactList, total: totalShown, page, hasMore: page * limit < totalShown });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }

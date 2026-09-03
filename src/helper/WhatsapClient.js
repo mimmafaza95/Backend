@@ -100,8 +100,10 @@ class WhatsappClient {
         // Cek apakah token adalah untuk wiku_official (semua device share token sama)
         const wikuDevices = allDevices.filter(d => d.deviceType === 'wiku_official');
         if (wikuDevices.length > 0) {
-          // Untuk wiku_official: pastikan pakai device yang punya saldo customer-specific
-          getDevice = wikuDevices[0];
+          // Untuk wiku_official: pastikan pakai device yang punya saldo customer-specific.
+          // JANGAN langsung ambil wikuDevices[0] (bakal jatuh ke company acak). Prioritas:
+          // device admin (userId null) yang mewakili nomor resmi bersama.
+          getDevice = wikuDevices.find(d => d.userId == null) || wikuDevices[0];
         } else {
           getDevice = allDevices.find(d => d.userId != null) || allDevices[0] || null;
         }
