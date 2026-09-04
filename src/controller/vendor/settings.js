@@ -84,9 +84,6 @@ export const updatePaymentSetting = async (req, res) => {
       key1,
       key2,
       vendorPaymentType,
-      bank,
-      bankName,
-      accountNumber,
       customerAdminFee,
       feePolicy,
       paymentMethodSelected,
@@ -109,11 +106,8 @@ export const updatePaymentSetting = async (req, res) => {
     }
 
     let datacreate = {
-      bank: typeof bank === "object" && bank !== null ? bank.value : bank,
-      name: bankName,
       key1: encryptData(key1),
       key2: encryptData(key2),
-      accountNumber: accountNumber,
       vendorPaymentType:
         vendorPaymentType === "none" || defaultPaymentActive === false
           ? null
@@ -173,12 +167,6 @@ export const updatePaymentSetting = async (req, res) => {
         salt,
       );
     }
-
-    await RekeningVendor.build({
-      bank: typeof bank === "object" && bank !== null ? bank.value : bank,
-      name: bankName,
-      accountNumber: accountNumber,
-    }).validate();
 
     await RekeningVendor.update(datacreate, {
       where: {
