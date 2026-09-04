@@ -595,6 +595,210 @@ export const saveToMikrotik = async (req, res) => {
   }
 };
 
+// ===== Helper: mikrotik config & existing usernames =====
+const getMikrotikConfigsForGroup = async (voucherGroup) => {
+  const ids = String(voucherGroup.mikrotikList || "")
+    .split(",")
+    .map((item) => Number(item))
+    .filter((n) => !Number.isNaN(n));
+  if (!ids.length) return [];
+  return VendorMikrotik.findAll({
+    where: {
+      id: { [Op.in]: ids },
+    },
+    raw: true,
+    nest: true,
+  });
+};
+
+const collectExistingUsernames = async (configs) => {
+  const existing = new Set();
+  for (const cfg of configs) {
+    const clientMikrotik = new RouterOSAPI({
+      host: decryptData(cfg.host),
+      port: decryptData(cfg.port),
+      user: decryptData(cfg.username),
+      password: decryptData(cfg.password),
+      logging: false,
+      timeout: 30,
+    });
+    try {
+      await clientMikrotik.connect();
+      const users = await clientMikrotik.write("/ip/hotspot/user/print");
+      users.forEach((u) => existing.add(u.name));
+    } catch (error) {
+      console.log(`Mikrotik ${cfg.name || cfg.id} check error:`, error.message);
+    } finally {
+      await clientMikrotik.close();
+    }
+  }
+  return existing;
+};
+
+const buildHotspotParams = (account, voucherGroup) => {
+  let dataCreate = [
+    `=name=${account.username}`,
+    `=profile=${account.profile}`,
+  ];
+  if (voucherGroup?.limitUptime) {
+    dataCreate.push(`=limit-uptime=${voucherGroup?.limitUptime}`);
+  }
+  if (voucherGroup.isPassword) {
+    dataCreate = dataCreate.concat([`=password=${account.password}`]);
+  } else {
+    dataCreate = dataCreate.concat([`=password=${account.username}`]);
+  }
+  return dataCreate;
+};
+
+// ===== Detect usernames that are not yet generated to Mikrotik =====
+export const checkVoucherGenerate = async (req, res) => {
+  const groupId = req.params.id;
+  try {
+    const voucherGroup = await VoucherGenerator.findByPk(groupId);
+    if (!voucherGroup) {
+      return res.json({
+        success: false,
+        message: "Batch voucher tidak ditemukan",
+      });
+    }
+
+    // Only focus on "belum terpakai" (status 0) accounts
+    const accounts = await AccountList.findAll({
+      where: {
+        voucherGeneratorId: groupId,
+        status: { [Op.in]: [0, "0"] },
+      },
+      attributes: ["username", "password", "profile", "status"],
+      raw: true,
+      nest: true,
+    });
+
+    const configs = await getMikrotikConfigsForGroup(voucherGroup);
+    const existing = await collectExistingUsernames(configs);
+
+    const generated = accounts.filter((a) => existing.has(a.username));
+    const missing = accounts.filter((a) => !existing.has(a.username));
+
+    return res.json({
+      success: true,
+      data: {
+        groupId,
+        ticketCode: voucherGroup.ticketCode,
+        total: accounts.length,
+        generated: generated.length,
+        missingCount: missing.length,
+        missing: missing.map((a) => a.username),
+        statusGenerate: voucherGroup.statusGenerate,
+      },
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+// ===== Regenerate only usernames that are missing on Mikrotik =====
+export const regenerateVoucher = async (req, res) => {
+  const groupId = req.params.id;
+  try {
+    const voucherGroup = await VoucherGenerator.findByPk(groupId);
+    if (!voucherGroup) {
+      return res.json({
+        success: false,
+        message: "Batch voucher tidak ditemukan",
+      });
+    }
+
+    // Only focus on "belum terpakai" (status 0) accounts
+    const accounts = await AccountList.findAll({
+      where: {
+        voucherGeneratorId: groupId,
+        status: { [Op.in]: [0, "0"] },
+      },
+      raw: true,
+      nest: true,
+    });
+
+    const configs = await getMikrotikConfigsForGroup(voucherGroup);
+    const existing = await collectExistingUsernames(configs);
+    // Skip usernames already on the router & dedupe by username to avoid duplicates
+    const missing = accounts.filter((a) => !existing.has(a.username));
+    const missingUnique = [
+      ...new Map(missing.map((a) => [a.username, a])).values(),
+    ];
+
+    let added = 0;
+    const errors = [];
+    const errorSet = new Set();
+
+    for (const cfg of configs) {
+      const clientMikrotik = new RouterOSAPI({
+        host: decryptData(cfg.host),
+        port: decryptData(cfg.port),
+        user: decryptData(cfg.username),
+        password: decryptData(cfg.password),
+        logging: true,
+        timeout: 30,
+      });
+      try {
+        await clientMikrotik.connect();
+        for (const account of missingUnique) {
+          try {
+            await clientMikrotik.write(
+              "/ip/hotspot/user/add",
+              buildHotspotParams(account, voucherGroup),
+            );
+            added++;
+          } catch (error) {
+            errorSet.add(account.username);
+          }
+        }
+      } catch (error) {
+        console.log(`Mikrotik ${cfg.name || cfg.id} connect error:`, error.message);
+        missingUnique.forEach((a) => errorSet.add(a.username));
+      } finally {
+        await clientMikrotik.close();
+      }
+    }
+    errorSet.forEach((u) => errors.push(u));
+
+    // Re-check after generation to update statusGenerate
+    const existingAfter = await collectExistingUsernames(configs);
+    const remainingMissing = accounts.filter(
+      (a) => !existingAfter.has(a.username),
+    ).length;
+
+    await VoucherGenerator.update(
+      { statusGenerate: remainingMissing === 0 ? 2 : 1 },
+      { where: { id: groupId } },
+    );
+
+    return res.json({
+      success: true,
+      added,
+      failed: errors.length,
+      remainingMissing,
+      errors,
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
 export const deleteVoucherGroup = async (req, res) => {
   const voucherId = req.params.id;
   try {

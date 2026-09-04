@@ -417,6 +417,8 @@ router.put("/voucher_reseller/update/:id", Reseller.generateVoucher);
 router.get("/voucher_reseller/account_list/:id", Reseller.voucherListData);
 router.delete("/voucher_reseller/account_delete/:id", Reseller.deleteVoucher);
 router.get("/voucher_reseller/generate/:id", Reseller.saveToMikrotik);
+router.get("/voucher_reseller/check_generate/:id", Reseller.checkVoucherGenerate);
+router.post("/voucher_reseller/regenerate/:id", Reseller.regenerateVoucher);
 router.get("/voucher_reseller/transaction", Reseller.resellerTransactionsList);
 router.get("/voucher_reseller/transaction/:invoiceId", Reseller.detailInvoice);
 router.get("/voucher_reseller/income", Reseller.getBalanceVoucher);
