@@ -179,9 +179,11 @@ export const getConversations = async (req, res) => {
                 if (!c.startsWith('62')) c = '62' + c;
                 return c;
             };
-            const isCompanyMember = memberPhones.some(m => norm(m.whatsappNo) === cleanNumber);
+            const isCompanyMember = memberPhones.some(m => norm(m.whatsappNo) === norm(cleanNumber));
             if (!isCompanyMember) {
-                return res.json({ success: true, data: [], total: 0, page, hasMore: false });
+                // Jangan kirim respons dari dalam fungsi ini (dipanggil per-kontak via
+                // Promise.all). Cukup return null → kontak di-skip oleh pemanggil.
+                return null;
             }
         }
 
@@ -237,7 +239,7 @@ export const getConversations = async (req, res) => {
             ? conversations
             : conversations.filter(conv => !!getMemberByPhone(conv.getDataValue('contactNumber')));
 
-        const contactList = await Promise.all(sourceConversations.slice((page - 1) * limit, page * limit).map(async (conv) => {
+        const contactList = (await Promise.all(sourceConversations.slice((page - 1) * limit, page * limit).map(async (conv) => {
             const contactNumber = conv.getDataValue('contactNumber');
             let cleanNumber = contactNumber.replace(/\D/g, "");
             if (cleanNumber.startsWith('0')) cleanNumber = '62' + cleanNumber.slice(1);
@@ -245,6 +247,7 @@ export const getConversations = async (req, res) => {
             const plusNumber = '+' + cleanNumber;
 
             const lastMsg = await findLastMsgForContact(contactNumber);
+            if (!lastMsg) return null;
 
             const member = getMemberByPhone(contactNumber);
 
@@ -258,7 +261,7 @@ export const getConversations = async (req, res) => {
                 isIncoming: lastMsg.isIncoming,
                 status: lastMsg.status
             };
-        }));
+        }))).filter(Boolean);
 
         const totalShown = sourceConversations.length;
 

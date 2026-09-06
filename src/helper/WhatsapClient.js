@@ -397,6 +397,14 @@ class WhatsappClient {
               console.log(JSON.stringify(messageData), "ini messageData official");
             }
 
+            const toNumber = item.number.startsWith("0")
+              ? "62" + item.number.slice(1).replace(/\D/g, "")
+              : item.number.replace(/\D/g, "");
+            if (toNumber.length < 9) {
+              console.log(`[OFFICIAL] Skip nomor tidak valid: ${item.number} -> ${toNumber}`);
+              continue;
+            }
+
             const options = {
               method: "POST",
               url: `https://graph.facebook.com/v22.0/${getDevice.phoneNumberId}/messages`,
@@ -407,68 +415,69 @@ class WhatsappClient {
               data: {
                 messaging_product: "whatsapp",
                 recipient_type: "individual",
-                to: item.number.startsWith("0")
-                  ? "62" + item.number.slice(1).replace(/\D/g, "")
-                  : item.number.replace(/\D/g, ""),
+                to: toNumber,
                 ...messageData,
               },
               timeout: 30000,
             };
 
-            const response = await axios.request(options);
-            console.log(response.data, "ini response");
-            if (response.data?.messages) {
-              responseRess.success = true;
-              responseRess.message = "Message sent successfully";
+            try {
+              const response = await axios.request(options);
+              console.log(response.data, "ini response");
+              if (response.data?.messages) {
+                responseRess.success = true;
+                responseRess.message = "Message sent successfully";
 
-              // Potong Saldo & Catat History (Skip if Admin Official or user-owned official)
-              if (
-                !isUserOwnedOfficial &&
-                getDevice.token !== process.env.ACCESS_TOKEN_WA &&
-                companyInfo
-              ) {
-                const currentBalance = parseFloat(companyInfo.wa_balance);
-                companyInfo.wa_balance = currentBalance - HARGA_PER_PESAN;
-                await companyInfo.save();
+                // Potong Saldo & Catat History (Skip if Admin Official or user-owned official)
+                if (
+                  !isUserOwnedOfficial &&
+                  getDevice.token !== process.env.ACCESS_TOKEN_WA &&
+                  companyInfo
+                ) {
+                  const currentBalance = parseFloat(companyInfo.wa_balance);
+                  companyInfo.wa_balance = currentBalance - HARGA_PER_PESAN;
+                  await companyInfo.save();
 
-                await WhatsappBalanceHistory.create({
-                  company_information_id: companyInfo.id,
-                  amount: HARGA_PER_PESAN,
-                  type: "debit",
-                  description: `Kirim pesan ke ${item.number}`,
-                });
+                  await WhatsappBalanceHistory.create({
+                    company_information_id: companyInfo.id,
+                    amount: HARGA_PER_PESAN,
+                    type: "debit",
+                    description: `Kirim pesan ke ${item.number}`,
+                  });
+                }
+
+                // Save outgoing message to history (Only if device has an ID)
+                if (getDevice.id) {
+                  const savedMessage = await WhatsappHistory.create({
+                    whatsapp_module_id: getDevice.id,
+                    from: getDevice.number,
+                    to: toNumber,
+                    message:
+                      item.message ||
+                      `[Template: ${item.template?.name || item.template || "Sistem"}]`,
+                    messageId: response.data.messages[0].id,
+                    type: item.template ? "template" : "text",
+                    isIncoming: false,
+                    status: "sent",
+                    rawResponse: JSON.stringify(response.data),
+                  });
+
+                  // Emit socket event
+                  const vendorCode =
+                    getDevice?.user?.company_information?.vendorCode;
+                  const eventName = vendorCode
+                    ? `whatsapp:new-message:${vendorCode}`
+                    : "whatsapp:new-message";
+                  SocketManager.emit(eventName, savedMessage);
+                }
+              } else {
+                responseRess.success = false;
+                responseRess.message =
+                  response.data?.error?.message || "Failed to send message";
               }
-
-              // Save outgoing message to history (Only if device has an ID)
-              if (getDevice.id) {
-                const savedMessage = await WhatsappHistory.create({
-                  whatsapp_module_id: getDevice.id,
-                  from: getDevice.number,
-                  to: item.number.startsWith("0")
-                    ? "62" + item.number.slice(1).replace(/\D/g, "")
-                    : item.number.replace(/\D/g, ""),
-                  message:
-                    item.message ||
-                    `[Template: ${item.template?.name || item.template || "Sistem"}]`,
-                  messageId: response.data.messages[0].id,
-                  type: item.template ? "template" : "text",
-                  isIncoming: false,
-                  status: "sent",
-                  rawResponse: JSON.stringify(response.data),
-                });
-
-                // Emit socket event
-                const vendorCode =
-                  getDevice?.user?.company_information?.vendorCode;
-                const eventName = vendorCode
-                  ? `whatsapp:new-message:${vendorCode}`
-                  : "whatsapp:new-message";
-                SocketManager.emit(eventName, savedMessage);
-              }
-            } else {
-              responseRess.success = false;
-              responseRess.message =
-                response.data?.error?.message || "Failed to send message";
+            } catch (err) {
+              console.log(`[OFFICIAL] Skip ${item.number}:`, err.response?.data?.error?.message || err.message);
+              continue;
             }
           }
         }
@@ -541,6 +550,18 @@ class WhatsappClient {
           const HARGA_UTILITY_AUTH = 420;  // untung ~Rp50/pesan
           const HARGA_MARKETING = 636;     // untung ~Rp50/pesan
 
+          // Nomor resmi bersama (yang dipakai kirim via Meta). `from` di history
+          // harus nomor telepon asli (mis. 085177833891), bukan phone_number_id,
+          // agar bisa tampil di dashboard admin yang mencocokkan nomor.
+          let senderNumber = getDevice.number;
+          if (process.env.PHONE_NUMBER_ID) {
+            const sharedDevice = await WhatsappModule.findOne({
+              where: { phoneNumberId: process.env.PHONE_NUMBER_ID },
+              attributes: ["id", "number"],
+            });
+            if (sharedDevice?.number) senderNumber = sharedDevice.number;
+          }
+
           for (const item of target) {
             // Konfirmasi pembelian voucher adalah pesan transaksional
             // (utility), bukan marketing — kata "voucher" di dalamnya tidak
@@ -567,6 +588,13 @@ class WhatsappClient {
             const toNumber = item.number.startsWith("0")
               ? "62" + item.number.slice(1).replace(/\D/g, "")
               : item.number.replace(/\D/g, "");
+
+            // Skip nomor yang jelas tidak valid (mis. 081, 08, 808) agar tidak
+            // menghentikan seluruh broadcast saat Meta menolak.
+            if (toNumber.length < 9) {
+              console.log(`[WIKU_OFFICIAL] Skip nomor tidak valid: ${item.number} -> ${toNumber}`);
+              continue;
+            }
 
             // Cek apakah dalam 24 jam ada chat masuk dari nomor ini (semua device)
             const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -675,52 +703,57 @@ class WhatsappClient {
               timeout: 30000,
             };
 
-            const response = await axios.request(options);
-            if (response.data?.messages) {
-              responseRess.success = true;
-              responseRess.message = "Message sent successfully";
+            try {
+              const response = await axios.request(options);
+              if (response.data?.messages) {
+                responseRess.success = true;
+                responseRess.message = "Message sent successfully";
 
-              if (companyInfo) {
-                const currentBalance = parseFloat(companyInfo.wa_balance || 0);
-                companyInfo.wa_balance = currentBalance - HARGA_PER_PESAN;
-                await companyInfo.save();
-                console.log(`[WIKU_OFFICIAL] Saldo terpotong: Rp ${HARGA_PER_PESAN}. Sisa: Rp ${companyInfo.wa_balance}`);
+                if (companyInfo) {
+                  const currentBalance = parseFloat(companyInfo.wa_balance || 0);
+                  companyInfo.wa_balance = currentBalance - HARGA_PER_PESAN;
+                  await companyInfo.save();
+                  console.log(`[WIKU_OFFICIAL] Saldo terpotong: Rp ${HARGA_PER_PESAN}. Sisa: Rp ${companyInfo.wa_balance}`);
 
-                await WhatsappBalanceHistory.create({
-                  company_information_id: companyInfo.id,
-                  amount: HARGA_PER_PESAN,
-                  type: "debit",
-                  description: `Kirim pesan ${isMarketing ? 'marketing' : 'utility/auth'} ke ${item.number}`,
-                });
+                  await WhatsappBalanceHistory.create({
+                    company_information_id: companyInfo.id,
+                    amount: HARGA_PER_PESAN,
+                    type: "debit",
+                    description: `Kirim pesan ${isMarketing ? 'marketing' : 'utility/auth'} ke ${item.number}`,
+                  });
+                } else {
+                  console.log("[WIKU_OFFICIAL] companyInfo null, skip deduct saldo");
+                }
+
+                if (getDevice.id) {
+                  const savedMessage = await WhatsappHistory.create({
+                    whatsapp_module_id: getDevice.id,
+                    from: senderNumber,
+                    to: item.number.startsWith("0")
+                      ? "62" + item.number.slice(1).replace(/\D/g, "")
+                      : item.number.replace(/\D/g, ""),
+                    message: messageBody,
+                    messageId: response.data.messages[0].id,
+                    type: "template",
+                    isIncoming: false,
+                    status: "sent",
+                    rawResponse: JSON.stringify(response.data),
+                  });
+
+                  const vendorCode = getDevice?.user?.company_information?.vendorCode;
+                  const eventName = vendorCode
+                    ? `whatsapp:new-message:${vendorCode}`
+                    : "whatsapp:new-message";
+                  SocketManager.emit(eventName, savedMessage);
+                }
               } else {
-                console.log("[WIKU_OFFICIAL] companyInfo null, skip deduct saldo");
+                console.log("[WIKU_OFFICIAL] Gagal kirim:", response.data?.error?.message);
+                responseRess.success = false;
+                responseRess.message = response.data?.error?.message || "Failed to send message";
               }
-
-              if (getDevice.id) {
-                const savedMessage = await WhatsappHistory.create({
-                  whatsapp_module_id: getDevice.id,
-                  from: process.env.PHONE_NUMBER_ID,
-                  to: item.number.startsWith("0")
-                    ? "62" + item.number.slice(1).replace(/\D/g, "")
-                    : item.number.replace(/\D/g, ""),
-                  message: messageBody,
-                  messageId: response.data.messages[0].id,
-                  type: "template",
-                  isIncoming: false,
-                  status: "sent",
-                  rawResponse: JSON.stringify(response.data),
-                });
-
-                const vendorCode = getDevice?.user?.company_information?.vendorCode;
-                const eventName = vendorCode
-                  ? `whatsapp:new-message:${vendorCode}`
-                  : "whatsapp:new-message";
-                SocketManager.emit(eventName, savedMessage);
-              }
-            } else {
-              console.log("[WIKU_OFFICIAL] Gagal kirim:", response.data?.error?.message);
-              responseRess.success = false;
-              responseRess.message = response.data?.error?.message || "Failed to send message";
+            } catch (err) {
+              console.log(`[WIKU_OFFICIAL] Skip ${item.number}:`, err.response?.data?.error?.message || err.message);
+              continue;
             }
           }
         }

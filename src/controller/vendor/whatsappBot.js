@@ -724,6 +724,15 @@ export const sendMessageBot = async (req, res) => {
 
       let target = getMember
         .filter((items) => items.whatsappNo)
+        .filter((items) => {
+          const digits = String(items.whatsappNo).replace(/\D/g, "");
+          const norm = digits.startsWith("0")
+            ? "62" + digits.slice(1)
+            : digits.startsWith("62")
+              ? digits
+              : "62" + digits;
+          return norm.length >= 9;
+        })
         .map((item) => {
           const hp = item.history_payments?.[0];
           const harga = parseFloat(item?.price);
