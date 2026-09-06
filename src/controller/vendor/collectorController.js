@@ -267,7 +267,7 @@ export const collectPayment = async (req, res) => {
           approveByUserId: collectorId,
           approveDate: DateTime.now()
             .setZone("Asia/Jakarta")
-            .toFormat("yyyy-MM-dd"),
+            .toFormat("yyyy-MM-dd HH:mm:ss"),
           remainingAmount: remaining,
         });
 
@@ -345,7 +345,7 @@ export const collectPayment = async (req, res) => {
           approveByUserId: collectorId,
           approveDate: DateTime.now()
             .setZone("Asia/Jakarta")
-            .toFormat("yyyy-MM-dd"),
+            .toFormat("yyyy-MM-dd HH:mm:ss"),
           adminFee: 0,
           gatewayFee: 0,
           uniqueCode: 0,
