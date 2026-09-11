@@ -383,15 +383,19 @@ export const deleteVoucher = async (req, res) => {
   try {
     const getVoucher = await AccountList.findOne({
       where: {
-        voucherGeneratorId: voucerdId,
+        id: voucerdId,
+      },
+    });
+    // return res.json(getVoucher)
+    const getVendor = await Vendor.findOne({
+      where: {
+        id: {
+          [Op.in]: getVoucher.vendorId.split(",").map((item) => Number(item)),
+        },
       },
     });
 
-    const getVendor = await Vendor.findOne({
-      where: {
-        id: Number(getVoucher.vendorId),
-      },
-    });
+    // return res.json(getVendor)
 
     const getMikrotikConfig = await VendorMikrotik.findOne({
       where: {
@@ -427,6 +431,8 @@ export const deleteVoucher = async (req, res) => {
           id: voucerdId,
         },
       });
+      const destroyed = await AccountList.count({ where: { id: voucerdId } });
+      console.log("DELETE CHECK voucher", voucerdId, "remaining", destroyed);
 
       const countVoucher = await AccountList.count({
         where: {
@@ -456,6 +462,123 @@ export const deleteVoucher = async (req, res) => {
         message: "Voucher tidak di temukan",
       });
     }
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const deleteVoucherBulk = async (req, res) => {
+  const { ids } = req.body;
+
+  if (!Array.isArray(ids) || ids.length === 0) {
+    return res.json({
+      success: false,
+      message: "Daftar voucher tidak valid",
+    });
+  }
+
+  try {
+    const results = [];
+
+    for (const id of ids) {
+      const getVoucher = await AccountList.findOne({
+        where: { id },
+      });
+
+      if (!getVoucher) {
+        results.push({ id, success: false, message: "Voucher tidak di temukan" });
+        continue;
+      }
+
+      const getVendor = await Vendor.findOne({
+        where: {
+          id: {
+            [Op.in]: getVoucher.vendorId.split(",").map((item) => Number(item)),
+          },
+        },
+      });
+
+      if (!getVendor) {
+        results.push({ id, success: false, message: "Vendor tidak ditemukan" });
+        continue;
+      }
+
+      const getMikrotikConfig = await VendorMikrotik.findOne({
+        where: { id: getVendor.vendorMikrotikId ?? 0 },
+        raw: true,
+        nest: true,
+      });
+
+      try {
+        let response = null;
+        if (getMikrotikConfig) {
+          const clientMikrotik = new RouterOSAPI({
+            host: decryptData(getMikrotikConfig.host),
+            port: decryptData(getMikrotikConfig.port),
+            user: decryptData(getMikrotikConfig.username),
+            password: decryptData(getMikrotikConfig.password),
+            logging: true,
+          });
+          await clientMikrotik.connect();
+          response = await clientMikrotik.write("/ip/hotspot/user/print", [
+            `?name=${getVoucher.username}`,
+          ]);
+
+          if (response.length > 0) {
+            await clientMikrotik.write("/ip/hotspot/user/remove", [
+              `=numbers=${response[0]?.[".id"]}`,
+            ]);
+          }
+          await clientMikrotik.close();
+        }
+
+        await AccountList.destroy({
+          where: {
+            id,
+          },
+        });
+        const destroyed = await AccountList.count({ where: { id } });
+        console.log("DELETE CHECK bulk voucher", id, "remaining", destroyed);
+
+        const countVoucher = await AccountList.count({
+          where: {
+            voucherGeneratorId: getVoucher.voucherGeneratorId,
+          },
+        });
+        await VoucherGenerator.update(
+          {
+            voucherAmount: countVoucher ?? 0,
+          },
+          {
+            where: {
+              id: getVoucher.voucherGeneratorId,
+            },
+          },
+        );
+
+        results.push({ id, success: true, message: "Voucher berhasil di hapus" });
+      } catch (mikrotikError) {
+        results.push({ id, success: false, message: mikrotikError.toString() });
+      }
+    }
+
+    const successCount = results.filter((r) => r.success).length;
+    const failedCount = results.length - successCount;
+
+    return res.json({
+      success: true,
+      message: `Berhasil menghapus ${successCount} dari ${ids.length} voucher`,
+      data: results,
+      successCount,
+      failedCount,
+    });
   } catch (error) {
     console.log(error);
     Sentry.captureException(
