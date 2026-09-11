@@ -11,6 +11,7 @@ router.get('/check_verified',verifyToken,Auth.checkVerified)
 router.post('/verify_otp',verifyToken,Auth.verifyOTp)
 router.get('/generate_otp',verifyToken,Auth.generateCodeOtp)
 router.post('/forgot_password',Auth.ForgotPasswords);
+router.post('/verify_forgot_password_otp',Auth.verifyForgotPasswordOtp);
 router.post('/reset_password',Auth.ResetPasswords)
 router.post('/check_reset_token',Auth.checkResetToken);
 

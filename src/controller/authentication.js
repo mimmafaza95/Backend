@@ -1895,8 +1895,9 @@ export const ForgotPasswords = async (req, res) => {
       });
     }
 
-    const resetToken = jwt.sign(
-      { email: email, userId: cekEmail.id },
+    const codeOTP = generateCodeOTP(4);
+    const verifyToken = jwt.sign(
+      { otp: codeOTP },
       process.env.ACCESS_TOKEN_SECRET,
       {
         expiresIn: "10m",
@@ -1905,7 +1906,7 @@ export const ForgotPasswords = async (req, res) => {
 
     await Users.update(
       {
-        resetToken: resetToken,
+        verifyToken: verifyToken,
       },
       {
         where: {
@@ -1914,30 +1915,132 @@ export const ForgotPasswords = async (req, res) => {
       },
     );
 
-    const transports = transporter(
-      process.env.SMTP_HOST,
-      process.env.SMTP_USERNAME,
-      process.env.SMTP_PASSWORD,
-      process.env.SMTP_PORT,
-    );
-    transports.sendMail({
-      from: `Wiku ID <${process.env.FROM_MAIL}>`,
-      to: cekEmail.email,
-      subject: "Ubah Password",
-      context: {
-        title: "Permintaan Ubah Password",
-        text: "Kami menerima permintaan untuk mengatur ulang kata sandi akun Anda. Untuk mengatur ulang kata sandi, silakan klik tombol di bawah ini.",
-        name: cekEmail.name,
-        verifyUrl: `${process.env.HOST_FRONTEND}/reset_password?resetToken=${resetToken}`,
-        textFooter:
-          "Jika Anda tidak meminta pengaturan ulang kata sandi ini, harap segera menghubungi noreplay@wiku.app",
+    const getCompany = await CompanyInformation.findOne({
+      where: { userId: cekEmail.userId || cekEmail.id },
+    });
+
+    let whatsappNo = getCompany?.whatsappNo;
+    if (!whatsappNo) {
+      const getPermission = await UserPermissions.findOne({
+        where: { userId: cekEmail.id },
+      });
+      whatsappNo = getPermission?.whatsappNo;
+    }
+
+    if (!whatsappNo) {
+      return res.json({
+        success: false,
+        message: "Nomor WhatsApp tidak ditemukan untuk akun ini",
+      });
+    }
+
+    const target = [
+      {
+        number: whatsappNo,
+        message: `Kode OTP Wiku anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak Wiku.ID.`,
+        template: {
+          name: "otp_wiku",
+          components: [
+            {
+              type: "body",
+              parameters: [{ type: "text", text: codeOTP }],
+            },
+            {
+              type: "button",
+              sub_type: "url",
+              index: "0",
+              parameters: [{ type: "text", text: codeOTP }],
+            },
+          ],
+        },
       },
-      template: "forgot_password",
-    }).catch(err => console.error("Email error:", err));
+    ];
+    await WhatsappClient.sendDirectOfficialAdminMessage(target);
+
+    const maskedPhone = whatsappNo.length > 4
+      ? whatsappNo.slice(0, -4).replace(/./g, '*') + whatsappNo.slice(-4)
+      : whatsappNo;
 
     return res.json({
       success: true,
-      message: "Verifikasi berhasil di kirim ke email anda.",
+      message: `Kode OTP berhasil di kirim ke WhatsApp anda.`,
+      email: cekEmail.email,
+      maskedPhone: maskedPhone,
+    });
+  } catch (error) {
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const verifyForgotPasswordOtp = async (req, res) => {
+  try {
+    const { email, otp } = req.body;
+
+    if (!email || !otp) {
+      return res.json({
+        success: false,
+        message: "Email dan OTP wajib di isi",
+      });
+    }
+
+    const cekEmail = await Users.findOne({
+      where: { email },
+      raw: true,
+      nest: true,
+    });
+
+    if (!cekEmail) {
+      return res.json({
+        success: false,
+        message: "Email belum terdaftar",
+      });
+    }
+
+    if (!cekEmail.verifyToken) {
+      return res.json({
+        success: false,
+        message: "Silakan request OTP terlebih dahulu",
+      });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(cekEmail.verifyToken, process.env.ACCESS_TOKEN_SECRET);
+    } catch (err) {
+      return res.json({
+        success: false,
+        message: "OTP sudah kadaluarsa, silakan request ulang",
+      });
+    }
+
+    if (decoded.otp !== otp) {
+      return res.json({
+        success: false,
+        message: "Kode OTP salah",
+      });
+    }
+
+    const resetToken = jwt.sign(
+      { email, userId: cekEmail.id },
+      process.env.ACCESS_TOKEN_SECRET,
+      { expiresIn: "10m" },
+    );
+
+    await Users.update(
+      { resetToken, verifyToken: null },
+      { where: { id: cekEmail.id } },
+    );
+
+    return res.json({
+      success: true,
+      message: "Verifikasi berhasil",
+      resetToken,
     });
   } catch (error) {
     Sentry.captureException(
