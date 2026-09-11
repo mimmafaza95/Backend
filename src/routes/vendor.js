@@ -262,6 +262,7 @@ router.post("/update", Profile.updateVendor);
 router.post("/update_logo", Profile.updateVendorLogo);
 router.get("/payment_settings/get", Settings.getPaymentSetting);
 router.post("/payment_settings/update", Settings.updatePaymentSetting);
+router.post("/payment_settings/upload_qris", Settings.uploadQrisImage);
 router.post("/settings/reset_password", Settings.resetPassword);
 router.get("/settings/delete_account", Settings.deleteAccount);
 router.get("/settings/payment_method_list", Settings.getPaymentMethodList);

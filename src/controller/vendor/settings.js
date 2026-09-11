@@ -25,6 +25,7 @@ import * as Sentry from "@sentry/node";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import qs from "qs";
 import UserPermissions from "../../models/UserPermissions.js";
+import { uploadToGallery, deleteFromGallery } from "../../helper/GalleryHelper.js";
 
 dotenv.config();
 
@@ -1057,8 +1058,58 @@ export const getUserPreferences = async (req, res) => {
 
     return res.json({
       success: true,
-      data: user.preferences,
+      data: formattedTransactions,
     });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const uploadQrisImage = async (req, res) => {
+  try {
+    if (!req.files || !req.files.qrisImage) {
+      return res.status(400).json({
+        success: false,
+        message: "Tidak ada file yang diunggah",
+      });
+    }
+
+    const file = req.files.qrisImage;
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+    if (!allowedTypes.includes(file.mimetype)) {
+      return res.status(400).json({
+        success: false,
+        message: "Format file tidak didukung. Gunakan JPG, PNG, atau WebP",
+      });
+    }
+
+    const maxSize = 2 * 1024 * 1024;
+    if (file.size > maxSize) {
+      return res.status(400).json({
+        success: false,
+        message: "Ukuran file terlalu besar. Maksimal 2MB",
+      });
+    }
+
+    const upload = await uploadToGallery(file.tempFilePath, file.name, file.mimetype);
+
+    if (upload.success) {
+      return res.json({
+        success: true,
+        url: upload.url,
+        message: "QRIS berhasil diunggah",
+      });
+    } else {
+      return res.status(500).json({
+        success: false,
+        message: "Gagal mengunggah QRIS",
+      });
+    }
   } catch (error) {
     console.log(error);
     Sentry.captureException(error);
