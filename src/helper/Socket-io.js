@@ -3,6 +3,15 @@ import OnlineUsers from "./UserOnline.js";
 import { Server } from "socket.io";
 import Users from "../models/Users.js";
 
+// Deteksi platform dari User-Agent (fallback bila client tidak mengirim platform)
+const detectPlatformFromUA = (ua = "") => {
+  const s = String(ua).toLowerCase();
+  if (s.includes("capacitor") || s.includes("; wv)") || s.includes("wiku.id")) return "android";
+  if (s.includes("android")) return "android";
+  if (s.includes("iphone") || s.includes("ipad")) return "ios";
+  return "web";
+};
+
 class SocketManager {
   constructor() {
     this.io = null;
@@ -62,7 +71,10 @@ class SocketManager {
             : Number(decoded["userId"]),
           email: decoded.email,
           rootVendorId: Number(decoded["userId"]),
-          vendorCode: decoded["vendorCode"] || null
+          vendorCode: decoded["vendorCode"] || null,
+          platform:
+            socket.handshake.auth.platform ||
+            detectPlatformFromUA(socket.handshake.headers["user-agent"]),
         };
 
         console.log("✅ Auth successful, user ID:", socket.user.id, "Root Vendor ID:", socket.user.rootVendorId);
@@ -83,6 +95,7 @@ class SocketManager {
       OnlineUsers.addUsers({
         id: socket.user.id,
         socketId: socket.id,
+        platform: socket.user.platform,
       });
 
       console.log(`📡 Socket ${socket.id} connected for user ${socket.user.id}`);
@@ -192,9 +205,14 @@ class SocketManager {
   }
 
   async handleDisconnect(socket) {
-      if (socket.user) {
-        OnlineUsers.updateOffline(socket.user.id);
+      if (socket.user && socket.user.id > 0) {
+        // Hapus socket ini dulu, baru cek apakah user masih punya socket lain
         OnlineUsers.removeUser(socket.id);
+
+        // Jangan set offline jika user masih online di device/tab lain
+        if (!OnlineUsers.hasActiveSocket(socket.user.id)) {
+          await OnlineUsers.updateOffline(socket.user.id);
+        }
 
         const roomIdentifier = `company_${socket.user.rootVendorId}`;
         const onlineList = await OnlineUsers.getListUser(socket.user.rootVendorId);

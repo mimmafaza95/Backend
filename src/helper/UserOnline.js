@@ -5,14 +5,13 @@ class OnlineUsers {
   static listUser = [];
 
   static async getListUser(companyId = null) {
+    const ids = this.listUser
+      .map((item) => Number(item.id))
+      .filter((item) => !isNaN(item));
+
     let whereCondition = {
       id: {
-        [Op.in]:
-          this.listUser.length > 0
-            ? this.listUser
-                .map((item) => Number(item.id))
-                .filter((item) => !isNaN(item))
-            : [],
+        [Op.in]: ids.length > 0 ? ids : [],
       },
     };
 
@@ -20,16 +19,33 @@ class OnlineUsers {
       // Filter agar hanya mengembalikan user dalam company yang sama
       // User di company tersebut adalah root vendor sendiri (id = companyId)
       // atau staff (userId = companyId)
-      whereCondition[Op.or] = [
-        { id: companyId },
-        { userId: companyId }
-      ];
+      whereCondition[Op.or] = [{ id: companyId }, { userId: companyId }];
     }
 
-    let useOnline = await Users.findAndCountAll({
+    const useOnline = await Users.findAndCountAll({
       where: whereCondition,
     });
-    return useOnline;
+
+    // Tempelkan platform per user (bisa lebih dari satu: web & android)
+    const rows = useOnline.rows.map((row) => {
+      const plain = typeof row.toJSON === "function" ? row.toJSON() : { ...row };
+      const platforms = [
+        ...new Set(
+          this.listUser
+            .filter((item) => Number(item.id) === Number(plain.id))
+            .map((item) => item.platform)
+            .filter(Boolean),
+        ),
+      ];
+      return { ...plain, platforms };
+    });
+
+    return { count: useOnline.count, rows };
+  }
+
+  // Cek apakah user masih punya socket aktif (mis. login di web & APK sekaligus)
+  static hasActiveSocket(userId) {
+    return this.listUser.some((item) => Number(item.id) === Number(userId));
   }
 
   static async updateOnline(userId) {
@@ -68,9 +84,7 @@ class OnlineUsers {
   }
 
   static addUsers(userData) {
-    // Hapus mapping socket lama jika ada (jika user yang sama login dari tab/device berbeda)
-    // Tergantung kebijakan: apakah satu user boleh punya banyak socket?
-    // Untuk sederhana, kita biarkan saja atau update jika ID sama.
+    // Satu user bisa punya banyak socket (tab/device berbeda).
     const existingIndex = this.listUser.findIndex(
       (val) => val.id === userData.id && val.socketId === userData.socketId,
     );
@@ -79,10 +93,13 @@ class OnlineUsers {
       this.listUser.push({
         id: userData.id,
         socketId: userData.socketId,
+        platform: userData.platform || null,
         time: new Date().getTime(),
       });
     } else {
       this.listUser[existingIndex].time = new Date().getTime();
+      this.listUser[existingIndex].platform =
+        userData.platform || this.listUser[existingIndex].platform;
     }
     return { success: true };
   }
