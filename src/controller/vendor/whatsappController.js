@@ -935,7 +935,7 @@ export const testSendWhatsapp = async (req, res) => {
 
     console.log("DEBUG: Mengirim pesan ke nomor:", formattedNumber);
 
-    const resolvedTemplateName = templateName || "hello_world";
+    const resolvedTemplateName = templateName || (device.deviceType === "apico" ? "test_wiku_vendor" : "hello_world");
     const testMessage =
       "*Wiku Test Message*\n\nHalo, ini adalah pesan percobaan untuk memastikan koneksi WhatsApp Anda di Wiku sudah aktif dan berjalan dengan baik. \n\n✅ Koneksi Berhasil!";
 

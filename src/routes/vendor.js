@@ -62,6 +62,7 @@ import * as TaxController from "../controller/vendor/taxController.js";
 import * as DiscountController from "../controller/vendor/discountController.js";
 import * as coaController from "../controller/vendor/coaController.js";
 import * as LogMikrotik from "../controller/vendor/logMikrotik.js";
+import * as MikrotikAssistant from "../controller/vendor/mikrotikAssistantController.js";
 import * as AcsController from "../controller/vendor/genieAcsController.js";
 import * as regionControllers from "../controller/vendor/regionController.js";
 import * as Monitoring from "../controller/vendor/memberMonitoring.js";
@@ -215,6 +216,12 @@ router.put("/mikrotik/update_remote/:id", updateHostRemote);
 router.get("/mikrotik/summary/:id", getMikrotikSummary);
 router.get("/mikrotik/health/:id", getMikrotikHealth);
 router.put("/mikrotik/update-location/:id", updateLocationMikrotik);
+
+// MIKROTIK ASSISTANT (AI)
+router.get("/mikrotik/assistant/config", MikrotikAssistant.getAssistantConfig);
+router.post("/mikrotik/assistant/chat/:id", MikrotikAssistant.chatWithAssistant);
+router.post("/mikrotik/assistant/analyze/:id", MikrotikAssistant.analyzeMikrotik);
+router.post("/mikrotik/assistant/apply/:id", MikrotikAssistant.applyMikrotikFix);
 
 // LOG MIKROTIK
 router.get("/mikrotik_log/list", LogMikrotik.logActivityList);

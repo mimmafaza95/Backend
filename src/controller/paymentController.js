@@ -1280,7 +1280,17 @@ export const danaNotifListener = async (req, res) => {
         }
       }
 
-      if (vendorCode) {
+      if (isValidToken && decodedData?.userId) {
+        // JWT valid: perusahaan di-resolve dari userId di token, tidak perlu cek vendorCode
+        company = await CompanyInformation.findOne({
+          where: { userId: decodedData.userId },
+        });
+        if (company) {
+          rekening = await RekeningVendor.findOne({
+            where: { userId: company.userId },
+          });
+        }
+      } else if (vendorCode) {
         company = await CompanyInformation.findOne({
           where: { vendorCode: vendorCode },
         });
