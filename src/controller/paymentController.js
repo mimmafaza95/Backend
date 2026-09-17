@@ -1369,10 +1369,9 @@ export const danaNotifListener = async (req, res) => {
     // 3. Find Matching Invoice — cari berdasar nominal, lalu cek paymentType
     const isFlatAmount = cleanAmount % 1000 === 0;
 
-    // 3a. Khusus JWT: cari di BussinessHistoryPayment (payment_package / balance_topup / whatsapp_topup)
+    // 3a. Cek nominal paket/topup DULU di BussinessHistoryPayment (payment_package / balance_topup / whatsapp_topup)
     let bhpRecord = null;
-    if (decodedData) {
-      bhpRecord = await BussinessHistoryPayment.findOne({
+    bhpRecord = await BussinessHistoryPayment.findOne({
       where: {
         status: "PENDING",
         amount: cleanAmount,
@@ -1460,9 +1459,9 @@ export const danaNotifListener = async (req, res) => {
         return res.json({ success: true, message: "Topup saldo berhasil dikonfirmasi" });
       }
     }
-    }
 
-    // 3b. Non-JWT / tidak ketemu di BHP: cari di HistoryPayment (totalAmount + adminFee + uniqueCode = cleanAmount)
+    // 3b. Tidak ketemu di BHP: cari invoice pelanggan di HistoryPayment (totalAmount + adminFee + uniqueCode = cleanAmount)
+    //     difilter ke perusahaan listener (vendor userId 2 / Wiku ID)
     const matchingPayments = await HistoryPayment.findAll({
       where: {
         status: "PENDING",
