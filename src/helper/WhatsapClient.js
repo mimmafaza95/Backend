@@ -115,6 +115,7 @@ class WhatsappClient {
       };
 
       if (getDevice) {
+        responseRess.message = "Gagal mengirim pesan";
         if (getDevice.deviceType == "wiku") {
           const options = {
             method: "POST",
@@ -293,52 +294,57 @@ class WhatsappClient {
                 ? effectiveTemplate
                 : (effectiveTemplate.name || "voucher_pembelian");
 
+              // hello_world = template bawaan Meta: bahasa en_US, tanpa komponen/variabel.
+              // Hanya untuk test kirim pesan (item.isTest) agar alur billing/notifikasi tidak terpengaruh.
+              const isHelloWorld = item.isTest === true && templateName === "hello_world";
               let components;
-              if (item.parameters && Array.isArray(item.parameters)) {
-                components = [{
-                  type: "body",
-                  parameters: item.parameters.map(p => ({
-                    type: "text",
-                    text: String(p ?? "-").replace(/[\n\r\t]+/g, " ").trim().slice(0, 1024) || "-"
-                  }))
-                }];
-              } else if (item.originalMessage && item.replacements) {
-                // Bangun parameter sesuai urutan variabel [key] di template Meta
-                const varRegex = /\[([^\]]+)\]/g;
-                const varOrder = [];
-                let m;
-                while ((m = varRegex.exec(item.originalMessage)) !== null) {
-                  const key = m[1].trim().toLowerCase();
-                  varOrder.push(key);
-                }
-                components = [{
-                  type: "body",
-                  parameters: varOrder.map((key) => {
-                    let val = item.replacements[key];
-                    if (val === undefined) val = "-";
-                    return {
+              if (!isHelloWorld) {
+                if (item.parameters && Array.isArray(item.parameters)) {
+                  components = [{
+                    type: "body",
+                    parameters: item.parameters.map(p => ({
                       type: "text",
-                      text: String(val).replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-",
-                    };
-                  }),
-                }];
-              } else if (messageBody) {
-                // Fallback: kirim body pesan sebagai 1 parameter template
-                components = [{
-                  type: "body",
-                  parameters: [{
-                    type: "text",
-                    text: messageBody.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-"
-                  }]
-                }];
+                      text: String(p ?? "-").replace(/[\n\r\t]+/g, " ").trim().slice(0, 1024) || "-"
+                    }))
+                  }];
+                } else if (item.originalMessage && item.replacements) {
+                  // Bangun parameter sesuai urutan variabel [key] di template Meta
+                  const varRegex = /\[([^\]]+)\]/g;
+                  const varOrder = [];
+                  let m;
+                  while ((m = varRegex.exec(item.originalMessage)) !== null) {
+                    const key = m[1].trim().toLowerCase();
+                    varOrder.push(key);
+                  }
+                  components = [{
+                    type: "body",
+                    parameters: varOrder.map((key) => {
+                      let val = item.replacements[key];
+                      if (val === undefined) val = "-";
+                      return {
+                        type: "text",
+                        text: String(val).replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-",
+                      };
+                    }),
+                  }];
+                } else if (messageBody) {
+                  // Fallback: kirim body pesan sebagai 1 parameter template
+                  components = [{
+                    type: "body",
+                    parameters: [{
+                      type: "text",
+                      text: messageBody.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-"
+                    }]
+                  }];
+                }
               }
 
               messageData = {
                 type: "template",
                 template: {
                   name: templateName,
-                  language: { code: "id" },
-                  components,
+                  language: { code: isHelloWorld ? "en_US" : "id" },
+                  ...(components ? { components } : {}),
                 },
               };
             } else {
@@ -402,6 +408,8 @@ class WhatsappClient {
               : item.number.replace(/\D/g, "");
             if (toNumber.length < 9) {
               console.log(`[OFFICIAL] Skip nomor tidak valid: ${item.number} -> ${toNumber}`);
+              responseRess.success = false;
+              responseRess.message = `Nomor tujuan tidak valid: ${item.number}`;
               continue;
             }
 
@@ -476,7 +484,10 @@ class WhatsappClient {
                   response.data?.error?.message || "Failed to send message";
               }
             } catch (err) {
-              console.log(`[OFFICIAL] Skip ${item.number}:`, err.response?.data?.error?.message || err.message);
+              const metaErr = err.response?.data?.error?.message || err.message;
+              console.log(`[OFFICIAL] Skip ${item.number}:`, metaErr);
+              responseRess.success = false;
+              responseRess.message = metaErr;
               continue;
             }
           }
@@ -593,6 +604,8 @@ class WhatsappClient {
             // menghentikan seluruh broadcast saat Meta menolak.
             if (toNumber.length < 9) {
               console.log(`[WIKU_OFFICIAL] Skip nomor tidak valid: ${item.number} -> ${toNumber}`);
+              responseRess.success = false;
+              responseRess.message = `Nomor tujuan tidak valid: ${item.number}`;
               continue;
             }
 
@@ -673,15 +686,19 @@ class WhatsappClient {
                 parameters = [{ type: "text", text: sanitizedBody }];
               }
 
+              // Hanya untuk test kirim pesan (item.isTest) agar alur billing/notifikasi tidak terpengaruh.
+              const isHelloWorldTpl = item.isTest === true && templateUsedName === "hello_world";
               messageData = {
                 type: "template",
                 template: {
                   name: templateUsedName,
-                  language: { code: "id" },
-                  components: [{
-                    type: "body",
-                    parameters,
-                  }],
+                  language: { code: isHelloWorldTpl ? "en_US" : "id" },
+                  ...(isHelloWorldTpl ? {} : {
+                    components: [{
+                      type: "body",
+                      parameters,
+                    }],
+                  }),
                 },
               };
               messageType = "template";
@@ -752,7 +769,10 @@ class WhatsappClient {
                 responseRess.message = response.data?.error?.message || "Failed to send message";
               }
             } catch (err) {
-              console.log(`[WIKU_OFFICIAL] Skip ${item.number}:`, err.response?.data?.error?.message || err.message);
+              const metaErr = err.response?.data?.error?.message || err.message;
+              console.log(`[WIKU_OFFICIAL] Skip ${item.number}:`, metaErr);
+              responseRess.success = false;
+              responseRess.message = metaErr;
               continue;
             }
           }

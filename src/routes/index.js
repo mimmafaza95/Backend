@@ -56,6 +56,10 @@ import {
   getMitraDetail,
   getMitraStats,
   getMitraCustomers,
+  createMitra,
+  updateMitra,
+  deleteMitra,
+  getIspOdpList,
   getOwnCustomers,
   getOwnCustomerDetail,
 } from "../controller/isp/mitraController.js";
@@ -84,7 +88,10 @@ import * as SnmpMonitor from "../controller/vendor/snmpMonitoring.js";
 import * as AiInstructions from "../controller/admin/aiInstructionController.js";
 import * as PublicRegister from "../controller/public/registerController.js";
 import * as PublicAffiliateShop from "../controller/public/affiliateShopController.js";
-import { createMemberDirect, updateMemberDirect, deleteMemberDirect } from "../controller/isp/memberController.js";
+import { createMemberDirect, updateMemberDirect, deleteMemberDirect, changeSuspendDirect, changeDisableDirect, bulkDeleteDirect, bulkSuspendDirect, bulkDisableDirect, sendIspMessage, remoteRouterIsp, updateRemoteIsp } from "../controller/isp/memberController.js";
+import * as VendorWhatsapps from "../controller/vendor/whatsappController.js";
+import * as VendorMessageTemplate from "../controller/vendor/messageTemplateController.js";
+import * as VendorBilling from "../controller/vendor/billingConteoller.js";
 import { getIspRegionList } from "../controller/isp/regionController.js";
 import * as Inventory from "../controller/vendor/inventoryController.js";
 import * as CoaController from "../controller/vendor/coaController.js";
@@ -151,9 +158,13 @@ router.use("/vendor", verifyToken, RoleVendor, routeVendor);
 router.use("/isp", verifyToken, RoleIsp);
 router.get("/isp/dashboard/analytics", getDashboardAnalytics);
 router.get("/isp/mitra/list", getMitraList);
+router.post("/isp/mitra/create", createMitra);
 router.get("/isp/mitra/detail/:id", getMitraDetail);
+router.put("/isp/mitra/update/:id", updateMitra);
+router.delete("/isp/mitra/delete/:id", deleteMitra);
 router.get("/isp/mitra/stats/:id", getMitraStats);
 router.get("/isp/mitra/customer/:id", getMitraCustomers);
+router.get("/isp/odp/list", getIspOdpList);
 router.get("/isp/customer/list", getOwnCustomers);
 router.get("/isp/customer/detail/:id", getOwnCustomerDetail);
 router.get("/isp/mikrotik/list", getIspMikrotikList);
@@ -180,6 +191,17 @@ router.put("/isp/discount/update/:id", IspDisc.updateDiscount);
 router.delete("/isp/discount/delete/:id", IspDisc.deleteDiscount);
 router.post("/isp/member/create", createMemberDirect);
 router.put("/isp/member/update/:id", updateMemberDirect);
+router.put("/isp/member/change_suspend/:id", changeSuspendDirect);
+router.put("/isp/member/change_disable/:id", changeDisableDirect);
+router.post("/isp/member/bulk_suspend", bulkSuspendDirect);
+router.post("/isp/member/bulk_disable", bulkDisableDirect);
+router.post("/isp/member/bulk_delete", bulkDeleteDirect);
+router.get("/isp/whatsapp/list", VendorWhatsapps.getDeviceList);
+router.get("/isp/message_template/list", VendorMessageTemplate.getTemplateList);
+router.get("/isp/billing/list", VendorBilling.billingList);
+router.post("/isp/whatsapp/send_message", sendIspMessage);
+router.get("/isp/member/remote_router/:id", remoteRouterIsp);
+router.put("/isp/mikrotik/update_remote/:id", updateRemoteIsp);
 router.delete("/isp/member/delete/:id", deleteMemberDirect);
 router.get("/isp/region/list", getIspRegionList);
 router.get("/isp/inventory/item/list", Inventory.getItems);

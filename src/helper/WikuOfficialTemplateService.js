@@ -1,4 +1,5 @@
 import axios from "axios";
+import { Op } from "sequelize";
 import CompanyInformation from "../models/CompanyInformation.js";
 import WhatsappModule from "../models/WhatsappModule.js";
 import VendorBilling from "../models/VendorBilling.js";
@@ -61,6 +62,32 @@ class WikuOfficialTemplateService {
     return process.env.WABA_ID;
   }
 
+  // Device official memakai kredensial Meta milik vendor sendiri (token & WABA di device).
+  // Device wiku_official memakai kredensial Meta bersama milik Wiku (env).
+  static resolveCredentials(device) {
+    if (device.deviceType === "official") {
+      return {
+        accessToken: device.token,
+        wabaId: device.wabaId,
+        persistNamesInWabaId: false,
+      };
+    }
+    return {
+      accessToken: this.getAccessToken(),
+      wabaId: this.getWabaId(),
+      persistNamesInWabaId: true,
+    };
+  }
+
+  static async findDevice(deviceId) {
+    return WhatsappModule.findOne({
+      where: {
+        id: deviceId,
+        deviceType: { [Op.in]: ["wiku_official", "official"] },
+      },
+    });
+  }
+
   static extractTemplateBody(metaTemplate) {
     try {
       const bodyComponent = metaTemplate.components?.find(c => c.type === "BODY");
@@ -85,15 +112,18 @@ class WikuOfficialTemplateService {
     try {
       console.log("[WikuOfficialTemplate] === V2 REGISTER START ===");
       console.log("[WikuOfficialTemplate] customNames:", JSON.stringify(customNames));
-      const device = await WhatsappModule.findOne({
-        where: { id: deviceId, deviceType: "wiku_official" },
-      });
-      if (!device) return { success: false, message: "Device wiku_official tidak ditemukan" };
+      const device = await this.findDevice(deviceId);
+      if (!device) return { success: false, message: "Device official/wiku_official tidak ditemukan" };
 
-      const accessToken = this.getAccessToken();
-      const wabaId = this.getWabaId();
+      const { accessToken, wabaId, persistNamesInWabaId } = this.resolveCredentials(device);
       if (!accessToken || !wabaId) {
-        return { success: false, message: "ACCESS_TOKEN_WA atau WABA_ID tidak terkonfigurasi di server" };
+        return {
+          success: false,
+          message:
+            device.deviceType === "official"
+              ? "Token atau WABA ID device official kosong"
+              : "ACCESS_TOKEN_WA atau WABA_ID tidak terkonfigurasi di server",
+        };
       }
 
       const company = await CompanyInformation.findOne({ where: { userId: device.userId } });
@@ -187,7 +217,7 @@ class WikuOfficialTemplateService {
       }
 
       const wabaValue = templateNames.join("|");
-      if (device.wabaId !== wabaValue) {
+      if (persistNamesInWabaId && device.wabaId !== wabaValue) {
         await device.update({ wabaId: wabaValue });
       }
 
@@ -290,13 +320,10 @@ class WikuOfficialTemplateService {
 
   static async checkTemplates(deviceId) {
     try {
-      const device = await WhatsappModule.findOne({
-        where: { id: deviceId, deviceType: "wiku_official" },
-      });
+      const device = await this.findDevice(deviceId);
       if (!device) return { templates: [] };
 
-      const accessToken = this.getAccessToken();
-      const wabaId = this.getWabaId();
+      const { accessToken, wabaId } = this.resolveCredentials(device);
       if (!accessToken || !wabaId) return { templates: [] };
 
       const billing = await VendorBilling.findOne({ where: { userId: device.userId } });

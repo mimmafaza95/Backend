@@ -1,5 +1,6 @@
 import { RouterOSAPI } from "node-routeros";
 import { Op } from "sequelize";
+import db from "../../config/database.js";
 import Member from "../../models/Member.js";
 import Users from "../../models/Users.js";
 import Vendor from "../../models/Vendor.js";
@@ -12,8 +13,11 @@ import HistoryPayment from "../../models/HistoryPayment.js";
 import JournalVoucher from "../../models/JournalVoucher.js";
 import bcrypt from "bcryptjs";
 import MemberAttachment from "../../models/MemberAttachment.js";
-import { generateCodeCustomer, decryptData, deleteUserMikrotik } from "../../helper/HelperAll.js";
+import { generateCodeCustomer, decryptData, deleteUserMikrotik, isolateCustomer } from "../../helper/HelperAll.js";
 import { uploadToGallery, deleteFromGallery } from "../../helper/GalleryHelper.js";
+import * as VendorWhatsapps from "../vendor/whatsappController.js";
+import * as VendorMembers from "../vendor/memberController.js";
+import * as VendorMikrotikController from "../vendor/mikrotikController.js";
 
 const findIspCompanyIds = async (ispId) => {
   const companies = await CompanyInformation.findAll({
@@ -394,7 +398,7 @@ export const updateMemberDirect = async (req, res) => {
     const validateData = [];
     if (!name) validateData.push({ path: "name", message: "Nama wajib diisi" });
     if (!whatsappNo) validateData.push({ path: "whatsappNo", message: "Nomor WhatsApp wajib diisi" });
-    if (taxable && !taxMasterId) validateData.push({ path: "taxMasterId", message: "Tipe Pajak wajib diisi" });
+    if (toBool(taxable) && !taxMasterId) validateData.push({ path: "taxMasterId", message: "Tipe Pajak wajib diisi" });
 
     if (email) {
       const emailWhere = { email };
@@ -555,7 +559,7 @@ export const updateMemberDirect = async (req, res) => {
       isolirInterval: isolirInterval ?? member.isolirInterval,
       taxable: taxable !== undefined ? toBool(taxable) : member.taxable,
       inclusiveTax: inclusiveTax !== undefined ? toBool(inclusiveTax) : member.inclusiveTax,
-      taxMasterId: taxable ? taxMasterId : null,
+      taxMasterId: toBool(taxable) ? taxMasterId : null,
       discountMasterId: discountMasterId || null,
       salesId: salesId || null,
       customerType: customerType || member.customerType,
@@ -710,5 +714,286 @@ export const deleteMemberDirect = async (req, res) => {
       success: false,
       message: isRosError ? "Mikrotik tidak terhubung" : error.message || "Gagal menghapus pelanggan",
     });
+  }
+};
+
+const findIspMemberForAction = async (ispId, id) => {
+  const vendorIds = await findIspVendorIds(ispId);
+  if (!vendorIds.length) return null;
+  return Member.findOne({
+    where: { id, vendorId: { [Op.in]: vendorIds } },
+    include: [
+      { model: Users },
+      { model: Vendor, as: "vendor", attributes: ["vendorMikrotikId"] },
+    ],
+  });
+};
+
+const connectIspRouter = async (routerId) => {
+  if (!routerId) return null;
+  const device = await VendorMikrotik.findByPk(routerId, { raw: true, nest: true });
+  if (!device) return null;
+  const client = new RouterOSAPI({
+    host: decryptData(device.host),
+    port: decryptData(device.port),
+    user: decryptData(device.username),
+    password: decryptData(device.password),
+    logging: true,
+  });
+  await client.connect();
+  return client;
+};
+
+export const changeSuspendDirect = async (req, res) => {
+  let client = null;
+  try {
+    const ispId = req.userId;
+    const id = Number(req.params.id);
+    const isolir = !!req.body.isolir;
+
+    const member = await findIspMemberForAction(ispId, id);
+    if (!member) return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
+
+    client = await connectIspRouter(member.vendor?.vendorMikrotikId);
+    if (!client) return res.status(400).json({ success: false, message: "Konfigurasi router belum di tambahkan" });
+
+    await isolateCustomer({
+      clientMikrotik: client,
+      getMember: member,
+      connectionType: member.memberType,
+      isolir,
+      isDisabled: false,
+    });
+
+    await member.update({ isolir });
+
+    return res.json({
+      success: true,
+      message: isolir ? "Pelanggan berhasil di isolir" : "Pelanggan berhasil di aktifkan",
+    });
+  } catch (error) {
+    const isRosError = error.toString().includes("RosException");
+    return res.status(400).json({
+      success: false,
+      message: isRosError ? "Mikrotik tidak terhubung" : error.message || "Gagal mengubah status isolir",
+    });
+  } finally {
+    if (client) { try { await client.close(); } catch (_) {} }
+  }
+};
+
+export const changeDisableDirect = async (req, res) => {
+  let client = null;
+  try {
+    const ispId = req.userId;
+    const id = Number(req.params.id);
+    const isDisabled = !!req.body.isDisabled;
+
+    const member = await findIspMemberForAction(ispId, id);
+    if (!member) return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
+
+    client = await connectIspRouter(member.vendor?.vendorMikrotikId);
+    if (!client) return res.status(400).json({ success: false, message: "Konfigurasi router belum di tambahkan" });
+
+    await isolateCustomer({
+      clientMikrotik: client,
+      getMember: member,
+      connectionType: member.memberType,
+      redirectUrl: "203.194.112.96",
+      isolir: false,
+      isDisabled,
+    });
+
+    await member.update({ status: isDisabled ? 0 : 1 });
+
+    return res.json({ success: true, message: "Pelanggan berhasil di ubah" });
+  } catch (error) {
+    const isRosError = error.toString().includes("RosException");
+    return res.status(400).json({
+      success: false,
+      message: isRosError ? "Mikrotik tidak terhubung" : error.message || "Gagal mengubah status pelanggan",
+    });
+  } finally {
+    if (client) { try { await client.close(); } catch (_) {} }
+  }
+};
+
+export const bulkDeleteDirect = async (req, res) => {
+  let ids = req.body.ids;
+  if (!Array.isArray(ids) || ids.length === 0) {
+    return res.json({ success: false, message: "Tidak ada pelanggan yang dipilih" });
+  }
+  ids = [...new Set(ids.filter((v) => v != null))];
+
+  const transaction = await db.transaction();
+  try {
+    const vendorIds = await findIspVendorIds(req.userId);
+    if (!vendorIds.length) {
+      await transaction.rollback();
+      return res.json({ success: false, message: "Pelanggan tidak ditemukan" });
+    }
+
+    const members = await Member.findAll({
+      where: { id: { [Op.in]: ids }, vendorId: { [Op.in]: vendorIds } },
+      transaction,
+    });
+    if (members.length === 0) {
+      await transaction.rollback();
+      return res.json({ success: true, message: "Tidak ada pelanggan yang ditemukan", data: { deletedCount: 0 } });
+    }
+
+    const memberIds = members.map((m) => m.id);
+    const userIds = members.map((m) => m.userId).filter(Boolean);
+
+    await InventoryStock.update(
+      { status: "ready", memberId: null },
+      { where: { memberId: { [Op.in]: memberIds } }, transaction },
+    );
+    await HistoryPayment.destroy({
+      where: { memberId: { [Op.in]: memberIds }, status: "PENDING" },
+      transaction,
+    });
+    await HistoryPayment.update(
+      { memberId: null },
+      { where: { memberId: { [Op.in]: memberIds } }, transaction },
+    );
+    await JournalVoucher.destroy({
+      where: { referenceTable: "member", referenceId: { [Op.in]: memberIds } },
+      transaction,
+    });
+    await Member.destroy({ where: { id: { [Op.in]: memberIds } }, transaction });
+    if (userIds.length) {
+      await Users.destroy({ where: { id: { [Op.in]: userIds } }, transaction });
+    }
+
+    const odpIds = [...new Set(members.filter((m) => m.vendorOdpId).map((m) => m.vendorOdpId))];
+    for (const odpId of odpIds) {
+      const count = await Member.count({ where: { vendorOdpId: odpId }, transaction });
+      const odp = await VendorOdp.findByPk(odpId, { transaction });
+      if (odp) {
+        await VendorOdp.update(
+          { portUsed: count, portAvailable: odp.totalPort - count },
+          { where: { id: odpId }, transaction },
+        );
+      }
+    }
+
+    await transaction.commit();
+    return res.json({
+      success: true,
+      message: `${members.length} pelanggan berhasil dihapus`,
+      data: { deletedCount: members.length },
+    });
+  } catch (error) {
+    await transaction.rollback();
+    return res.status(400).json({ success: false, message: error.message || "Gagal menghapus pelanggan" });
+  }
+};
+
+const runBulkRouterAction = async (req, res, { action }) => {
+  const ids = [...new Set((req.body.ids || []).filter((v) => v != null))];
+  if (ids.length === 0) {
+    return res.json({ success: false, message: "Tidak ada pelanggan yang dipilih" });
+  }
+  const flag = !!req.body[action.flag];
+  const vendorIds = await findIspVendorIds(req.userId);
+  const members = await Member.findAll({
+    where: { id: { [Op.in]: ids }, vendorId: { [Op.in]: vendorIds.length ? vendorIds : [0] } },
+    include: [
+      { model: Users },
+      { model: Vendor, as: "vendor", attributes: ["vendorMikrotikId"] },
+    ],
+  });
+
+  let successCount = 0;
+  let failedCount = 0;
+  const errors = [];
+  const clientMap = new Map();
+
+  for (const member of members) {
+    const routerId = member.vendor?.vendorMikrotikId;
+    try {
+      let client = clientMap.get(routerId);
+      if (!client) {
+        client = await connectIspRouter(routerId);
+        if (client) clientMap.set(routerId, client);
+      }
+      if (!client) throw new Error("Konfigurasi router belum di tambahkan");
+
+      await isolateCustomer({
+        clientMikrotik: client,
+        getMember: member,
+        connectionType: member.memberType,
+        redirectUrl: "203.194.112.96",
+        isolir: action.isSuspend ? flag : false,
+        isDisabled: action.isSuspend ? false : flag,
+      });
+      await member.update(action.isSuspend ? { isolir: flag } : { status: flag ? 0 : 1 });
+      successCount++;
+    } catch (e) {
+      failedCount++;
+      errors.push({ id: member.id, message: e.message });
+    }
+  }
+
+  for (const client of clientMap.values()) {
+    try { await client.close(); } catch (_) {}
+  }
+
+  return res.json({
+    success: true,
+    message: `${successCount} pelanggan berhasil diubah${failedCount ? `, ${failedCount} gagal` : ""}`,
+    data: { successCount, failedCount, errors },
+  });
+};
+
+export const bulkSuspendDirect = (req, res) =>
+  runBulkRouterAction(req, res, { action: { flag: "isolir", isSuspend: true } });
+
+export const bulkDisableDirect = (req, res) =>
+  runBulkRouterAction(req, res, { action: { flag: "isDisabled", isSuspend: false } });
+
+export const sendIspMessage = async (req, res) => {
+  try {
+    const memberId = req.body.memberId;
+    const vendorIds = await findIspVendorIds(req.userId);
+    const member = await Member.findOne({
+      where: { id: memberId, vendorId: { [Op.in]: vendorIds.length ? vendorIds : [0] } },
+      attributes: ["id"],
+    });
+    if (!member) {
+      return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
+    }
+    return VendorWhatsapps.sendMessage(req, res);
+  } catch (error) {
+    return res.status(400).json({ success: false, message: error.message || "Gagal mengirim pesan" });
+  }
+};
+
+export const remoteRouterIsp = async (req, res) => {
+  try {
+    const vendorIds = await findIspVendorIds(req.userId);
+    const member = await Member.findOne({
+      where: { id: req.params.id, vendorId: { [Op.in]: vendorIds.length ? vendorIds : [0] } },
+      attributes: ["id"],
+    });
+    if (!member) return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
+    return VendorMembers.remoteRouterMember(req, res);
+  } catch (error) {
+    return res.status(400).json({ success: false, message: error.message || "Gagal membuka remote router" });
+  }
+};
+
+export const updateRemoteIsp = async (req, res) => {
+  try {
+    const ownerIds = [req.userId, ...(await findIspCompanyIds(req.userId))];
+    const router = await VendorMikrotik.findOne({
+      where: { id: req.params.id, userId: { [Op.in]: ownerIds } },
+      attributes: ["id"],
+    });
+    if (!router) return res.status(404).json({ success: false, message: "Router tidak ditemukan" });
+    return VendorMikrotikController.updateHostRemote(req, res);
+  } catch (error) {
+    return res.status(400).json({ success: false, message: error.message || "Gagal memperbarui host remote" });
   }
 };

@@ -935,7 +935,7 @@ export const testSendWhatsapp = async (req, res) => {
 
     console.log("DEBUG: Mengirim pesan ke nomor:", formattedNumber);
 
-    const resolvedTemplateName = templateName || "test_wiku_vendor";
+    const resolvedTemplateName = templateName || "hello_world";
     const testMessage =
       "*Wiku Test Message*\n\nHalo, ini adalah pesan percobaan untuk memastikan koneksi WhatsApp Anda di Wiku sudah aktif dan berjalan dengan baik. \n\n✅ Koneksi Berhasil!";
 
@@ -944,6 +944,7 @@ export const testSendWhatsapp = async (req, res) => {
       message: testMessage,
       templateName: resolvedTemplateName,
       template: resolvedTemplateName,
+      isTest: true,
     };
 
     if (includeParameters) {
@@ -982,13 +983,13 @@ export const checkApicoTemplates = async (req, res) => {
       where: {
         id: req.params.id,
         userId: req.userId,
-        deviceType: { [Op.in]: ["apico", "wiku_official"] },
+        deviceType: { [Op.in]: ["apico", "wiku_official", "official"] },
       },
     });
     if (!device) return res.json({ success: true, hasTemplates: false });
 
-    // wiku_official: use Meta Graph API directly
-    if (device.deviceType === "wiku_official") {
+    // wiku_official & official: use Meta Graph API directly
+    if (device.deviceType === "wiku_official" || device.deviceType === "official") {
       const result = await WikuOfficialTemplateService.checkTemplates(device.id);
       return res.json({
         success: true,

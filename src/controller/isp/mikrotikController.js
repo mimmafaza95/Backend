@@ -80,6 +80,8 @@ export const getIspMikrotikList = async (req, res) => {
         isActive: item.isActive,
         status: item.isActive ? "online" : "offline",
         model: item.model,
+        host_remote_router: item.host_remote_router,
+        dstPort: item.dstPort,
         vendorId: vendor.id,
         vendorName: vendor.name || companyMap[item.userId] || "",
         userId: item.userId,

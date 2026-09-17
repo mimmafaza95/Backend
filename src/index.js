@@ -133,7 +133,6 @@ const allowedOrigins = [
 app.use(
   cors({
     origin: (origin, callback) => {
-      console.log(origin, "ini origin");
       if (!origin || allowedOrigins.includes(origin) || origin === "null") {
         callback(null, true);
       } else {

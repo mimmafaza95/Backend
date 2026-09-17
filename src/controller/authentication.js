@@ -89,10 +89,10 @@ export const Login = async (req, res) => {
     if (!cekUser) {
       return res.status(404).json({
         success: false,
-        message: "SequelizeValidationError",
+        message: "Akun tidak ditemukan",
         error: [
           {
-            message: "Akun tidak di temukan",
+            message: "Akun dengan email ini belum terdaftar",
             path: "email",
           },
         ],

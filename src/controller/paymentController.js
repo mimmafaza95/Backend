@@ -1266,7 +1266,12 @@ export const danaNotifListener = async (req, res) => {
     let rekening = null;
 
     // 2. If not a package master JWT, we need vendorCode and regular token check
-    if (!isPackagePurchase || (decodedData && decodedData.type === "package_purchase")) {
+    if (
+      !isPackagePurchase ||
+      (decodedData &&
+        (decodedData.type === "package_purchase" ||
+          decodedData.type === "package_master"))
+    ) {
       if (!vendorCode && !isPackagePurchase) {
         // balance_topup/whatsapp_topup JWT sudah punya userId & invoiceId, tidak perlu vendorCode
         if (!(decodedData && (decodedData.type === "balance_topup" || decodedData.type === "whatsapp_topup"))) {
@@ -1275,7 +1280,7 @@ export const danaNotifListener = async (req, res) => {
         }
       }
 
-      if (vendorCode && !isValidToken) {
+      if (vendorCode) {
         company = await CompanyInformation.findOne({
           where: { vendorCode: vendorCode },
         });
@@ -1288,8 +1293,9 @@ export const danaNotifListener = async (req, res) => {
         rekening = await RekeningVendor.findOne({
           where: { userId: company.userId },
         });
+      }
 
-        if (!isValidToken && rekening) {
+      if (!isValidToken && rekening) {
           // 1. Check Gateway Key (Optional, legacy)
           if (rekening.key1) {
             try {
@@ -1334,10 +1340,9 @@ export const danaNotifListener = async (req, res) => {
               console.log("[DanaListener] Error parsing manualPaymentConfig:", e.message);
             }
           }
-        } else if (!rekening) {
+        } else if (!rekening && company) {
             console.log("[DanaListener] Error: Rekening not found for userId:", company.userId);
         }
-      }
     }
 
     if (!isValidToken) {
@@ -1550,6 +1555,7 @@ export const danaNotifListener = async (req, res) => {
       payload: JSON.stringify({ raw_notif, sender, listener_token: token }),
     });
 
+    try {
     const members = await Member.findByPk(payment.memberId);
     if (members) {
       await changeMemberActive(members);
@@ -1687,6 +1693,10 @@ export const danaNotifListener = async (req, res) => {
       action: payment ? "manual_payment_success" : "manual_payment_received",
       userId: company.userId,
     });
+    } catch (sideEffectError) {
+      console.error("[DanaListener] Post-success side effect error:", sideEffectError);
+      Sentry.captureException(sideEffectError);
+    }
 
     return res
       .status(200)
@@ -2588,7 +2598,9 @@ async function sendNotifMember(req) {
 
     return { success: true };
   } catch (error) {
-    await t.rollback();
+    if (!t.finished) {
+      await t.rollback();
+    }
     console.error(error);
     Sentry.captureException(
       error?.["response"] ? JSON.stringify(error.response.data) : error,

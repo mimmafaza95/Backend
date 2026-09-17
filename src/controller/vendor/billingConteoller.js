@@ -2,7 +2,6 @@ import * as Sentry from "@sentry/node";
 import VendorBilling from "../../models/VendorBilling.js";
 import VendorSmtp from "../../models/VendorSmtp.js";
 import WhatsappModule from "../../models/WhatsappModule.js";
-import WhatsappClient from "../../helper/WhatsapClient.js";
 import ApicoTemplateService from "../../helper/ApicoTemplateService.js";
 import WikuOfficialTemplateService from "../../helper/WikuOfficialTemplateService.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
@@ -429,13 +428,30 @@ export const updateBilling = async (req, res) => {
           });
         }
       } else if (device && device.deviceType === "official") {
-        templateResult = await WhatsappClient.registerUniversalTemplates(whatsappModuleId);
+        templateResult = await WikuOfficialTemplateService.registerAllTemplates(whatsappModuleId, {
+          messageWhatsapp,
+          messageWhatsappDueDate,
+          messageWhatsappIsolir,
+          messageWhatsappSuccess,
+        }, {
+          tplBilling,
+          tplDueDate,
+          tplIsolir,
+          tplSuccess,
+        });
         if (!templateResult.success) {
           return res.status(200).json({
             success: true,
             message: "Konfigurasi penagihan disimpan, namun pendaftaran template Meta gagal",
             templateWarning: true,
-            templateErrors: templateResult.errors || [],
+            templateMessage: templateResult.message,
+          });
+        }
+        if (templateResult.warning) {
+          return res.status(200).json({
+            success: true,
+            message: templateResult.message,
+            templateWarning: true,
             templateMessage: templateResult.message,
           });
         }
