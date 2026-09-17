@@ -1272,23 +1272,22 @@ export const danaNotifListener = async (req, res) => {
         (decodedData.type === "package_purchase" ||
           decodedData.type === "package_master"))
     ) {
-      if (!vendorCode && !isPackagePurchase) {
-        // balance_topup/whatsapp_topup JWT sudah punya userId & invoiceId, tidak perlu vendorCode
-        if (!(decodedData && (decodedData.type === "balance_topup" || decodedData.type === "whatsapp_topup"))) {
-          console.log("[DanaListener] Error: vendorCode missing for non-package JWT");
-          return res.status(400).json({ success: false, message: "vendorCode required" });
-        }
+      if (!decodedData && !vendorCode) {
+        console.log("[DanaListener] Error: vendorCode missing");
+        return res.status(400).json({ success: false, message: "vendorCode required" });
       }
 
-      if (isValidToken && decodedData?.userId) {
-        // JWT valid: perusahaan di-resolve dari userId di token, tidak perlu cek vendorCode
-        company = await CompanyInformation.findOne({
-          where: { userId: decodedData.userId },
-        });
-        if (company) {
-          rekening = await RekeningVendor.findOne({
-            where: { userId: company.userId },
+      if (decodedData) {
+        // JWT terverifikasi: abaikan vendorCode sepenuhnya, perusahaan di-resolve dari userId token
+        if (decodedData.userId) {
+          company = await CompanyInformation.findOne({
+            where: { userId: decodedData.userId },
           });
+          if (company) {
+            rekening = await RekeningVendor.findOne({
+              where: { userId: company.userId },
+            });
+          }
         }
       } else if (vendorCode) {
         company = await CompanyInformation.findOne({
