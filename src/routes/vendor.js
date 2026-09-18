@@ -63,6 +63,7 @@ import * as DiscountController from "../controller/vendor/discountController.js"
 import * as coaController from "../controller/vendor/coaController.js";
 import * as LogMikrotik from "../controller/vendor/logMikrotik.js";
 import * as MikrotikAssistant from "../controller/vendor/mikrotikAssistantController.js";
+import * as AiBilling from "../controller/vendor/aiBillingController.js";
 import * as AcsController from "../controller/vendor/genieAcsController.js";
 import * as regionControllers from "../controller/vendor/regionController.js";
 import * as Monitoring from "../controller/vendor/memberMonitoring.js";
@@ -218,10 +219,23 @@ router.get("/mikrotik/health/:id", getMikrotikHealth);
 router.put("/mikrotik/update-location/:id", updateLocationMikrotik);
 
 // MIKROTIK ASSISTANT (AI)
+const noStore = (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
+};
 router.get("/mikrotik/assistant/config", MikrotikAssistant.getAssistantConfig);
 router.post("/mikrotik/assistant/chat/:id", MikrotikAssistant.chatWithAssistant);
+router.get("/mikrotik/assistant/sessions/:id", noStore, MikrotikAssistant.listSessions);
+router.post("/mikrotik/assistant/sessions/:id", MikrotikAssistant.createSession);
+router.get("/mikrotik/assistant/session/:sessionId", noStore, MikrotikAssistant.getSession);
+router.put("/mikrotik/assistant/session/:sessionId", MikrotikAssistant.renameSession);
+router.delete("/mikrotik/assistant/session/:sessionId", MikrotikAssistant.deleteSession);
 router.post("/mikrotik/assistant/analyze/:id", MikrotikAssistant.analyzeMikrotik);
 router.post("/mikrotik/assistant/apply/:id", MikrotikAssistant.applyMikrotikFix);
+
+// AI BILLING (saldo & pemakaian)
+router.get("/ai/balance", noStore, AiBilling.getBalance);
+router.get("/ai/usage", noStore, AiBilling.getUsage);
 
 // LOG MIKROTIK
 router.get("/mikrotik_log/list", LogMikrotik.logActivityList);

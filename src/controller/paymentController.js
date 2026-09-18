@@ -1391,6 +1391,43 @@ export const danaNotifListener = async (req, res) => {
       if (bhpRecord.paymentType === "payment_package") {
         await bhpRecord.update({ status: "SUCCESS", paymentMethod: detectedPaymentMethod });
         await setPayPackage(bhpRecord, "SUCCESS", detectedPaymentMethod);
+
+        // ✅ Affiliate Commission: kredit 10% komisi ke referrer
+        try {
+          const payingUserId = bhpRecord.userId;
+          const payingUser = await Users.findByPk(payingUserId, {
+            attributes: ["id", "referredBy"],
+          });
+
+          if (payingUser?.referredBy) {
+            const referrerId = payingUser.referredBy;
+            const commissionAmount = Math.floor((bhpRecord.amount || 0) * 0.10);
+
+            if (commissionAmount > 0) {
+              let referrerRekening = await RekeningVendor.findOne({
+                where: { userId: referrerId },
+              });
+
+              if (!referrerRekening) {
+                referrerRekening = await RekeningVendor.create({
+                  userId: referrerId,
+                  referralBalance: commissionAmount,
+                });
+              } else {
+                await referrerRekening.update({
+                  referralBalance: Number(referrerRekening.referralBalance || 0) + commissionAmount,
+                });
+              }
+
+              console.log(
+                `✅ Affiliate commission credited (DanaListener) | referrerId: ${referrerId} | from userId: ${payingUserId} | amount: ${commissionAmount} | newBalance: ${referrerRekening.referralBalance}`,
+              );
+            }
+          }
+        } catch (err) {
+          console.error("Affiliate commission credit error (DanaListener):", err);
+        }
+
         return res.json({
           success: true,
           message: "Pembayaran paket berhasil dikonfirmasi dan notifikasi telah dikirim",

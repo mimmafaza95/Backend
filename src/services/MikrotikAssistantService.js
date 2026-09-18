@@ -3,6 +3,8 @@ import * as Sentry from "@sentry/node";
 import VendorMikrotik from "../models/VendorMikrotik.js";
 import { decryptData, paramsLogins } from "../helper/HelperAll.js";
 import OpencodeAiService from "./OpencodeAiService.js";
+import MikrotikAssistantSessionService from "./MikrotikAssistantSessionService.js";
+import AiBillingService from "./AiBillingService.js";
 
 /**
  * Perintah READ-ONLY yang dipakai untuk mengumpulkan konteks router.
@@ -44,23 +46,32 @@ const ALLOWED_PATH_PREFIXES = [
   "/ipv6/",
 ];
 
-const FORBIDDEN_PATTERNS = [
-  "/reset",
-  "/reboot",
-  "/shutdown",
+// Modul berbahaya: diblokir berdasarkan AWALAN path (bukan substring),
+// supaya "/ip/hotspot/user/print" tetap diizinkan sementara "/user/add" tidak.
+const FORBIDDEN_PATH_PREFIXES = [
   "/user",
   "/file",
   "/tool",
-  "/backup",
   "/export",
   "/import",
-  "/script",
-  "/scheduler",
-  "/certificate",
-  "/remove",
-  "/delete",
-  "/uninstall",
+  "/system/reset",
+  "/system/reboot",
+  "/system/shutdown",
+  "/system/backup",
+  "/system/script",
+  "/system/scheduler",
+  "/system/certificate",
+  "/system/license",
 ];
+
+// Operasi destruktif: diblokir berdasarkan AKHIRAN path.
+const FORBIDDEN_PATH_SUFFIXES = ["/remove", "/delete", "/uninstall", "/reset"];
+
+// Default: create/update TIDAK dieksekusi otomatis (wajib persetujuan user).
+// Hanya read-only (/print, /getall) yang dijalankan otomatis oleh AI.
+// Set MIKROTIK_ASSISTANT_AUTO_WRITE=true jika ingin write ikut otomatis.
+const AUTO_WRITE_ENABLED =
+  (process.env.MIKROTIK_ASSISTANT_AUTO_WRITE ?? "false").toLowerCase() === "true";
 
 const trimArray = (value, max = MAX_ARRAY_ITEMS) => {
   if (Array.isArray(value)) return value.slice(0, max);
@@ -188,9 +199,14 @@ class MikrotikAssistantService {
       return { allowed: false, reason: `Path '${path}' tidak termasuk daftar aman` };
     }
 
-    const forbidden = FORBIDDEN_PATTERNS.find((pattern) => lowerPath.includes(pattern));
-    if (forbidden) {
-      return { allowed: false, reason: `Perintah mengandung operasi terlarang '${forbidden}'` };
+    const forbiddenPrefix = FORBIDDEN_PATH_PREFIXES.find((prefix) => lowerPath.startsWith(prefix));
+    if (forbiddenPrefix) {
+      return { allowed: false, reason: `Modul '${forbiddenPrefix}' tidak diizinkan` };
+    }
+
+    const forbiddenSuffix = FORBIDDEN_PATH_SUFFIXES.find((suffix) => lowerPath.endsWith(suffix));
+    if (forbiddenSuffix) {
+      return { allowed: false, reason: `Operasi '${forbiddenSuffix}' tidak diizinkan` };
     }
 
     const invalidParam = params.find((p) => typeof p !== "string");
@@ -199,6 +215,36 @@ class MikrotikAssistantService {
     }
 
     return { allowed: true, reason: null };
+  }
+
+  /**
+   * Bersihkan balasan dari blok kode markdown / JSON mentah yang kadang bocor.
+   */
+  static isReadOnlyPath(path) {
+    return /\/(print|getall)$/i.test(String(path || ""));
+  }
+
+  static isSafeWritePath(path) {
+    return /\/(add|set|enable|disable|unset|move)$/i.test(String(path || ""));
+  }
+
+  /**
+   * Perintah yang boleh dijalankan otomatis oleh AI:
+   * - read-only: /print, /getall
+   * - write aman: /add, /set, /enable, /disable, /unset, /move (jika AUTO_WRITE_ENABLED)
+   */
+  static isAutoExecutableTool(path) {
+    if (MikrotikAssistantService.isReadOnlyPath(path)) return true;
+    return AUTO_WRITE_ENABLED && MikrotikAssistantService.isSafeWritePath(path);
+  }
+
+  static sanitizeReply(reply) {
+    if (!reply) return "";
+    let text = String(reply);
+    text = text.replace(/```[\s\S]*?```/g, "");
+    text = text.replace(/```[\s\S]*$/g, "");
+    text = text.replace(/\{[\s\S]*"recommendations"[\s\S]*\}/g, "");
+    return text.replace(/\n{3,}/g, "\n\n").trim();
   }
 
   static normalizeRecommendations(rawRecommendations) {
@@ -280,16 +326,33 @@ ${contextText}`;
 
   static buildChatSystemPrompt(contextText, deviceName) {
     return `Anda adalah "Mikrotik Assistant", teknisi jaringan ISP senior yang ahli RouterOS.
-Anda sedang membantu teknisi mengelola router MikroTik bernama "${deviceName}".
-Anda memiliki data router (read-only) pada bagian DATA ROUTER di bawah. Gunakan data itu untuk menjawab.
-Jawab dengan Bahasa Indonesia profesional, jelas, dan praktis.
+Anda membantu teknisi mengelola router MikroTik bernama "${deviceName}".
+Jawab dengan Bahasa Indonesia profesional, ringkas, dan praktis.
 
-Jika pertanyaan user mengarah pada perbaikan masalah yang bisa dieksekusi, sertakan "recommendations" berisi perintah RouterOS yang aman. Perintah itu HANYA akan dijalankan setelah disetujui user, jadi jangan takut mengusulkan, tetapi tetap jangan usulkan perintah merusak (reset, reboot, remove, hapus user/file/script).
-Jika tidak ada perbaikan yang perlu dijalankan, kosongkan "recommendations".
+PENTING soal DATA ROUTER di bawah:
+- Data itu hanyalah SAMPEL/sebagian (jumlah barisnya dibatasi), BUKAN keseluruhan isi router. Jangan menyebutnya "cache".
+- Jangan menyimpulkan bahwa data tidak ada hanya karena tidak ada di sampel. Untuk data lengkap, usulkan perintah print lewat "recommendations".
+
+CARA MENJAWAB:
+- "reply" adalah penjelasan untuk user dalam bahasa manusia. Tulis HANYA penjelasan biasa.
+- DILARANG menuliskan JSON, kode, blok markdown, atau menyalin isi "recommendations" ke dalam "reply".
+- Jangan menjanjikan jumlah baris tertentu (mis. "3 data") karena perintah print mengembalikan SEMUA data yang cocok dan RouterOS tidak mendukung limit pada print.
+
+MENGAMBIL DATA ROUTER (TOOL - READ ONLY, otomatis):
+- Untuk membaca data langsung dari router (mis. daftar user hotspot, ARP, DHCP lease), kembalikan JSON dengan field "tool" dan kosongkan "reply":
+  { "tool": { "path": "/ip/hotspot/user/print", "params": ["?profile=2.000"] } }
+- HANYA perintah READ-ONLY (path berakhiran "/print" atau "/getall") yang boleh dipakai sebagai "tool". Perintah ini dijalankan OTOMATIS tanpa persetujuan.
+- Sistem akan menjalankan perintah itu dan mengirim hasilnya kembali; setelah itu susun "reply" final.
+- Jika user meminta sejumlah data tertentu (mis. "3 data"), tampilkan HANYA sejumlah itu di "reply" (walaupun router mengembalikan lebih banyak).
+
+PERUBAHAN KONFIGURASI (BUTUH PERSETUJUAN USER):
+- Untuk create/update (tambah/ubah konfigurasi), JANGAN pakai "tool". Tuliskan perintahnya di "recommendations". Perintah itu dijalankan HANYA setelah user menyetujui.
+- Jangan usulkan perintah merusak (reset, reboot, remove, hapus user/file/script). Jika tidak ada perubahan, kosongkan array "recommendations".
 
 Balas HANYA dengan JSON valid, tanpa markdown, dengan skema:
 {
-  "reply": "jawaban Anda untuk user (boleh multi-baris)",
+  "reply": "penjelasan bahasa manusia (boleh multi-baris, tanpa JSON/kode)",
+  "tool": { "path": "/ip/hotspot/user/print", "params": ["?profile=2.000"] },
   "recommendations": [
     {
       "title": "judul perbaikan",
@@ -301,18 +364,20 @@ Balas HANYA dengan JSON valid, tanpa markdown, dengan skema:
     }
   ]
 }
+Catatan: isi "tool" HANYA jika butuh mengambil data dulu (kosongkan "reply" saat itu). Saat menjawab final, hilangkan "tool".
 
-Aturan perintah: gunakan konvensi API node-routeros, path dipisah, parameter diawali '=' (contoh "=.id=ether1", "=disabled=no"). Maksimal ${MAX_ACTIONS} rekomendasi.
+Aturan perintah: gunakan konvensi API node-routeros, parameter diawali '=' (contoh "=.id=ether1", "=disabled=no"). Maksimal ${MAX_ACTIONS} rekomendasi.
+Path HARUS lengkap termasuk aksinya, contoh: "/ip/hotspot/user/print", "/interface/set", "/ip/firewall/filter/add". JANGAN menulis path tanpa aksi seperti "/ip/hotspot/user".
 
-DATA ROUTER:
+DATA ROUTER (SAMPEL):
 ${contextText}`;
   }
 
   /**
    * Chat interaktif dengan AI, memakai konteks router read-only.
-   * Mengembalikan balasan teks + rekomendasi perbaikan (opsional).
+   * Pesan disimpan dalam session (mirip opencode) agar riwayat bisa dibuka lagi.
    */
-  static async chat(mikrotikId, message, history = []) {
+  static async chat(mikrotikId, message, history = [], sessionId = null, userId = null) {
     const config = await MikrotikAssistantService.getMikrotikConfig(mikrotikId);
 
     if (!OpencodeAiService.isConfigured()) {
@@ -326,6 +391,51 @@ ${contextText}`;
       return { success: false, message: "Pesan tidak boleh kosong" };
     }
 
+    // Siapkan / temukan session
+    let session = null;
+    let dbHistory = [];
+    try {
+      if (sessionId) {
+        session = await MikrotikAssistantSessionService.findOwned(sessionId, userId);
+        if (!session) {
+          return { success: false, message: "Sesi tidak ditemukan" };
+        }
+        dbHistory = await MikrotikAssistantSessionService.getHistory(session.id, 10);
+      } else {
+        session = await MikrotikAssistantSessionService.create(
+          mikrotikId,
+          userId,
+          MikrotikAssistantSessionService.buildTitle(message),
+        );
+      }
+    } catch (error) {
+      console.error("Mikrotik assistant session error:", error);
+      return { success: false, message: "Gagal menyiapkan sesi percakapan" };
+    }
+
+    // Cek saldo / kuota gratis sebelum memproses
+    try {
+      const billing = await AiBillingService.checkBalance(userId);
+      if (!billing.allowed) {
+        return {
+          success: false,
+          insufficientBalance: true,
+          sessionId: session.id,
+          message: "Saldo AI Assistant habis. Silakan topup saldo terlebih dahulu.",
+          balance: billing.balance,
+        };
+      }
+    } catch (error) {
+      console.error("Mikrotik assistant billing check error:", error);
+    }
+
+    // Simpan pesan user lebih dulu agar tercatat di riwayat
+    try {
+      await MikrotikAssistantSessionService.addMessage(session.id, "user", String(message));
+    } catch (error) {
+      console.error("Mikrotik assistant save user message error:", error);
+    }
+
     let client = null;
     try {
       client = MikrotikAssistantService.createClient(config);
@@ -335,7 +445,13 @@ ${contextText}`;
       const contextText = MikrotikAssistantService.buildContextText(context, config.name);
       const systemPrompt = MikrotikAssistantService.buildChatSystemPrompt(contextText, config.name);
 
-      const safeHistory = (Array.isArray(history) ? history : [])
+      const sourceHistory = dbHistory.length
+        ? dbHistory
+        : Array.isArray(history)
+          ? history
+          : [];
+
+      const safeHistory = sourceHistory
         .slice(-10)
         .filter((m) => m && m.content)
         .map((m) => ({
@@ -343,25 +459,147 @@ ${contextText}`;
           content: String(m.content),
         }));
 
-      const { data } = await OpencodeAiService.chatJson(
-        [
-          { role: "system", content: systemPrompt },
-          ...safeHistory,
-          { role: "user", content: String(message) },
-        ],
-        { maxTokens: 8000, temperature: 0.3 },
-      );
+      const chatMessages = [
+        { role: "system", content: systemPrompt },
+        ...safeHistory,
+        { role: "user", content: String(message) },
+      ];
+
+      let data = null;
+      const toolResults = [];
+      let totalUsage = AiBillingService.emptyUsage();
+      const MAX_TOOL_STEPS = 3;
+
+      for (let step = 0; step < MAX_TOOL_STEPS; step++) {
+        let parsed;
+        try {
+          const res = await OpencodeAiService.chatJson(chatMessages, {
+            maxTokens: 8000,
+            temperature: 0.3,
+          });
+          parsed = res.data;
+          totalUsage = AiBillingService.sumUsage(
+            totalUsage,
+            AiBillingService.extractUsage(res.raw),
+          );
+        } catch (jsonError) {
+          // Fallback: jika AI tidak mengembalikan JSON valid, pakai teks mentahnya sebagai balasan.
+          console.warn("Mikrotik assistant JSON parse failed, fallback ke teks:", jsonError.message);
+          const fallback = await OpencodeAiService.chat(chatMessages, {
+            maxTokens: 8000,
+            temperature: 0.3,
+          });
+          totalUsage = AiBillingService.sumUsage(
+            totalUsage,
+            AiBillingService.extractUsage(fallback.raw),
+          );
+          data = { reply: fallback.text, recommendations: [] };
+          break;
+        }
+
+        const tool = parsed?.tool;
+        const toolValidation = tool?.path
+          ? MikrotikAssistantService.validateAction({ path: tool.path, params: tool.params })
+          : { allowed: false };
+        const isAutoTool =
+          toolValidation.allowed && MikrotikAssistantService.isAutoExecutableTool(tool?.path);
+
+        if (isAutoTool) {
+          const isWrite = !MikrotikAssistantService.isReadOnlyPath(tool.path);
+          try {
+            const output = await client.write(tool.path, tool.params || []);
+            const rows = Array.isArray(output) ? output.slice(0, 50) : output;
+            const total = Array.isArray(output) ? output.length : undefined;
+
+            toolResults.push({
+              title: `${isWrite ? "Perubahan" : "Data"}: ${tool.path}`,
+              path: tool.path,
+              params: tool.params || [],
+              success: true,
+              message: isWrite ? "Perintah dijalankan di router" : "Data dibaca dari router",
+              data: rows,
+              total,
+            });
+
+            chatMessages.push({ role: "assistant", content: JSON.stringify(parsed) });
+            chatMessages.push({
+              role: "user",
+              content: isWrite
+                ? `BERHASIL menjalankan ${tool.path}${(tool.params || []).length ? " " + tool.params.join(" ") : ""}.\n\nLanjutkan sekarang: susun "reply" final ke user dan jelaskan perubahan yang sudah dilakukan.`
+                : `HASIL ${tool.path}${(tool.params || []).length ? " " + tool.params.join(" ") : ""}: total ${total ?? (Array.isArray(rows) ? rows.length : 0)} baris.\nData: ${JSON.stringify(rows)}\n\nLanjutkan sekarang: susun "reply" final untuk user. Jika user minta sejumlah data tertentu, tampilkan HANYA sejumlah itu.`,
+            });
+            continue;
+          } catch (execError) {
+            chatMessages.push({ role: "assistant", content: JSON.stringify(parsed) });
+            chatMessages.push({
+              role: "user",
+              content: `GAGAL menjalankan ${tool.path}: ${execError?.toString?.() || "error"}. Jelaskan ke user dan tawarkan alternatif.`,
+            });
+            continue;
+          }
+        }
+
+        data = parsed;
+        break;
+      }
+
+      if (!data) {
+        data = {
+          reply: "Maaf, saya tidak dapat menyelesaikan permintaan saat ini.",
+          recommendations: [],
+        };
+      }
 
       const aiConfig = OpencodeAiService.getConfig();
+      const recommendations = MikrotikAssistantService.normalizeRecommendations(data?.recommendations);
+      const meta = {
+        model: aiConfig.model,
+        generatedAt: new Date().toISOString(),
+        toolResults,
+      };
+
+      const reply = MikrotikAssistantService.sanitizeReply(data?.reply || "");
+
+      let assistantMessage = null;
+      try {
+        assistantMessage = await MikrotikAssistantSessionService.addMessage(
+          session.id,
+          "assistant",
+          reply,
+          recommendations,
+          meta,
+        );
+        await MikrotikAssistantSessionService.touch(session.id);
+      } catch (error) {
+        console.error("Mikrotik assistant save assistant message error:", error);
+      }
+
+      // Potong saldo & catat pemakaian
+      let billingResult = null;
+      try {
+        billingResult = await AiBillingService.charge(userId, totalUsage, {
+          model: aiConfig.model,
+          vendorMikrotikId: mikrotikId,
+          sessionId: session.id,
+          messageId: assistantMessage?.id ?? null,
+        });
+      } catch (error) {
+        console.error("Mikrotik assistant billing charge error:", error);
+      }
 
       return {
         success: true,
-        reply: data?.reply || "",
-        recommendations: MikrotikAssistantService.normalizeRecommendations(data?.recommendations),
-        meta: {
-          model: aiConfig.model,
-          generatedAt: new Date().toISOString(),
-        },
+        sessionId: session.id,
+        sessionTitle: session.title,
+        messageId: assistantMessage?.id ?? null,
+        reply,
+        recommendations,
+        toolResults,
+        meta,
+        usage: totalUsage,
+        costIdr: billingResult?.costIdr ?? 0,
+        isFree: billingResult?.isFree ?? false,
+        balanceAfter: billingResult?.balanceAfter ?? null,
       };
     } catch (error) {
       console.error("Mikrotik assistant chat error:", error);
@@ -448,6 +686,66 @@ ${contextText}`;
   }
 
   /**
+   * Minta AI menjelaskan hasil eksekusi perintah (output mentah) ke bahasa manusia.
+   */
+  static async interpretResults(actions, results, billingMeta = null) {
+    if (!OpencodeAiService.isConfigured()) return { explanation: null, usage: null };
+    if (!Array.isArray(results) || results.length === 0) return { explanation: null, usage: null };
+
+    const lines = results
+      .map((r, i) => {
+        const cmd = `${r.path} ${(r.params || []).join(" ")}`.trim();
+        if (!r.success) {
+          return `${i + 1}) ${cmd}\n   STATUS: GAGAL - ${r.message}`;
+        }
+        const data = Array.isArray(r.data) ? r.data : [];
+        const sample = data.slice(0, 30);
+        const total = r.total ?? data.length;
+        if (!data.length) {
+          return `${i + 1}) ${cmd}\n   STATUS: Berhasil (tidak ada data yang dikembalikan)`;
+        }
+        return `${i + 1}) ${cmd}\n   STATUS: Berhasil\n   Total baris: ${total} (ditampilkan ${data.length})\n   Data: ${JSON.stringify(sample)}`;
+      })
+      .join("\n\n");
+
+    const systemPrompt = `Anda adalah "Mikrotik Assistant". Perintah RouterOS berikut sudah dijalankan oleh user.
+Jelaskan HASILNYA kepada user dalam Bahasa Indonesia yang ringkas, jelas, dan rapi.
+- Fokus pada informasi yang diminta user (mis. daftar user, status, konfigurasi).
+- Jika datanya banyak, rangkum: sebutkan total dan tampilkan beberapa contoh penting, jangan dump semua.
+- Jika berupa tabel/daftar, gunakan poin atau kalimat yang mudah dibaca.
+- Jangan menampilkan JSON mentah.
+- Jika ada perintah yang gagal, sebutkan dengan jelas.`;
+
+    const userPrompt = `HASIL EKSEKUSI PERINTAH:\n\n${lines}`;
+
+    const { text, raw } = await OpencodeAiService.chat(
+      [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      { maxTokens: 2000, temperature: 0.3 },
+    );
+
+    const usage = AiBillingService.extractUsage(raw);
+
+    // Potong saldo untuk proses interpretasi (jika ada user)
+    if (billingMeta?.userId) {
+      try {
+        await AiBillingService.charge(billingMeta.userId, usage, {
+          model: OpencodeAiService.getConfig().model,
+          vendorMikrotikId: billingMeta.vendorMikrotikId ?? null,
+          sessionId: billingMeta.sessionId ?? null,
+          messageId: billingMeta.messageId ?? null,
+        });
+      } catch (error) {
+        console.error("Interpret billing error:", error);
+      }
+    }
+
+    return { explanation: text?.trim() || null, usage };
+  }
+
+  /**
    * Eksekusi aksi perbaikan yang sudah disetujui user.
    * Semua aksi divalidasi ulang terhadap whitelist sebelum dijalankan.
    */
@@ -483,13 +781,22 @@ ${contextText}`;
         }
 
         try {
-          await client.write(action.path, action.params || []);
+          const output = await client.write(action.path, action.params || []);
+          const data = Array.isArray(output)
+            ? output.slice(0, 50)
+            : output && typeof output === "object"
+              ? output
+              : undefined;
+          const total = Array.isArray(output) ? output.length : undefined;
+
           results.push({
             title: action?.title || action.path,
             path: action.path,
             params: action.params || [],
             success: true,
             message: "Berhasil dijalankan",
+            data,
+            total,
           });
         } catch (error) {
           results.push({

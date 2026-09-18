@@ -95,6 +95,10 @@ class OpencodeAiService {
       if (reasoningEffort) {
         body.reasoning_effort = reasoningEffort;
       }
+      // Paksa output JSON valid bila diminta (didukung provider Go).
+      if (options.jsonMode) {
+        body.response_format = { type: "json_object" };
+      }
     }
 
     const { data } = await axios.post(url, body, { headers, timeout });
@@ -117,7 +121,7 @@ class OpencodeAiService {
    * Panggil chat dan paksa hasil berupa JSON. Tahan terhadap markdown code fence.
    */
   static async chatJson(messages, options = {}) {
-    const { text, raw } = await OpencodeAiService.chat(messages, options);
+    const { text, raw } = await OpencodeAiService.chat(messages, { ...options, jsonMode: true });
     const parsed = OpencodeAiService.extractJson(text);
 
     if (!parsed) {
