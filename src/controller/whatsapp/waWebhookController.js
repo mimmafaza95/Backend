@@ -67,9 +67,9 @@ const resolveWikuOfficialIncomingDevice = async (from) => {
   const target = normalizeNumber(from);
   if (!target) return null;
 
-  // Cocokkan berdasarkan 6 digit terakhir nomor agar kebal perbedaan format
-  // penyimpanan (08xxx, 62xxx, +62xxx, spasi/tanda hubung).
-  const suffix = target.slice(-6);
+  // Cocokkan berdasarkan 8 digit terakhir nomor agar kebal perbedaan format
+  // penyimpanan (08xxx, 62xxx, +62xxx, spasi/tanda hubung) & kurangi collision.
+  const suffix = target.slice(-8);
 
   // 1. Cari member berdasarkan nomor whatsapp pengirim.
   const members = await Member.findAll({
@@ -100,7 +100,7 @@ const resolveWikuOfficialIncomingDevice = async (from) => {
     return (await findWikuOfficialDevice(candidateUserIds[0])) || getAdminInbox();
   }
 
-  // 4. Cocok di lebih dari satu company (kebetulan 6 digit sama) ->
+  // 4. Cocok di lebih dari satu company (kebetulan 8 digit sama) ->
   //    tentukan lewat riwayat pesan keluar terakhir ke nomor pengirim ini.
   if (candidateUserIds.length > 1) {
     const since = new Date(Date.now() - ROUTING_HISTORY_DAYS * 24 * 60 * 60 * 1000);
@@ -170,76 +170,76 @@ export const receiveWebhook = async (req, res) => {
         const phoneNumberId = body.entry[0].changes[0].value.metadata.phone_number_id;
         const displayPhoneNumber = body.entry[0].changes[0].value.metadata.display_phone_number;
 
-        // Nomor resmi bersama (wiku_official): tentukan device dari identitas
-        // pengirim (nomor -> member -> company -> device wiku_official).
-        // Nomor milik company sendiri: tetap dicari lewat phoneNumberId-nya.
-        let targetDevice = null;
-        if (phoneNumberId === process.env.PHONE_NUMBER_ID) {
-          targetDevice = await resolveWikuOfficialIncomingDevice(from);
-        } else {
-          targetDevice = await WhatsappModule.findOne({
-            where: { phoneNumberId: phoneNumberId },
-            include: {
-              model: Users,
-              include: { model: CompanyInformation }
-            }
+        // ── STEP 1: Assign ke SEMUA device yang punya phoneNumberId cocok ──
+        // Setiap device official sudah pasti unik per phoneNumberId, jadi langsung assign.
+        const allMatchingDevices = await WhatsappModule.findAll({
+          where: { phoneNumberId: phoneNumberId },
+          include: {
+            model: Users,
+            include: { model: CompanyInformation }
+          }
+        });
+
+        // Track vendorCode yang sudah di-emit supaya tidak duplikat
+        const emittedVendorCodes = new Set();
+
+        for (const device of allMatchingDevices) {
+          const savedMessage = await WhatsappHistory.create({
+            whatsapp_module_id: device.id,
+            from: from,
+            to: displayPhoneNumber || device.number,
+            message: textContent || '[Media]',
+            messageId: allMatchingDevices.length > 1
+              ? message.id + '_' + device.id  // unique per device
+              : message.id,
+            type: msgType,
+            isIncoming: true,
+            status: 'read',
+            rawResponse: JSON.stringify({ mediaUrl, mimeType, messageType: msgType })
           });
+
+          const vendorCode = device?.user?.company_information?.vendorCode;
+          const eventName = vendorCode ? `whatsapp:new-message:${vendorCode}` : "whatsapp:new-message";
+
+          // Emit per vendorCode (hindari duplikat jika beberapa device 1 vendor)
+          if (!emittedVendorCodes.has(eventName)) {
+            SocketManager.emit(eventName, savedMessage);
+            emittedVendorCodes.add(eventName);
+          }
+
+          // Emit ke admin dashboard juga
+          if (device.deviceType === 'wiku_official' || device.userId === null) {
+            SocketManager.emit("whatsapp:new-message", savedMessage);
+          }
         }
 
-        if (targetDevice) {
-            // Simpan incoming message ke primary target device
+        // ── STEP 2: Kalau phoneNumberId = env (shared wiku_official), resolve ke company yang tepat ──
+        // Ini supaya chat juga masuk ke device wiku_official company yang benar,
+        // bukan hanya ke admin inbox.
+        if (phoneNumberId === process.env.PHONE_NUMBER_ID) {
+          const wikuOfficialDevice = await resolveWikuOfficialIncomingDevice(from);
+          if (wikuOfficialDevice && !allMatchingDevices.find(d => d.id === wikuOfficialDevice.id)) {
+            // Device wiku_official belum diassign di step 1 (kasus: device punya phoneNumberId berbeda dari env)
             const savedMessage = await WhatsappHistory.create({
-                whatsapp_module_id: targetDevice.id,
-                from: from,
-                to: displayPhoneNumber || targetDevice.number,
-                message: textContent || '[Media]',
-                messageId: message.id,
-                type: msgType,
-                isIncoming: true,
-                status: 'read',
-                rawResponse: JSON.stringify({ mediaUrl, mimeType, messageType: msgType })
+              whatsapp_module_id: wikuOfficialDevice.id,
+              from: from,
+              to: displayPhoneNumber || wikuOfficialDevice.number,
+              message: textContent || '[Media]',
+              messageId: message.id,
+              type: msgType,
+              isIncoming: true,
+              status: 'read',
+              rawResponse: JSON.stringify({ mediaUrl, mimeType, messageType: msgType })
             });
 
-            // Emit socket event for real-time dashboard
-            const vendorCode = targetDevice?.user?.company_information?.vendorCode;
+            const vendorCode = wikuOfficialDevice?.user?.company_information?.vendorCode;
             const eventName = vendorCode ? `whatsapp:new-message:${vendorCode}` : "whatsapp:new-message";
-            SocketManager.emit(eventName, savedMessage);
-
-            // Also emit to admin official dashboard when routed to wiku_official device
-            if (targetDevice?.deviceType === 'wiku_official') {
-                SocketManager.emit("whatsapp:new-message", savedMessage);
+            if (!emittedVendorCodes.has(eventName)) {
+              SocketManager.emit(eventName, savedMessage);
+              emittedVendorCodes.add(eventName);
             }
-
-            // Assign ke SEMUA device lain yang memiliki phoneNumberId sama
-            // (kasus: beberapa device official share nomor yang sama)
-            const allSameDevices = await WhatsappModule.findAll({
-              where: {
-                phoneNumberId: phoneNumberId,
-                id: { [Op.ne]: targetDevice.id }
-              },
-              include: {
-                model: Users,
-                include: { model: CompanyInformation }
-              }
-            });
-
-            for (const extraDevice of allSameDevices) {
-              const extraSaved = await WhatsappHistory.create({
-                whatsapp_module_id: extraDevice.id,
-                from: from,
-                to: displayPhoneNumber || extraDevice.number,
-                message: textContent || '[Media]',
-                messageId: message.id + '_' + extraDevice.id, // unique messageId per device
-                type: msgType,
-                isIncoming: true,
-                status: 'read',
-                rawResponse: JSON.stringify({ mediaUrl, mimeType, messageType: msgType })
-              });
-
-              const extraVendorCode = extraDevice?.user?.company_information?.vendorCode;
-              const extraEventName = extraVendorCode ? `whatsapp:new-message:${extraVendorCode}` : "whatsapp:new-message";
-              SocketManager.emit(extraEventName, extraSaved);
-            }
+            SocketManager.emit("whatsapp:new-message", savedMessage);
+          }
         }
       }
 
