@@ -64,7 +64,7 @@ export const getPaymentSetting = async (req, res) => {
 
     return res.json({
       success: true,
-      data: user.preferences,
+      data: Rekenings,
     });
   } catch (error) {
     console.log(error);
@@ -134,7 +134,7 @@ export const updatePaymentSetting = async (req, res) => {
       }
 
       const user = await Users.findByPk(userId);
-      if (!user.verifyToken) {
+      if (!user?.verifyToken) {
         return res.status(400).json({
           success: false,
           message: "OTP tidak valid atau sudah kadaluarsa",
