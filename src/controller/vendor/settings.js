@@ -64,7 +64,7 @@ export const getPaymentSetting = async (req, res) => {
 
     return res.json({
       success: true,
-      data: Rekenings,
+      data: user.preferences,
     });
   } catch (error) {
     console.log(error);
