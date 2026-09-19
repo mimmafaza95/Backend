@@ -164,9 +164,9 @@ export const getConversations = async (req, res) => {
         const alternativeNumber = cleanNumber.startsWith('62') ? '0' + cleanNumber.slice(2) : cleanNumber;
         const plusNumber = '+' + cleanNumber;
 
-        // SOLUSI: isolasi per-company. Untuk device milik company (bukan admin official),
-        // hanya izinkan membuka percakapan dengan kontak yang merupakan MEMBER company tsb.
-        if (!isAdminOfficial) {
+        // SOLUSI: isolasi per-company. Hanya device wiku_official (shared) yang perlu
+        // filter berdasarkan member. Device official (per-company) langsung tampilkan semua kontak.
+        if (device?.deviceType === 'wiku_official') {
             const company = await CompanyInformation.findOne({ where: { userId: device?.userId } });
             const vendors = await Vendor.findAll({ where: { companyInformationId: company?.id } });
             const memberPhones = await Member.findAll({
@@ -181,8 +181,6 @@ export const getConversations = async (req, res) => {
             };
             const isCompanyMember = memberPhones.some(m => norm(m.whatsappNo) === norm(cleanNumber));
             if (!isCompanyMember) {
-                // Jangan kirim respons dari dalam fungsi ini (dipanggil per-kontak via
-                // Promise.all). Cukup return null → kontak di-skip oleh pemanggil.
                 return null;
             }
         }
@@ -230,14 +228,11 @@ export const getConversations = async (req, res) => {
         const page = parseInt(req.query.page) || 1;
         const total = conversations.length;
 
-        // SOLUSI: isolasi per-company. Untuk device milik company (bukan admin official
-        // yang melihat semua), hanya tampilkan kontak yang merupakan MEMBER company tsb.
-        // Ini mencegah chat pelanggan company lain ikut tampil (nomor wiku_official dipakai bersama).
-        // PENTING: filter dilakukan SEBELUM pagination, agar halaman 1 berisi member terbaru
-        // (bukan kosong karena kontak asing memenuhi halaman pertama).
-        const sourceConversations = isAdminOfficial
-            ? conversations
-            : conversations.filter(conv => !!getMemberByPhone(conv.getDataValue('contactNumber')));
+        // SOLUSI: isolasi per-company. Hanya device wiku_official (shared) yang perlu
+        // filter berdasarkan member. Device official (per-company) tampilkan semua kontak.
+        const sourceConversations = device?.deviceType === 'wiku_official'
+            ? conversations.filter(conv => !!getMemberByPhone(conv.getDataValue('contactNumber')))
+            : conversations;
 
         const contactList = (await Promise.all(sourceConversations.slice((page - 1) * limit, page * limit).map(async (conv) => {
             const contactNumber = conv.getDataValue('contactNumber');
