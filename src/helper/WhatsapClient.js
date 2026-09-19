@@ -348,27 +348,35 @@ class WhatsappClient {
                 },
               };
             } else {
-              // Detect if message is a voucher purchase message or generic
+              // Normalize nomor tujuan duluan (butuh untuk 24h window check)
+              const toNumberForCheck = item.number.startsWith("0")
+                ? "62" + item.number.slice(1).replace(/\D/g, "")
+                : item.number.replace(/\D/g, "");
+
+              // Cek 24h window: apakah ada chat masuk dari nomor ini dalam 24 jam terakhir?
+              const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+              const recentIncoming = await WhatsappHistory.findOne({
+                where: {
+                  isIncoming: true,
+                  from: toNumberForCheck,
+                  createdAt: { [Op.gte]: twentyFourHoursAgo },
+                },
+              });
+
               const isVoucherMessage = messageBody.includes("Terima kasih telah membeli voucher") || messageBody.includes("ID Pesanan:");
 
-              if (!isVoucherMessage) {
-                // Generic message: use multi-line template
-                const components = this.buildMultiLineComponents(messageBody);
+              if (recentIncoming) {
+                // Dalam 24 jam → kirim teks biasa (lebih murah, tanpa template)
+                console.log(`[OFFICIAL] 24h window open for ${toNumberForCheck}, sending as text`);
                 messageData = {
-                  type: "template",
-                  template: {
-                    name: "penagihan",
-                    language: { code: "id" },
-                    components,
-                  },
+                  type: "text",
+                  text: { body: messageBody },
                 };
-              } else {
-                // Voucher message: parse into voucher_pembelian template
+              } else if (isVoucherMessage) {
+                // Di luar 24h + voucher message: parse into voucher_pembelian template
                 const lines = messageBody.split("\n").filter(l => l.trim());
                 const params = [];
-                // Parameter 1: nama (baris pertama tanpa "Halo ")
                 params.push({ type: "text", text: lines[0]?.replace(/^Halo\s*/i, "").replace(/,$/, "").slice(0, 100) || "-" });
-                // Cari ID Pesanan, Harga, Tanggal, Voucher, Username, Password dari baris
                 let invoiceId = "-", harga = "-", tanggal = "-", voucherName = "-", usernameLine = "", passwordLine = "";
                 for (const line of lines) {
                   const l = line.trim();
@@ -389,14 +397,29 @@ class WhatsappClient {
                 if (hasPassword) {
                   params.push({ type: "text", text: passwordLine });
                 }
-                const templateName = hasPassword ? "voucher_pembelian_v2" : "voucher_pembelian";
+                const tplName = hasPassword ? "voucher_pembelian_v2" : "voucher_pembelian";
 
                 messageData = {
                   type: "template",
                   template: {
-                    name: templateName,
+                    name: tplName,
                     language: { code: "id" },
                     components: [{ type: "body", parameters: params }],
+                  },
+                };
+              } else {
+                // Di luar 24h + pesan generic: pakai template test_wiku_vendor
+                console.log(`[OFFICIAL] No recent chat from ${toNumberForCheck}, sending via template test_wiku_vendor`);
+                const sanitizedBody = messageBody.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-";
+                messageData = {
+                  type: "template",
+                  template: {
+                    name: "test_wiku_vendor",
+                    language: { code: "id" },
+                    components: [{
+                      type: "body",
+                      parameters: [{ type: "text", text: sanitizedBody }],
+                    }],
                   },
                 };
               }

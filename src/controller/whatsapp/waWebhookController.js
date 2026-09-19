@@ -187,7 +187,7 @@ export const receiveWebhook = async (req, res) => {
         }
 
         if (targetDevice) {
-            // Save incoming message to history
+            // Simpan incoming message ke primary target device
             const savedMessage = await WhatsappHistory.create({
                 whatsapp_module_id: targetDevice.id,
                 from: from,
@@ -210,6 +210,36 @@ export const receiveWebhook = async (req, res) => {
                 SocketManager.emit("whatsapp:new-message", savedMessage);
             }
 
+            // Assign ke SEMUA device lain yang memiliki phoneNumberId sama
+            // (kasus: beberapa device official share nomor yang sama)
+            const allSameDevices = await WhatsappModule.findAll({
+              where: {
+                phoneNumberId: phoneNumberId,
+                id: { [Op.ne]: targetDevice.id }
+              },
+              include: {
+                model: Users,
+                include: { model: CompanyInformation }
+              }
+            });
+
+            for (const extraDevice of allSameDevices) {
+              const extraSaved = await WhatsappHistory.create({
+                whatsapp_module_id: extraDevice.id,
+                from: from,
+                to: displayPhoneNumber || extraDevice.number,
+                message: textContent || '[Media]',
+                messageId: message.id + '_' + extraDevice.id, // unique messageId per device
+                type: msgType,
+                isIncoming: true,
+                status: 'read',
+                rawResponse: JSON.stringify({ mediaUrl, mimeType, messageType: msgType })
+              });
+
+              const extraVendorCode = extraDevice?.user?.company_information?.vendorCode;
+              const extraEventName = extraVendorCode ? `whatsapp:new-message:${extraVendorCode}` : "whatsapp:new-message";
+              SocketManager.emit(extraEventName, extraSaved);
+            }
         }
       }
 
