@@ -470,128 +470,124 @@ export const sendVoucher = async (req, res) => {
   try {
     const invoiceId = req.params.id;
     const getPaymentList = await HistoryPayment.findByPk(invoiceId);
-    // return res.json(getPaymentList)
-    if (getPaymentList.vendorId) {
-      const vendor = await Vendor.findByPk(getPaymentList.vendorId);
-      let whatsappDeviceToken = process.env.ACCESS_TOKEN_WA;
-      let whatsappDeviceId = null;
-      if (vendor.whatsappModuleId) {
-        const getWhatsappModule = await WhatsappModule.findByPk(vendor.whatsappModuleId);
-        if (getWhatsappModule?.token) {
-          if (getWhatsappModule.deviceType !== 'wiku') {
-            whatsappDeviceToken = getWhatsappModule.token;
-            whatsappDeviceId = getWhatsappModule.id;
-          }
+
+    if (!getPaymentList) {
+      return res.json({ success: false, message: "Invoice tidak ditemukan" });
+    }
+
+    if (!getPaymentList.vendorId) {
+      return res.json({ success: false, message: "Vendor tidak ditemukan" });
+    }
+
+    const vendor = await Vendor.findByPk(getPaymentList.vendorId);
+    let whatsappDeviceToken = process.env.ACCESS_TOKEN_WA;
+    let whatsappDeviceId = null;
+
+    if (vendor.whatsappModuleId) {
+      const getWhatsappModule = await WhatsappModule.findByPk(vendor.whatsappModuleId);
+      if (getWhatsappModule?.token) {
+        if (getWhatsappModule.deviceType !== 'wiku') {
+          whatsappDeviceToken = getWhatsappModule.token;
+          whatsappDeviceId = getWhatsappModule.id;
         }
       }
-      if (vendor.vendorMikrotikId) {
-        const getMikrotikConfig = await VendorMikrotik.findOne({
-          where: {
-            id: vendor.vendorMikrotikId,
-          },
-          raw: true,
-          nest: true,
-        });
+    }
 
-        let dataUsers = JSON.parse(getPaymentList.payload);
-        // return res.json(dataUsers)
-        const voucher = await VendorVoucher.findOne({
-          where: {
-            id: dataUsers.voucherId,
-          },
-        });
+    let dataUsers = JSON.parse(getPaymentList.payload);
 
-        const getSubs = await VendorSubscription.findOne({
-          where: {
-            userId: vendor.userId,
-          },
-          include: {
-            model: Package,
-          },
-          raw: true,
-          nest: true,
-        });
+    // Step 1: Jika username belum ada, buat voucher di Mikrotik
+    if (!dataUsers.username && vendor.vendorMikrotikId) {
+      const getMikrotikConfig = await VendorMikrotik.findOne({
+        where: { id: vendor.vendorMikrotikId },
+        raw: true,
+        nest: true,
+      });
 
-        if (getMikrotikConfig && voucher) {
-          if (!dataUsers.username) {
-            const username = generateVoucherReseller(
-              voucher.voucherLength,
-              voucher.combination,
-              voucher.prefix,
-            );
-            const password = generateVoucherReseller(
-              voucher.voucherLength,
-              voucher.combination,
-              voucher.prefix,
-            );
+      const voucher = await VendorVoucher.findOne({
+        where: { id: dataUsers.voucherId },
+      });
 
-            const clientMikrotik = new RouterOSAPI({
-              host: decryptData(getMikrotikConfig.host),
-              port: decryptData(getMikrotikConfig.port),
-              user: decryptData(getMikrotikConfig.username),
-              password: decryptData(getMikrotikConfig.password),
-              logging: true,
-            });
+      if (!getMikrotikConfig) {
+        return res.json({ success: false, message: "Config Mikrotik tidak ditemukan" });
+      }
 
-            await clientMikrotik.connect();
-            let parameterMkt = [`=profile=${voucher.profile}`];
+      if (!voucher) {
+        return res.json({ success: false, message: "Voucher tidak ditemukan" });
+      }
 
-            if (voucher.isUsername) {
-              dataUsers["username"] = username;
-              parameterMkt.push(`=name=${username}`);
-            }
+      const username = generateVoucherReseller(voucher.voucherLength, voucher.combination, voucher.prefix);
+      const password = generateVoucherReseller(voucher.voucherLength, voucher.combination, voucher.prefix);
 
-            if (voucher.isPassword) {
-              dataUsers["password"] = password;
-              parameterMkt.push(`=password=${password}`);
-            } else {
-              parameterMkt.push(`=password=${username}`);
-            }
+      const clientMikrotik = new RouterOSAPI({
+        host: decryptData(getMikrotikConfig.host),
+        port: decryptData(getMikrotikConfig.port),
+        user: decryptData(getMikrotikConfig.username),
+        password: decryptData(getMikrotikConfig.password),
+        logging: true,
+      });
 
-            if (voucher.limitUptime) {
-              const uptimeFormatted = formatUptime(voucher.limitUptime);
-              parameterMkt.push(`=limit-uptime=${uptimeFormatted}`);
-            }
+      await clientMikrotik.connect();
+      let parameterMkt = [`=profile=${voucher.profile}`];
 
-            await clientMikrotik.write("/ip/hotspot/user/add", parameterMkt);
-            await clientMikrotik.close();
+      if (voucher.isUsername) {
+        dataUsers["username"] = username;
+        parameterMkt.push(`=name=${username}`);
+      }
 
-            await HistoryPayment.update(
-              {
-                payload: JSON.stringify(dataUsers),
-              },
-              {
-                where: {
-                  id: getPaymentList.id,
-                },
-              },
-            );
-          }
-        }
+      if (voucher.isPassword) {
+        dataUsers["password"] = password;
+        parameterMkt.push(`=password=${password}`);
+      } else {
+        parameterMkt.push(`=password=${username}`);
+      }
 
-        const voucherName = voucher?.["name"] || dataUsers?.["voucherName"] || "Voucher";
-        const hasUsername = !!(dataUsers.username || dataUsers.password);
-        const isBoth = !!(dataUsers.username && dataUsers.password);
+      if (voucher.limitUptime) {
+        const uptimeFormatted = formatUptime(voucher.limitUptime);
+        parameterMkt.push(`=limit-uptime=${uptimeFormatted}`);
+      }
 
-        let messageWa = `Halo ${dataUsers?.["name"] ?? ""},
+      await clientMikrotik.write("/ip/hotspot/user/add", parameterMkt);
+      await clientMikrotik.close();
 
-Terima kasih telah membeli voucher WiFi di *${
-          vendor?.["name"] ?? ""
-        }*. Berikut detail transaksi Anda:
+      await HistoryPayment.update(
+        { payload: JSON.stringify(dataUsers) },
+        { where: { id: getPaymentList.id } },
+      );
+    }
+
+    // Step 2: Kirim WhatsApp (selalu dijalankan)
+    const voucher = await VendorVoucher.findOne({
+      where: { id: dataUsers.voucherId },
+    });
+
+    const getSubs = await VendorSubscription.findOne({
+      where: { userId: vendor.userId },
+      include: { model: Package },
+      raw: true,
+      nest: true,
+    });
+
+    const voucherName = voucher?.["name"] || dataUsers?.["voucherName"] || "Voucher";
+    const hasUsername = !!(dataUsers.username || dataUsers.password);
+    const isBoth = !!(dataUsers.username && dataUsers.password);
+
+    let messageWa = `Halo ${dataUsers?.["name"] ?? ""},
+
+Terima kasih telah membeli voucher WiFi di *${vendor?.["name"] ?? ""}*. Berikut detail transaksi Anda:
 
 ID Pesanan: ${getPaymentList.invoiceId}
 Harga: ${new Intl.NumberFormat("id-ID", {
-          style: "currency",
-          currency: "IDR",
-          maximumFractionDigits: 0,
-        }).format(getPaymentList.amount)}
+      style: "currency",
+      currency: "IDR",
+      maximumFractionDigits: 0,
+    }).format(getPaymentList.amount)}
 Tanggal : ${new Intl.DateTimeFormat("id-ID", {
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        }).format(getPaymentList.updatedAt)}
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(getPaymentList.updatedAt)}
 Voucher: ${voucherName}
 
 ${isBoth ? "Username :  " + "*" + (dataUsers.username || "") + "*" : hasUsername ? "Kode Voucher :  " + "*" + (dataUsers.username || "") + "*" : ""}
@@ -599,39 +595,42 @@ ${isBoth ? "Password :  " + "*" + (dataUsers.password || "") + "*" : ""}
 
 Selamat menggunakan internet! 😊`;
 
-        if (getSubs?.["package"]) {
-          if (getSubs?.["package"]?.["slug"] == "free") {
-            const watermark = "\n\n_Sent via wiku.app_";
-            messageWa = messageWa + watermark;
-          }
-        }
-        let target = [
-          {
-            number: dataUsers.whatsappNo,
-            message: messageWa,
-          },
-        ];
-        console.log(whatsappDeviceToken,'ini token nya')
-        const sendResult = await WhatsappClient.sendMessage(target, whatsappDeviceToken, undefined, whatsappDeviceId);
-        if (!sendResult.success) {
-          throw new Error(sendResult.message || 'Gagal mengirim pesan WhatsApp');
-        }
-      }
+    if (getSubs?.["package"]?.["slug"] == "free") {
+      messageWa = messageWa + "\n\n_Sent via wiku.app_";
+    }
+
+    let target = [
+      {
+        number: dataUsers.whatsappNo,
+        message: messageWa,
+      },
+    ];
+
+    const sendResult = await WhatsappClient.sendMessage(target, whatsappDeviceToken, undefined, whatsappDeviceId);
+    if (!sendResult.success) {
+      throw new Error(sendResult.message || 'Gagal mengirim pesan WhatsApp');
     }
 
     return res.json({
       success: true,
-      message: "Voucher berhasil di kirim",
+      message: dataUsers.username ? "Voucher berhasil di kirim" : "Voucher berhasil di buat dan dikirim",
     });
   } catch (error) {
     console.log(error);
     Sentry.captureException(
       error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
-    return res.json({
-      success: false,
-      message: "Voucher gagal di buat",
-    });
+
+    let message = "Voucher gagal di proses";
+    if (error.message?.includes("WhatsApp")) {
+      message = "Voucher berhasil dibuat, namun gagal mengirim pesan WhatsApp. Error: " + error.message;
+    } else if (error.message?.includes("EADDRNOTAVAIL") || error.message?.includes("ECONNREFUSED") || error.message?.includes("ETIMEOUT")) {
+      message = "Gagal koneksi ke server Mikrotik. Periksa koneksi jaringan.";
+    } else if (error.message) {
+      message = error.message;
+    }
+
+    return res.json({ success: false, message });
   }
 };
 
