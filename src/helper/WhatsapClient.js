@@ -409,12 +409,13 @@ class WhatsappClient {
                 };
               } else {
                 // Di luar 24h + pesan generic: pakai template test_wiku_vendor
-                console.log(`[OFFICIAL] No recent chat from ${toNumberForCheck}, sending via template test_wiku_vendor`);
+                const genericTemplateName = getDevice?.id === 1051 ? "reply_message" : "test_wiku_vendor";
+                console.log(`[OFFICIAL] No recent chat from ${toNumberForCheck}, sending via template ${genericTemplateName}`);
                 const sanitizedBody = messageBody.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-";
                 messageData = {
                   type: "template",
                   template: {
-                    name: "test_wiku_vendor",
+                    name: genericTemplateName,
                     language: { code: "id" },
                     components: [{
                       type: "body",
