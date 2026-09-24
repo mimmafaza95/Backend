@@ -224,6 +224,7 @@ export const collectPayment = async (req, res) => {
       ? historyPaymentIds
       : [historyPaymentIds];
     const processedCollections = [];
+    const processedInvoices = [];
 
     for (const hpId of ids) {
       const invoice = await HistoryPayment.findByPk(hpId, {
@@ -407,148 +408,130 @@ export const collectPayment = async (req, res) => {
         }
       }
 
-      // Send WhatsApp message if requested and allowed
-      if (
-        isSendWa &&
-        permission.canSendWa &&
-        member?.whatsappNo &&
-        whatsappDevice &&
-        getCompany
-      ) {
-        try {
-          const message =
-            customMessage ||
-            `Halo *[nama_pelanggan]*,\nPembayaran tagihan untuk Invoice *[invoice_id]* sebesar *[jumlah]* telah kami terima melalui petugas kami *[nama_petugas]*.\n\nTerima kasih atas kerja samanya.\n---\n*[nama_perusahaan]*`;
+      processedInvoices.push({
+        invoiceId: invoice.invoiceId,
+        monthYear: invoice.monthYear,
+        totalAmount: invoice.totalAmount,
+        paidAmount: isPartialPayment ? paidAmount : invoice.totalAmount,
+        isPartialPayment,
+        history_payment_details: invoice.history_payment_details || [],
+      });
+    }
 
-          const vendorRegion =
-            member.vendorRegion || member.vendor_region || {};
-          const vendorOdp = member.vendorOdp || member.vendor_odp || {};
-          const vendorPackage =
-            member.vendor_package || member.VendorPackage || {};
+    // Send ONE WhatsApp message for all invoices combined
+    if (
+      isSendWa &&
+      permission.canSendWa &&
+      member?.whatsappNo &&
+      whatsappDevice &&
+      getCompany &&
+      processedInvoices.length > 0
+    ) {
+      try {
+        const formatCurrency = (val) =>
+          new Intl.NumberFormat("id-ID", {
+            style: "currency",
+            currency: "IDR",
+            maximumFractionDigits: 0,
+          }).format(val);
 
-          let ppnAmount = 0;
-          let diskonAmount = 0;
+        const formatMonthYear = (val) => {
+          if (!val || !val.includes("-")) return val;
+          const [year, month] = val.split("-");
+          const months = [
+            "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+            "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+          ];
+          return `${months[parseInt(month) - 1] || month} ${year}`;
+        };
 
-          (invoice.history_payment_details || []).forEach((detail) => {
+        const message =
+          customMessage ||
+          `Halo *[nama_pelanggan]*,\nPembayaran tagihan untuk Invoice *[invoice_id]* sebesar *[jumlah]* telah kami terima melalui petugas kami *[nama_petugas]*.\n\nTerima kasih atas kerja samanya.\n---\n*[nama_perusahaan]*`;
+
+        const vendorRegion = member.vendorRegion || member.vendor_region || {};
+        const vendorOdp = member.vendorOdp || member.vendor_odp || {};
+        const vendorPackage = member.vendor_package || member.VendorPackage || {};
+
+        // Build combined invoice IDs
+        const invoiceIds = processedInvoices.map((inv) => inv.invoiceId).join(", ");
+
+        // Build combined date range
+        const periods = processedInvoices.map((inv) => inv.monthYear).filter(Boolean).sort();
+        const firstPeriod = formatMonthYear(periods[0]);
+        const lastPeriod = formatMonthYear(periods[periods.length - 1]);
+        const dateRange = firstPeriod === lastPeriod ? firstPeriod : `${firstPeriod} - ${lastPeriod}`;
+
+        // Build combined payment link (use first invoice)
+        const paymentLink = `${process.env.FRONTEND_URL || "https://wiku.id"}/member_payment?code=${processedInvoices[0]?.invoiceId || ""}`;
+
+        // Calculate combined totals
+        const totalPaid = processedInvoices.reduce((sum, inv) => sum + inv.paidAmount, 0);
+        let ppnAmount = 0;
+        let diskonAmount = 0;
+        processedInvoices.forEach((inv) => {
+          (inv.history_payment_details || []).forEach((detail) => {
             const title = detail.title?.toLowerCase() || "";
-            if (title.includes("ppn")) {
-              ppnAmount += Math.abs(detail.amount);
-            }
-            if (title.includes("diskon")) {
-              diskonAmount += Math.abs(detail.amount);
-            }
+            if (title.includes("ppn")) ppnAmount += Math.abs(detail.amount);
+            if (title.includes("diskon")) diskonAmount += Math.abs(detail.amount);
           });
+        });
 
-          const formatCurrency = (val) =>
-            new Intl.NumberFormat("id-ID", {
-              style: "currency",
-              currency: "IDR",
-              maximumFractionDigits: 0,
-            }).format(val);
+        let formattedMessage = message
+          .replace(/\[nama_pelanggan\]/gi, member.user?.name || "")
+          .replace(/\[id_pelanggan\]/gi, member.customerCode || "")
+          .replace(/\[wilayah\]/gi, vendorRegion.name || "-")
+          .replace(/\[odp\]/gi, vendorOdp.name || "-")
+          .replace(/\[paket\]/gi, vendorPackage.name || "-")
+          .replace(/\[harga_paket\]/gi, formatCurrency(member.price || 0))
+          .replace(/\[company_email\]/gi, getCompany.email || "")
+          .replace(/\[company_whatsapp\]/gi, getCompany.whatsappNo || "")
+          .replace(/\[company_name\]/gi, getCompany.name || "")
+          .replace(/\[nama_perusahaan\]/gi, getCompany.name || "")
+          .replace(/\[nama_petugas\]/gi, approveByName)
+          .replace(/\[username\]/gi, member.username || "-")
+          .replace(/\[password\]/gi, member.password || "-")
+          .replace(/\[ppn\]/gi, formatCurrency(ppnAmount))
+          .replace(/\[diskon\]/gi, formatCurrency(diskonAmount))
+          .replace(/\[jatuh_tempo\]/gi, member.numberOfDaySuspend || "-")
+          .replace(/\[tanggal_tagihan\]/gi, member.billingDate ? `${member.billingDate} ${dateRange}` : dateRange)
+          .replace(/\[total\]/gi, formatCurrency(totalPaid))
+          .replace(/\[jumlah\]/gi, formatCurrency(totalPaid))
+          .replace(/\[invoice_id\]/gi, invoiceIds)
+          .replace(/\[status_pembayaran\]/gi, "Berhasil")
+          .replace(/\[payment_link\]/gi, paymentLink);
 
-          const formatMonthYear = (val) => {
-            if (!val || !val.includes("-")) return val;
-            const [year, month] = val.split("-");
-            const months = [
-              "Januari",
-              "Februari",
-              "Maret",
-              "April",
-              "Mei",
-              "Juni",
-              "Juli",
-              "Agustus",
-              "September",
-              "Oktober",
-              "November",
-              "Desember",
-            ];
-            return `${months[parseInt(month) - 1] || month} ${year}`;
-          };
-
-          const paymentLink = `${process.env.FRONTEND_URL || "https://wiku.id"}/member_payment?code=${invoice.invoiceId}`;
-
-          let formattedMessage = message
-            .replace(/\[nama_pelanggan\]/gi, member.user?.name || "")
-            .replace(/\[id_pelanggan\]/gi, member.customerCode || "")
-            .replace(/\[wilayah\]/gi, vendorRegion.name || "-")
-            .replace(/\[odp\]/gi, vendorOdp.name || "-")
-            .replace(/\[paket\]/gi, vendorPackage.name || "-")
-            .replace(/\[harga_paket\]/gi, formatCurrency(member.price || 0))
-            .replace(/\[company_email\]/gi, getCompany.email || "")
-            .replace(/\[company_whatsapp\]/gi, getCompany.whatsappNo || "")
-            .replace(/\[company_name\]/gi, getCompany.name || "")
-            .replace(/\[nama_perusahaan\]/gi, getCompany.name || "")
-            .replace(/\[nama_petugas\]/gi, approveByName)
-            .replace(/\[username\]/gi, member.username || "-")
-            .replace(/\[password\]/gi, member.password || "-")
-            .replace(/\[ppn\]/gi, formatCurrency(ppnAmount))
-            .replace(/\[diskon\]/gi, formatCurrency(diskonAmount))
-            .replace(/\[jatuh_tempo\]/gi, member.numberOfDaySuspend || "-")
-            .replace(
-              /\[tanggal_tagihan\]/gi,
-              invoice.monthYear
-                ? `${member.billingDate || ""} ${formatMonthYear(invoice.monthYear)}`
-                : "-",
-            )
-            .replace(/\[total\]/gi, formatCurrency(isPartialPayment ? paidAmount : invoice.totalAmount))
-            .replace(/\[jumlah\]/gi, formatCurrency(isPartialPayment ? paidAmount : invoice.totalAmount))
-            .replace(/\[invoice_id\]/gi, invoice.invoiceId || "")
-            .replace(/\[status_pembayaran\]/gi, "Berhasil")
-            .replace(/\[payment_link\]/gi, paymentLink);
-
-          if (whatsappDevice.deviceType === "apico" || (whatsappDevice.deviceType === "general" && whatsappDevice.isWaba)) {
-            // Get template name from billing config
-            let tplName = null;
-            try {
-              const vBilling = await VendorBilling.findOne({
-                where: { userId: req.userId },
-                attributes: ["tplSuccess"],
-                raw: true,
-              });
-              tplName = vBilling?.tplSuccess || null;
-            } catch (_) {}
-
-            if (!tplName) {
-              console.log(`[COLLECTOR NOTIF SKIP] No tplSuccess for apico device`);
-            } else {
-              const target = [
-                {
-                  number: member?.whatsappNo,
-                  message: formattedMessage,
-                  templateName: tplName,
-                },
-              ];
-              WhatsappClient.sendMessage(
-                target,
-                whatsappDevice.token,
-                undefined,
-                whatsappDevice.id,
-              ).catch((err) => {
-                console.error(
-                  `[APICO COLLECTOR NOTIF ERROR] Member ${member.id}:`,
-                  err.message,
-                );
-              });
-            }
-          } else if (whatsappDevice.deviceType === "official") {
-            console.log(`[COLLECTOR NOTIF SKIP] Official device without success template`);
-          } else {
-            // Scanner: Use job queue with safety delays
-            createJobsWhatsappBroadcast({
-              companyId: getCompany.vendorCode,
-              token: whatsappDevice.token,
-              body: [
-                {
-                  number: member?.whatsappNo,
-                  message: formattedMessage,
-                },
-              ],
+        if (whatsappDevice.deviceType === "apico" || (whatsappDevice.deviceType === "general" && whatsappDevice.isWaba)) {
+          let tplName = null;
+          try {
+            const vBilling = await VendorBilling.findOne({
+              where: { userId: req.userId },
+              attributes: ["tplSuccess"],
+              raw: true,
             });
+            tplName = vBilling?.tplSuccess || null;
+          } catch (_) {}
+
+          if (!tplName) {
+            console.log(`[COLLECTOR NOTIF SKIP] No tplSuccess for apico device`);
+          } else {
+            const target = [{ number: member?.whatsappNo, message: formattedMessage, templateName: tplName }];
+            WhatsappClient.sendMessage(target, whatsappDevice.token, undefined, whatsappDevice.id)
+              .catch((err) => console.error(`[APICO COLLECTOR NOTIF ERROR] Member ${member.id}:`, err.message));
           }
-        } catch (waError) {
-          console.log(`[WA ERROR] Member ${member.id}:`, waError.message);
+        } else if (whatsappDevice.deviceType === "official") {
+          const target = [{ number: member?.whatsappNo, message: formattedMessage }];
+          WhatsappClient.sendMessage(target, whatsappDevice.token, undefined, whatsappDevice.id)
+            .catch((err) => console.error(`[OFFICIAL COLLECTOR NOTIF ERROR] Member ${member.id}:`, err.message));
+        } else {
+          createJobsWhatsappBroadcast({
+            companyId: getCompany.vendorCode,
+            token: whatsappDevice.token,
+            body: [{ number: member?.whatsappNo, message: formattedMessage }],
+          });
         }
+      } catch (waError) {
+        console.log(`[WA ERROR] Member ${member.id}:`, waError.message);
       }
     }
 

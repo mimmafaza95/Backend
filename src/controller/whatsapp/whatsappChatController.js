@@ -700,14 +700,22 @@ export const getBalanceHistory = async (req, res) => {
 export const getMedia = async (req, res) => {
     try {
         const { mediaId } = req.params;
+        const { deviceId } = req.query;
+
+        let token = process.env.ACCESS_TOKEN_WA;
+        if (deviceId) {
+            const device = await WhatsappModule.findByPk(deviceId, { attributes: ["token"] });
+            if (device?.token) token = device.token;
+        }
+
         const metaResp = await axios.get(`https://graph.facebook.com/v22.0/${mediaId}`, {
-            headers: { Authorization: `Bearer ${process.env.ACCESS_TOKEN_WA}` },
+            headers: { Authorization: `Bearer ${token}` },
         });
         const downloadUrl = metaResp.data?.url;
         if (!downloadUrl) return res.status(404).json({ success: false, message: "Media not found" });
 
         const mediaResp = await axios.get(downloadUrl, {
-            headers: { Authorization: `Bearer ${process.env.ACCESS_TOKEN_WA}` },
+            headers: { Authorization: `Bearer ${token}` },
             responseType: "stream",
         });
 
