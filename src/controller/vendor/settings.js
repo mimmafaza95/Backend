@@ -308,6 +308,13 @@ export const getPaymentMethodList = async (req, res) => {
       },
     });
 
+    if (!getVendorSubs) {
+      return res.json({
+        success: true,
+        data: [],
+      });
+    }
+
     let listApi = getVendorSubs.listApiAcceptPayment.split(",");
     let data = await PaymentMethod.findAll({
       where: {
@@ -856,6 +863,13 @@ export const getBufferLogo = async (req, res) => {
       },
     });
 
+    if (!vendor) {
+      return res.json({
+        success: true,
+        data: null,
+      });
+    }
+
     const defaultImageUrl =
       vendor.vendorLogo ?? `${process.env.HOST_FRONTEND}/img/wiku.png`;
     if (vendor.vendorLogo) {
@@ -1058,7 +1072,7 @@ export const getUserPreferences = async (req, res) => {
 
     return res.json({
       success: true,
-      data: formattedTransactions,
+      data: user?.preferences || null,
     });
   } catch (error) {
     console.log(error);
@@ -1154,7 +1168,6 @@ export const confirmPaid = async (req, res) => {
 
     console.log("[confirmPaid] Sending WA template to 6281387912298");
 
-    const axios = (await import("axios")).default;
     const targetNumber = "6281387912298";
     const phoneNumberId = process.env.PHONE_NUMBER_ID;
     const accessToken = process.env.ACCESS_TOKEN_WA;
