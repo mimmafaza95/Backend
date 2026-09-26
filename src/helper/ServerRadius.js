@@ -17,6 +17,67 @@ import MemberSession from "../models/MemberSession.js";
 import MemberBandwidthUsage from "../models/MemberBandwidthUsage.js";
 import RadiusAuthLog from "../models/RadiusAuthLog.js";
 
+// ==================== DEBOUNCE & RATE LIMITING ====================
+// Cache untuk VendorRadius config (hindari query DB setiap request)
+const vendorRadiusCache = new Map();
+const VENDOR_CACHE_TTL = 60000; // 1 menit
+
+// Rate limiting: batasi request per IP (MikroTik)
+const rateLimitMap = new Map();
+const RATE_LIMIT_WINDOW = 1000; // 1 detik
+const RATE_LIMIT_MAX = 200; // maks 200 request per detik per IP
+
+// Debounce: deduplicate request dari IP + username yang sama
+const debounceMap = new Map();
+const DEBOUNCE_WINDOW = 500; // 500ms debounce
+
+// Rate limiter: cek apakah IP masih dalam batas
+function checkRateLimit(ip) {
+  const now = Date.now();
+  const record = rateLimitMap.get(ip);
+
+  if (!record || now - record.windowStart > RATE_LIMIT_WINDOW) {
+    rateLimitMap.set(ip, { windowStart: now, count: 1 });
+    return true;
+  }
+
+  record.count++;
+  if (record.count > RATE_LIMIT_MAX) {
+    console.warn(`[RATE LIMIT] Dropped request from ${ip} (${record.count}/${RATE_LIMIT_MAX})`);
+    return false;
+  }
+  return true;
+}
+
+// Debounce: cek apakah request dari IP+username yang sama dalam window
+function isDuplicateRequest(ip, username) {
+  const key = `${ip}:${username}`;
+  const now = Date.now();
+  const record = debounceMap.get(key);
+
+  if (record && now - record.timestamp < DEBOUNCE_WINDOW) {
+    return true;
+  }
+
+  debounceMap.set(key, { timestamp: now });
+  return false;
+}
+
+// Cleanup maps secara berkala (setiap 5 menit)
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, record] of rateLimitMap) {
+    if (now - record.windowStart > RATE_LIMIT_WINDOW * 2) {
+      rateLimitMap.delete(key);
+    }
+  }
+  for (const [key, record] of debounceMap) {
+    if (now - record.timestamp > DEBOUNCE_WINDOW * 10) {
+      debounceMap.delete(key);
+    }
+  }
+}, 300000);
+
 // Helper function untuk MS-CHAP
 function generateNTResponse(challenge, peerChallenge, username, password) {
   // Generate NT-Hash dari password
@@ -204,20 +265,36 @@ async function verifyUser(server, msg, rinfo) {
     var username, password, packet;
     console.log(rinfo.address, "ini address");
 
-    const getRadius = await VendorRadius.findOne({
-      where: {
-        mikrotikIp: rinfo.address,
-      },
-      include: {
-        model: Vendor,
-        required: true,
+    // Gunakan cache untuk VendorRadius config (hindari query DB berulang)
+    let getRadius;
+    const cacheKey = rinfo.address;
+    const cached = vendorRadiusCache.get(cacheKey);
+
+    if (cached && Date.now() - cached.timestamp < VENDOR_CACHE_TTL) {
+      getRadius = cached.data;
+    } else {
+      getRadius = await VendorRadius.findOne({
         where: {
-          status: 1,
+          mikrotikIp: rinfo.address,
         },
-      },
-      raw: true,
-      nest: true,
-    });
+        include: {
+          model: Vendor,
+          required: true,
+          where: {
+            status: 1,
+          },
+        },
+        raw: true,
+        nest: true,
+      });
+
+      if (getRadius) {
+        vendorRadiusCache.set(cacheKey, {
+          data: getRadius,
+          timestamp: Date.now(),
+        });
+      }
+    }
 
     if (getRadius) {
       packet = radius.decode({
@@ -238,6 +315,12 @@ async function verifyUser(server, msg, rinfo) {
 
       username = packet.attributes["User-Name"];
       password = packet.attributes?.["User-Password"] || null;
+
+      // Debounce: skip request duplikat dari IP+username yang sama dalam 500ms
+      if (isDuplicateRequest(rinfo.address, username)) {
+        console.log(`[DEBOUNCE] Dropped duplicate from ${rinfo.address} user:${username}`);
+        return;
+      }
 
       const cekMember = await AccountList.findOne({
         where: {
@@ -550,6 +633,11 @@ export const startRadiusServer = () => {
 
     server.on("message", async (msg, rinfo) => {
       try {
+        // Rate limiting: batasi request per IP
+        if (!checkRateLimit(rinfo.address)) {
+          return; // Drop request yang melebihi batas
+        }
+
         await verifyUser(server, msg, rinfo);
       } catch (error) {
         console.error("Error processing RADIUS request:", error);
@@ -591,6 +679,11 @@ export const startAccountingRadius = () => {
 
     server.on("message", async (msg, rinfo) => {
       try {
+        // Rate limiting untuk accounting juga
+        if (!checkRateLimit(`acct:${rinfo.address}`)) {
+          return;
+        }
+
         await accountingUser(server, msg, rinfo);
       } catch (error) {
         console.error("Error processing RADIUS accounting:", error);
@@ -620,21 +713,36 @@ const accountingUser = async (server, msg, rinfo) => {
   try {
     console.log("Accounting request from:", rinfo.address);
 
-    // Find the radius configuration based on the mikrotik IP
-    const getRadius = await VendorRadius.findOne({
-      where: {
-        mikrotikIp: rinfo.address,
-      },
-      include: {
-        model: Vendor,
-        required: true,
+    // Find the radius configuration based on the mikrotik IP (dengan cache)
+    let getRadius;
+    const cacheKey = `acct:${rinfo.address}`;
+    const cached = vendorRadiusCache.get(cacheKey);
+
+    if (cached && Date.now() - cached.timestamp < VENDOR_CACHE_TTL) {
+      getRadius = cached.data;
+    } else {
+      getRadius = await VendorRadius.findOne({
         where: {
-          status: 1,
+          mikrotikIp: rinfo.address,
         },
-      },
-      raw: true,
-      nest: true,
-    });
+        include: {
+          model: Vendor,
+          required: true,
+          where: {
+            status: 1,
+          },
+        },
+        raw: true,
+        nest: true,
+      });
+
+      if (getRadius) {
+        vendorRadiusCache.set(cacheKey, {
+          data: getRadius,
+          timestamp: Date.now(),
+        });
+      }
+    }
 
     if (!getRadius) {
       console.log("Unknown RADIUS client:", rinfo.address);
