@@ -762,7 +762,7 @@ export const changeSuspendDirect = async (req, res) => {
       getMember: member,
       connectionType: member.memberType,
       isolir,
-      isDisabled: false,
+      isDisabled: member.status === 0,
     });
 
     await member.update({ isolir });
@@ -800,7 +800,7 @@ export const changeDisableDirect = async (req, res) => {
       getMember: member,
       connectionType: member.memberType,
       redirectUrl: "203.194.112.96",
-      isolir: false,
+      isolir: member.isolir ?? false,
       isDisabled,
     });
 
@@ -925,8 +925,8 @@ const runBulkRouterAction = async (req, res, { action }) => {
         getMember: member,
         connectionType: member.memberType,
         redirectUrl: "203.194.112.96",
-        isolir: action.isSuspend ? flag : false,
-        isDisabled: action.isSuspend ? false : flag,
+        isolir: action.isSuspend ? flag : member.isolir ?? false,
+        isDisabled: action.isSuspend ? member.status === 0 : flag,
       });
       await member.update(action.isSuspend ? { isolir: flag } : { status: flag ? 0 : 1 });
       successCount++;

@@ -2454,7 +2454,7 @@ export const disabledMember = async (req, res) => {
         getMember: getMember,
         connectionType: getMember?.["memberType"],
         redirectUrl: "203.194.112.96",
-        isolir: false,
+        isolir: getMember?.["isolir"] ?? false,
         isDisabled: isDisabled,
       });
 
@@ -3015,7 +3015,7 @@ export const updateIsolir = async (req, res) => {
   });
 
   if (getMikrotikConfig) {
-    const { isolir } = req.body;
+    const { isolir, createInvoice } = req.body;
     const clientMikrotik = new RouterOSAPI({
       host: decryptData(getMikrotikConfig.host),
       port: decryptData(getMikrotikConfig.port),
@@ -3030,13 +3030,17 @@ export const updateIsolir = async (req, res) => {
         getMember: getMember,
         connectionType: getMember?.["memberType"],
         isolir: isolir,
-        isDisabled: false,
+        isDisabled: getMember.status === 0,
       });
 
+      const memberPayload = { isolir: isolir };
+      if (createInvoice !== undefined) {
+        memberPayload.createInvoice =
+          createInvoice === true || createInvoice === "true";
+      }
+
       await Member.update(
-        {
-          isolir: isolir,
-        },
+        memberPayload,
         {
           where: {
             id: getMember.id,
