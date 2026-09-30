@@ -527,10 +527,6 @@ export const scheduleBillingMember = async (req, res) => {
         });
       }
 
-      console.log(
-        "[scheduleBillingMember] Time conditions:",
-        JSON.stringify(timeConditions, null, 2),
-      );
       // return res.json(timeConditions)
       // Jika tidak ada timezone, skip
       if (timeConditions.length === 0)

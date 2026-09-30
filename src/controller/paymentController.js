@@ -1235,9 +1235,10 @@ export const danaNotifListener = async (req, res) => {
     BNI: "MANUAL_BNI",
     CIMB: "MANUAL_CIMB",
     SEABANK: "MANUAL_SEABANK",
+    QRIS : "MANUAL_QRIS",
   };
   const detectedPaymentMethod =
-    paymentTypeMap[senderUpper] || "MANUAL_SEABANK";
+    paymentTypeMap[senderUpper] || "MANUAL_QRIS";
 
   try {
     // 1. Authenticate Request
@@ -1365,27 +1366,82 @@ export const danaNotifListener = async (req, res) => {
       return res.status(401).json({ success: false, message: "Invalid security token" });
     }
 
-    // 3. Find Matching Invoice — cari berdasar nominal, lalu cek paymentType
+    // 3. Find Matching Invoice — prioritaskan invoiceId dari token, baru nominal
     const isFlatAmount = cleanAmount % 1000 === 0;
+    const scopeUserId = decodedData?.userId || company?.userId || null;
+    const tokenInvoiceId = decodedData?.invoiceId || null;
 
-    // 3a. Cek nominal paket/topup DULU di BussinessHistoryPayment (payment_package / balance_topup / whatsapp_topup)
-    let bhpRecord = null;
-    bhpRecord = await BussinessHistoryPayment.findOne({
-      where: {
-        status: "PENDING",
-        amount: cleanAmount,
-      },
-      include: [
-        {
-          model: Users,
-          include: { model: Vendor },
-        },
-        {
-          model: VendorSubscription,
-          include: [{ model: Package }],
-        },
-      ],
+    const invoiceResponse = (record) => ({
+      invoiceId: record.invoiceId,
+      customerName: record.name ?? record.user?.name ?? null,
+      amount: Number(record.amount ?? 0),
+      receivedAmount: cleanAmount,
+      paymentType: record.paymentType ?? null,
+      paymentMethod: detectedPaymentMethod,
+      status: record.status ?? "SUCCESS",
     });
+
+    const bhpInclude = [
+      {
+        model: Users,
+        include: { model: Vendor },
+      },
+      {
+        model: VendorSubscription,
+        include: [{ model: Package }],
+      },
+    ];
+
+    // 3a. Cek paket/topup DULU di BussinessHistoryPayment (payment_package / balance_topup / whatsapp_topup)
+    let bhpCandidates = [];
+    if (tokenInvoiceId) {
+      // Token membawa invoiceId → tagihan yang dituju sudah pasti, jangan cari berdasar nominal
+      bhpCandidates = await BussinessHistoryPayment.findAll({
+        where: { status: "PENDING", invoiceId: tokenInvoiceId },
+        include: bhpInclude,
+        order: [["id", "ASC"]],
+        limit: 2,
+      });
+    } else if (scopeUserId) {
+      // Tanpa invoiceId → cocokkan nominal HANYA untuk pemilik tagihan (vendor) yang sama
+      bhpCandidates = await BussinessHistoryPayment.findAll({
+        where: { status: "PENDING", amount: cleanAmount, userId: scopeUserId },
+        include: bhpInclude,
+        order: [["id", "ASC"]],
+        limit: 2,
+      });
+    }
+
+    // Guard: nominal flat dengan lebih dari satu tagihan cocok → jangan menebak
+    if (!tokenInvoiceId && isFlatAmount && bhpCandidates.length > 1) {
+      await LogActivity.create({
+        title: `Manual Payment Ambiguous`,
+        method: "POST",
+        payload: JSON.stringify(req.body),
+        icon: "pi pi-wallet",
+        severity: "error",
+        message: `Diterima Rp ${cleanAmount.toLocaleString("id-ID")} (Flat), namun ada ${bhpCandidates.length}+ tagihan paket/topup dengan nominal sama. Konfirmasi otomatis dibatalkan untuk menghindari kesalahan.`,
+        action: "manual_payment_ambiguous",
+        userId: scopeUserId,
+      });
+
+      return res.status(409).json({
+        success: false,
+        isAmbiguous: true,
+        message: `Ditemukan lebih dari 1 tagihan dengan nominal sama. Silakan konfirmasi manual di dashboard.`,
+      });
+    }
+
+    const bhpRecord = bhpCandidates[0] || null;
+
+    // Nominal yang masuk wajib sesuai dengan tagihan yang dituju token
+    if (bhpRecord && tokenInvoiceId && Number(bhpRecord.amount) !== cleanAmount) {
+      return res.status(400).json({
+        success: false,
+        message: `Nominal Rp ${cleanAmount.toLocaleString("id-ID")} tidak sesuai tagihan ${tokenInvoiceId} (Rp ${Number(bhpRecord.amount).toLocaleString("id-ID")})`,
+        data: invoiceResponse(bhpRecord),
+      });
+    }
 
     if (bhpRecord) {
       if (bhpRecord.paymentType === "payment_package") {
@@ -1428,9 +1484,25 @@ export const danaNotifListener = async (req, res) => {
           console.error("Affiliate commission credit error (DanaListener):", err);
         }
 
+        await LogActivity.create({
+          title: `Pembayaran Paket Manual Berhasil`,
+          method: "POST",
+          payload: JSON.stringify({
+            invoiceId: bhpRecord.invoiceId,
+            amount: cleanAmount,
+            sender: sender ?? null,
+          }),
+          icon: "pi pi-wallet",
+          severity: "success",
+          message: `Pembayaran Rp ${cleanAmount.toLocaleString("id-ID")} via ${detectedPaymentMethod} dikonfirmasi ke tagihan ${bhpRecord.invoiceId}`,
+          action: "manual_payment_package",
+          userId: bhpRecord.userId,
+        });
+
         return res.json({
           success: true,
           message: "Pembayaran paket berhasil dikonfirmasi dan notifikasi telah dikirim",
+          data: invoiceResponse(bhpRecord),
         });
       }
 
@@ -1492,28 +1564,76 @@ export const danaNotifListener = async (req, res) => {
           userId: bhpRecord.userId,
         });
 
-        return res.json({ success: true, message: "Topup saldo berhasil dikonfirmasi" });
+        return res.json({
+          success: true,
+          message: "Topup saldo berhasil dikonfirmasi",
+          data: invoiceResponse(bhpRecord),
+        });
       }
     }
 
-    // 3b. Tidak ketemu di BHP: cari invoice pelanggan di HistoryPayment (totalAmount + adminFee + uniqueCode = cleanAmount)
-    //     difilter ke perusahaan listener (vendor userId 2 / Wiku ID)
-    const matchingPayments = await HistoryPayment.findAll({
-      where: {
-        status: "PENDING",
-        paymentType: {
-          [Op.in]: ["payment_subscription", "balance_topup", "whatsapp_topup"],
+    // 3b. Tidak ketemu di BHP: cari invoice pelanggan di HistoryPayment
+    //     (totalAmount + adminFee + uniqueCode = cleanAmount) milik perusahaan listener
+    let matchingPayments = [];
+    if (tokenInvoiceId) {
+      // Token membawa invoiceId → cari tagihan itu saja, jangan berdasar nominal
+      matchingPayments = await HistoryPayment.findAll({
+        where: {
+          status: "PENDING",
+          invoiceId: tokenInvoiceId,
+          ...(scopeUserId && !company ? { userId: scopeUserId } : {}),
         },
-        [Op.and]: [
-          db.where(db.literal("totalAmount + COALESCE(adminFee, 0) + COALESCE(uniqueCode, 0)"), cleanAmount),
-        ],
-      },
-      include: {
-        model: Vendor,
-        where: company ? { companyInformationId: company.id } : undefined,
-        required: !!company,
-      },
-    });
+        include: {
+          model: Vendor,
+          where: company ? { companyInformationId: company.id } : undefined,
+          required: !!company,
+        },
+        order: [["id", "ASC"]],
+        limit: 2,
+      });
+
+      if (matchingPayments.length > 0) {
+        const hp = matchingPayments[0];
+        const expectedAmount =
+          Number(hp.totalAmount || 0) +
+          Number(hp.adminFee || 0) +
+          Number(hp.uniqueCode || 0);
+
+        if (expectedAmount !== cleanAmount) {
+          return res.status(400).json({
+            success: false,
+            message: `Nominal Rp ${cleanAmount.toLocaleString("id-ID")} tidak sesuai tagihan ${tokenInvoiceId} (Rp ${expectedAmount.toLocaleString("id-ID")})`,
+            data: invoiceResponse(hp),
+          });
+        }
+      }
+    } else {
+      if (!company) {
+        console.log("[DanaListener] Error: company tidak dikenali untuk pencocokan nominal");
+        return res.status(401).json({
+          success: false,
+          message: "vendorCode tidak dikenali, tidak dapat mencocokkan tagihan",
+        });
+      }
+
+      matchingPayments = await HistoryPayment.findAll({
+        where: {
+          status: "PENDING",
+          paymentType: {
+            [Op.in]: ["payment_subscription", "balance_topup", "whatsapp_topup"],
+          },
+          [Op.and]: [
+            db.where(db.literal("totalAmount + COALESCE(adminFee, 0) + COALESCE(uniqueCode, 0)"), cleanAmount),
+          ],
+        },
+        include: {
+          model: Vendor,
+          where: { companyInformationId: company.id },
+          required: true,
+        },
+        order: [["id", "ASC"]],
+      });
+    }
 
     console.log(
       `[DanaListener] Found ${matchingPayments.length} matching payments for amount ${cleanAmount}`,
@@ -1526,7 +1646,7 @@ export const danaNotifListener = async (req, res) => {
           method: "POST",
           payload: JSON.stringify(req.body),
           severity: "warn",
-          message: `Diterima Rp ${amount.toLocaleString("id-ID")}, namun tidak ada tagihan PENDING yang cocok.`,
+          message: `Diterima Rp ${cleanAmount.toLocaleString("id-ID")}, namun tidak ada tagihan PENDING yang cocok${tokenInvoiceId ? ` untuk ${tokenInvoiceId}` : ""}.`,
           action: "manual_payment_match_failed",
           userId: company.userId,
         });
@@ -1536,7 +1656,13 @@ export const danaNotifListener = async (req, res) => {
         .status(404)
         .json({
           success: false,
-          message: "Tagihan tidak ditemukan atau sudah diproses",
+          message: tokenInvoiceId
+            ? `Tagihan ${tokenInvoiceId} tidak ditemukan atau sudah diproses`
+            : "Tagihan tidak ditemukan atau sudah diproses",
+          data: {
+            invoiceId: tokenInvoiceId ?? null,
+            receivedAmount: cleanAmount,
+          },
         });
     }
 
@@ -1547,7 +1673,7 @@ export const danaNotifListener = async (req, res) => {
         method: "POST",
         payload: JSON.stringify(req.body),
         severity: "error",
-        message: `Diterima Rp ${amount.toLocaleString("id-ID")} (Flat), namun ada ${matchingPayments.length} tagihan yang sama. Konfirmasi otomatis dibatalkan untuk menghindari kesalahan.`,
+        message: `Diterima Rp ${cleanAmount.toLocaleString("id-ID")} (Flat), namun ada ${matchingPayments.length} tagihan yang sama. Konfirmasi otomatis dibatalkan untuk menghindari kesalahan.`,
         action: "manual_payment_ambiguous",
         userId: company.userId,
       });
@@ -1576,6 +1702,7 @@ export const danaNotifListener = async (req, res) => {
         data: {
           invoiceId: payment.invoiceId,
           customerName: payment.name,
+          paymentType: payment.paymentType,
           amount: cleanAmount
         }
       });
@@ -1664,7 +1791,7 @@ export const danaNotifListener = async (req, res) => {
         const transactionFee = 1000;
 
         // ✅ JANGAN POTONG SALDO jika ini adalah TEST
-        if (!sender.toLowerCase().includes("test") && transactionFee > 0 && rekening.balance >= transactionFee) {
+        if (!(sender || "").toLowerCase().includes("test") && transactionFee > 0 && rekening.balance >= transactionFee) {
           const newBalance = Number(rekening.balance) - transactionFee;
           await rekening.update({ balance: newBalance });
 
@@ -1733,8 +1860,8 @@ export const danaNotifListener = async (req, res) => {
       icon: "pi pi-wallet",
       severity: payment ? "success" : "info",
       message: payment
-        ? `Pembayaran Rp ${amount} via ${detectedPaymentMethod} berhasil dikonfirmasi otomatis untuk ${payment.name}`
-        : `Notifikasi pembayaran Rp ${amount} dari ${sender} diterima (tidak ada matching payment PENDING)`,
+        ? `Pembayaran Rp ${cleanAmount.toLocaleString("id-ID")} via ${detectedPaymentMethod} berhasil dikonfirmasi otomatis ke tagihan ${payment.invoiceId} untuk ${payment.name}`
+        : `Notifikasi pembayaran Rp ${cleanAmount.toLocaleString("id-ID")} dari ${sender ?? "-"} diterima (tidak ada matching payment PENDING)`,
       action: payment ? "manual_payment_success" : "manual_payment_received",
       userId: company.userId,
     });
@@ -1743,9 +1870,11 @@ export const danaNotifListener = async (req, res) => {
       Sentry.captureException(sideEffectError);
     }
 
-    return res
-      .status(200)
-      .json({ success: true, message: "Payment confirmed" });
+    return res.status(200).json({
+      success: true,
+      message: `Pembayaran berhasil dikonfirmasi ke invoice ${payment.invoiceId}`,
+      data: invoiceResponse(payment),
+    });
   } catch (error) {
     console.error(error);
     Sentry.captureException(error);
@@ -1999,7 +2128,7 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
       },
     });
 
-    if (getBillind.whatsappModuleId == 55) {
+    if (getBillind && getBillind?.whatsappModuleId == 55) {
       await VendorBilling.update(
         {
           whatsappModuleId: null,
