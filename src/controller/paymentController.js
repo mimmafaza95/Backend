@@ -1244,6 +1244,7 @@ export const danaNotifListener = async (req, res) => {
     // 1. Authenticate Request
     let isValidToken = false;
     let isPackagePurchase = false;
+    let isPackageMaster = false;
     let decodedData = null;
 
     // Try verifying as JWT first
@@ -1253,6 +1254,7 @@ export const danaNotifListener = async (req, res) => {
         if (decodedData.type === "package_purchase" || decodedData.type === "package_master") {
           isValidToken = true;
           isPackagePurchase = true;
+          isPackageMaster = decodedData.type === "package_master";
           console.log("[DanaListener] Token valid via JWT:", decodedData.type);
         } else if (decodedData.type === "balance_topup" || decodedData.type === "whatsapp_topup") {
           isValidToken = true;
@@ -1284,11 +1286,21 @@ export const danaNotifListener = async (req, res) => {
           company = await CompanyInformation.findOne({
             where: { userId: decodedData.userId },
           });
-          if (company) {
-            rekening = await RekeningVendor.findOne({
-              where: { userId: company.userId },
-            });
-          }
+        }
+
+        // Untuk JWT, perusahaan listener sudah pasti company_information id 1 / userId 2.
+        // Token package_master tidak membawa userId sama sekali → langsung pakai listener ini,
+        // dan vendorCode tidak pernah dicek.
+        if (!company) {
+          company = await CompanyInformation.findOne({
+            where: { id: 1, userId: 2 },
+          });
+        }
+
+        if (company) {
+          rekening = await RekeningVendor.findOne({
+            where: { userId: company.userId },
+          });
         }
       } else if (vendorCode) {
         company = await CompanyInformation.findOne({
@@ -1398,6 +1410,15 @@ export const danaNotifListener = async (req, res) => {
       // Token membawa invoiceId → tagihan yang dituju sudah pasti, jangan cari berdasar nominal
       bhpCandidates = await BussinessHistoryPayment.findAll({
         where: { status: "PENDING", invoiceId: tokenInvoiceId },
+        include: bhpInclude,
+        order: [["id", "ASC"]],
+        limit: 2,
+      });
+    } else if (isPackageMaster) {
+      // Token package_master tidak punya userId/invoiceId → cocokkan nominal saja.
+      // vendorCode diabaikan; guard nominal flat mencegah salah konfirmasi.
+      bhpCandidates = await BussinessHistoryPayment.findAll({
+        where: { status: "PENDING", amount: cleanAmount },
         include: bhpInclude,
         order: [["id", "ASC"]],
         limit: 2,
