@@ -230,9 +230,26 @@ export const getConversations = async (req, res) => {
 
         // SOLUSI: isolasi per-company. Hanya device wiku_official (shared) yang perlu
         // filter berdasarkan member. Device official (per-company) tampilkan semua kontak.
-        const sourceConversations = device?.deviceType === 'wiku_official'
+        let sourceConversations = device?.deviceType === 'wiku_official'
             ? conversations.filter(conv => !!getMemberByPhone(conv.getDataValue('contactNumber')))
             : conversations;
+
+        // Server-side search by customer name / phone (search across ALL conversations,
+        // bukan cuma halaman yang sudah dimuat di frontend).
+        const searchQuery = (req.query.search || '').trim().toLowerCase();
+        let searchDigits = searchQuery.replace(/\D/g, '');
+        if (searchDigits.startsWith('0')) searchDigits = '62' + searchDigits.slice(1);
+
+        if (searchQuery) {
+            sourceConversations = sourceConversations.filter(conv => {
+                const contactNumber = conv.getDataValue('contactNumber');
+                const member = getMemberByPhone(contactNumber);
+                const name = (member?.user?.name || '').toLowerCase();
+                if (name.includes(searchQuery)) return true;
+                if (searchDigits && contactNumber.includes(searchDigits)) return true;
+                return false;
+            });
+        }
 
         const contactList = (await Promise.all(sourceConversations.slice((page - 1) * limit, page * limit).map(async (conv) => {
             const contactNumber = conv.getDataValue('contactNumber');
