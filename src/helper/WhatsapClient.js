@@ -292,7 +292,7 @@ class WhatsappClient {
             const messageBody = item.message;
             console.log(messageBody, "ini messageBody");
 
-            const effectiveTemplate = item.template || item.templateName;
+            const effectiveTemplate = item.templateName;
             if (effectiveTemplate) {
               const templateName = typeof effectiveTemplate === "string"
                 ? effectiveTemplate
@@ -494,9 +494,9 @@ class WhatsappClient {
                     to: toNumber,
                     message:
                       item.message ||
-                      `[Template: ${item.template?.name || item.template || "Sistem"}]`,
+                      `[Template: ${item.templateName?.name || item.templateName || "Sistem"}]`,
                     messageId: response.data.messages[0].id,
-                    type: item.template ? "template" : "text",
+                    type: item.templateName ? "template" : "text",
                     isIncoming: false,
                     status: "sent",
                     rawResponse: JSON.stringify(response.data),
@@ -858,13 +858,13 @@ class WhatsappClient {
           return clean.trim().slice(0, 1024);
         };
 
-        if (item.template) {
-          if (typeof item.template === "string") {
+        if (item.templateName) {
+          if (typeof item.templateName === "string") {
             // Jika template berupa string (nama template)
             messageData = {
               type: "template",
               template: {
-                name: item.template,
+                name: item.templateName,
                 language: { code: "id" },
                 components: [
                   {
@@ -881,9 +881,9 @@ class WhatsappClient {
             messageData = {
               type: "template",
               template: {
-                name: item.template.name,
-                language: item.template.language || { code: "id" },
-                components: item.template.components || [],
+                name: item.templateName.name,
+                language: item.templateName.language || { code: "id" },
+                components: item.templateName.components || [],
               },
             };
           }
@@ -939,9 +939,9 @@ class WhatsappClient {
                 : item.number.replace(/\D/g, ""),
               message:
                 item.message ||
-                `[Template: ${item.template?.name || item.template || "Sistem"}]`,
+                `[Template: ${item.templateName?.name || item.templateName || "Sistem"}]`,
               messageId: response.data.messages[0].id,
-              type: item.template ? "template" : "text",
+              type: item.templateName ? "template" : "text",
               isIncoming: false,
               status: "sent",
               rawResponse: JSON.stringify(response.data),

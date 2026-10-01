@@ -943,7 +943,6 @@ export const testSendWhatsapp = async (req, res) => {
       number: formattedNumber,
       message: testMessage,
       templateName: resolvedTemplateName,
-      template: resolvedTemplateName,
       isTest: true,
     };
 

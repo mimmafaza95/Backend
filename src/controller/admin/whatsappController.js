@@ -272,7 +272,7 @@ export const sendMessage = async (req, res) => {
         return {
           number: item,
           message: message,
-          template: template || (getDevice.deviceType === 'official' || (getDevice.deviceType === 'general' && getDevice.isWaba) ? {
+          templateName: template || (getDevice.deviceType === 'official' || (getDevice.deviceType === 'general' && getDevice.isWaba) ? {
             name: "hello_world",
             language: { code: "en_US" }
           } : null)
@@ -306,7 +306,7 @@ export const sendMessageFollowUp = async (req, res) => {
       {
         number: whatsappNo,
         message: message,
-        template: 'penagihan'
+        templateName: 'penagihan'
       },
     ];
 
@@ -346,7 +346,7 @@ export const testSendWhatsapp = async (req, res) => {
         number: targetNumber.toString(),
         message:
           "*Wiku Admin Test Message*\n\nHalo, ini adalah pesan percobaan untuk memastikan koneksi WhatsApp Admin di Wiku sudah aktif.\n\n✅ Koneksi Berhasil!",
-        template: null
+        templateName: null
       },
     ];
 
