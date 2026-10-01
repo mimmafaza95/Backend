@@ -714,6 +714,21 @@ export const getBalanceHistory = async (req, res) => {
     }
 };
 
+// Tentukan token Meta yang dipakai mengakses media, dibedakan per deviceType:
+// - wiku_official      : kredensial Meta bersama Wiku (ACCESS_TOKEN_WA), token tersimpan `wo_...`
+// - official (admin)   : userId == null, juga pakai kredensial bersama
+// - official (company) : memakai token milik company sendiri (EAA...)
+// - lainnya            : fallback ke token device
+const resolveMediaToken = (device) => {
+    if (!device) return process.env.ACCESS_TOKEN_WA;
+    if (device.deviceType === 'wiku_official') return process.env.ACCESS_TOKEN_WA;
+    if (device.deviceType === 'official' && device.userId == null) return process.env.ACCESS_TOKEN_WA;
+    if (device.token) {
+        return device.token.startsWith('wo_') ? device.token.slice(3) : device.token;
+    }
+    return process.env.ACCESS_TOKEN_WA;
+};
+
 export const getMedia = async (req, res) => {
     try {
         const { mediaId } = req.params;
@@ -721,8 +736,8 @@ export const getMedia = async (req, res) => {
 
         let token = process.env.ACCESS_TOKEN_WA;
         if (deviceId) {
-            const device = await WhatsappModule.findByPk(deviceId, { attributes: ["token"] });
-            if (device?.token) token = device.token;
+            const device = await WhatsappModule.findByPk(deviceId, { attributes: ["token", "deviceType", "userId"] });
+            token = resolveMediaToken(device);
         }
 
         const metaResp = await axios.get(`https://graph.facebook.com/v22.0/${mediaId}`, {
