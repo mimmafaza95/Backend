@@ -199,10 +199,14 @@ class WhatsappClient {
               // oleh ApicoTemplateService.buildTemplateBody yang replace per unique variable
               const varRegex = /\[([^\]]+)\]/g;
               const varOrder = [];
+              const varSeen = new Set();
               let m;
               while ((m = varRegex.exec(item.originalMessage)) !== null) {
                 const key = m[1].trim().toLowerCase();
-                varOrder.push(key);
+                if (!varSeen.has(key)) {
+                  varSeen.add(key);
+                  varOrder.push(key);
+                }
               }
               parameters = varOrder.map(key => {
                 let val = item.replacements[key];
@@ -311,10 +315,14 @@ class WhatsappClient {
                   // Bangun parameter sesuai urutan variabel [key] di template Meta
                   const varRegex = /\[([^\]]+)\]/g;
                   const varOrder = [];
+                  const varSeen = new Set();
                   let m;
                   while ((m = varRegex.exec(item.originalMessage)) !== null) {
                     const key = m[1].trim().toLowerCase();
-                    varOrder.push(key);
+                    if (!varSeen.has(key)) {
+                      varSeen.add(key);
+                      varOrder.push(key);
+                    }
                   }
                   components = [{
                     type: "body",
@@ -692,10 +700,14 @@ class WhatsappClient {
               } else if (item.originalMessage && item.replacements) {
                 const varRegex = /\[([^\]]+)\]/g;
                 const varOrder = [];
+                const varSeen = new Set();
                 let m;
                 while ((m = varRegex.exec(item.originalMessage)) !== null) {
                   const key = m[1].trim().toLowerCase();
-                  varOrder.push(key);
+                  if (!varSeen.has(key)) {
+                    varSeen.add(key);
+                    varOrder.push(key);
+                  }
                 }
                 parameters = varOrder.map((key) => {
                   let val = item.replacements[key];

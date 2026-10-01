@@ -73,7 +73,6 @@ export const startInvoiceGenerateQueue = (companyId) => {
         targetMonthYear,
         billMonthIso,
       } = job.data;
-      console.log(job.data, "ini data job");
 
       await withMemberLock(memberId, async () => {
         try {

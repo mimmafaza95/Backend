@@ -38,6 +38,7 @@ export const startBillingScheduler = () => {
           targetTime.plus({ hours: 5 }).toFormat("HH:mm"),
           targetTime.plus({ hours: 2 }).toFormat("HH:mm"),
           targetTime.plus({ minutes: 30 }).toFormat("HH:mm"),
+          targetTime.plus({ minutes: 10 }).toFormat("HH:mm"),
         ];
         console.log(listTargetTime,'ini listTargetTime')
         timeConditions.push({
