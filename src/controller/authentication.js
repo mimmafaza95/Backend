@@ -5,6 +5,7 @@ import dotenv from "dotenv";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { listPermission } from "../config/listPermission.js";
+import { listPermissionIsp } from "../config/listPermissionIsp.js";
 import Notification from "../models/Notification.js";
 import { transporter } from "../config/Mailer.js";
 import {
@@ -115,6 +116,14 @@ export const Login = async (req, res) => {
       }
     }
 
+    // Login hanya untuk akun ISP dan Mitra (vendor)
+    if (cekUser.role !== "isp" && cekUser.role !== "vendor") {
+      return res.json({
+        success: false,
+        message: "Login hanya tersedia untuk akun ISP dan Mitra",
+      });
+    }
+
     if (cekUser.role == "vendor") {
       vendorData = await Vendor.findOne({
         where: {
@@ -122,9 +131,23 @@ export const Login = async (req, res) => {
         },
         include: {
           model: CompanyInformation,
-          attributes: ["vendorCode"],
+          attributes: ["vendorCode", "status", "ispId"],
         },
       });
+
+      const company = vendorData?.company_information;
+      if (company && company.ispId && vendorData?.id) {
+        const defaultMember = await Member.findOne({
+          where: { vendorId: vendorData.id, isMitraDefault: true },
+          attributes: ["id", "status"],
+        });
+        if (defaultMember && Number(defaultMember.status) === 0) {
+          return res.json({
+            success: false,
+            message: "Akun mitra Anda sedang disuspend. Silakan hubungi penyedia layanan.",
+          });
+        }
+      }
     }
 
     let tokenOptions = {};
@@ -199,10 +222,10 @@ export const Login = async (req, res) => {
       },
     );
 
-    let redirect = "member_dashboard";
+    let redirect = "dashboard";
 
-    if (cekUser.role == "affiliate") {
-      redirect = "affiliate_dashboard";
+    if (cekUser.role == "isp") {
+      redirect = "dashboard";
     } else if (cekUser.role == "vendor") {
       const getPermission = await UserPermissions.findOne({
         where: {
@@ -227,10 +250,18 @@ export const Login = async (req, res) => {
           }
         });
         if (tampungData.length == 0) {
-          return res.json({
-            success: false,
-            message: "Anda tidak memiliki izin untuk membuka halaman ini",
-          });
+          const parentUser = cekUser.userId
+            ? await Users.findByPk(cekUser.userId, { attributes: ["role"] })
+            : null;
+          const hasIspPerm = permission.some((p) => listPermissionIsp.includes(p));
+          if (hasIspPerm || parentUser?.role === "isp") {
+            redirect = "dashboard";
+          } else {
+            return res.json({
+              success: false,
+              message: "Anda tidak memiliki izin untuk membuka halaman ini",
+            });
+          }
         } else {
           redirect = tampungData[0];
         }
@@ -334,7 +365,7 @@ export const Login = async (req, res) => {
         process.env.SMTP_SECURITY,
       );
       transports.sendMail({
-        from: `Wiku ID <${process.env.FROM_MAIL}>`,
+        from: `PT. Industri Quality Internasional <${process.env.FROM_MAIL}>`,
         to: cekUser.email,
         subject: "Verifikasi Akun Anda",
         context: {
@@ -355,7 +386,7 @@ export const Login = async (req, res) => {
           let target = [
             {
               number: getCompany.whatsappNo,
-              message: `Kode OTP Wiku anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak Wiku.ID.`,
+              message: `Kode OTP PT. Industri Quality Internasional anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak PT. Industri Quality Internasional.`,
               template: {
                 name: "otp_wiku",
                 components: [
@@ -386,7 +417,7 @@ export const Login = async (req, res) => {
           let target = [
             {
               number: getPermission.whatsappNo,
-              message: `Kode OTP Wiku anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak Wiku.ID.`,
+              message: `Kode OTP PT. Industri Quality Internasional anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak PT. Industri Quality Internasional.`,
               template: {
                 name: "otp_wiku",
                 components: [
@@ -418,7 +449,15 @@ export const Login = async (req, res) => {
       userId: cekUser.id,
       userChildId: cekUser.userId ? cekUser.id : null,
       accessToken: accessToken,
+      role: cekUser.role,
     };
+
+    if (cekUser.userId) {
+      const parentUser = await Users.findByPk(cekUser.userId, {
+        attributes: ["role"],
+      });
+      response.parentRole = parentUser?.role || null;
+    }
 
     if (cekUser.role == "member") {
       const member = await Member.findOne({
@@ -632,8 +671,6 @@ export const checkVerified = async (req, res) => {
     let redirect = "register_step_one";
     if (getUser.role === "isp") {
       redirect = "dashboard";
-    } else if (getUser.role === "affiliate") {
-      redirect = "affiliate_dashboard";
     } else if (getPermission) {
       let tampungData = [];
       let dataPermission = dataPermissionLogin();
@@ -654,14 +691,21 @@ export const checkVerified = async (req, res) => {
         tampungData.unshift("sales_dashboard");
       }
 
-      if (tampungData.length == 0) {
-        return res.json({
-          success: false,
-          message: "Anda tidak memiliki izin untuk membuka halaman ini",
-        });
-      } else {
-        redirect = tampungData[0];
-      }
+        if (tampungData.length == 0) {
+          const parentUser = await Users.findByPk(req.userId, {
+            attributes: ["role"],
+          });
+          if (req.userChildId && parentUser?.role === "isp") {
+            redirect = "dashboard";
+          } else {
+            return res.json({
+              success: false,
+              message: "Anda tidak memiliki izin untuk membuka halaman ini",
+            });
+          }
+        } else {
+          redirect = tampungData[0];
+        }
     }
 
     if (getUser.verifiedAt) {
@@ -740,14 +784,14 @@ export const Register = async (req, res) => {
     if (select_by === "input") {
       await Users.build({ name, email, password }).validate();
 
-      let vendorCode = role === 'affiliate' ? generateCodeOTP(5) : generateCodeCustomer(5);
+      let vendorCode = generateCodeCustomer(5);
 
       const userCreate = await Users.create({
         name: name,
         email: email,
         password: await bcrypt.hash(password, salt),
         role: role,
-        roleName: role === "affiliate" ? "Affiliate Partner" : "Full Admin",
+        roleName: "Full Admin",
         referralCode: vendorCode,
         referredBy: referredByUserId,
       });
@@ -755,7 +799,7 @@ export const Register = async (req, res) => {
       userId = userCreate.id;
 
       await UserPermissions.create({
-        name: role === "affiliate" ? "affiliate_dashboard" : listPermission.toString(),
+        name: listPermission.toString(),
         userId: userCreate.id,
       });
 
@@ -765,16 +809,13 @@ export const Register = async (req, res) => {
         userId: userCreate.id,
       });
 
-      let createCompany = null;
-      if (role !== "affiliate") {
-        createCompany = await CompanyInformation.create({
-          userId: userCreate.id,
-          email: email,
-          vendorCode: vendorCode,
-          whatsappNo: whatsappNo,
-          status: 1,
-        });
-      }
+      const createCompany = await CompanyInformation.create({
+        userId: userCreate.id,
+        email: email,
+        vendorCode: vendorCode,
+        whatsappNo: whatsappNo,
+        status: 1,
+      });
 
       let dataSecret = {
         userId: userCreate.id,
@@ -848,7 +889,7 @@ export const Register = async (req, res) => {
       });
       let payloadUser = ticket.getPayload();
 
-      let vendorCode = role === 'affiliate' ? generateCodeOTP(5) : generateCodeCustomer(5);
+      let vendorCode = generateCodeCustomer(5);
 
       const userCreate = await Users.create({
         name: payloadUser.name,
@@ -857,13 +898,13 @@ export const Register = async (req, res) => {
         imageProfile: payloadUser.picture,
         password: await bcrypt.hash("tYh&)Wm1g#@!Rk3S2K4", salt),
         role: role,
-        roleName: role === "affiliate" ? "Affiliate Partner" : "Full Admin",
+        roleName: "Full Admin",
         referralCode: vendorCode,
         referredBy: referredByUserId,
       });
 
       await UserPermissions.create({
-        name: role === "affiliate" ? "affiliate_dashboard" : listPermission.toString(),
+        name: listPermission.toString(),
         userId: userCreate.id,
       });
 
@@ -893,15 +934,13 @@ export const Register = async (req, res) => {
         },
       );
 
-      if (role !== "affiliate") {
-        await CompanyInformation.create({
-          userId: userCreate.id,
-          email: payloadUser.email,
-          vendorCode: vendorCode,
-          whatsappNo: whatsappNo,
-          status: 1,
-        });
-      }
+      await CompanyInformation.create({
+        userId: userCreate.id,
+        email: payloadUser.email,
+        vendorCode: vendorCode,
+        whatsappNo: whatsappNo,
+        status: 1,
+      });
 
       return res.status(201).json({
         success: true,
@@ -1131,7 +1170,7 @@ export const readALlNotification = async (req, res) => {
       },
       {
         where: {
-          userId: req.userId,
+          userId: req.userChildId ?? req.userId,
         },
       },
     );
@@ -1214,42 +1253,6 @@ export const refreshTokenData = async (req, res) => {
       });
     }
 
-    if (req.role == "affiliate") {
-      redirect = "affiliate_dashboard";
-      const getUser = await Users.findOne({
-        where: {
-          id: req.userId,
-        },
-        attributes: [
-          "name",
-          "email",
-          "role",
-          "roleName",
-          "imageProfile",
-          "id",
-          "preferences",
-          "referralCode",
-        ],
-        raw: true,
-        nest: true,
-      });
-
-      const CekRekening = await RekeningVendor.findOne({
-        where: {
-          userId: req.userId,
-        },
-      });
-
-      dataUser = {
-        id: req.userId,
-        vendorCode: getUser ? getUser.referralCode : null,
-        name: getUser ? getUser.name : "",
-        email: getUser ? getUser.email : "",
-        balance: CekRekening?.["balance"] || 0,
-        user: getUser,
-      };
-    }
-
     if (req.role == "vendor") {
       redirect = "vendor_dashboard";
       // const routerSession = JSON.parse(decryptSession(req.headers['session']));
@@ -1268,6 +1271,7 @@ export const refreshTokenData = async (req, res) => {
           "bannerImage",
           "timeZone",
           "layoutSettings",
+          "slogan",
         ],
         where: {
           userId: req.userId,
@@ -1350,10 +1354,18 @@ export const refreshTokenData = async (req, res) => {
         }
 
         if (tampungData.length == 0) {
-          return res.json({
-            success: false,
-            message: "Anda tidak memiliki izin untuk membuka halaman ini",
-          });
+          const parentUser = req.userChildId
+            ? await Users.findByPk(req.userId, { attributes: ["role"] })
+            : null;
+          const hasIspPerm = permission.some((p) => listPermissionIsp.includes(p));
+          if (hasIspPerm || parentUser?.role === "isp") {
+            redirect = "dashboard";
+          } else {
+            return res.json({
+              success: false,
+              message: "Anda tidak memiliki izin untuk membuka halaman ini",
+            });
+          }
         } else {
           redirect = tampungData[0];
         }
@@ -1403,6 +1415,8 @@ export const refreshTokenData = async (req, res) => {
           "userId",
           "address",
           "status",
+          "timeZone",
+          "slogan",
         ],
         where: {
           userId: req.userId,
@@ -1619,6 +1633,14 @@ export const refreshTokenData = async (req, res) => {
       },
     });
 
+    let parentRole = null;
+    if (req.userChildId) {
+      const parentUser = await Users.findByPk(req.userId, {
+        attributes: ["role"],
+      });
+      parentRole = parentUser?.role || null;
+    }
+
     if (cekUser) {
       if (!cekUser.verifiedAt) {
         redirect = "bussiness_form_otp";
@@ -1628,6 +1650,7 @@ export const refreshTokenData = async (req, res) => {
       success: true,
       redirect: redirect,
       role: req.role,
+      parentRole: parentRole,
       users: dataUser,
       userId: req.userId,
     });
@@ -1708,7 +1731,7 @@ export const verifyOTp = async (req, res) => {
               },
             );
 
-            let redirect = getUser.role === "affiliate" ? "affiliate_dashboard" : "register_step_one";
+            let redirect = "register_step_one";
             if (req.userChildId) {
               const getPermission = await UserPermissions.findOne({
                 where: {
@@ -1796,7 +1819,7 @@ export const generateCodeOtp = async (req, res) => {
       process.env.SMTP_PORT,
     );
     transports.sendMail({
-      from: `Wiku ID <${process.env.FROM_MAIL}>`,
+      from: `PT. Industri Quality Internasional <${process.env.FROM_MAIL}>`,
       to: cekUsers.email,
       subject: "Verifikasi Data",
       context: {

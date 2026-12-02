@@ -41,6 +41,25 @@ const getBandwidthTableAlias = (last) => {
   }
 };
 
+// Resolve company ids. scope=mitra -> HANYA mitra (tanpa company ISP sendiri)
+// — halaman mitra = agregat mitra saja; selain itu = company sendiri.
+const resolveScopeCompanyIds = async (req, userId) => {
+  if (req.query.scope === "mitra") {
+    const mitras = await CompanyInformation.findAll({
+      where: { ispId: userId },
+      attributes: ["id"],
+      raw: true,
+    });
+    return mitras.map((m) => m.id);
+  }
+  const own = await CompanyInformation.findOne({
+    where: { userId },
+    attributes: ["id"],
+    raw: true,
+  });
+  return own ? [own.id] : [];
+};
+
 // Shared Context Loader
 const getDashboardContext = async (req) => {
   const userId = req.userId;
@@ -49,8 +68,11 @@ const getDashboardContext = async (req) => {
   const company = await CompanyInformation.findOne({ where: { userId } });
   if (!company) throw new Error("Company not found");
 
+  const scopeCompanyIds = await resolveScopeCompanyIds(req, userId);
+  const isMitraScope = req.query.scope === "mitra";
+
   let whereVendor = {
-    companyInformationId: company.id,
+    companyInformationId: { [Op.in]: scopeCompanyIds },
   };
 
   const getUserPermission = await UserPermissions.findOne({
@@ -59,7 +81,7 @@ const getDashboardContext = async (req) => {
     },
   });
 
-  if (getUserPermission?.mikrotikAccessList) {
+  if (getUserPermission?.mikrotikAccessList && !isMitraScope) {
     whereVendor.vendorMikrotikId = {
       [Op.in]: getUserPermission.mikrotikAccessList
         .split(",")
@@ -95,6 +117,7 @@ const getDashboardContext = async (req) => {
 
   return {
     company,
+    scopeCompanyIds,
     vendorIds,
     memberWhere,
     memberIncludeForLog,
@@ -192,11 +215,55 @@ export const getDashboardSummary = async (req, res) => {
     const avgUploadMbps = (avgRateRxBps / 1048576).toFixed(2); // Rx = upload
     const avgBandwidthMbps = (totalAvgBps / 1048576).toFixed(2);
 
+    // Halaman mitra: "aktif" = mitra yang punya minimal 1 pelanggan dengan
+    // sesi terhubung di MikroTik (Member.isConnected), total = jumlah mitra.
+    let sessionActive = { active: activeMember, total: totalMember };
+    if (req.query.scope === "mitra") {
+      const mitraCompanies = await CompanyInformation.findAll({
+        where: { ispId: req.userId },
+        attributes: ["userId"],
+        raw: true,
+      });
+      const mitraUserIds = [
+        ...new Set(mitraCompanies.map((c) => c.userId).filter(Boolean)),
+      ];
+
+      let activeMitra = 0;
+      if (mitraUserIds.length) {
+        const mitraVendors = await Vendor.findAll({
+          where: { userId: { [Op.in]: mitraUserIds } },
+          attributes: ["id", "userId"],
+          raw: true,
+        });
+        const vendorUserMap = new Map(
+          mitraVendors.map((v) => [v.id, v.userId]),
+        );
+        const vendorIds = [...vendorUserMap.keys()];
+        const connectedVendorRows = vendorIds.length
+          ? await Member.findAll({
+              attributes: ["vendorId"],
+              where: {
+                isConnected: true,
+                vendorId: { [Op.in]: vendorIds },
+              },
+              group: ["vendorId"],
+              raw: true,
+            })
+          : [];
+        const activeUserIds = new Set(
+          connectedVendorRows.map((r) => vendorUserMap.get(r.vendorId)),
+        );
+        activeMitra = activeUserIds.size;
+      }
+
+      sessionActive = { active: activeMitra, total: mitraUserIds.length };
+    }
+
     return res.json({
       success: true,
       data: {
         totalBandwidth: totalBandwidthBytes,
-        sessionActive: { active: activeMember, total: totalMember },
+        sessionActive,
         // Backward compatible (always in Mbps)
         avgBandwidthMbps: Number(avgBandwidthMbps),
         avgDownloadMbps: Number(avgDownloadMbps),
@@ -219,12 +286,11 @@ export const getDashboardSummary = async (req, res) => {
 export const getDashboardCharts = async (req, res) => {
   try {
     const {
-      company,
+      scopeCompanyIds,
       memberWhere,
       memberIncludeForLog,
       sinceDate,
       last,
-      mikrotikId,
       BandwidthModel,
       tableAlias,
     } = await getDashboardContext(req);
@@ -245,7 +311,8 @@ export const getDashboardCharts = async (req, res) => {
         raw: true,
       }),
 
-      // 2. Package Distribution
+      // 2. Package Distribution — paket & member ikut scope
+      // (scope=mitra: hanya milik mitra; scope=customer: hanya milik sendiri)
       VendorPackage.findAll({
         attributes: ["id", "name", [fn("COUNT", col("members.id")), "total"]],
         include: [
@@ -253,10 +320,13 @@ export const getDashboardCharts = async (req, res) => {
             model: Member,
             attributes: [],
             required: false,
-            ...(mikrotikId ? { where: memberWhere } : {}),
+            where: memberWhere,
           },
         ],
-        where: { companyInformationId: company.id, type: "monthly" },
+        where: {
+          companyInformationId: { [Op.in]: scopeCompanyIds },
+          type: "monthly",
+        },
         group: ["vendor_package.id"],
         raw: true,
       }),
@@ -545,9 +615,12 @@ export const getTopMemberUsage = async (req, res) => {
         .json({ success: false, message: "Company not found" });
     }
 
-    // Ambil semua vendor milik company
+    const scopeCompanyIds = await resolveScopeCompanyIds(req, userId);
+    const isMitraScope = req.query.scope === "mitra";
+
+    // Ambil semua vendor milik company (termasuk semua mitra bila scope=mitra)
     const vendor = await Vendor.findAll({
-      where: { companyInformationId: company.id },
+      where: { companyInformationId: { [Op.in]: scopeCompanyIds } },
     });
 
     const getPermission = await UserPermissions.findOne({
@@ -592,10 +665,12 @@ export const getTopMemberUsage = async (req, res) => {
 
     const whereLog = {
       createdAt: { [Op.gte]: startDate },
-      vendorMikrotikId: getPermission?.mikrotikAccessList
-        ?.split(",")
-        .map((item) => Number(item))
-        .filter(Boolean),
+      vendorMikrotikId: isMitraScope
+        ? vendor.map((v) => v.vendorMikrotikId).filter(Boolean)
+        : getPermission?.mikrotikAccessList
+            ?.split(",")
+            .map((item) => Number(item))
+            .filter(Boolean),
     };
 
     if (mikrotikId) whereLog.vendorMikrotikId = mikrotikId;
@@ -620,9 +695,14 @@ export const getTopMemberUsage = async (req, res) => {
     }
 
     // 2️⃣ Ambil data member dengan User dan VendorPackage
+    // Scope ke vendor milik company agar member lintas perusahaan (tag log
+    // sama karena berbagi router fisik) tidak ikut tampil.
     const memberIds = topAgg.map((r) => r.memberId);
     const members = await Member.findAll({
-      where: { id: { [Op.in]: memberIds } },
+      where: {
+        id: { [Op.in]: memberIds },
+        vendorId: { [Op.in]: vendor.map((v) => v.id) },
+      },
       attributes: ["id", "username", "customerCode", "isConnected"],
       include: [
         {
@@ -638,17 +718,20 @@ export const getTopMemberUsage = async (req, res) => {
       ],
     });
 
-    // Gabungkan hasil agregasi dengan data member
-    const topMembers = topAgg.map((agg) => {
-      const mem = members.find((m) => m.id === agg.memberId);
-      return {
-        memberId: agg.memberId,
-        totalUsage: agg.totalUsage,
-        download: agg.download,
-        upload: agg.upload,
-        member: mem ? mem.get({ plain: true }) : null,
-      };
-    });
+    // Gabungkan hasil agregasi dengan data member (drop member di luar scope)
+    const topMembers = topAgg
+      .map((agg) => {
+        const mem = members.find((m) => m.id === agg.memberId);
+        if (!mem) return null;
+        return {
+          memberId: agg.memberId,
+          totalUsage: agg.totalUsage,
+          download: agg.download,
+          upload: agg.upload,
+          member: mem.get({ plain: true }),
+        };
+      })
+      .filter(Boolean);
 
     return res.json({ success: true, data: topMembers });
   } catch (error) {
@@ -679,10 +762,12 @@ export const getMemberAlertLogs = async (req, res) => {
       });
     }
 
+    const scopeCompanyIds = await resolveScopeCompanyIds(req, userId);
+
     let vendorWhere = {};
     const vendor = await Vendor.findAll({
       where: {
-        companyInformationId: company.id,
+        companyInformationId: { [Op.in]: scopeCompanyIds },
       },
     });
 
@@ -737,7 +822,7 @@ export const getMemberAlertLogs = async (req, res) => {
           include: [
             {
               model: Vendor,
-              where: { companyInformationId: company.id },
+              where: { companyInformationId: { [Op.in]: scopeCompanyIds } },
               required: true,
             },
             {

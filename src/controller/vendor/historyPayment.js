@@ -1068,6 +1068,10 @@ export const detailInvoice = async (req, res) => {
             required: false,
           },
           {
+            model: VendorPackage,
+            required: false,
+          },
+          {
             model: VendorOdp,
             required: false,
           },
@@ -1093,6 +1097,16 @@ export const detailInvoice = async (req, res) => {
         ],
       },
 
+      {
+        model: Users,
+        as: "approveByUser",
+        required: false,
+      },
+      {
+        model: DiscountMasters,
+        as: "discount_master",
+        required: false,
+      },
       {
         model: AccountList,
         as: "voucher",
@@ -1889,6 +1903,14 @@ export const updateInvoice = async (req, res) => {
       });
     }
 
+    // Invoice SUCCESS yang dikonfirmasi sistem (webhook gateway) tidak boleh diubah
+    if (getLastPayment.status === "SUCCESS" && getLastPayment.approveBy === "system") {
+      return res.status(403).json({
+        success: false,
+        message: "Invoice sudah dibayar dan diverifikasi sistem — tidak dapat diubah",
+      });
+    }
+
     const finalAmount = req.body.hasOwnProperty("amount")
       ? amount
       : getLastPayment.amount;
@@ -2482,6 +2504,21 @@ export const deleteInvoice = async (req, res) => {
       },
     });
 
+    if (!getInvoice) {
+      return res.status(404).json({
+        success: false,
+        message: "Invoice tidak ditemukan",
+      });
+    }
+
+    // Invoice SUCCESS yang dikonfirmasi sistem (webhook gateway) tidak boleh dihapus
+    if (getInvoice.status === "SUCCESS" && getInvoice.approveBy === "system") {
+      return res.status(403).json({
+        success: false,
+        message: "Invoice sudah dibayar dan diverifikasi sistem — tidak dapat dihapus",
+      });
+    }
+
     if (req.userChildId) {
       const getUser = await Users.findOne({
         where: {
@@ -2963,10 +3000,32 @@ export const approvePayment = async (req, res) => {
 export const deleteMultipleInvoice = async (req, res) => {
   try {
     const { invoiceIds } = req.body;
+
+    // Kecualikan invoice SUCCESS yang dikonfirmasi sistem (webhook gateway)
+    const protectedRows = await HistoryPayment.findAll({
+      where: {
+        id: { [Op.in]: invoiceIds },
+        status: "SUCCESS",
+        approveBy: "system",
+      },
+      attributes: ["id"],
+    });
+    const protectedIds = protectedRows.map((r) => r.id);
+    const deletableIds = invoiceIds.filter((id) => !protectedIds.includes(Number(id)));
+
+    if (deletableIds.length === 0) {
+      return res.json({
+        success: false,
+        message: protectedIds.length
+          ? "Semua invoice terpilih sudah dibayar dan diverifikasi sistem — tidak dapat dihapus"
+          : "Invoice tidak ditemukan",
+      });
+    }
+
     await HistoryPayment.destroy({
       where: {
         id: {
-          [Op.in]: invoiceIds,
+          [Op.in]: deletableIds,
         },
       },
     });
@@ -2975,14 +3034,16 @@ export const deleteMultipleInvoice = async (req, res) => {
       where: {
         referenceTable: "history_payment",
         referenceId: {
-          [Op.in]: invoiceIds,
+          [Op.in]: deletableIds,
         },
       },
     });
 
     return res.json({
       success: true,
-      message: "Invoice berhasil di hapus",
+      message: protectedIds.length
+        ? `${deletableIds.length} invoice dihapus, ${protectedIds.length} invoice sistem terlindungi dan dilewati`
+        : "Invoice berhasil di hapus",
     });
   } catch (error) {
     console.log(error);

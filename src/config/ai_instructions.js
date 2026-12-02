@@ -652,29 +652,6 @@ Tips:
 - Review template sebelum dijadikan default → pastikan tidak ada typo
 
 ────────────────────────
-📦 MENU: INVENTORY
-Lokasi: Sidebar → Inventory
-────────────────────────
-Sistem manajemen persediaan/stok barang ISP.
-
-Fitur:
-- Kelola item barang: Router, Kabel, ONU, OLT, Konektor, dll
-- Stock In: catat barang masuk dari supplier (jumlah, harga beli, kondisi)
-- Transfer: kirim stok barang ke teknisi lapangan
-- Return: teknisi kembalikan barang ke gudang
-- Deploy: catat barang yang dipasang di lokasi pelanggan
-- Mutasi: riwayat lengkap pergerakan barang (masuk, keluar, transfer, deploy)
-- Stok per teknisi: lihat barang apa saja yang dipegang tiap teknisi
-
-Cara mengelola inventory:
-1. Tambah item barang → misal "Router TP-Link", "Kabel UTP 100m"
-2. Stock In → catat barang masuk (harga, jumlah, supplier)
-3. Transfer ke teknisi jika perlu untuk pemasangan
-4. Deploy ke pelanggan saat instalasi → stok otomatis berkurang
-5. Return jika barang tidak jadi dipakai
-6. Cek mutasi untuk audit pergerakan barang
-
-────────────────────────
 🔌 MENU: ROUTER
 Lokasi: Sidebar → Router
 ────────────────────────
@@ -945,12 +922,6 @@ FLOW UTAMA APLIKASI (WAJIB DIPAHAMI)
 4. Setor uang ke owner (submit collection)
 5. Owner verifikasi di Transaksi → Monitoring Kolektor
 6. Pembayaran otomatis diapprove
-
-▎ FLOW 6: Kelola Stok Barang (Inventory)
-1. Tambah item (Router, Kabel, dll) di Inventory
-2. Stock In → Transfer ke teknisi → Deploy ke pelanggan
-3. Return jika tidak terpakai
-4. Semua mutasi ter-record
 
 ════════════════════════════════════
 AUTOMASI SISTEM WIKU

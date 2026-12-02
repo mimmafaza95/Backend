@@ -15,27 +15,18 @@ import { RouterOSAPI } from "node-routeros";
 import { Op } from "sequelize";
 import * as Sentry from "@sentry/node";
 import AiCustomerAnalysisService from "../../services/AiCustomerAnalysisService.js";
-
-const findIspCompanyIds = async (ispId) => {
-  const companies = await CompanyInformation.findAll({
-    where: { ispId },
-    attributes: ["userId"],
-    raw: true,
-  });
-  return companies.map((c) => c.userId).filter(Boolean);
-};
+import { resolveOwnerIds } from "../../helper/ispScope.js";
 
 export const getIspMikrotikList = async (req, res) => {
   try {
-    const companyUserIds = await findIspCompanyIds(req.userId);
-    const ownerIds = [req.userId, ...companyUserIds];
+    const ownerIds = await resolveOwnerIds(req);
 
     const mikrotikData = await VendorMikrotik.findAll({
       where: { userId: { [Op.in]: ownerIds } },
       include: {
         model: Vendor,
         required: false,
-        attributes: ["id", "name", "vendorCode", "userId"],
+        attributes: ["id", "name", "vendorCode", "userId", "balance", "balance_pending"],
       },
       order: [["createdAt", "DESC"]],
       raw: true,
@@ -56,7 +47,7 @@ export const getIspMikrotikList = async (req, res) => {
     });
 
     const companyMap = {};
-    const allIds = [...new Set([req.userId, ...companyUserIds])];
+    const allIds = [...new Set(ownerIds)];
     if (allIds.length) {
       const companies = await CompanyInformation.findAll({
         where: { userId: { [Op.in]: allIds } },
@@ -69,7 +60,7 @@ export const getIspMikrotikList = async (req, res) => {
     }
 
     const result = mikrotikData.map((item) => {
-      const vendor = item.Vendor || {};
+      const vendor = item.vendor || item.Vendor || {};
       const totalCustomer = countMap[vendor.id] || 0;
       return {
         id: item.id,
@@ -82,8 +73,12 @@ export const getIspMikrotikList = async (req, res) => {
         model: item.model,
         host_remote_router: item.host_remote_router,
         dstPort: item.dstPort,
+        latitude: item.latitude,
+        longitude: item.longitude,
         vendorId: vendor.id,
         vendorName: vendor.name || companyMap[item.userId] || "",
+        balance: Number(vendor.balance || 0),
+        balancePending: Number(vendor.balance_pending || 0),
         userId: item.userId,
         totalCustomer,
         createdAt: item.createdAt,
@@ -99,27 +94,40 @@ export const getIspMikrotikList = async (req, res) => {
 };
 
 export const getIspMikrotikProfileList = async (req, res) => {
+  let client = null;
   try {
     const device = await VendorMikrotik.findByPk(req.query.mikrotikId, { raw: true });
     if (!device) return res.status(404).json({ success: false, message: "Perangkat tidak ditemukan" });
 
-    const client = new RouterOSAPI({
+    client = new RouterOSAPI({
       host: decryptData(device.host),
       port: Number(decryptData(device.port)) || 8728,
       user: decryptData(device.username),
       password: decryptData(device.password),
-      timeout: 10000,
+      timeout: 20000,
     });
 
-    await client.connect();
     const type = req.query.type;
-    const profiles = type === 'ppoe'
-      ? await client.write('/ppp/profile/print')
-      : await client.write('/ip/hotspot/user/profile/print');
-    await client.close();
+    const run = async () => {
+      await client.connect();
+      return type === 'ppoe'
+        ? await client.write('/ppp/profile/print')
+        : await client.write('/ip/hotspot/user/profile/print');
+    };
 
+    let timer = null;
+    const profiles = await Promise.race([
+      run(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Timeout koneksi ke router (20 detik)')), 20000);
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
+
+    try { await client.close(); } catch (_) {}
     return res.json({ success: true, data: profiles });
   } catch (error) {
+    try { if (client) await client.close(); } catch (_) {}
     Sentry.captureException(error);
     return res.status(400).json({ success: false, message: error.toString() });
   }
@@ -149,6 +157,28 @@ export const getIspMikrotikUserList = async (req, res) => {
       users = await client.write('/ip/address/print');
     }
     await client.close();
+
+    const nameKey = type === 'static' ? 'address' : 'name';
+    const candidates = users.map((u) => u[nameKey] || u.name).filter(Boolean);
+    if (candidates.length) {
+      const vendors = await Vendor.findAll({
+        where: { vendorMikrotikId: device.id },
+        attributes: ['id'],
+        raw: true,
+      });
+      const vendorIds = vendors.map((v) => v.id);
+      if (vendorIds.length) {
+        const existing = await Member.findAll({
+          where: { vendorId: { [Op.in]: vendorIds }, username: { [Op.in]: candidates } },
+          attributes: ['username'],
+          raw: true,
+        });
+        const registered = new Set(existing.map((m) => m.username));
+        if (registered.size) {
+          users = users.filter((u) => !registered.has(u[nameKey] || u.name));
+        }
+      }
+    }
 
     return res.json({ success: true, data: users });
   } catch (error) {
@@ -210,7 +240,7 @@ export const createIspMikrotik = async (req, res) => {
         timeZone: "Asia/Jakarta",
         address: "",
         status: 1,
-        ispId: req.userId,
+        ispId: req.role === "isp" ? req.userId : null,
       });
     }
 
@@ -312,8 +342,7 @@ export const updateIspMikrotik = async (req, res) => {
   const { host, username, password, port = null, accessType, name = null } = req.body;
 
   try {
-    const companyUserIds = await findIspCompanyIds(req.userId);
-    const ownerIds = [req.userId, ...companyUserIds];
+    const ownerIds = await resolveOwnerIds(req);
     const getMikrotik = await VendorMikrotik.findByPk(id);
     if (!getMikrotik) {
       return res.status(404).json({ success: false, message: "Mikrotik tidak ditemukan" });
@@ -398,8 +427,7 @@ export const updateIspMikrotik = async (req, res) => {
 export const deleteIspMikrotik = async (req, res) => {
   const { id } = req.params;
   try {
-    const companyUserIds = await findIspCompanyIds(req.userId);
-    const ownerIds = [req.userId, ...companyUserIds];
+    const ownerIds = await resolveOwnerIds(req);
     const getMikrotiks = await VendorMikrotik.findByPk(id);
     if (!getMikrotiks) {
       return res.status(404).json({ success: false, message: "Mikrotik tidak ditemukan" });
@@ -446,8 +474,7 @@ export const testIspMikrotikConnection = async (req, res) => {
   let clientMikrotik = null;
 
   try {
-    const companyUserIds = await findIspCompanyIds(req.userId);
-    const ownerIds = [req.userId, ...companyUserIds];
+    const ownerIds = await resolveOwnerIds(req);
     const getMikrotiks = await VendorMikrotik.findByPk(id, { raw: true });
     if (!getMikrotiks) {
       return res.status(404).json({ success: false, message: "Mikrotik tidak ditemukan" });
@@ -501,8 +528,7 @@ export const getIspMikrotikSummary = async (req, res) => {
   let clientMikrotik = null;
 
   try {
-    const companyUserIds = await findIspCompanyIds(req.userId);
-    const ownerIds = [req.userId, ...companyUserIds];
+    const ownerIds = await resolveOwnerIds(req);
     const getMikrotiks = await VendorMikrotik.findByPk(id, { raw: true });
     if (!getMikrotiks) {
       return res.status(404).json({ success: false, message: "Mikrotik tidak ditemukan" });
@@ -669,67 +695,5 @@ export const getIspMikrotikHealth = async (req, res) => {
     if (clientMikrotik) {
       try { await clientMikrotik.close(); } catch (_) {}
     }
-  }
-};
-
-export const requestIspVpn = async (req, res) => {
-  const { id } = req.params;
-  const { port, username, password } = req.body;
-
-  try {
-    const companyUserIds = await findIspCompanyIds(req.userId);
-    const ownerIds = [req.userId, ...companyUserIds];
-    const getMikrotik = await VendorMikrotik.findByPk(id);
-    if (!getMikrotik) {
-      return res.status(404).json({ success: false, message: "Mikrotik tidak ditemukan" });
-    }
-    if (!ownerIds.includes(getMikrotik.userId)) {
-      return res.status(403).json({ success: false, message: "Perangkat bukan milik ISP Anda" });
-    }
-
-    if (!port) {
-      return res.status(400).json({ success: false, error: [{ path: "port", message: "Port wajib diisi" }] });
-    }
-
-    let usernameVpn = generateRandomString(6);
-    let passwordVpn = generateRandomString(6);
-
-    let createUSer;
-    try {
-      createUSer = await createUserSecret({ username: usernameVpn, password: passwordVpn });
-    } catch (err) {
-      return res.status(400).json({ success: false, message: "Server VPN tidak tersedia. Hubungi administrator." });
-    }
-    if (!createUSer.success) {
-      return res.status(400).json({ success: false, message: createUSer.message || "Gagal membuat VPN user" });
-    }
-
-    await VendorMikrotik.update(
-      {
-        host: encryptData(createUSer.data.host),
-        usernameVpn: encryptData(usernameVpn),
-        passwordVpn: encryptData(passwordVpn),
-        username: encryptData(username || decryptData(getMikrotik.username)),
-        password: encryptData(password || decryptData(getMikrotik.password)),
-        ip: "10.100.0.1",
-        port: encryptData(port),
-        accessType: "privat",
-      },
-      { where: { id } }
-    );
-
-    const getVendor = await Vendor.findOne({ where: { vendorMikrotikId: id } });
-    if (getVendor) {
-      const VendorRadius = (await import("../../models/VendorRadius.js")).default;
-      await VendorRadius.update(
-        { mikrotikIp: createUSer.data.host },
-        { where: { vendorId: getVendor.id } }
-      );
-    }
-
-    return res.json({ success: true, message: "VPN berhasil dibuat", data: { host: createUSer.data.host, username: usernameVpn } });
-  } catch (error) {
-    Sentry.captureException(error);
-    return res.status(400).json({ success: false, message: error.toString() });
   }
 };

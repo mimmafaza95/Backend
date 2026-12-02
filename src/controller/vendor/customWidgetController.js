@@ -15,7 +15,75 @@ import JournalVoucher from "../../models/JournalVoucher.js";
 import JournalVoucherDetail from "../../models/JournalVoucherDetail.js";
 import ChartOfAccount from "../../models/ChartOfAccount.js";
 import Users from "../../models/Users.js";
+import VendorRegion from "../../models/VendorRegion.js";
+import VendorMikrotik from "../../models/VendorMikrotik.js";
+import VendorPackage from "../../models/VendorPackage.js";
+import { hasPermission } from "../../helper/ispScope.js";
+import VendorOdp from "../../models/vendorOdp.js";
 import FinanceService from "../../services/FinanceService.js";
+
+// Registry relasi yang bisa dipakai untuk grouping/label, dipetakan per path.
+// Format: { <alias/relasi>: { model, as?, field } }
+// Alias dipakai agar jalur nested (mis. "vendorOdp.vendorMikrotik") bisa di-resolve
+// walau nama model di Sequelize berbeda dengan alias relasi.
+const RELATION_PATHS = {
+  vendor: { model: Vendor, as: "vendor" },
+  vendorRegion: { model: VendorRegion, as: "vendorRegion" },
+  vendor_package: { model: VendorPackage, as: "vendor_package" },
+  vendor_odp: { model: VendorOdp, as: "vendor_odp" },
+  vendor_mikrotik: { model: VendorMikrotik, as: "vendor_mikrotik" },
+  company_information: { model: CompanyInformation, as: "company_information" },
+  user: { model: Users, as: "user" },
+  Member: { model: Member, as: "Member" },
+  task_group: { model: TaskGroup, as: "task_group", field: "name" },
+};
+
+// Bangun struktur include bersarang dari path relasi (mis. "VendorOdp.VendorMikrotik.name")
+// dan kembalikan expression kolom lengkap untuk group by / label.
+// Setiap segmen path adalah key di RELATION_PATHS (memakai alias relasi Sequelize sebenarnya).
+const buildRelationGrouping = (path) => {
+  const segments = String(path).split(".");
+  const field = segments.pop();
+  const includeStack = [];
+  let currentLevel = includeStack;
+  const aliasSegments = [];
+
+  for (const key of segments) {
+    const def = RELATION_PATHS[key];
+    if (!def) return null;
+    const alias = def.as || key;
+    const node = {
+      model: def.model,
+      as: alias,
+      attributes: [],
+      required: false,
+      include: [],
+    };
+    currentLevel.push(node);
+    currentLevel = node.include;
+    aliasSegments.push(alias);
+  }
+
+  const prune = (nodes) => {
+    for (const node of nodes) {
+      if (node.include && node.include.length === 0) delete node.include;
+      else if (node.include) prune(node.include);
+    }
+  };
+  prune(includeStack);
+
+  const columnRef = `${aliasSegments.join(".")}.${field}`;
+  return { include: includeStack, columnRef };
+};
+
+const mergeIncludes = (base = [], extra = []) => {
+  const result = [...base];
+  for (const node of extra) {
+    const existing = result.find((n) => n.as === node.as);
+    if (!existing) result.push(node);
+  }
+  return result;
+};
 
 // Helper function to get vendor IDs based on user permissions
 const getVendorIdsByPermission = async (req, mikrotikId = null) => {
@@ -82,6 +150,11 @@ const AVAILABLE_MODELS = {
     columns: [
       { key: "customerCode", label: "ID Pelanggan", type: "string" },
       { key: "username", label: "Username", type: "string" },
+      { key: "user.name", label: "Nama", type: "relation", listable: true },
+      { key: "user.email", label: "Email", type: "relation", listable: true },
+      { key: "whatsappNo", label: "No. WhatsApp", type: "string" },
+      { key: "nik", label: "NIK", type: "string" },
+      { key: "address", label: "Alamat", type: "string" },
       { key: "profile", label: "Profile", type: "string" },
       { key: "price", label: "Harga", type: "number", aggregatable: true },
       {
@@ -105,6 +178,12 @@ const AVAILABLE_MODELS = {
       { key: "memberType", label: "Servis", type: "string" },
       { key: "createdAt", label: "Tanggal Daftar", type: "date" },
       { key: "updatedAt", label: "Tanggal Update", type: "date" },
+      { key: "vendor.name", label: "Mitra (User Vendor)", type: "relation" },
+      { key: "vendor.company_information.name", label: "Mitra (Perusahaan)", type: "relation" },
+      { key: "vendorRegion.name", label: "Wilayah", type: "relation" },
+      { key: "vendor_odp.name", label: "ODP", type: "relation" },
+      { key: "vendor_odp.vendor_mikrotik.name", label: "Server", type: "relation" },
+      { key: "vendor_package.name", label: "Paket", type: "relation" },
     ],
     dateColumns: ["createdAt", "updatedAt"],
     defaultVendorField: "vendorId",
@@ -112,6 +191,7 @@ const AVAILABLE_MODELS = {
   history_payment: {
     model: HistoryPayment,
     label: "Riwayat Pembayaran",
+    isFinance: true,
     columns: [
       { key: "id", label: "ID", type: "number" },
       { key: "invoiceId", label: "No. Invoice", type: "string" },
@@ -128,7 +208,6 @@ const AVAILABLE_MODELS = {
           { value: "CANCEL", label: "Dibatalkan", color: "#9ca3af" },
         ],
       },
-      { key: "paymentType", label: "Tipe Pembayaran", type: "string" },
       { key: "paymentMethod", label: "Metode Pembayaran", type: "string" },
       { key: "amount", label: "Jumlah", type: "number", aggregatable: true },
       {
@@ -160,39 +239,7 @@ const AVAILABLE_MODELS = {
           { value: "CANCEL", label: "Dibatalkan", color: "#9ca3af" },
         ],
       },
-      {
-        key: "paymentType",
-        label: "Tipe Pembayaran",
-        type: "select",
-        options: [
-          { value: "payment_subscription", label: "Pembayaran Pelanggan" },
-          {
-            value: "purchase_voucher_generator",
-            label: "Penjualan Voucher Generator",
-          },
-          { value: "purchase_voucher", label: "Penjualan Voucher Online" },
-          {
-            value: "generate_voucher_reseller",
-            label: "Penjualan Voucher Reseller",
-          },
-        ],
-      },
     ],
-  },
-  voucher: {
-    model: VendorVoucher,
-    label: "Voucher Online",
-    columns: [
-      { key: "id", label: "ID", type: "number" },
-      { key: "name", label: "Nama", type: "string" },
-      { key: "profile", label: "Profile", type: "string" },
-      { key: "price", label: "Harga", type: "number", aggregatable: true },
-      { key: "duration", label: "Durasi", type: "number", aggregatable: true },
-      { key: "durationUnit", label: "Satuan Durasi", type: "string" },
-      { key: "createdAt", label: "Tanggal Dibuat", type: "date" },
-    ],
-    dateColumns: ["createdAt", "updatedAt"],
-    defaultVendorField: "vendorId",
   },
   task: {
     model: TaskManagement,
@@ -224,6 +271,7 @@ const AVAILABLE_MODELS = {
   collector_collection: {
     model: CollectorCollection,
     label: "Penagihan Kolektor",
+    isFinance: true,
     columns: [
       { key: "id", label: "ID", type: "number" },
       { key: "amount", label: "Jumlah", type: "number", aggregatable: true },
@@ -257,6 +305,7 @@ const AVAILABLE_MODELS = {
   catatan: {
     model: JournalVoucherDetail,
     label: "Catatan",
+    isFinance: true,
     columns: [
       { key: "id", label: "ID", type: "number" },
       { key: "debit", label: "Debit", type: "number", aggregatable: true },
@@ -298,6 +347,7 @@ const AVAILABLE_MODELS = {
   financial_summary: {
     model: null,
     label: "Ringkasan Keuangan",
+    isFinance: true,
     isVirtual: true,
     columns: [
       { key: "labaRugiBersih", label: "Laba/Rugi Bersih", type: "number", aggregatable: true },
@@ -308,7 +358,29 @@ const AVAILABLE_MODELS = {
       { key: "totalEquity", label: "Total Ekuitas", type: "number", aggregatable: true },
     ],
     dateColumns: ["createdAt"],
+  },
+  mitra: {
+    model: CompanyInformation,
+    label: "Mitra",
+    columns: [
+      { key: "name", label: "Nama Mitra", type: "string" },
+      { key: "email", label: "Email", type: "string" },
+      { key: "whatsappNo", label: "No. WhatsApp", type: "string" },
+      {
+        key: "status",
+        label: "Status",
+        type: "number",
+        options: [
+          { value: 1, label: "Aktif", color: "#10b981" },
+          { value: 0, label: "Nonaktif", color: "#ef4444" },
+        ],
+      },
+      { key: "createdAt", label: "Tanggal Bergabung", type: "date" },
+      { key: "updatedAt", label: "Tanggal Update", type: "date" },
+    ],
+    dateColumns: ["createdAt", "updatedAt"],
     defaultVendorField: null,
+    ispScope: true,
   },
 };
 
@@ -753,6 +825,14 @@ export const getWidgetData = async (req, res) => {
       });
     }
 
+    // Widget keuangan hanya untuk yang punya izin laporan keuangan
+    if (modelConfig.isFinance && !(await hasPermission(req, "report_view"))) {
+      return res.json({
+        success: false,
+        message: "Anda tidak memiliki akses ke data keuangan",
+      });
+    }
+
     // Handle Virtual Models (e.g. Financial Reports)
     if (modelConfig.isVirtual) {
       const virtualResult = await executeVirtualWidget(req, widget, vendorIds);
@@ -762,6 +842,16 @@ export const getWidgetData = async (req, res) => {
     const Model = modelConfig.model;
     let whereCondition = {};
     let include = [];
+
+    // Filter mitra hanya untuk pemilik ISP
+    if (modelConfig.ispScope && req.role === "isp") {
+      whereCondition.ispId = req.userId;
+    } else if (modelConfig.ispScope && req.role !== "isp") {
+      return res.status(403).json({
+        success: false,
+        message: "Hanya pemilik ISP yang dapat mengakses data mitra",
+      });
+    }
 
     // Add vendor filter if applicable - use vendorIds array
     if (modelConfig.defaultVendorField) {
@@ -869,6 +959,7 @@ export const getWidgetData = async (req, res) => {
           whereCondition,
           widget,
           include,
+          req,
         );
         break;
       case "list":
@@ -1010,14 +1101,97 @@ const executeCounterWidget = async (
   };
 };
 
+// Chart "pelanggan per mitra/perusahaan": driven dari sisi company_information
+// agar semua perusahaan milik ISP tampil (termasuk yang 0 pelanggan),
+// dengan scope: role isp → semua mitra miliknya + perusahaan sendiri; vendor → perusahaan sendiri.
+const executeMemberByCompanyChart = async (whereCondition, widget, req) => {
+  const memberWhere = { ...whereCondition };
+  delete memberWhere.vendorId;
+  delete memberWhere.vendor;
+  // Kecualikan akun default mitra (isMitraDefault) — bukan pelanggan asli
+  memberWhere.isMitraDefault = false;
+
+  const companyId = await getCompanyIdByUser(req);
+  const companyWhere = {};
+  if (req.role === "isp") {
+    // Hanya mitra milik ISP — perusahaan ISP sendiri tidak ditampilkan
+    companyWhere.ispId = req.userId;
+  } else {
+    if (!companyId) {
+      return { labels: [], datasets: [], chartType: widget.chartType || "bar", isCategorical: true };
+    }
+    companyWhere.id = companyId;
+  }
+
+  const companies = await CompanyInformation.findAll({
+    attributes: ["id", "name"],
+    where: companyWhere,
+    order: [["name", "ASC"]],
+  });
+
+  const counts = await Vendor.findAll({
+    attributes: ["companyInformationId", [fn("COUNT", col("members.id")), "total"]],
+    where: { companyInformationId: companies.map((c) => c.id) },
+    include: [
+      {
+        model: Member,
+        as: "members",
+        attributes: ["id"],
+        required: false,
+        where: Object.keys(memberWhere).length ? memberWhere : undefined,
+      },
+    ],
+    group: ["vendor.companyInformationId"],
+    raw: true,
+  });
+
+  const countMap = {};
+  for (const c of counts) countMap[c.companyInformationId] = Number(c.total) || 0;
+
+  const color = widget.displayConfig?.color || "#769CFB";
+  const rows = companies.map((c) => ({
+    label: c.name || "Tanpa Nama",
+    value: countMap[c.id] || 0,
+  }));
+
+  return {
+    labels: rows.map((r) => r.label),
+    datasets: [
+      {
+        label: widget.name,
+        data: rows.map((r) => r.value),
+        backgroundColor: color + "80",
+        borderColor: color,
+        borderWidth: 2,
+        tension: 0.4,
+        fill: true,
+      },
+    ],
+    chartType: widget.chartType || "bar",
+    isCategorical: false,
+    chartGroupBy: "vendor.company_information.name",
+  };
+};
+
 // Execute chart widget query
 const executeChartWidget = async (
   Model,
   whereCondition,
   widget,
   include = [],
+  req = null,
 ) => {
   const groupByColumn = widget.chartGroupBy || "createdAt";
+
+  // Kasus khusus: pelanggan dikelompokkan per perusahaan/mitra — driven dari sisi company
+  // agar perusahaan tanpa pelanggan tetap tampil (nilai 0) dan semua mitra ISP ikut.
+  if (
+    req &&
+    widget.sourceModel === "member" &&
+    groupByColumn === "vendor.company_information.name"
+  ) {
+    return executeMemberByCompanyChart(whereCondition, widget, req);
+  }
 
   let groupByExpression;
   let labelExpression;
@@ -1029,7 +1203,21 @@ const executeChartWidget = async (
     modelConfig.dateColumns.includes(groupByColumn) &&
     groupByColumn !== "monthYear";
 
-  if (isDateColumn) {
+  // Check if grouping by a relation path (e.g. "vendorRegion.name", "VendorOdp.VendorMikrotik.name")
+  const relationConfig = (modelConfig.columns || []).find(
+    (c) => c.key === groupByColumn && c.type === "relation",
+  );
+
+  const relationInclude = [];
+  if (relationConfig) {
+    const built = buildRelationGrouping(groupByColumn);
+    if (!built) {
+      throw new Error(`Relasi pengelompokan tidak dikenal: ${groupByColumn}`);
+    }
+    groupByExpression = col(built.columnRef);
+    labelExpression = col(built.columnRef);
+    relationInclude.push(...built.include);
+  } else if (isDateColumn) {
     // Group by month for date columns
     groupByExpression = fn("DATE_FORMAT", col(groupByColumn), "%Y-%m");
     labelExpression = fn("DATE_FORMAT", col(groupByColumn), "%b %Y");
@@ -1050,7 +1238,7 @@ const executeChartWidget = async (
       break;
     case "count":
     default:
-      aggregationFn = fn("COUNT", col(`${Model.name}.id`));
+      aggregationFn = fn("COUNT", fn("DISTINCT", col(`${Model.name}.id`)));
       break;
   }
 
@@ -1066,11 +1254,24 @@ const executeChartWidget = async (
     raw: true,
   };
 
-  if (include.length > 0) {
-    queryOptions.include = include;
+  const allInclude = mergeIncludes(include, relationInclude);
+  if (allInclude.length > 0) {
+    queryOptions.include = allInclude;
   }
 
-  const results = await Model.findAll(queryOptions);
+  let results = await Model.findAll(queryOptions);
+
+  // Relation groups without a match → label "Tanpa <field>"
+  if (relationConfig) {
+    const relationLabel = relationConfig.label || "Data";
+    const emptyLabel = `Tanpa ${relationLabel}`;
+    results = results.map((r) => ({
+      ...r,
+      label: r.label === null || r.label === undefined ? emptyLabel : r.label,
+      groupKey:
+        r.groupKey === null || r.groupKey === undefined ? emptyLabel : r.groupKey,
+    }));
+  }
 
   // Check if this is categorical grouping (like status)
   const isCategorical = !isDateColumn;
@@ -1159,16 +1360,39 @@ const executeListWidget = async (
   const sortColumn = widget.listSortColumn || "createdAt";
   const sortDirection = widget.listSortDirection || "desc";
 
+  // Kolom relasi satu level (mis. "user.name") → include + flatten
+  const plainColumns = columns.filter((c) => !c.includes("."));
+  const relationColumns = columns.filter((c) => c.includes("."));
+
+  const relationIncludeMap = {};
+  for (const key of relationColumns) {
+    const [alias, field] = key.split(".");
+    const def = RELATION_PATHS[alias];
+    if (!def) continue;
+    if (!relationIncludeMap[alias]) {
+      relationIncludeMap[alias] = {
+        model: def.model,
+        as: def.as || alias,
+        attributes: [field],
+        required: false,
+      };
+    } else {
+      relationIncludeMap[alias].attributes.push(field);
+    }
+  }
+  const relationInclude = Object.values(relationIncludeMap);
+
   const queryOptions = {
     where: whereCondition,
-    attributes: columns,
+    attributes: plainColumns,
     order: [[sortColumn, sortDirection.toUpperCase()]],
     limit: limit,
     raw: true,
   };
 
-  if (include.length > 0) {
-    queryOptions.include = include;
+  const allInclude = [...include, ...relationInclude];
+  if (allInclude.length > 0) {
+    queryOptions.include = allInclude;
   }
 
   const queryResults = await Model.findAll(queryOptions);
@@ -1177,7 +1401,15 @@ const executeListWidget = async (
   const modelConfig = AVAILABLE_MODELS[widget.sourceModel];
   const results = queryResults.map((row) => {
     const mappedRow = { ...row };
-    columns.forEach((colKey) => {
+    // Flatten kolom relasi: Sequelize raw mengembalikan "user.name" langsung;
+    // fallback untuk bentuk nested { user: { name } }
+    for (const key of relationColumns) {
+      if (key in mappedRow) continue;
+      const [alias, field] = key.split(".");
+      mappedRow[key] = row[alias] ? row[alias][field] : null;
+      delete mappedRow[alias];
+    }
+    plainColumns.forEach((colKey) => {
       const colConfig = modelConfig.columns.find((c) => c.key === colKey);
       if (colConfig && colConfig.options) {
         const option = colConfig.options.find((o) => o.value == row[colKey]);
@@ -1195,6 +1427,14 @@ const executeListWidget = async (
 
   return {
     columns: columns,
+    columnMeta: columns.map((key) => {
+      const colConfig = modelConfig.columns.find((c) => c.key === key);
+      return {
+        key,
+        label: colConfig ? colConfig.label : key,
+        type: colConfig ? colConfig.type : "string",
+      };
+    }),
     data: results,
   };
 };
@@ -1254,11 +1494,14 @@ export const getAllWidgetsData = async (req, res) => {
     });
 
     const widgetsData = [];
+    const canViewFinance = await hasPermission(req, "report_view");
 
     for (const widget of widgets) {
       try {
         const modelConfig = AVAILABLE_MODELS[widget.sourceModel];
         if (!modelConfig) continue;
+        // Widget keuangan dilewati bila tidak punya izin laporan keuangan
+        if (modelConfig.isFinance && !canViewFinance) continue;
 
         // Handle Virtual Models
         if (modelConfig.isVirtual) {
@@ -1274,6 +1517,12 @@ export const getAllWidgetsData = async (req, res) => {
         const Model = modelConfig.model;
         let whereCondition = {};
         let include = [];
+
+        // Filter mitra hanya untuk pemilik ISP — untuk non-ISP lewati widget ini saja
+        if (modelConfig.ispScope) {
+          if (req.role !== "isp") continue;
+          whereCondition.ispId = req.userId;
+        }
 
         // Add vendor filter if applicable - use vendorIds array
         if (modelConfig.defaultVendorField) {
@@ -1380,6 +1629,7 @@ export const getAllWidgetsData = async (req, res) => {
               whereCondition,
               widget,
               include,
+              req,
             );
             break;
           case "list":
@@ -1450,5 +1700,55 @@ export const getAllWidgetsData = async (req, res) => {
       success: false,
       message: error.toString(),
     });
+  }
+};
+
+// ==================== LAYOUT WIDGET DASHBOARD (PER AKUN) ====================
+// Disimpan di tabel user_dashboard_widgets (bukan localStorage).
+// Sub-akun: saat dibuat layout-nya di-snapshot dari akun induk, lalu independen.
+import UserDashboardWidget from "../../models/UserDashboardWidget.js";
+
+const layoutOwnerId = (req) => req["userChildId"] || req.userId;
+
+export const getDashboardWidgetLayout = async (req, res) => {
+  try {
+    const userId = layoutOwnerId(req);
+    let row = await UserDashboardWidget.findOne({ where: { userId } });
+
+    // Sub-akun/akun baru yang belum punya layout → ikut layout akun induk
+    if (!row && req["userChildId"]) {
+      const ownerRow = await UserDashboardWidget.findOne({ where: { userId: req.userId } });
+      if (ownerRow) row = ownerRow;
+    }
+
+    let layout = [];
+    if (row?.layout) {
+      try {
+        layout = JSON.parse(row.layout);
+      } catch {
+        layout = [];
+      }
+    }
+    return res.json({ success: true, data: { layout } });
+  } catch (error) {
+    return res.json({ success: false, message: error.toString(), data: { layout: [] } });
+  }
+};
+
+export const saveDashboardWidgetLayout = async (req, res) => {
+  try {
+    const userId = layoutOwnerId(req);
+    const widgets = Array.isArray(req.body?.widgets) ? req.body.widgets : [];
+    const layout = JSON.stringify(widgets);
+
+    const [row, created] = await UserDashboardWidget.findOrCreate({
+      where: { userId },
+      defaults: { layout },
+    });
+    if (!created && row.layout !== layout) await row.update({ layout });
+
+    return res.json({ success: true, message: "Layout dashboard disimpan" });
+  } catch (error) {
+    return res.json({ success: false, message: error.toString() });
   }
 };

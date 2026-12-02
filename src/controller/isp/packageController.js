@@ -38,7 +38,7 @@ export const getIspPackageList = async (req, res) => {
 
 export const createIspPackage = async (req, res) => {
   try {
-    const { name, price, packageType, resellerPrice, type, mappingProfile } = req.body;
+    const { name, price, packageType, resellerPrice, type, mappingProfile, speed, description, features, isPopular, showOnLanding } = req.body;
     const company = await getCompany(req.userId);
     if (!company) return res.status(400).json({ success: false, message: "Company not found" });
 
@@ -52,6 +52,11 @@ export const createIspPackage = async (req, res) => {
       price,
       resellerPrice: resellerPrice || 0,
       type: type || 'monthly',
+      speed: speed || null,
+      description: description || null,
+      features: features || [],
+      isPopular: !!isPopular,
+      showOnLanding: showOnLanding !== false,
       companyInformationId: company.id,
     });
 
@@ -79,8 +84,19 @@ export const updateIspPackage = async (req, res) => {
     const pkg = await VendorPackage.findOne({ where: { id, companyInformationId: company.id } });
     if (!pkg) return res.status(404).json({ success: false, message: "Paket tidak ditemukan" });
 
-    const { name, price, packageType, resellerPrice, type, mappingProfile } = req.body;
-    await pkg.update({ name, packageType, price, resellerPrice: resellerPrice || 0, type: type || 'monthly' });
+    const { name, price, packageType, resellerPrice, type, mappingProfile, speed, description, features, isPopular, showOnLanding } = req.body;
+    await pkg.update({
+      name,
+      packageType,
+      price,
+      resellerPrice: resellerPrice || 0,
+      type: type || 'monthly',
+      speed: speed || null,
+      description: description || null,
+      features: features || [],
+      isPopular: !!isPopular,
+      showOnLanding: showOnLanding !== false,
+    });
 
     if (mappingProfile) {
       await MappingProfile.destroy({ where: { vendorPackageId: pkg.id } });
@@ -97,6 +113,23 @@ export const updateIspPackage = async (req, res) => {
     return res.json({ success: true, message: "Paket berhasil diupdate", data: pkg });
   } catch (error) {
     return res.status(400).json({ success: false, message: error.message });
+  }
+};
+
+export const getAllMappingProfileIsp = async (req, res) => {
+  try {
+    const getMapping = await MappingProfile.findAll({
+      include: {
+        model: VendorMikrotik,
+        where: { userId: req.userId },
+        attributes: ["id", "name", "model"],
+      },
+    });
+
+    return res.json({ success: true, data: getMapping });
+  } catch (error) {
+    Sentry.captureException(error);
+    return res.status(400).json({ success: false, message: error.toString() });
   }
 };
 

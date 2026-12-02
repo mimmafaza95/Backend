@@ -50,6 +50,10 @@ const RekeningVendor = db.define(
       type: DataTypes.TEXT,
       allowNull: true,
     },
+    tripayMerchantCode: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
     encryptCallback: {
       type: DataTypes.TEXT,
     },

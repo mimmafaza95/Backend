@@ -10,6 +10,7 @@ import {
   formatUptime,
   isolateCustomer,
   createJournalPaymentVoucher,
+  getLastDateOfCurrentMonth,
 } from "../helper/HelperAll.js";
 import { transporter } from "../config/Mailer.js";
 import {
@@ -39,8 +40,6 @@ import VendorVoucher from "../models/VendorVoucher.js";
 import qs from "qs";
 import RekeningVendor from "../models/RekeningVendor.js";
 import VoucherGenerator from "../models/VoucherGenerator.js";
-import BalanceReseller from "../models/BalanceReseller.js";
-import { saveToMikrotik } from "./vendor/voucherReseller.js";
 import WhatsappClient from "../helper/WhatsapClient.js";
 import { sendNotifUser } from "../helper/WebPush.js";
 import WhatsappModule from "../models/WhatsappModule.js";
@@ -53,107 +52,15 @@ import VendorRegion from "../models/VendorRegion.js";
 import VendorOdp from "../models/vendorOdp.js";
 import VendorPackage from "../models/VendorPackage.js";
 import DiscountMasters from "../models/DiscountMasters.js";
+import {
+  setPaymentStepDirectApi,
+  setPaymentTripay,
+  resolveTripayCredentials,
+  tripayApiBase,
+} from "../helper/paymentGetway.js";
 
 dotenv.config();
 
-export const paymentVoucer = async (req, res) => {
-  try {
-    const { profile, name, email } = req.body;
-    let rando = Math.floor(100400 + Math.random() * 900000588) + 1;
-    let daftarProfile = [
-      {
-        profile: "5.000",
-        name: "12 Jam",
-        harga: "5000",
-      },
-      {
-        profile: "10.000",
-        name: "24 Jam",
-        harga: "10000",
-      },
-      {
-        profile: "30.000",
-        name: "30 Hari",
-        harga: "30000",
-      },
-    ];
-
-    let getProfile = daftarProfile.find((val) => val.profile == profile);
-    if (!getProfile) {
-      return res.json({
-        success: false,
-        message: "Profile tidak terdaftar",
-      });
-    }
-
-    let expires = new Date("YYYY-mm-dd");
-    expires.setDate(new Date().getDate() + 10);
-
-    const btoaEncode = btoa(`${process.env.SECRET_FLIP_KEY}:`);
-    let baseURrl =
-      process.env.NODE_ENV == "development"
-        ? "https://bigflip.id/big_sandbox_api/v2/pwf/bill"
-        : "https://bigflip.id/api/v2/pwf/bill";
-
-    let config = {
-      method: "POST",
-      maxBodyLength: Infinity,
-      url: baseURrl,
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        Accept: "application/json",
-        Authorization: "Basic " + btoaEncode,
-      },
-      data: qs.stringify({
-        title: "Pembelian Voucher",
-        type: "SINGLE",
-        redirect_url: req.headers.origin || "https://wiku.app",
-        step: "3",
-        sender_name: name,
-        sender_email: email,
-        amount: getProfile.harga,
-        expired_date: setExpiresDatePlif(10),
-        is_address_required: 0,
-        is_phone_number_required: 0,
-        sender_bank: "qris",
-        sender_bank_type: "wallet_account",
-      }),
-    };
-
-    axios
-      .request(config)
-      .then(async (response) => {
-        await HistoryPayment.create({
-          name: name,
-          email: email,
-          payToken: null,
-          paymentId: response.data.link_id,
-          paymentMethod: "QRIS",
-          profile: getProfile.profile,
-          amount: parseFloat(response.data.amount),
-          totalAmount: parseFloat(response.data.amount),
-          description: getProfile["name"] ?? "",
-          paymentUrl: response.data.payment_url,
-          status: response.data.bill_payment.status,
-        });
-        res.json(response.data);
-      })
-      .catch((error) => {
-        Sentry.captureException(
-          error?.["response"] ? JSON.stringify(error.response.data) : error,
-        );
-        return res.json({
-          success: false,
-          message: error.response.data,
-        });
-      });
-  } catch (error) {
-    return res.json({
-      success: false,
-      message: error.toString(),
-    });
-  }
-};
 
 export const listHistoryPayment = async (req, res) => {
   try {
@@ -256,8 +163,6 @@ export const receiveNotif = async (req, res) => {
     }
 
     if (params === "7h3W0rLd1nY0urH4n") {
-      vendors["key1"] = encryptData(process.env.SECRET_FLIP_KEY);
-      vendors["key2"] = encryptData(process.env.API_TOKEN_FLIP);
       await LogActivity.create({
         title: `Notif Payment`,
         method: "POST",
@@ -564,7 +469,7 @@ export const receiveNotif = async (req, res) => {
                 cbBody.total_fee || cbBody.fee_merchant || 0,
               );
             } else if (cbBody.fee_amount || cbBody.fee) {
-              // Midtrans / Xendit / Flip
+              // Fee gateway lain
               actualGatewayFee = parseFloat(
                 cbBody.fee_amount || cbBody.fee || 0,
               );
@@ -949,7 +854,7 @@ Selamat menggunakan internet! 😊`;
                       process.env.SMTP_PORT,
                     );
                     transports.sendMail({
-                      from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
+                      from: `PT. Industri Quality Internasional <${process.env.FROM_MAIL}>`, // sender address
                       to: dataUsers.email,
                       cc: getUser?.["email"] ?? "",
                       subject: "Pembelian voucher",
@@ -1469,42 +1374,6 @@ export const danaNotifListener = async (req, res) => {
         await bhpRecord.update({ status: "SUCCESS", paymentMethod: detectedPaymentMethod });
         await setPayPackage(bhpRecord, "SUCCESS", detectedPaymentMethod);
 
-        // ✅ Affiliate Commission: kredit 10% komisi ke referrer
-        try {
-          const payingUserId = bhpRecord.userId;
-          const payingUser = await Users.findByPk(payingUserId, {
-            attributes: ["id", "referredBy"],
-          });
-
-          if (payingUser?.referredBy) {
-            const referrerId = payingUser.referredBy;
-            const commissionAmount = Math.floor((bhpRecord.amount || 0) * 0.10);
-
-            if (commissionAmount > 0) {
-              let referrerRekening = await RekeningVendor.findOne({
-                where: { userId: referrerId },
-              });
-
-              if (!referrerRekening) {
-                referrerRekening = await RekeningVendor.create({
-                  userId: referrerId,
-                  referralBalance: commissionAmount,
-                });
-              } else {
-                await referrerRekening.update({
-                  referralBalance: Number(referrerRekening.referralBalance || 0) + commissionAmount,
-                });
-              }
-
-              console.log(
-                `✅ Affiliate commission credited (DanaListener) | referrerId: ${referrerId} | from userId: ${payingUserId} | amount: ${commissionAmount} | newBalance: ${referrerRekening.referralBalance}`,
-              );
-            }
-          }
-        } catch (err) {
-          console.error("Affiliate commission credit error (DanaListener):", err);
-        }
-
         await LogActivity.create({
           title: `Pembayaran Paket Manual Berhasil`,
           method: "POST",
@@ -1947,91 +1816,19 @@ function generateVoucherReseller(length, combination = "3", prefix) {
 async function velidatePayment(req) {
   const { status, paymentId, vendor, from, body, invoiceId } = req;
   try {
-    const getKey = await RekeningVendor.findOne({
-      where: {
-        userId: vendor?.["userId"] || 0,
-      },
-    });
-    // return getKey
     let output = {
       success: false,
     };
-    if (from === "flip") {
-      let baseURrl =
-        process.env.NODE_ENV == "development"
-          ? `https://bigflip.id/big_sandbox_api/v2/pwf/${paymentId}/bill`
-          : `https://bigflip.id/api/v2/pwf/${paymentId}/bill`;
-
-      const apiKey = btoa(`${process.env.SECRET_FLIP_KEY}:`);
-      const config = {
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Basic " + apiKey,
-        },
-      };
-
-      const getDetail = await axios.get(baseURrl, config);
-      console.log(getDetail.data, "ini detail");
-      if (getDetail.data) {
-        let parseStatuses = parseTypePaymentStatus(from, {
-          data: JSON.stringify(getDetail.data),
-        });
-        output["success"] = getDetail.data.title === invoiceId;
-      }
-    }
-
-    if (from === "midtrans") {
-      let baseURrl =
-        process.env.NODE_ENV == "development"
-          ? `https://api.sandbox.midtrans.com/v2/${body.transaction_id}/status`
-          : `https://api.midtrans.com/v2/${body.transaction_id}/status`;
-
-      const serverKey = decryptData(getKey?.["key2"]);
-      const btoaEncode = btoa(`${serverKey}:`);
-      const getDetail = await axios.get(baseURrl, {
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-          Authorization: `Basic ${btoaEncode}`,
-        },
-      });
-
-      if (getDetail.data) {
-        let parseStatuses = parseTypePaymentStatus(from, getDetail.data);
-        output["success"] =
-          status === parseStatuses && getDetail.data.order_id === invoiceId;
-      }
-    }
-
-    if (from === "xendit") {
-      let baseURrl = `https://api.xendit.co/v2/invoices/${paymentId}`;
-      const btoaEncode = btoa(`${decryptData(getKey?.["key1"])}:`);
-      const getDetail = await axios.get(baseURrl, {
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-          Authorization: `Basic ${btoaEncode}`,
-        },
-      });
-
-      if (getDetail.data) {
-        let parseStatuses = parseTypePaymentStatus(from, getDetail.data);
-        output["success"] =
-          status === parseStatuses && getDetail.data.external_id === invoiceId;
-      }
-    }
-
     if (from === "tripay") {
-      const isSandbox =
-        process.env.NODE_ENV === "development" || paymentId.startsWith("DEV-");
-      let baseURrl = isSandbox
-        ? `https://tripay.co.id/api-sandbox/transaction/detail?reference=${paymentId}`
-        : `https://tripay.co.id/api/transaction/detail?reference=${paymentId}`;
-
-      let apiKey = decryptData(getKey?.["key1"]);
-      if (!apiKey || getKey?.vendorPaymentType === "default") {
-        apiKey = process.env.API_KEY_TRIPAY;
+      const { apiKey } = await resolveTripayCredentials(vendor?.["userId"]);
+      if (!apiKey) {
+        return {
+          success: false,
+          message: "API Key Tripay belum diatur di Pengaturan Pembayaran.",
+        };
       }
+      const isSandbox = String(apiKey).startsWith("DEV-");
+      const baseURrl = `${tripayApiBase(apiKey)}/transaction/detail?reference=${paymentId}`;
 
       const getDetail = await axios.get(baseURrl, {
         headers: {
@@ -2206,7 +2003,7 @@ async function setPayPackage(getPaymentList, responseStatus, paymentMethod) {
   );
 
   transports.sendMail({
-    from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
+    from: `PT. Industri Quality Internasional <${process.env.FROM_MAIL}>`, // sender address
     bcc:
       process.env.NODE_ENV == "development" ? "" : "adeabdurahman7@gmail.com",
     to: getPaymentList.user.email,
@@ -2527,7 +2324,7 @@ export const seoPaymentPage = async (req, res) => {
   }
 };
 
-async function sendNotifMember(req) {
+export async function sendNotifMember(req) {
   const { memberId, historyPayment } = req;
   const t = await db.transaction();
 
@@ -2663,7 +2460,7 @@ async function sendNotifMember(req) {
       description: `Pembayaran ${historyPayment.invoiceId} berhasil diterima`,
       slug: "payment_subscription",
       payload: JSON.stringify(historyPayment),
-      route: "/vendor/history_payment/" + historyPayment.invoiceId,
+      route: "/transaction/invoice/" + historyPayment.invoiceId,
       userId: vendor.userId,
     });
 
@@ -2945,7 +2742,7 @@ async function sendNotifyUser(historyPayment) {
         process.env.SMTP_PORT,
       );
       transports.sendMail({
-        from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
+        from: `PT. Industri Quality Internasional <${process.env.FROM_MAIL}>`, // sender address
         to: reseller.email, // list of receivers
         subject: "Pembayaran Diterima",
         context: {
@@ -2985,7 +2782,7 @@ async function sendNotifyUser(historyPayment) {
                     )}</li>
                     </ul>
                     <p style="font-size: 14px;">Terima kasih atas kepercayaan Anda menggunakan layanan kami.</p>
-                    <p style="font-size: 14px;">Salam hangat,<br /><strong>Wiku ID</strong></p>
+                    <p style="font-size: 14px;">Salam hangat,<br /><strong>PT. Industri Quality Internasional</strong></p>
                     </div>`,
         },
         template: "reminder_member", // html body
@@ -3003,3 +2800,470 @@ async function sendNotifyUser(historyPayment) {
     };
   }
 }
+
+// ─────────────────────────────────────────────────────────────
+// ENDPOINT GUEST (TANPA AUTH) — Halaman Public Pembayaran
+// Porting flow Wiku: member/payment_method_list & member/billing/payment
+// ─────────────────────────────────────────────────────────────
+
+export const guestPaymentMethodList = async (req, res) => {
+  try {
+    const userId = req.query.userId;
+
+    const getRekening = userId
+      ? await RekeningVendor.findOne({ where: { userId } })
+      : null;
+
+    const { apiKey } = await resolveTripayCredentials(userId);
+    if (!apiKey) {
+      return res.json({
+        success: false,
+        message: "API Key Tripay belum diatur di Pengaturan Pembayaran.",
+      });
+    }
+
+    const baseURrl = `${tripayApiBase(apiKey)}/merchant/payment-channel`;
+
+    const getList = await axios.get(baseURrl, {
+      headers: {
+        Accept: "application/json",
+        "Accept-Encoding": "gzip, deflate",
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      timeout: 8000,
+    });
+
+    if (getList.data.success) {
+      const groupedData = getList.data.data.reduce((acc, curr) => {
+        if (!curr.active) return acc;
+
+        // Filter berdasarkan pemilihan vendor (kecuali untuk settings vendor)
+        if (
+          !req.query.forSetting &&
+          getRekening &&
+          getRekening.paymentMethodSelected &&
+          getRekening.paymentMethodSelected !== "" &&
+          getRekening.paymentMethodSelected !== "[]" &&
+          getRekening.paymentMethodSelected !== "null"
+        ) {
+          let selected = [];
+          try {
+            selected = JSON.parse(getRekening.paymentMethodSelected);
+          } catch (e) {
+            selected = getRekening.paymentMethodSelected.split(",");
+          }
+
+          selected = Array.isArray(selected)
+            ? selected.filter((code) => code && code.trim() !== "")
+            : [];
+
+          if (selected.length > 0 && !selected.includes(curr.code)) {
+            return acc;
+          }
+        }
+
+        const adjustedFee = curr.total_fee;
+
+        const key = curr.group;
+        if (!acc[key]) {
+          acc[key] = [];
+        }
+        acc[key].push({
+          group: curr.group,
+          code: curr.code,
+          name: curr.name,
+          icon_url: curr.icon_url,
+          active: curr.active,
+          fee_customer: curr.fee_customer,
+          total_fee: adjustedFee,
+        });
+        return acc;
+      }, {});
+
+      return res.json({
+        success: true,
+        data: groupedData,
+      });
+    } else {
+      return res.json({
+        success: false,
+        message: getList.data.message,
+      });
+    }
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
+
+export const guestBillingPayment = async (req, res) => {
+  try {
+    const { historyPaymentId, paymentMethod, senderBankType } = req.body;
+
+    const history = await HistoryPayment.findOne({
+      where: { id: historyPaymentId },
+      include: [
+        {
+          model: Member,
+          required: true,
+          attributes: ["customerCode", "id", "price", "vendorId"],
+          include: {
+            model: Users,
+            required: true,
+            attributes: ["id", "name", "email"],
+          },
+        },
+      ],
+      raw: true,
+      nest: true,
+    });
+
+    if (!history) {
+      return res.json({
+        success: false,
+        message: "Tagihan tidak di temukan",
+      });
+    }
+
+    const akhirBulan = getLastDateOfCurrentMonth();
+
+    let vendor = await Vendor.findOne({
+      where: { id: history.member.vendorId },
+      raw: true,
+      nest: true,
+    });
+
+    const getRekeneing = await RekeningVendor.findOne({
+      where: { userId: vendor.userId },
+    });
+
+    if (!getRekeneing) {
+      return res.json({
+        success: false,
+        message: "Konfigurasi pembayaran perusahaan tidak ditemukan",
+      });
+    }
+
+    vendor["key1"] = getRekeneing.key1;
+    vendor["key2"] = getRekeneing.key2;
+
+    const tglSekarang = DateTime.now().setZone("Asia/Jakarta").toFormat("dd");
+
+    // -----------------------------------------------------------------
+    // LOGIKA KEBIJAKAN BIAYA ADMIN (3 KONDISI)
+    // -----------------------------------------------------------------
+    const policy = getRekeneing.feePolicy || "full";
+    const adminFeeCap = parseFloat(getRekeneing.customerAdminFee || 0);
+    const isManual = paymentMethod && paymentMethod.startsWith("MANUAL_");
+
+    // Manual Payment selalu 0 admin fee
+    let finalAdminFee = policy === "free" || isManual ? 0 : adminFeeCap;
+
+    // Jika Bebankan Penuh, fee awalnya 0 (menunggu kalkulasi riil dari gateway).
+    if (policy === "full" && !isManual) {
+      finalAdminFee = 0;
+    }
+
+    const isTripayBased = ["default", "tripay"].includes(
+      getRekeneing.vendorPaymentType,
+    );
+    let actualGatewayFee = 0;
+    if (isTripayBased && paymentMethod && !isManual && policy !== "free") {
+      try {
+        const { apiKey } = await resolveTripayCredentials(vendor.userId);
+        if (!apiKey) {
+          throw new Error(
+            "API Key Tripay belum diatur di Pengaturan Pembayaran.",
+          );
+        }
+
+        const channelUrl = `${tripayApiBase(apiKey)}/merchant/payment-channel`;
+
+        const channels = await axios.get(channelUrl, {
+          headers: { Authorization: `Bearer ${apiKey}`, "Accept-Encoding": "gzip, deflate" },
+          timeout: 5000,
+        });
+
+        if (channels.data.success) {
+          const selectedChannel = channels.data.data.find(
+            (c) => c.code === paymentMethod,
+          );
+          if (selectedChannel && selectedChannel.total_fee) {
+            const flat = parseFloat(selectedChannel.total_fee.flat || 0);
+            const percent = parseFloat(selectedChannel.total_fee.percent || 0);
+            actualGatewayFee = Math.ceil(
+              (history.totalAmount + flat) / (1 - percent / 100) -
+                history.totalAmount,
+            );
+
+            if (policy === "full") {
+              finalAdminFee = actualGatewayFee;
+            } else if (policy === "subsidi") {
+              // Subsidi: Vendor mensubsidi sebesar adminFeeCap dari actualGatewayFee
+              finalAdminFee = Math.max(0, actualGatewayFee - adminFeeCap);
+            }
+          }
+        }
+      } catch (e) {
+        console.error("Error calculating dynamic fee:", e.message);
+      }
+    }
+
+    // Kode Unik hanya berlaku untuk pembayaran MANUAL.
+    // Jika ganti ke Tripay, kode unik harus 0 agar nominal sinkron.
+    const activeUniqueCode = isManual
+      ? parseFloat(history.uniqueCode || 0)
+      : 0;
+
+    const baseAmountBeforeUnique = Math.round(
+      parseFloat(history.totalAmount || 0) + parseFloat(finalAdminFee || 0),
+    );
+
+    const currentTotalAmount = baseAmountBeforeUnique + activeUniqueCode;
+
+    const parmas = {
+      vendor: vendor,
+      members: history.member,
+      amount: currentTotalAmount,
+      akhirBulan: akhirBulan - Number(tglSekarang),
+      history: history,
+      paymentMethod,
+      senderBankType,
+      origin: req.headers.origin || process.env.HOST_FRONTEND || "http://localhost:8000",
+      finalAdminFee: finalAdminFee,
+    };
+
+    let response = {
+      success: false,
+      paymentUrl: null,
+    };
+
+    const payload =
+      typeof history.payload === "string"
+        ? JSON.parse(history.payload || "{}")
+        : history.payload || {};
+
+    // Cek apakah metode yang diminta sama dengan yang sedang aktif DAN nominalnya cocok
+    const isSameMethod = paymentMethod === history.paymentMethod;
+
+    // Ambil nominal dari payload gateway sebelumnya (untuk reuse link pembayaran lama jika cocok)
+    const oldAmount = parseFloat(payload.amount || payload.gross_amount || 0);
+    const isAmountMatch = currentTotalAmount === oldAmount;
+
+    // Jika metode sama dan nominal cocok, kembalikan data yang ada (Reuse)
+    if (history.paymentUrl && isSameMethod && isAmountMatch) {
+      response["success"] = true;
+      response["paymentUrl"] = history.paymentUrl;
+      response["data"] = payload;
+      // Reuse manual payment only if amount exists in payload
+    } else if (isSameMethod && isManual && payload.amount) {
+      response["success"] = true;
+      response["paymentUrl"] = null;
+      // Inject uniqueCode to data for frontend reactive update if it exists in history or payload
+      const baseNominal = parseFloat(history.totalAmount || 0);
+      const currentUnique = parseFloat(history.uniqueCode || 0);
+      const payloadAmount = parseFloat(payload.amount || 0);
+
+      const finalUnique = currentUnique > 0 ? currentUnique : Math.max(0, payloadAmount - baseNominal);
+      payload.uniqueCode = finalUnique;
+
+      response["data"] = payload;
+    } else {
+      // Jika beda metode atau nominal berubah, baru create ke Gateway
+      if (isManual) {
+        // Manual Payment Logic
+        let manualConfig = null;
+        try {
+          manualConfig =
+            typeof getRekeneing.manualPaymentConfig === "string"
+              ? JSON.parse(getRekeneing.manualPaymentConfig)
+              : getRekeneing.manualPaymentConfig;
+        } catch (e) {}
+
+        let generatedVa = "";
+        let paymentName = "Transfer Manual";
+        let bankName = "";
+
+        const parts = paymentMethod.split("_");
+        let subType = parts[2];
+        let mId = parts.length === 4 ? parts[3] : parts[2];
+
+        let matched = null;
+        if (manualConfig && manualConfig.methods) {
+          matched = manualConfig.methods.find((m) => String(m.id) === String(mId));
+          if (matched) {
+            if (matched.type === "dana") {
+              const noHp = matched.phoneNumber;
+              if (subType === "DANA") { generatedVa = noHp; paymentName = "DANA App"; bankName = "DANA"; }
+              else if (subType === "BCA") { generatedVa = `3901${noHp}`; paymentName = "BCA (DANA VA)"; bankName = "BCA"; }
+              else if (subType === "MANDIRI") { generatedVa = `89508${noHp}`; paymentName = "Mandiri (DANA VA)"; bankName = "Mandiri"; }
+              else if (subType === "BNI") { generatedVa = `8810${noHp}`; paymentName = "BNI (DANA VA)"; bankName = "BNI"; }
+              else if (subType === "BRI") { generatedVa = `88810${noHp}`; paymentName = "BRI (DANA VA)"; bankName = "BRI"; }
+            } else if (matched.type === "qris") {
+              generatedVa = "";
+              paymentName = matched.label || "QRIS";
+              bankName = "QRIS";
+            } else {
+              generatedVa = matched.accountNumber;
+              paymentName = `${matched.label || matched.bankName}`;
+              bankName = matched.bankName || matched.label;
+            }
+          }
+        }
+
+        const accountName = matched
+          ? matched.accountName || matched.ownerName || matched.accountHolder || ""
+          : "";
+
+        // --- UNIQUE CODE COLLISION CHECK (khusus Manual Payments) ---
+        let uniqueCodeAdded = 0;
+        let isUnique = false;
+        let attempts = 0;
+        const maxAttempts = 50;
+        let manualAmount = currentTotalAmount;
+        const baseAmount = baseAmountBeforeUnique;
+
+        while (!isUnique && attempts < maxAttempts) {
+          if (attempts === 0) {
+            // Prioritaskan reuse kode unik yang sudah ada di database
+            if (history.uniqueCode > 0) {
+              uniqueCodeAdded = parseFloat(history.uniqueCode);
+            } else if (history.paymentMethod && history.paymentMethod.startsWith("MANUAL_") && payload.amount) {
+              // Fallback legacy: hitung dari payload jika field uniqueCode di DB masih 0
+              uniqueCodeAdded = parseFloat(payload.amount) - baseAmount;
+            }
+          }
+
+          // Jika belum ada kode unik valid atau terjadi tabrakan (attempts > 0), generate baru
+          if (uniqueCodeAdded <= 0 || uniqueCodeAdded > 999 || attempts > 0) {
+            uniqueCodeAdded = Math.floor(Math.random() * 899) + 100;
+          }
+
+          manualAmount = baseAmount + uniqueCodeAdded;
+
+          // Cek apakah nominal ini sudah dipakai invoice PENDING lain di vendor yang sama
+          const checkCollision = await HistoryPayment.findOne({
+            where: {
+              id: { [Op.ne]: history.id },
+              status: "PENDING",
+              [db.literal("1")]: db.literal(
+                `1 AND totalAmount + adminFee + uniqueCode = ${manualAmount}`,
+              ),
+            },
+            include: [
+              {
+                model: Member,
+                where: { vendorId: history.member.vendorId },
+                required: true,
+              },
+            ],
+          });
+
+          if (!checkCollision) {
+            isUnique = true;
+          } else {
+            attempts++;
+            uniqueCodeAdded = 0;
+          }
+        }
+
+        let qrUrl = null;
+        if (matched && matched.type === "qris") {
+          qrUrl = matched.imageUrl || null;
+        }
+
+        const resPayload = {
+          payment_name: paymentName,
+          pay_code: generatedVa,
+          account_name: accountName,
+          amount: manualAmount,
+          uniqueCode: uniqueCodeAdded,
+          qr_url: qrUrl,
+          instructions: [
+            {
+              title: "Cara Pembayaran",
+              steps:
+                matched && matched.type === "qris"
+                  ? [
+                      "Buka aplikasi e-wallet atau mobile banking yang mendukung QRIS",
+                      "Pilih menu <b>Scan QR</b> atau <b>QRIS</b>",
+                      "Scan kode QR yang tertera pada halaman ini",
+                      `Pastikan nominal pembayaran sesuai dengan total <b>Rp ${manualAmount.toLocaleString("id-ID")}</b>`,
+                      "Konfirmasi pembayaran dan masukkan PIN",
+                      "Pembayaran akan otomatis diverifikasi oleh sistem dalam 1-5 menit.",
+                    ]
+                  : [
+                      `Buka aplikasi m-banking atau ATM ${bankName || "bank Anda"}`,
+                      `Pilih menu Transfer ke ${paymentName.includes("VA") ? "Virtual Account" : "Rekening Bank"}`,
+                      `Masukkan nomor tujuan <b>${generatedVa}</b> ${accountName ? `(a.n. ${accountName})` : ""}`,
+                      `Masukkan nominal transfer TEPAT sebesar <b>Rp ${manualAmount.toLocaleString("id-ID")}</b> (hingga 3 digit terakhir)`,
+                      "Pembayaran akan otomatis diverifikasi oleh sistem dalam 1-5 menit.",
+                    ],
+            },
+          ],
+        };
+
+        response = {
+          success: true,
+          paymentUrl: null,
+          data: resPayload,
+        };
+
+        await HistoryPayment.update(
+          {
+            adminFee: finalAdminFee,
+            uniqueCode: uniqueCodeAdded,
+            gatewayFee: actualGatewayFee,
+            paymentMethod: paymentMethod,
+            payload: JSON.stringify(resPayload),
+          },
+          { where: { id: history.id } },
+        );
+      } else {
+        if (!["default", "tripay"].includes(getRekeneing.vendorPaymentType)) {
+          return res.json({
+            success: false,
+            message: "Gateway pembayaran tidak didukung",
+          });
+        }
+        if (getRekeneing.vendorPaymentType === "default") {
+          response = await setPaymentStepDirectApi(parmas);
+        }
+        if (getRekeneing.vendorPaymentType === "tripay") {
+          response = await setPaymentTripay(parmas);
+        }
+
+        // Update HistoryPayment dengan detail baru jika pembayaran baru dibuat
+        if (response.success) {
+          await HistoryPayment.update(
+            {
+              adminFee: finalAdminFee,
+              gatewayFee: actualGatewayFee,
+              paymentMethod: paymentMethod,
+              uniqueCode: 0, // Reset kode unik jika pindah dari manual ke gateway
+            },
+            { where: { id: history.id } },
+          );
+        }
+      }
+    }
+
+    return res.json(response);
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(
+      error?.["response"] ? JSON.stringify(error.response.data) : error,
+    );
+    return res.json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};

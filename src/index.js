@@ -8,11 +8,13 @@ import fileupload from "express-fileupload";
 import compression from "compression";
 import { createServer } from "http";
 import * as Sentry from "@sentry/node";
+import { UPLOAD_DIR } from "./helper/GalleryHelper.js";
 import axios from "axios";
 axios.defaults.headers.common["Accept-Encoding"] = "gzip, deflate";
 axios.defaults.headers.common["Accept"] = "application/json";
 import rateLimit from "express-rate-limit";
-import { startRadiusServer } from "./helper/ServerRadius.js";
+// Server RADIUS kini berjalan terpisah di folder radius_server/ (port UDP 1812)
+// import { startRadiusServer } from "./helper/ServerRadius.js";
 import SocketIo from "./helper/Socket-io.js";
 import { startPollingMikrotik } from "./services/polling/mikrotikUser.js";
 import { initActiveQueuesFromRedis } from "./worker/initBullQueue.js";
@@ -29,7 +31,6 @@ import { startCleanupScheduler } from "./services/polling/cleanupScheduler.js";
 import { startSettlePaymentScheduler } from "./services/polling/settlePaymentScheduler.js";
 import { startBillingScheduler } from "./services/polling/billingScheduler.js";
 import { startAutoWithdrawScheduler } from "./services/polling/autoWithdrawScheduler.js";
-import { startAcsRefreshScheduler } from "./services/polling/acsRefreshScheduler.js";
 import { syncOfficialWhatsapp } from "./helper/WhatsappSync.js";
 import setupCrmAssociations from "./models/CrmAssociations.js";
 
@@ -77,12 +78,9 @@ if (process.env.NODE_ENV === "production") {
   startMonthlyBandwidthScheduler();
   startDbBackupScheduler();
   startCleanupScheduler();
-  startFollowUpScheduler();
-  startCrmSchedulers();
   startSettlePaymentScheduler();
   startBillingScheduler();
-  startAutoWithdrawScheduler();
-  startAcsRefreshScheduler();
+  // startAutoWithdrawScheduler();
 }
 
 app.use("/admin/queues", basicAuthMiddleware, serverAdapter.getRouter());
@@ -106,7 +104,8 @@ try {
 // Setup CRM associations
 setupCrmAssociations();
 
-startRadiusServer();
+// Server RADIUS kini berjalan terpisah di folder radius_server/ (port UDP 1812)
+// startRadiusServer();
 syncOfficialWhatsapp();
 // startAccountingRadius();
 
@@ -115,19 +114,9 @@ app.use(compression());
 const allowedOrigins = [
   process.env.HOST_FRONTEND,
   process.env.HOST_BACKEND_WHATSAPP,
-  "https://wiku.app",
-  "https://wiku.my.id",
-  "capacitor://localhost",
-  "http://localhost:5173",
-  "http://100.125.9.103:5173",
-  "http://100.125.9.103:8000",
-  "http://localhost:5174",
   "http://localhost",
-  "ionic://localhost",
-  "chrome-extension://dmhljjnonlhapikmelaefohecogokhio",
   "http://localhost:8000",
-  "http://localhost:8080",
-  "https://bxv5z95w-5173.asse.devtunnels.ms",
+  "https://pmw404ww-8000.asse.devtunnels.ms",
 ];
 
 app.use(
@@ -155,6 +144,9 @@ app.use(
   }),
 );
 
+// Sajikan file upload secara statis
+app.use("/uploads", express.static(UPLOAD_DIR));
+
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
@@ -172,6 +164,7 @@ app.use((err, req, res, next) => {
 
 app.use(router);
 
-server.listen(5000, () => {
-  console.log("Server berjalan di http://localhost:5000");
+const PORT = process.env.PORT || 5000;
+server.listen(PORT, () => {
+  console.log(`Server berjalan di http://localhost:${PORT}`);
 });

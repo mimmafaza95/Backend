@@ -18,6 +18,7 @@ import { Op } from "sequelize";
 import HistoryPayment from "../models/HistoryPayment.js";
 import HistoryPaymentDetail from "../models/HistoryPaymentDetail.js";
 import CompanyInformation from "../models/CompanyInformation.js";
+import SocketIo from "./Socket-io.js";
 
 dotenv.config();
 
@@ -73,54 +74,6 @@ export const setExpiresDatePlif = (req) => {
 };
 
 export const parseTypePaymentStatus = (type, request) => {
-  if (type === "flip") {
-    let dataRequest = JSON.parse(request.data);
-    if (
-      dataRequest.status == "SUCCESSFUL" ||
-      dataRequest.status == "DONE" ||
-      dataRequest.status == "INACTIVE"
-    ) {
-      return "SUCCESS";
-    }
-
-    if (dataRequest.status == "CANCELLED") {
-      return "CANCEL";
-    }
-    if (dataRequest.status == "FAILED") {
-      return "FAILED";
-    }
-
-    if (dataRequest.status == "ACTIVE") {
-      return "PENDING";
-    }
-  }
-
-  if (type === "midtrans") {
-    if (request.status_code === "201") {
-      return "PENDING";
-    }
-
-    if (request.status_code === "200") {
-      return "SUCCESS";
-    }
-
-    if (request.status_code === "202") {
-      return "FAILED";
-    }
-  }
-
-  if (type === "xendit") {
-    if (request.status === "PAID" || request.status === "SETTLED") {
-      return "SUCCESS";
-    }
-    if (request.status === "UNPAID" || request.status === "PENDING") {
-      return "PENDING";
-    }
-    if (request.status === "EXPIRED") {
-      return "FAILED";
-    }
-  }
-
   if (type === "tripay") {
     if (request.status === "PAID") {
       return "SUCCESS";
@@ -148,6 +101,13 @@ export const sendNotification = async (req) => {
       payload: payload,
       route: route,
       userId: userId,
+    });
+
+    SocketIo.emit(`notification_${userId}`, {
+      title,
+      message: description,
+      slug,
+      route,
     });
 
     return {
@@ -195,6 +155,13 @@ export const cekPackagesVendors = async (req) => {
       raw: true,
       nest: true,
     });
+
+    if (!getPackages) {
+      return {
+        success: false,
+        message: "Paket langganan tidak ditemukan. Hubungi administrator.",
+      };
+    }
 
     if (name === "router") {
       const getRouter = await VendorMikrotik.count({
@@ -290,42 +257,6 @@ export const parsePaymentId = (from, body) => {
   let invoiceId = null;
   let paymentMethod = null;
   let bodyRequest = {};
-  if (from === "flip") {
-    if (body.token !== process.env.API_TOKEN_FLIP) {
-      return {
-        success: false,
-        message: "Forbidden",
-      };
-    }
-
-    bodyRequest = JSON.parse(body.data);
-    paymentId = bodyRequest?.["bill_link_id"] ?? null;
-    invoiceId = bodyRequest?.["bill_title"] ?? null;
-    paymentMethod = bodyRequest.sender_bank_type;
-    if (bodyRequest?.["bill_title"]) {
-      if (bodyRequest?.bill_title.includes("INV-PCG")) {
-        outputType = "payment_package";
-      }
-    } else {
-      paymentId = bodyRequest.id;
-      outputType = "withdraw";
-    }
-  }
-
-  if (from === "midtrans") {
-    paymentId = body?.["transaction_id"];
-    invoiceId = body?.["order_id"];
-    bodyRequest = body;
-    paymentMethod = body?.["payment_type"];
-  }
-
-  if (from === "xendit") {
-    paymentId = body?.["id"];
-    invoiceId = body?.["external_id"];
-    bodyRequest = body;
-    paymentMethod = body?.["payment_method"];
-  }
-
   if (from === "tripay") {
     paymentId = body?.["reference"];
     let rawRef = body?.["merchant_ref"] || "";
@@ -362,6 +293,13 @@ export const parsePaymentId = (from, body) => {
     return {
       success: false,
       message: "Forbidden",
+    };
+  }
+
+  if (from !== "tripay") {
+    return {
+      success: false,
+      message: "Gateway tidak didukung",
     };
   }
 

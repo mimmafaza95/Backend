@@ -1,4 +1,5 @@
 import VendorMikrotik from "../../models/VendorMikrotik.js";
+import { resolveOwnerIds } from "../../helper/ispScope.js";
 import AiCustomerAnalysisService from "../../services/AiCustomerAnalysisService.js";
 import {
   cekPackagesVendors,
@@ -560,6 +561,15 @@ export const updateLocationMikrotik = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Payload tidak lengkap (latitude/longitude wajib disertakan)",
+      });
+    }
+
+    const getMikrotik = await VendorMikrotik.findByPk(id);
+    const ownerIds = await resolveOwnerIds(req);
+    if (!getMikrotik || !ownerIds.includes(getMikrotik.userId)) {
+      return res.status(404).json({
+        success: false,
+        message: "Perangkat Mikrotik tidak ditemukan",
       });
     }
 

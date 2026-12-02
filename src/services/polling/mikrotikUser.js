@@ -44,9 +44,12 @@ export const startPollingMikrotik = async () => {
         companyInformationId: {
           [Op.in]: getCompany.map((item) => item.id),
         },
+        vendorMikrotikId: { [Op.ne]: null },
       },
     });
 
+    // Scope per vendor: pelanggan milik ISP dipolling dari sisi ISP,
+    // pelanggan milik mitra dipolling saat mitra-nya online (polling sendiri).
     const jobs = getListVendor.map((vendor) =>
       limit(() =>
         updateResourceMikrotik({
@@ -75,22 +78,36 @@ const cleanResponse = (data) => {
   );
 };
 
-export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
+export const updateResourceMikrotik = async ({
+  mikrotikId,
+  vendorId,
+  timeout,
+}) => {
   let client;
 
   try {
-    const mikrotik = await VendorMikrotik.findOne(
-      {
-        where: {
-          id: mikrotikId,
-        },
-      },
-      { raw: true },
-    );
+    const mikrotik = await VendorMikrotik.findOne({
+      where: { id: mikrotikId },
+    });
 
     if (!mikrotik) {
       console.warn(`[POLL] Mikrotik ${mikrotikId} not found`);
       return { mikrotikId, success: false };
+    }
+
+    // Scope per vendor: hanya member milik vendor terkait yang diproses.
+    // Pelanggan mitra (row clone milik mitra) dipolling/di-reload dari sisi
+    // mitra; row asal (milik ISP) → pelanggan ISP.
+    let vendorIds = [];
+    if (vendorId) {
+      vendorIds = [Number(vendorId)];
+    } else {
+      const rowVendors = await Vendor.findAll({
+        where: { vendorMikrotikId: mikrotikId },
+        attributes: ["id"],
+        raw: true,
+      });
+      vendorIds = rowVendors.map((v) => v.id);
     }
 
     client = new RouterOSAPI({
@@ -98,7 +115,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
       port: Number(decryptData(mikrotik.port)) || 8728,
       user: decryptData(mikrotik.username),
       password: decryptData(mikrotik.password),
-      timeout: 15000,
+      timeout: timeout || 15000,
       keepalive: false,
     });
 
@@ -106,7 +123,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
 
     const getMemberAll = await Member.findAll({
       where: {
-        vendorId,
+        vendorId: { [Op.in]: vendorIds },
       },
       attributes: ["id", "username", "memberType"],
       raw: true,
@@ -130,8 +147,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
         ];
         await updateDataMember({
           listUsername: hsActive,
-          vendorId,
-          mikrotikId,
+          vendorIds,
           memberType: "hotspot",
         });
 
@@ -159,8 +175,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
         console.log(pppActive.map((item) => item["name"]).length, "ini dia");
         await updateDataMember({
           listUsername: pppActive.map((item) => item["name"]),
-          vendorId,
-          mikrotikId,
+          vendorIds,
           memberType: "ppoe",
         });
 
@@ -237,8 +252,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
 
         await updateDataMember({
           listUsername: onlineStatic,
-          mikrotikId,
-          vendorId,
+          vendorIds,
           memberType: "static",
         });
 
@@ -253,16 +267,16 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
       }
     }
 
-     await VendorMikrotik.update(
-        {
-          isActive: true,
+    await VendorMikrotik.update(
+      {
+        isActive: true,
+      },
+      {
+        where: {
+          id: mikrotikId,
         },
-        {
-          where: {
-            id: mikrotikId,
-          },
-        },
-      );
+      },
+    );
 
     return {
       mikrotikId,
@@ -291,7 +305,7 @@ export const updateResourceMikrotik = async ({ mikrotikId, vendorId }) => {
 };
 
 const updateDataMember = async (req) => {
-  const { listUsername, vendorId, memberType } = req;
+  const { listUsername, vendorIds = [], memberType } = req;
 
   await Member.update(
     {
@@ -300,7 +314,7 @@ const updateDataMember = async (req) => {
     {
       where: {
         memberType,
-        vendorId,
+        vendorId: { [Op.in]: vendorIds },
         username: {
           [Op.in]: listUsername,
         },
@@ -315,7 +329,7 @@ const updateDataMember = async (req) => {
     {
       where: {
         memberType,
-        vendorId,
+        vendorId: { [Op.in]: vendorIds },
         username: {
           [Op.notIn]: listUsername,
         },

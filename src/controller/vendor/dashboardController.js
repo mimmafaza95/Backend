@@ -14,18 +14,171 @@ import WhatsappModule from "../../models/WhatsappModule.js";
 import Users from "../../models/Users.js";
 import { sendNotifUser } from "../../helper/WebPush.js";
 import { updateResourceMikrotik } from "../../services/polling/mikrotikUser.js";
+import pLimit from "p-limit";
 import JournalVoucher from "../../models/JournalVoucher.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import JournalVoucherDetail from "../../models/JournalVoucherDetail.js";
 import ChartOfAccount from "../../models/ChartOfAccount.js";
 import RekeningVendor from "../../models/RekeningVendor.js";
-import AiDashboardService from "../../services/AiDashboardService.js";
-import InventoryItem from "../../models/InventoryItem.js";
-import InventoryStock from "../../models/InventoryStock.js";
-import InventoryMutation from "../../models/InventoryMutation.js";
 import VendorRegion from "../../models/VendorRegion.js";
 import FinanceService from "../../services/FinanceService.js";
 import CollectorCollection from "../../models/CollectorCollection.js";
+import WithdrawalRequest from "../../models/WithdrawalRequest.js";
+import Notification from "../../models/Notification.js";
+import SocketIo from "../../helper/Socket-io.js";
+import UserPermissions from "../../models/UserPermissions.js";
+import { isIspAccess } from "../../helper/ispScope.js";
+
+export const calculateBalanceMetrics = async (vendorIds) => {
+  const ids = vendorIds || [];
+  const idsIn = ids.length ? { [Op.in]: ids } : { [Op.in]: [] };
+
+  const getBalance = ids.length
+    ? await Vendor.findAll({
+        where: { id: { [Op.in]: ids } },
+        attributes: ["balance", "balance_pending", "id"],
+      })
+    : [];
+
+  const now = DateTime.now().setZone("Asia/Jakarta");
+  const monthYear = now.toFormat("yyyy-MM");
+  const startOfMonth = now.startOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
+  const endOfMonth = now.endOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
+
+  let [countMember, income, countIncome, receivable, countReceivable] =
+    await Promise.all([
+      Member.count({
+        include: {
+          model: Vendor,
+          where: { id: idsIn },
+          required: true,
+        },
+      }),
+      HistoryPayment.sum("totalAmount", {
+        where: {
+          monthYear: monthYear,
+          status: "SUCCESS",
+          vendorId: idsIn,
+        },
+      }),
+      HistoryPayment.count({
+        where: {
+          monthYear: monthYear,
+          status: "SUCCESS",
+          vendorId: idsIn,
+        },
+      }),
+      HistoryPayment.sum("totalAmount", {
+        where: {
+          monthYear: monthYear,
+          status: { [Op.not]: "SUCCESS" },
+          vendorId: idsIn,
+        },
+      }),
+      HistoryPayment.count({
+        where: {
+          monthYear: monthYear,
+          status: { [Op.not]: "SUCCESS" },
+          vendorId: idsIn,
+        },
+      }),
+    ]);
+
+  let whereSales = {
+    where: {
+      status: "SUCCESS",
+      paymentType: {
+        [Op.in]: [
+          "purchase_voucher_generator",
+          "generate_voucher_reseller",
+          "purchase_voucher",
+        ],
+      },
+      createdAt: {
+        [Op.between]: [startOfMonth, endOfMonth],
+      },
+      vendorId: idsIn,
+    },
+  };
+
+  let [voucherSales, countVoucherSales, lastMonthIncome, totalInField, pendingSettlement] = await Promise.all([
+    HistoryPayment.findOne({
+      attributes: [
+        [
+          Sequelize.fn("SUM", Sequelize.literal("totalAmount - adminFee")),
+          "totalSales",
+        ],
+      ],
+      ...whereSales,
+      raw: true,
+    }),
+    HistoryPayment.count(whereSales),
+    HistoryPayment.sum("totalAmount", {
+      where: {
+        monthYear: now.minus({ months: 1 }).toFormat("yyyy-MM"),
+        status: "SUCCESS",
+        vendorId: idsIn,
+      },
+    }),
+    CollectorCollection.sum("amount", {
+      where: {
+        vendorId: idsIn,
+        status: { [Op.ne]: 3 }, // Not Verified
+      },
+    }),
+    HistoryPayment.findOne({
+      where: {
+        vendorId: idsIn,
+        status: "SUCCESS",
+        isSettled: false,
+        approveBy: "system",
+        paymentType: "payment_subscription",
+      },
+      attributes: [
+        [fn("SUM", col("totalAmount")), "totalAmount"],
+        [fn("COUNT", col("id")), "totalCount"],
+      ],
+      raw: true,
+    }),
+  ]);
+
+  let type;
+  let percentage;
+  if (lastMonthIncome) {
+    income = income || 0;
+    if (income > lastMonthIncome) {
+      type = "up";
+    } else {
+      type = "down";
+    }
+    percentage = ((income - lastMonthIncome) / lastMonthIncome) * 100;
+  }
+
+  return {
+    balanceShow: true,
+    balance: getBalance.reduce((sum, h) => sum + (h.balance || 0), 0),
+    balancePending: getBalance.reduce(
+      (sum, h) => sum + (h.balance_pending || 0),
+      0,
+    ),
+    totalMember: countMember,
+    income: {
+      type: type,
+      percentage: percentage,
+      now: income,
+    },
+    receivable: receivable || 0,
+    countIncome: countIncome || 0,
+    countReceivable: countReceivable || 0,
+    voucherSales: voucherSales?.["totalSales"] || 0,
+    countVoucherSales: countVoucherSales || 0,
+    totalInField: totalInField,
+    pendingSettlement: {
+      totalAmount: Number(pendingSettlement?.totalAmount || 0),
+      totalCount: Number(pendingSettlement?.totalCount || 0),
+    },
+  };
+};
 
 export const getBalanceSummary = async (req, res) => {
   try {
@@ -40,170 +193,14 @@ export const getBalanceSummary = async (req, res) => {
       };
     }
 
-    // return res.json(whereMikrotik)
-    // return res.json(whereMikrotik)
-    const getBalance = await Vendor.findAll({
+    const vendors = await Vendor.findAll({
       where: whereVendor,
-      attributes: ["balance", "balance_pending", "id"],
+      attributes: ["id"],
+      raw: true,
     });
 
-    let balanceShow = true;
-
-    const now = DateTime.now().setZone("Asia/Jakarta");
-    const monthYear = now.toFormat("yyyy-MM");
-    const startOfMonth = now.startOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
-    const endOfMonth = now.endOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
-
-    let [countMember, income, countIncome, receivable, countReceivable] =
-      await Promise.all([
-        Member.count({
-          include: {
-            model: Vendor,
-            where: whereVendor,
-            required: true,
-          },
-        }),
-        HistoryPayment.sum("totalAmount", {
-          where: {
-            monthYear: monthYear,
-            status: "SUCCESS",
-            vendorId: {
-              [Op.in]: getBalance.map((item) => item.id),
-            },
-          },
-        }),
-        HistoryPayment.count({
-          where: {
-            monthYear: monthYear,
-            status: "SUCCESS",
-            vendorId: {
-              [Op.in]: getBalance.map((item) => item.id),
-            },
-          },
-        }),
-        HistoryPayment.sum("totalAmount", {
-          where: {
-            monthYear: monthYear,
-            status: { [Op.not]: "SUCCESS" },
-            vendorId: {
-              [Op.in]: getBalance.map((item) => item.id),
-            },
-          },
-        }),
-        HistoryPayment.count({
-          where: {
-            monthYear: monthYear,
-            status: { [Op.not]: "SUCCESS" },
-            vendorId: {
-              [Op.in]: getBalance.map((item) => item.id),
-            },
-          },
-        }),
-      ]);
-
-    let whereSales = {
-      where: {
-        status: "SUCCESS",
-        paymentType: {
-          [Op.in]: [
-            "purchase_voucher_generator",
-            "generate_voucher_reseller",
-            "purchase_voucher",
-          ],
-        },
-        createdAt: {
-          [Op.between]: [startOfMonth, endOfMonth],
-        },
-        vendorId: {
-          [Op.in]: getBalance.map((item) => item.id),
-        },
-      },
-    };
-
-    let [voucherSales, countVoucherSales, lastMonthIncome, totalInField, pendingSettlement] = await Promise.all([
-      HistoryPayment.findOne({
-        attributes: [
-          [
-            Sequelize.fn("SUM", Sequelize.literal("totalAmount - adminFee")),
-            "totalSales",
-          ],
-        ],
-        ...whereSales,
-        raw: true,
-      }),
-      HistoryPayment.count(whereSales),
-      HistoryPayment.sum("totalAmount", {
-        where: {
-          monthYear: now.minus({ months: 1 }).toFormat("yyyy-MM"),
-          status: "SUCCESS",
-          vendorId: {
-            [Op.in]: getBalance.map((item) => item.id),
-          },
-        },
-      }),
-      CollectorCollection.sum("amount", {
-        where: {
-          vendorId: {
-            [Op.in]: getBalance.map((item) => item.id),
-          },
-          status: { [Op.ne]: 3 }, // Not Verified
-        },
-      }),
-      HistoryPayment.findOne({
-        where: {
-          vendorId: { [Op.in]: getBalance.map((item) => item.id) },
-          status: "SUCCESS",
-          isSettled: false,
-          approveBy: "system",
-          paymentType: "payment_subscription",
-        },
-        attributes: [
-          [fn("SUM", col("totalAmount")), "totalAmount"],
-          [fn("COUNT", col("id")), "totalCount"],
-        ],
-        raw: true,
-      }),
-    ]);
-
-    let type;
-    let percentage;
-    if (lastMonthIncome) {
-      income = income || 0;
-      if (income > lastMonthIncome) {
-        type = "up";
-      } else {
-        type = "down";
-      }
-      percentage = ((income - lastMonthIncome) / lastMonthIncome) * 100;
-    }
-
-    return res.json({
-      success: true,
-      data: {
-        balanceShow,
-        balance: getBalance.reduce((sum, h) => sum + (h.balance || 0), 0),
-        balancePending: getBalance.reduce(
-          (sum, h) => sum + (h.balance_pending || 0),
-          0,
-        ),
-        totalMember: countMember,
-        income: {
-          type: type,
-          percentage: percentage,
-          now: income,
-        },
-        receivable: receivable || 0,
-        countIncome: countIncome || 0,
-        countReceivable: countReceivable || 0,
-        voucherSales: voucherSales?.["totalSales"] || 0,
-        countVoucherSales: countVoucherSales || 0,
-        totalInField: totalInField,
-        pendingSettlement: {
-          totalAmount: Number(pendingSettlement?.totalAmount || 0),
-          totalCount: Number(pendingSettlement?.totalCount || 0),
-        },
-      },
-    });
+    const data = await calculateBalanceMetrics(vendors.map((v) => v.id));
+    return res.json({ success: true, data });
   } catch (error) {
     console.log(error);
     Sentry.captureException(
@@ -768,18 +765,28 @@ export const getResourceMikrotik = async (req, res) => {
       raw: true,
     });
 
-    for (let i = 0; i < vendors.length; i++) {
-      const element = vendors[i];
-      if (element.vendorMikrotikId) {
-        await updateResourceMikrotik({
-          mikrotikId: element.vendorMikrotikId,
-          vendorId: element.id,
-        });
-      }
-    }
+    // Reload per vendor (scope pemilik): sisi ISP → pelanggan milik ISP;
+    // sisi mitra → pelanggan milik mitra itu sendiri.
+    const limit = pLimit(5);
+
+    const targets = vendors.filter((v) => v.vendorMikrotikId);
+
+    const results = await Promise.allSettled(
+      targets.map((v) =>
+        limit(() =>
+          updateResourceMikrotik({
+            mikrotikId: v.vendorMikrotikId,
+            vendorId: v.id,
+            timeout: 10000,
+          }),
+        ),
+      ),
+    );
 
     return res.json({
       success: true,
+      skipped: 0,
+      data: results.map((r) => (r.status === "fulfilled" ? r.value : r.reason)),
     });
   } catch (error) {
     console.error(error);
@@ -805,393 +812,243 @@ const parseStatus = (status) => {
   }
 };
 
-export const getAiAdvice = async (req, res) => {
+const MIN_WITHDRAW = 25000;
+const WITHDRAW_FEE = 1000;
+
+const getMitraBalance = async (userId) => {
+  const vendors = await Vendor.findAll({ where: { userId }, attributes: ["balance", "balance_pending"], raw: true });
+  const balance = vendors.reduce((sum, v) => sum + Number(v.balance || 0), 0);
+  const pending = vendors.reduce((sum, v) => sum + Number(v.balance_pending || 0), 0);
+  return { balance, pending };
+};
+
+export const getWithdrawBalance = async (req, res) => {
   try {
-    const { category, mikrotikId } = req.query;
-    let whereVendor = { userId: req.userId };
-
-    if (mikrotikId && mikrotikId != "0" && mikrotikId != 0) {
-      whereVendor = { vendorMikrotikId: Number(mikrotikId) };
-    }
-
-    const getBalance = await Vendor.findAll({
-      where: whereVendor,
-      attributes: ["balance", "balance_pending", "id"],
-    });
-
-    const companyInfo = await CompanyInformation.findOne({
-      where: { userId: req.userId },
-    });
-
-    const now = DateTime.now().setZone("Asia/Jakarta");
-    const monthYear = now.toFormat("yyyy-MM");
-    const startOfMonth = now.startOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
-    const endOfMonth = now.endOf("month").toFormat("yyyy-MM-dd HH:mm:ss");
-
-    let adviceData = {};
-
-    switch (category) {
-      case "member":
-        const members = await Member.findAll({
-          include: [
-            { model: Vendor, where: whereVendor, required: true },
-            { model: VendorRegion, as: "vendorRegion", attributes: ["name"] },
-          ],
-          attributes: ["status", "isolir", "isConnected", "price"],
-        });
-
-        const formattedMembers = members.map((m) => {
-          let kondisi = "";
-          if (m.isolir) {
-            kondisi = "Ter-Isolir (Belum Bayar)";
-          } else if (m.status === 0) {
-            kondisi = "Non-Aktif (Disable Mikrotik)";
-          } else {
-            kondisi = m.isConnected
-              ? "Aktif & Terhubung (WiFi ON)"
-              : "Aktif but Diskonek (WiFi OFF)";
-          }
-
-          return {
-            status_pelanggan: kondisi,
-            harga_paket: m.price,
-            wilayah: m.vendorRegion?.name || "Tidak ada wilayah",
-          };
-        });
-
-        const activeCount = members.filter(
-          (m) => m.status === 1 && !m.isolir,
-        ).length;
-        const isolirCount = members.filter((m) => m.isolir).length;
-        const disableCount = members.filter((m) => m.status === 0).length;
-
-        adviceData = {
-          total: formattedMembers.length,
-          aktif_lancar: activeCount,
-          ter_isolir: isolirCount,
-          mikrotik_disable: disableCount,
-          data: formattedMembers,
-        };
-        break;
-
-      case "transaction":
-        const transStats = await HistoryPayment.findAll({
-          where: {
-            vendorId: { [Op.in]: getBalance.map((v) => v.id) },
-            monthYear: now.toFormat("yyyy-MM"),
-          },
-          attributes: [
-            "status",
-            [fn("COUNT", col("id")), "count"],
-            [fn("SUM", col("totalAmount")), "total"],
-          ],
-          group: ["status"],
-        });
-
-        // Group and sum by parsed status to ensure no duplicates for AI
-        const aggregated = transStats.reduce((acc, t) => {
-          const status = parseStatus(t.status || "PENDING");
-          if (!acc[status]) {
-            acc[status] = { count: 0, total: 0 };
-          }
-          acc[status].count += parseInt(t.dataValues.count || 0);
-          acc[status].total += parseFloat(t.dataValues.total || 0);
-          return acc;
-        }, {});
-
-        const detailTransaksi = Object.entries(aggregated).map(
-          ([status, vals]) => ({
-            status_pembayaran: status,
-            jumlah_invoice: vals.count,
-            total_nominal: new Intl.NumberFormat("id-ID", {
-              style: "currency",
-              currency: "IDR",
-              maximumFractionDigits: 0,
-            }).format(vals.total),
-          }),
-        );
-
-        adviceData = {
-          periode: now.setLocale("id").toFormat("MMMM yyyy"),
-          ringkasan: detailTransaksi,
-          catatan:
-            "Analisis performa penagihan dan pembayaran pelanggan bulan ini berdasarkan status invoice.",
-        };
-        break;
-
-      case "inventory":
-        const stockStats = await InventoryStock.findAll({
-          where: { companyId: companyInfo.id },
-          attributes: [
-            "status",
-            "condition",
-            [fn("COUNT", col("id")), "count"],
-          ],
-          group: ["status", "condition"],
-        });
-        const lowStocks = await InventoryItem.findAll({
-          where: { companyId: companyInfo.id },
-          include: [{ model: InventoryStock, as: "stocks" }],
-        });
-        adviceData = { stockStats, itemCount: lowStocks.length };
-        break;
-
-      case "journal":
-        const journals = await JournalVoucher.findAll({
-          where: {
-            vendorId: { [Op.in]: getBalance.map((v) => v.id) },
-            transDate: {
-              [Op.between]: [
-                now.startOf("month").toFormat("yyyy-MM-dd"),
-                now.endOf("month").toFormat("yyyy-MM-dd"),
-              ],
-            },
-          },
-          limit: 10,
-          order: [["transDate", "DESC"]],
-          include: [
-            {
-              model: JournalVoucherDetail,
-              include: [{ model: ChartOfAccount, attributes: ["accountName"] }],
-            },
-          ],
-        });
-
-        const listJurnal = journals.map((j) => ({
-          tanggal: DateTime.fromISO(j.transDate).toFormat("dd LLL yyyy"),
-          nomor_buk: j.number,
-          keterangan: j.description,
-          total_nilai: new Intl.NumberFormat("id-ID", {
-            style: "currency",
-            currency: "IDR",
-            maximumFractionDigits: 0,
-          }).format(
-            j.journal_voucher_details.reduce(
-              (sum, d) => sum + parseFloat(d.debit || 0),
-              0,
-            ),
-          ),
-        }));
-
-        adviceData = {
-          periode: now.setLocale("id").toFormat("MMMM yyyy"),
-          data_jurnal_terakhir: listJurnal,
-          catatan:
-            "Berikan ringkasan aktivitas penjurnalan terakhir dan pastikan tidak ada kejanggalan pada pencatatan.",
-        };
-        break;
-
-      case "profit_loss":
-        const startOfThisMonth = now.startOf("month").toFormat("yyyy-MM-dd");
-        const endOfThisMonth = now.endOf("month").toFormat("yyyy-MM-dd");
-        const vendorIds = getBalance.map((v) => v.id);
-
-        const { summary } = await FinanceService.getProfitLossData(
-          startOfThisMonth,
-          endOfThisMonth,
-          vendorIds,
-        );
-
-        const formatCurrencyAdv = (val) =>
-          new Intl.NumberFormat("id-ID", {
-            style: "currency",
-            currency: "IDR",
-            maximumFractionDigits: 0,
-          }).format(val || 0);
-
-        adviceData = {
-          periode: now.setLocale("id").toFormat("MMMM yyyy"),
-          data: [
-            {
-              label: "Total Pendapatan",
-              nilai: formatCurrencyAdv(summary.totalPendapatan),
-            },
-            {
-              label: "Total Beban",
-              nilai: formatCurrencyAdv(summary.totalBeban),
-            },
-            {
-              label: "Laba/Rugi Bersih",
-              nilai: formatCurrencyAdv(summary.labaRugiBersih),
-            },
-          ],
-          catatan:
-            "Gunakan data ini untuk memberikan analisis performa keuangan bulan ini.",
-        };
-        break;
-
-      case "cash_flow":
-        const startOfThisMonthCF = now.startOf("month").toFormat("yyyy-MM-dd");
-        const endOfThisMonthCF = now.endOf("month").toFormat("yyyy-MM-dd");
-        const vendorIdsCF = getBalance.map((v) => v.id);
-
-        const { summary: summaryCF } = await FinanceService.getCashFlowData(
-          startOfThisMonthCF,
-          endOfThisMonthCF,
-          vendorIdsCF,
-        );
-
-        const formatCurrencyCF = (val) =>
-          new Intl.NumberFormat("id-ID", {
-            style: "currency",
-            currency: "IDR",
-            maximumFractionDigits: 0,
-          }).format(val || 0);
-
-        adviceData = {
-          periode: now.setLocale("id").toFormat("MMMM yyyy"),
-          data: [
-            {
-              label: "Saldo Awal",
-              nilai: formatCurrencyCF(summaryCF.saldoAwal),
-            },
-            {
-              label: "Arus Kas Operasi",
-              nilai: formatCurrencyCF(summaryCF.operasiNet),
-            },
-            {
-              label: "Arus Kas Investasi",
-              nilai: formatCurrencyCF(summaryCF.investasiNet),
-            },
-            {
-              label: "Arus Kas Pendanaan",
-              nilai: formatCurrencyCF(summaryCF.pendanaanNet),
-            },
-            {
-              label: "Arus Kas Bersih",
-              nilai: formatCurrencyCF(summaryCF.arusKasBersih),
-            },
-            {
-              label: "Saldo Akhir",
-              nilai: formatCurrencyCF(summaryCF.saldoAkhir),
-            },
-          ],
-          catatan:
-            "Analisis perubahan kas ini untuk memberi saran likuiditas bisnis.",
-        };
-        break;
-
-      case "balance_sheet":
-        const startOfThisMonthBS = now.startOf("month").toFormat("yyyy-MM-dd");
-        const endOfThisMonthBS = now.endOf("month").toFormat("yyyy-MM-dd");
-        const vendorIdsBS = getBalance.map((v) => v.id);
-
-        const { summary: summaryBS } = await FinanceService.getBalanceSheetData(
-          startOfThisMonthBS,
-          endOfThisMonthBS,
-          vendorIdsBS,
-        );
-
-        const formatCurrencyBS = (val) =>
-          new Intl.NumberFormat("id-ID", {
-            style: "currency",
-            currency: "IDR",
-            maximumFractionDigits: 0,
-          }).format(val || 0);
-
-        adviceData = {
-          periode: now.setLocale("id").toFormat("MMMM yyyy"),
-          data: [
-            {
-              label: "Total Aset",
-              nilai: formatCurrencyBS(summaryBS.totalAsset),
-            },
-            {
-              label: "Total Kewajiban",
-              nilai: formatCurrencyBS(summaryBS.totalLiability),
-            },
-            {
-              label: "Total Ekuitas",
-              nilai: formatCurrencyBS(summaryBS.totalEquity),
-            },
-            {
-              label: "Status Keseimbangan",
-              nilai: summaryBS.isBalanced
-                ? "Seimbang (Balanced)"
-                : "Tidak Seimbang",
-            },
-          ],
-          catatan:
-            "Analisis rasio antara aset, utang, dan modal untuk melihat kesehatan jangka panjang.",
-        };
-        break;
-
-      case "mutation":
-        const startOfThisMonthM = now.startOf("month").toFormat("yyyy-MM-dd");
-        const endOfThisMonthM = now.endOf("month").toFormat("yyyy-MM-dd");
-        const vendorIdsM = getBalance.map((v) => v.id);
-
-        const { details: detailsM, summary: summaryM } =
-          await FinanceService.getMutationData(
-            startOfThisMonthM,
-            endOfThisMonthM,
-            vendorIdsM,
-          );
-        const formatCurrencyM = (val) =>
-          new Intl.NumberFormat("id-ID", {
-            style: "currency",
-            currency: "IDR",
-            maximumFractionDigits: 0,
-          }).format(val || 0);
-
-        adviceData = {
-          periode: now.setLocale("id").toFormat("MMMM yyyy"),
-          ringkasan: {
-            total_saldo_awal: formatCurrencyM(summaryM.totalSaldoAwal),
-            total_uang_masuk: formatCurrencyM(summaryM.totalMasuk),
-            total_uang_keluar: formatCurrencyM(summaryM.totalKeluar),
-            total_saldo_akhir: formatCurrencyM(summaryM.totalSaldoAkhir),
-          },
-          detail_per_akun: detailsM.map((d) => ({
-            nama_akun: d.accountName,
-            saldo_awal: formatCurrencyM(d.saldoAwal),
-            masuk: formatCurrencyM(d.masuk),
-            keluar: formatCurrencyM(d.keluar),
-            saldo_akhir: formatCurrencyM(d.saldoAkhir),
-          })),
-          catatan:
-            "Analisis aliran uang masuk dan keluar di setiap rekening bank dan kas perusahaan.",
-        };
-        break;
-
-      default: // summary
-        let [countMember, income, receivable] = await Promise.all([
-          Member.count({
-            include: { model: Vendor, where: whereVendor, required: true },
-          }),
-          HistoryPayment.sum("totalAmount", {
-            where: {
-              monthYear,
-              status: "SUCCESS",
-              vendorId: { [Op.in]: getBalance.map((v) => v.id) },
-            },
-          }),
-          HistoryPayment.sum("totalAmount", {
-            where: {
-              monthYear,
-              status: { [Op.not]: "SUCCESS" },
-              vendorId: { [Op.in]: getBalance.map((v) => v.id) },
-            },
-          }),
-        ]);
-
-        adviceData = {
-          income: { now: income || 0 },
-          receivable: receivable || 0,
-          totalMember: countMember,
-          balance: getBalance.reduce((sum, h) => sum + (h.balance || 0), 0),
-        };
-    }
-
-    const advice = await AiDashboardService.generateAdvice(
-      adviceData,
-      category || "summary",
-      companyInfo?.name || "ISP",
-    );
-
-    return res.json({ success: true, data: advice });
+    const { balance, pending } = await getMitraBalance(req.userId);
+    return res.json({ success: true, data: { balance, pending } });
   } catch (error) {
-    console.error("Error get AI advice:", error);
-    return res.status(500).json({ success: false, message: error.message });
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({ success: false, message: error.toString() });
+  }
+};
+
+export const createWithdrawal = async (req, res) => {
+  try {
+    if (await isIspAccess(req)) {
+      return res.status(403).json({ success: false, message: "Pengajuan penarikan hanya untuk mitra" });
+    }
+
+    const { amount, note, vendorId } = req.body;
+    const nominal = Number(amount) || 0;
+    if (!nominal) {
+      return res.status(400).json({ success: false, message: "Nominal wajib di isi" });
+    }
+    if (nominal < MIN_WITHDRAW) {
+      return res.status(400).json({ success: false, message: `Nominal minimal Rp ${MIN_WITHDRAW.toLocaleString("id-ID")}` });
+    }
+
+    const rekening = await RekeningVendor.findOne({ where: { userId: req.userId } });
+    if (!rekening?.accountNumber || rekening.accountNumber === "-") {
+      return res.status(400).json({ success: false, message: "Silakan isi rekening terlebih dahulu" });
+    }
+
+    const vendor = await Vendor.findOne({
+      where: vendorId ? { id: vendorId, userId: req.userId } : { userId: req.userId },
+    });
+    if (!vendor) {
+      return res.status(400).json({ success: false, message: "Data saldo tidak ditemukan" });
+    }
+    if (nominal > Number(vendor.balance || 0)) {
+      return res.status(400).json({ success: false, message: "Nominal tidak boleh melebihi saldo Anda" });
+    }
+
+    await vendor.update({ balance: Number(vendor.balance || 0) - nominal });
+
+    const request = await WithdrawalRequest.create({
+      userId: req.userId,
+      vendorId: vendor.id,
+      amount: nominal,
+      adminFee: WITHDRAW_FEE,
+      bankName: rekening.bank,
+      accountNumber: rekening.accountNumber,
+      accountName: rekening.name,
+      status: "PENDING",
+      note: note || null,
+    });
+
+    // Notifikasi realtime ke user dengan hak akses menu Riwayat Transaksi
+    try {
+      const mitraUser = await Users.findByPk(req.userId, { attributes: ["name"], raw: true });
+      const mitraName = mitraUser?.name || "Mitra";
+      const amountLabel = `Rp ${nominal.toLocaleString("id-ID")}`;
+      const destLabel = `${rekening.bank} ${rekening.accountNumber} a.n. ${rekening.name}`;
+
+      // Kandidat penerima: akun ISP (role isp) + staff milik akun ISP
+      const ispOwnerIds = (await Users.findAll({ where: { role: "isp" }, attributes: ["id"], raw: true })).map((u) => u.id);
+      const scopeIds = ispOwnerIds.length ? ispOwnerIds : [0];
+      const candidates = await Users.findAll({
+        where: {
+          [Op.or]: [{ id: { [Op.in]: scopeIds } }, { userId: { [Op.in]: scopeIds } }],
+        },
+        attributes: ["id", "name"],
+        raw: true,
+      });
+
+      // Filter: hanya yang punya permission transaction_view
+      const permRows = await UserPermissions.findAll({
+        where: { name: { [Op.like]: "%transaction_view%" } },
+        attributes: ["userId"],
+        raw: true,
+      });
+      const allowedIds = new Set(permRows.map((p) => p.userId));
+      const recipients = candidates.filter((u) => allowedIds.has(u.id));
+
+      for (const recipient of recipients) {
+        await Notification.create({
+          title: "Request Penarikan Dana",
+          description: `${mitraName} meminta penarikan ${amountLabel} ke ${destLabel}`,
+          slug: "withdraw-request",
+          payload: JSON.stringify({ requestId: request.id, amount: nominal, mitraName }),
+          route: "/setting/withdrawal",
+          userId: recipient.id,
+        });
+        SocketIo.sendToUser(recipient.id, `notification_${recipient.id}`, {
+          title: "Request Penarikan Dana",
+          mitraName,
+          amount: nominal,
+          requestId: request.id,
+        });
+      }
+      if (recipients.length) {
+        await sendNotifUser(
+          recipients.map((u) => u.id),
+          {
+            icon: "success",
+            title: "Request Penarikan Dana",
+            message: `${mitraName} meminta penarikan ${amountLabel} ke ${destLabel}`,
+            type: "notif",
+            url: "/setting/withdrawal",
+          },
+        );
+      }
+    } catch (notifError) {
+      console.error("Gagal kirim notifikasi withdraw ke ISP:", notifError.message);
+    }
+
+    return res.json({ success: true, message: "Pengajuan penarikan berhasil dikirim", data: request });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({ success: false, message: error.toString() });
+  }
+};
+
+export const getWithdrawalList = async (req, res) => {
+  try {
+    const isIsp = await isIspAccess(req);
+    const where = isIsp ? {} : { userId: req.userId };
+
+    const rows = await WithdrawalRequest.findAll({ where, order: [["createdAt", "DESC"]], raw: true });
+
+    const userIds = [...new Set(rows.map((r) => r.userId))];
+    const users = userIds.length
+      ? await Users.findAll({ where: { id: { [Op.in]: userIds } }, attributes: ["id", "name", "email"], raw: true })
+      : [];
+    const nameMap = Object.fromEntries(users.map((u) => [u.id, u.name]));
+
+    return res.json({ success: true, data: rows.map((r) => ({ ...r, mitraName: nameMap[r.userId] || null })) });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({ success: false, message: error.toString(), data: [] });
+  }
+};
+
+export const pendingWithdrawRequestSummary = async (req, res) => {
+  try {
+    if (!(await isIspAccess(req))) {
+      return res.json({ success: true, data: { count: 0, total: 0, latest: [] } });
+    }
+
+    const pending = await WithdrawalRequest.findAll({ where: { status: "PENDING" }, order: [["createdAt", "DESC"]], raw: true });
+    const total = pending.reduce((sum, r) => sum + (r.amount || 0), 0);
+
+    const latest = pending.slice(0, 5);
+    const userIds = [...new Set(latest.map((r) => r.userId))];
+    const users = userIds.length
+      ? await Users.findAll({ where: { id: { [Op.in]: userIds } }, attributes: ["id", "name"], raw: true })
+      : [];
+    const nameMap = Object.fromEntries(users.map((u) => [u.id, u.name]));
+
+    // Ringkasan saldo semua mitra milik ISP (saldo tersedia; pengajuan sudah dipotong saat request)
+    const mitras = await CompanyInformation.findAll({
+      where: { ispId: req.userId },
+      attributes: ["userId"],
+      raw: true,
+    });
+    const mitraUserIds = [...new Set(mitras.map((m) => m.userId).filter(Boolean))];
+    const balanceRows = mitraUserIds.length
+      ? await Vendor.findAll({
+          where: { userId: { [Op.in]: mitraUserIds } },
+          attributes: ["balance"],
+          raw: true,
+        })
+      : [];
+    const mitraBalance = balanceRows.reduce((sum, v) => sum + Number(v.balance || 0), 0);
+
+    return res.json({
+      success: true,
+      data: {
+        count: pending.length,
+        total,
+        latest: latest.map((r) => ({ ...r, mitraName: nameMap[r.userId] || null })),
+        mitraBalance,
+        mitraCount: mitraUserIds.length,
+      },
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({ success: false, message: error.toString() });
+  }
+};
+
+export const updateWithdrawalStatus = async (req, res) => {
+  try {
+    if (!(await isIspAccess(req))) {
+      return res.status(403).json({ success: false, message: "Akses ditolak" });
+    }
+
+    const { id } = req.params;
+    const { status, note } = req.body;
+    if (!["APPROVED", "REJECTED"].includes(status)) {
+      return res.status(400).json({ success: false, message: "Status tidak valid" });
+    }
+
+    const request = await WithdrawalRequest.findByPk(id);
+    if (!request) {
+      return res.status(404).json({ success: false, message: "Data penarikan tidak ditemukan" });
+    }
+
+    await request.update({
+      status,
+      note: note ?? request.note,
+      reviewedBy: req.userId,
+      reviewedAt: new Date(),
+    });
+
+    if (status === "REJECTED") {
+      const vendor = await Vendor.findOne({ where: { userId: request.userId } });
+      if (vendor) {
+        await vendor.update({ balance: Number(vendor.balance || 0) + Number(request.amount || 0) });
+      }
+    }
+
+    return res.json({ success: true, message: `Penarikan berhasil di ${status === "APPROVED" ? "setujui" : "tolak"}` });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({ success: false, message: error.toString() });
   }
 };

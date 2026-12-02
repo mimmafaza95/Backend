@@ -26,6 +26,10 @@ import { createJobsBilling } from "../helper/job/JobsBilling.js";
 import { createJobsSuspendMember } from "../helper/job/JobsSuspendMember.js";
 import CompanyInformation from "../models/CompanyInformation.js";
 import { backupAndUploadToDrive } from "../helper/dbBackupDrive.js";
+import {
+  resolveTripayCredentials,
+  tripayApiBase,
+} from "../helper/paymentGetway.js";
 import { changeMemberActive } from "./paymentController.js";
 import JournalVoucher from "../models/JournalVoucher.js";
 import db from "../config/database.js";
@@ -109,7 +113,7 @@ export const scheduleVendorSubscription = async (req, res) => {
               );
 
               transports.sendMail({
-                from: `Wiku ID <${process.env.FROM_MAIL}>`,
+                from: `PT. Industri Quality Internasional <${process.env.FROM_MAIL}>`,
                 to: getSubscript[i].user.email,
                 subject: "Akun Anda Telah Dinonaktifkan",
                 context: {
@@ -128,7 +132,7 @@ export const scheduleVendorSubscription = async (req, res) => {
                                   <p style="margin: 15px 0px; font-weight: bold; color: #d9534f;">Untuk mengaktifkan kembali layanan, silakan segera selesaikan pembayaran tagihan Anda.</p>
                                   <p style="font-size: 13px; color: #777;">Jika Anda sudah melakukan pembayaran, sistem akan mengaktifkan akun Anda secara otomatis segera setelah pembayaran diverifikasi.</p>
                                   <p style="font-size: 14px; margin-top: 20px;">Terima kasih atas kerjasamanya.</p>
-                                  <p style="font-size: 14px;">Salam hangat,<br /><strong>Tim Wiku ID</strong></p>
+                                  <p style="font-size: 14px;">Salam hangat,<br /><strong>PT. Industri Quality Internasional</strong></p>
                                   </div>`,
                 },
                 template: "reminder_member",
@@ -146,7 +150,7 @@ export const scheduleVendorSubscription = async (req, res) => {
             );
 
             transports.sendMail({
-              from: `Wiku ID <${process.env.FROM_MAIL}>`,
+              from: `PT. Industri Quality Internasional <${process.env.FROM_MAIL}>`,
               to: getSubscript[i].user.email,
               subject: `Peringatan: Akun Anda akan dinonaktifkan dalam ${daysRemaining} hari`,
               context: {
@@ -163,7 +167,7 @@ export const scheduleVendorSubscription = async (req, res) => {
                                     Akun Anda akan dinonaktifkan dalam ${daysRemaining} hari ke depan jika pembayaran belum diselesaikan.
                                 </p>
                                 <p style="margin: 15px 0px;">Silakan segera melakukan perpanjangan paket melalui dashboard untuk tetap menikmati layanan tanpa gangguan.</p>
-                                <p style="font-size: 14px; margin-top: 20px;">Salam hangat,<br /><strong>Tim Wiku ID</strong></p>
+                                <p style="font-size: 14px; margin-top: 20px;">Salam hangat,<br /><strong>PT. Industri Quality Internasional</strong></p>
                                 </div>`,
               },
               template: "reminder_member",
@@ -304,7 +308,7 @@ export const reminderVendor = async (req, res) => {
                   process.env.SMTP_PORT,
                 );
                 transports.sendMail({
-                  from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
+                  from: `PT. Industri Quality Internasional <${process.env.FROM_MAIL}>`, // sender address
                   to: getSubscript[i].user.email, // list of receivers
                   subject: "Perpanjang Paket Anda",
                   context: {
@@ -341,15 +345,17 @@ export const reminderVendor = async (req, res) => {
                 console.log(error?.response?.data || error);
               }
             } else {
-              // TRIPAY QRIS LOGIC
-              const apiKey = process.env.API_KEY_TRIPAY;
-              const privateKey = process.env.PRIVAT_KEY_TRIPAY;
-              const merchantCode = process.env.TRIPAY_MERCHANT_CODE;
+              // TRIPAY QRIS LOGIC (kredensial dari Pengaturan Pembayaran)
+              const { apiKey, privateKey, merchantCode } =
+                await resolveTripayCredentials(getSubscript[i].userId);
+              if (!apiKey || !privateKey || !merchantCode) {
+                console.log(
+                  `[QRIS Sub] Kredensial Tripay belum diatur, lewati invoice ${invoiceId}`,
+                );
+                continue;
+              }
 
-              let baseURrl =
-                process.env.NODE_ENV == "development"
-                  ? "https://tripay.co.id/api-sandbox/transaction/create"
-                  : "https://tripay.co.id/api/transaction/create";
+              const baseURrl = `${tripayApiBase(apiKey)}/transaction/create`;
 
               const baseAmount = parseInt(getSubscript[i].price);
               // Biaya admin QRIS2: flat Rp750 + 0.7%
@@ -435,7 +441,7 @@ export const reminderVendor = async (req, res) => {
                     process.env.SMTP_PORT,
                   );
                   transports.sendMail({
-                    from: `Wiku ID <${process.env.FROM_MAIL}>`, // sender address
+                    from: `PT. Industri Quality Internasional <${process.env.FROM_MAIL}>`, // sender address
                     to: getSubscript[i].user.email, // list of receivers
                     subject: "Perpanjang Paket Anda",
                     context: {

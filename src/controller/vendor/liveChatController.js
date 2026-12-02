@@ -10,6 +10,7 @@ import WhatsappModule from "../../models/WhatsappModule.js";
 import Users from "../../models/Users.js";
 import Vendor from "../../models/Vendor.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
+import UserPermissions from "../../models/UserPermissions.js";
 import SocketManager from "../../helper/Socket-io.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
 import {
@@ -19,7 +20,7 @@ import {
   formatPhoneNumberForDisplay
 } from "../../helper/PhoneNumberHelper.js";
 import { notifyTaskActivity } from "../../helper/TaskNotification.js";
-
+import VendorMikrotik from "../../models/VendorMikrotik.js";
 /**
  * Live Chat Controller
  * 
@@ -61,7 +62,8 @@ class LiveChatController {
       // Exclude finished tasks
       const statusExclude = await StatusTask.findAll({
         where: {
-          name: { [Op.in]: ["Selesai", "Ditolak", "Closed"] }
+          name: { [Op.in]: ["Selesai", "Ditolak", "Closed"] },
+          taskGroupId: null
         }
       });
       const statusExcludeIds = statusExclude.map(s => s.id);
@@ -69,14 +71,25 @@ class LiveChatController {
         whereClause.statusTaskId = { [Op.notIn]: statusExcludeIds };
       }
 
-      // Jika sub akun/teknisi, hanya tampilkan task yang di-assign ke mereka
+      // Jika sub akun/teknisi, hanya tampilkan task yang di-assign ke mereka,
+      // kecuali punya izin live_chat_view (boleh lihat semua keluhan).
       if (isSubAccount) {
-        whereClause[Op.and] = whereClause[Op.and] || [];
-        whereClause[Op.and].push({
-          id: {
-            [Op.in]: Sequelize.literal(`(SELECT taskManagementId FROM task_asign_user WHERE userId = ${actualUserId})`)
-          }
+        let canViewAll = false;
+        const up = await UserPermissions.findOne({
+          where: { userId: actualUserId },
+          attributes: ["name"],
         });
+        const perms = (up?.name || "").split(",").map((s) => s.trim());
+        canViewAll = perms.includes("live_chat_view");
+
+        if (!canViewAll) {
+          whereClause[Op.and] = whereClause[Op.and] || [];
+          whereClause[Op.and].push({
+            id: {
+              [Op.in]: Sequelize.literal(`(SELECT taskManagementId FROM task_asign_user WHERE userId = ${actualUserId})`)
+            }
+          });
+        }
       }
 
       // Search customer name atau task title
@@ -101,6 +114,16 @@ class LiveChatController {
                 model: Users,
                 as: "user",
                 attributes: ["id", "name", "email", "imageProfile"]
+              },
+              {
+                model: Vendor,
+                attributes: ["id", "name"],
+                include : [
+                  {
+                    model : VendorMikrotik,
+                    attributes: ["id", "name"]
+                  }
+                ]
               }
             ],
             attributes: ["id", "username", "whatsappNo", "customerCode"]
@@ -416,7 +439,7 @@ class LiveChatController {
 
       // Get default status "Pending"
       const pendingStatus = await StatusTask.findOne({
-        where: { name: "Pending" }
+        where: { name: "Pending", taskGroupId: null }
       });
 
       if (!pendingStatus) {
@@ -740,9 +763,9 @@ class LiveChatController {
         });
       }
 
-      // Get semua whatsapp devices milik vendor ini
+      // Get semua whatsapp devices milik vendor ini (hanya deviceType official)
       const vendorDevices = await WhatsappModule.findAll({
-        where: { userId: vendor.userId },
+        where: { userId: vendor.userId, deviceType: "official" },
         attributes: ['id']
       });
 
@@ -1012,13 +1035,21 @@ class LiveChatController {
       }
 
       // Get WhatsApp device
+      // Device official/wiku_official tidak butuh session aktif (status),
+      // jadi status hanya berlaku untuk tipe device lain (wiku/fonnte/dll).
+      const activeOrOfficial = {
+        [Op.or]: [
+          { status: 1 },
+          { deviceType: { [Op.in]: ["official", "wiku_official"] } },
+        ],
+      };
       let device;
       if (deviceId) {
         device = await WhatsappModule.findOne({
           where: {
             id: deviceId,
-            status: 1,
-            userId: req.userId
+            userId: req.userId,
+            ...activeOrOfficial
           },
           include: [
             {
@@ -1036,7 +1067,7 @@ class LiveChatController {
         device = await WhatsappModule.findOne({
           where: {
             userId: req.userId,
-            status: 1
+            ...activeOrOfficial
           },
           include: [
             {
@@ -1059,12 +1090,28 @@ class LiveChatController {
         });
       }
 
+      // Cek 24h window: jika pelanggan chat masuk dalam 24 jam terakhir,
+      // kirim sebagai text biasa. Di luar window → pakai template penagihan.
+      const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const recentIncoming = await WhatsappHistory.findOne({
+        where: {
+          isIncoming: true,
+          from: normalizedPhone,
+          createdAt: { [Op.gte]: twentyFourHoursAgo },
+        },
+      });
+
+      const targetItem = {
+        number: normalizedPhone,
+        message: message
+      };
+      if (!recentIncoming) {
+        targetItem.templateName = "penagihan";
+      }
+
       // Send message via WhatsapClient
       const sendResult = await WhatsappClient.sendMessage(
-        [{
-          number: normalizedPhone,
-          message: message
-        }],
+        [targetItem],
         device.token,
         undefined,
         device.id
@@ -1077,31 +1124,29 @@ class LiveChatController {
         });
       }
 
-      // Save to history
-      const savedMessage = await WhatsappHistory.create({
-        whatsapp_module_id: device.id,
-        from: device.number || "VENDOR",
-        to: normalizedPhone,
-        message: message,
-        type: "text",
-        isIncoming: false,
-        status: "sent"
-      });
-
-      // Emit socket event
+      // Device official/wiku_official: history sudah disimpan oleh WhatsappClient,
+      // cukup emit refresh untuk live chat (hindari double-save).
+      // Tipe device lain (wiku/fonnte/dll): history disimpan di sini.
+      const isOfficialLike = device.deviceType === "official" || device.deviceType === "wiku_official";
+      if (!isOfficialLike) {
+        await WhatsappHistory.create({
+          whatsapp_module_id: device.id,
+          from: device.number || "VENDOR",
+          to: normalizedPhone,
+          message: message,
+          type: targetItem.templateName ? "template" : "text",
+          isIncoming: false,
+          status: "sent"
+        });
+      }
       SocketManager.emit(`live_chat_whatsapp_${normalizedPhone}`, {
-        ...savedMessage.toJSON(),
-        device: {
-          id: device.id,
-          name: device.name,
-          type: device.deviceType
-        }
+        phone: normalizedPhone,
+        refresh: true
       });
 
       return res.json({
         success: true,
-        data: savedMessage,
-        message: "Pesan WhatsApp berhasil dikirim"
+        message: sendResult.message || "Pesan WhatsApp berhasil dikirim"
       });
     } catch (error) {
       console.error("Error sending WhatsApp:", error);
@@ -1163,7 +1208,7 @@ class LiveChatController {
 
       // Get default status "Pending"
       const pendingStatus = await StatusTask.findOne({
-        where: { name: "Pending" }
+        where: { name: "Pending", taskGroupId: null }
       });
 
       if (!pendingStatus) {

@@ -8,6 +8,7 @@ import { DateTime } from "luxon";
 import JournalVoucherDetail from "../../models/JournalVoucherDetail.js";
 import HistoryPayment from "../../models/HistoryPayment.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
+import { resolveAccessibleVendorIds } from "../../helper/ispScope.js";
 
 export const listCoa = async (req, res) => {
   try {
@@ -82,8 +83,12 @@ export const getJournal = async (req, res) => {
       mikrotikId = null,
     } = req.query;
 
+    const accessibleVendorIds = await resolveAccessibleVendorIds(req);
+
     let whereVendor = {
-      userId: req.userId,
+      id: {
+        [Op.in]: accessibleVendorIds,
+      },
     };
 
     if (mikrotikId && mikrotikId != "Semua") {
@@ -174,7 +179,7 @@ export const getJournal = async (req, res) => {
       ],
       order: [[sortKey, sortOrder]],
       limit: Number(pageSize),
-      offset: (Number(page) - 1) * Number(pageSize),
+      offset: page != null ? (Number(page) - 1) * Number(pageSize) : 0,
     });
 
     for (let i = 0; i < listJv.length; i++) {
@@ -225,11 +230,22 @@ export const createJournal = async (req, res) => {
       });
     }
 
+    const accessibleVendorIds = await resolveAccessibleVendorIds(req);
+
     const getVendor = await Vendor.findOne({
       where: {
         vendorMikrotikId: Number(mikrotikId),
+        id: {
+          [Op.in]: accessibleVendorIds,
+        },
       },
     });
+    if (!getVendor) {
+      return res.status(400).json({
+        success: false,
+        message: "Server tidak ditemukan",
+      });
+    }
     // const getVendor = await Vendor.findO
 
     await JournalVoucher.build({ transDate }).validate();
@@ -299,7 +315,7 @@ export const createJournal = async (req, res) => {
       transactionTypeName: "Journal",
       usedFor,
       transDate: DateTime.fromISO(transDate)
-        .setZone(getCompany.timeZone)
+        .setZone(getCompany?.timeZone || "Asia/Jakarta")
         .toFormat("yyyy-MM-dd"),
       description: description,
       totalDebit: debit,
@@ -367,6 +383,19 @@ export const updateJournal = async (req, res) => {
   let validateData = [];
   try {
     const getJournal = await JournalVoucher.findByPk(journalId);
+    if (!getJournal) {
+      return res.status(404).json({
+        success: false,
+        message: "Jurnal tidak di temukan",
+      });
+    }
+    const accessibleVendorIds = await resolveAccessibleVendorIds(req);
+    if (!accessibleVendorIds.includes(getJournal.vendorId)) {
+      return res.status(403).json({
+        success: false,
+        message: "Akses ditolak",
+      });
+    }
     const getVendor = await Vendor.findByPk(getJournal.vendorId);
     await JournalVoucher.build({ transDate }).validate();
     if (credit != debit) {
@@ -537,6 +566,20 @@ export const updateJournal = async (req, res) => {
 export const deleteJournal = async (req, res) => {
   const journalId = req.params.id;
   try {
+    const getJournal = await JournalVoucher.findByPk(journalId);
+    if (!getJournal) {
+      return res.status(404).json({
+        success: false,
+        message: "Jurnal tidak di temukan",
+      });
+    }
+    const accessibleVendorIds = await resolveAccessibleVendorIds(req);
+    if (!accessibleVendorIds.includes(getJournal.vendorId)) {
+      return res.status(403).json({
+        success: false,
+        message: "Akses ditolak",
+      });
+    }
     await JournalVoucher.destroy({
       where: {
         id: journalId,

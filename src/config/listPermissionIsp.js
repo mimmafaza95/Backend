@@ -17,8 +17,6 @@ export const listPermissionIsp = [
   "transaction_create",
   "transaction_update",
   "transaction_delete",
-  "transaction_monitoring",
-  "transaction_bank_mutation",
 
   "report_view",
 
@@ -28,15 +26,10 @@ export const listPermissionIsp = [
   "mikrotik_delete",
   "mikrotik_log",
 
-  "package_pppoe_view",
-  "package_pppoe_create",
-  "package_pppoe_update",
-  "package_pppoe_delete",
-
-  "package_hotspot_view",
-  "package_hotspot_create",
-  "package_hotspot_update",
-  "package_hotspot_delete",
+  "package_view",
+  "package_create",
+  "package_update",
+  "package_delete",
 
   "region_view",
   "region_create",
@@ -47,18 +40,6 @@ export const listPermissionIsp = [
   "odp_create",
   "odp_update",
   "odp_delete",
-
-  "acs_view",
-  "acs_create",
-  "acs_update",
-  "acs_delete",
-
-  "inventory_view",
-  "inventory_create",
-  "inventory_update",
-  "inventory_delete",
-  "inventory_stock_in",
-  "inventory_stock_out",
 
   "smtp_view",
   "smtp_create",
@@ -77,4 +58,11 @@ export const listPermissionIsp = [
   "user_manager_create",
   "user_manager_update",
   "user_manager_delete",
+
+  "vendor_task_manajement_index",
+  "vendor_task_manajement_create",
+  "vendor_task_manajement_update",
+  "vendor_task_manajement_delete",
+
+  "live_chat_view",
 ];

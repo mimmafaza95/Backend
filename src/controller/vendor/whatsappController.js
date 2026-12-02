@@ -9,7 +9,6 @@ import axios from "axios";
 import dotenv from "dotenv";
 import __dirname from "../../config/dirname.js";
 import {
-  cekPackagesVendors,
   sendNotification,
 } from "../../helper/HelperAll.js";
 import { Op } from "sequelize";
@@ -89,24 +88,46 @@ export const startWhatsapp = async (req, res) => {
     };
     console.log(options, "ini dia");
     const sendRequest = await axios.request(options);
-    if (sendRequest.data.success && typeof sendRequest.data.data === "string") {
-      const qrCodeImage = await QRCode.toBuffer(sendRequest.data.data);
+    const dataResp = sendRequest.data;
+
+    // Case 1: server mengirim string QR (Baileys "qr" atau format lama)
+    if (
+      dataResp.success &&
+      typeof dataResp.data === "string" &&
+      dataResp.data.length > 20 &&
+      !dataResp.message
+    ) {
+      const qrCodeImage = await QRCode.toBuffer(dataResp.data);
       res.setHeader("Content-Type", "image/png");
       return res.status(200).send(qrCodeImage);
-    } else {
-      if (
-        sendRequest.data.success &&
-        sendRequest.data.message === "Device already connected"
-      ) {
-        await WhatsappModule.update({ status: 1 }, { where: { id: deviceId } });
-      }
+    }
 
+    // Case 2: device sudah terhubung (auto-login / already connected)
+    if (
+      dataResp.success &&
+      (dataResp.message === "Device already connected" ||
+        dataResp.status === "connected")
+    ) {
+      await WhatsappModule.update({ status: 1 }, { where: { id: deviceId } });
       return res.json({
-        success: sendRequest.data.success,
-        message: sendRequest.data.message || "Gagal mendapatkan QR Code",
-        status: sendRequest.data.status,
+        success: true,
+        message: "Device sudah terhubung",
+        status: "connected",
       });
     }
+
+    // Case 3: QR tersedia tapi dibungkus status "qr"
+    if (dataResp.success && dataResp.status === "qr" && dataResp.data) {
+      const qrCodeImage = await QRCode.toBuffer(dataResp.data);
+      res.setHeader("Content-Type", "image/png");
+      return res.status(200).send(qrCodeImage);
+    }
+
+    return res.json({
+      success: dataResp.success,
+      message: dataResp.message || "Gagal mendapatkan QR Code",
+      status: dataResp.status,
+    });
   } catch (error) {
     console.error("Error initializing WhatsApp client:", error);
     if (!isResponseSent) {
@@ -343,16 +364,18 @@ export const addDeviceWa = async (req, res) => {
     let { name, number, deviceType, token, phoneNumberId, wabaId, apiUrl, apiMethod, apiHeaders, apiPayloadTemplate, isWaba } = req.body;
     let clientId = generateRandomString(20);
 
-    const cekPermission = await cekPackagesVendors({
-      userId: req.userId,
-      name: "device_cerate",
-    });
-
-    if (!cekPermission.success) {
-      return res.json({
-        success: cekPermission.success,
-        message: cekPermission.message,
+    // ISP owner: tanpa batas. Mitra: maksimal 2 device.
+    if (req.role !== "isp") {
+      const MITRA_MAX_DEVICE = 2;
+      const getDevice = await WhatsappModule.count({
+        where: { userId: req.userId },
       });
+      if (getDevice >= MITRA_MAX_DEVICE) {
+        return res.json({
+          success: false,
+          message: `Maksimal ${MITRA_MAX_DEVICE} device untuk akun mitra. Hubungi ISP untuk penambahan.`,
+        });
+      }
     }
 
     if (deviceType == "fonnte" || deviceType == "official" || deviceType == "apico") {
@@ -937,7 +960,7 @@ export const testSendWhatsapp = async (req, res) => {
 
     const resolvedTemplateName = templateName || (device.deviceType === "apico" ? "test_wiku_vendor" : "hello_world");
     const testMessage =
-      "*Wiku Test Message*\n\nHalo, ini adalah pesan percobaan untuk memastikan koneksi WhatsApp Anda di Wiku sudah aktif dan berjalan dengan baik. \n\n✅ Koneksi Berhasil!";
+      "*Test Message*\n\nHalo, ini adalah pesan percobaan untuk memastikan koneksi WhatsApp Anda sudah aktif dan berjalan dengan baik. \n\n✅ Koneksi Berhasil!";
 
     const targetItem = {
       number: formattedNumber,

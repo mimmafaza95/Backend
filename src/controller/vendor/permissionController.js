@@ -12,6 +12,7 @@ import Role from "../../models/Role.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import { listPermission } from "../../config/listPermission.js";
 import ChartOfAccount from "../../models/ChartOfAccount.js";
+import UserDashboardWidget from "../../models/UserDashboardWidget.js";
 dotenv.config();
 
 export const permissionList = async (req, res) => {
@@ -21,6 +22,7 @@ export const permissionList = async (req, res) => {
       pageSize = 10,
       search = null,
       role = null,
+      roleName = null,
       mikrotikId = null,
       reseller = "true",
       includeSelf = "false",
@@ -74,6 +76,10 @@ export const permissionList = async (req, res) => {
 
     if (role) {
       whereCondition["role"] = role;
+    }
+
+    if (roleName) {
+      whereCondition["roleName"] = roleName;
     }
 
     let whereAll = {
@@ -253,7 +259,7 @@ export const createUser = async (req, res) => {
     await UserPermissions.create({
       whatsappNo: whatsappNo,
       name: permissions.length > 0 ? permissions.toString() : null,
-      mikrotikAccessList: mikrotikList.toString(),
+      mikrotikAccessList: mikrotikList.length ? mikrotikList.toString() : null,
       regionAccessList:
         regionList && regionList.length > 0 ? regionList.toString() : null,
       userId: createUser.id,
@@ -261,6 +267,22 @@ export const createUser = async (req, res) => {
       feeAmount: feeAmount || 0,
       canSendWa: canSendWa || false,
     });
+
+    // Sub-akun baru: snapshot layout widget dashboard dari akun induk
+    // (setelah itu masing-masing bisa edit sendiri-sendiri)
+    try {
+      const ownerLayout = await UserDashboardWidget.findOne({
+        where: { userId: req.userId },
+      });
+      if (ownerLayout) {
+        await UserDashboardWidget.findOrCreate({
+          where: { userId: createUser.id },
+          defaults: { layout: ownerLayout.layout },
+        });
+      }
+    } catch (e) {
+      console.log("Seed dashboard layout sub-akun:", e.message);
+    }
 
     if (roleName === "Penagih") {
       // Otomatis buatkan Chart of Account (COA) untuk Kolektor
@@ -496,7 +518,7 @@ export const updateUser = async (req, res) => {
       {
         whatsappNo: whatsappNo,
         name: permissions.length > 0 ? permissions.toString() : null,
-        mikrotikAccessList: mikrotikList.toString(),
+        mikrotikAccessList: mikrotikList.length ? mikrotikList.toString() : null,
         regionAccessList:
           regionList && regionList.length > 0 ? regionList.toString() : null,
         userId: userIds,

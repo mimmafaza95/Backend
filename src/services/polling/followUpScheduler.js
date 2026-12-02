@@ -51,7 +51,7 @@ export const startFollowUpScheduler = () => {
 
         if (!companyInformation || !companyInformation.whatsappNo) continue;
 
-        const message = `Halo Kak *${user.name}*,\n\nKami dari *Wiku ID* ingin mengingatkan bahwa tagihan Anda untuk *${payment.title} (${payment.invoiceId})* sebesar *Rp ${payment.amount?.toLocaleString()}* masih berstatus *PENDING*.\n\nSilakan segera lakukan pembayaran melalui link berikut:\n\n🔗 ${payment.paymentUrl}\n\nAbaikan pesan ini jika sudah melakukan pembayaran. Terima kasih! 🙏`;
+        const message = `Halo Kak *${user.name}*,\n\nKami dari *PT. Industri Quality Internasional* ingin mengingatkan bahwa tagihan Anda untuk *${payment.title} (${payment.invoiceId})* sebesar *Rp ${payment.amount?.toLocaleString()}* masih berstatus *PENDING*.\n\nSilakan segera lakukan pembayaran melalui link berikut:\n\n🔗 ${payment.paymentUrl}\n\nAbaikan pesan ini jika sudah melakukan pembayaran. Terima kasih! 🙏`;
 
         // Kirim via WhatsappClient menggunakan device admin
         await WhatsappClient.sendMessage(
@@ -177,7 +177,7 @@ export const startFollowUpScheduler = () => {
           let message = "";
           if (daysExpired <= 3) {
             // H+1 s/d H+3: Pesan ramah pengingat
-            message = `Halo Kak *${user.name}*, 👋\n\nKami dari *Wiku ID* ingin mengingatkan bahwa paket *${paketName}* untuk *${companyName}* telah berakhir pada *${endDate.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}*.\n\nSudah *${daysExpired} hari* sejak paket berakhir. Silakan segera perpanjang untuk tetap menikmati layanan tanpa gangguan.\n\n💡 *Cara perpanjang:*\n1. Login ke dashboard Wiku\n2. Masuk ke menu Paket\n3. Pilih paket & lakukan pembayaran\n\nTerima kasih! 🙏`;
+            message = `Halo Kak *${user.name}*, 👋\n\nKami dari *PT. Industri Quality Internasional* ingin mengingatkan bahwa paket *${paketName}* untuk *${companyName}* telah berakhir pada *${endDate.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}*.\n\nSudah *${daysExpired} hari* sejak paket berakhir. Silakan segera perpanjang untuk tetap menikmati layanan tanpa gangguan.\n\n💡 *Cara perpanjang:*\n1. Login ke dashboard\n2. Masuk ke menu Paket\n3. Pilih paket & lakukan pembayaran\n\nTerima kasih! 🙏`;
           } else if (daysExpired <= 7) {
             // H+4 s/d H+7: Pesan lebih tegas
             message = `Halo Kak *${user.name}*,\n\nPaket *${paketName}* untuk *${companyName}* sudah berakhir *${daysExpired} hari* yang lalu (*${endDate.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}*).\n\n⚠️ Akun Anda sudah dalam status *non-aktif*. Beberapa fitur mungkin tidak dapat digunakan.\n\nUntuk mengaktifkan kembali, silakan segera perpanjang paket Anda melalui dashboard Wiku.\n\n💰 *Paket ${paketName}: Rp ${hargaFormatted}/bulan*\n\nJangan tunda lagi ya Kak! 🙏`;

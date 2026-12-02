@@ -24,6 +24,10 @@ const TaskGroup = db.define('task_group', {
         type: DataTypes.TEXT('long'),
         allowNull: false,
     },
+    icon: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
     vendorId: {
         type: DataTypes.STRING,
         allowNull: false

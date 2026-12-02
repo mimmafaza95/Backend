@@ -19,6 +19,10 @@ import VendorPackage from "../../models/VendorPackage.js";
 import VendorRegion from "../../models/VendorRegion.js";
 import Member from "../../models/Member.js";
 import UserPermissions from "../../models/UserPermissions.js";
+import RekeningVendor from "../../models/RekeningVendor.js";
+import bcrypt from "bcryptjs";
+import { generateCodeCustomer } from "../../helper/HelperAll.js";
+import { listPermissionIsp } from "../../config/listPermissionIsp.js";
 const router = express.Router();
 
 const defaultConfig = {
@@ -42,6 +46,69 @@ const defaultConfig = {
     defaultMemberType: 'hotspot',
     useRadius: false,
     excludedPackages: []
+  }
+};
+
+const getPrimaryIspCompany = async () => {
+  const owners = await Users.findAll({
+    where: { role: "isp" },
+    attributes: ["id"],
+    raw: true,
+  });
+  const ownerIds = owners.map((o) => o.id);
+  if (!ownerIds.length) return null;
+  return CompanyInformation.findOne({
+    where: { userId: { [Op.in]: ownerIds }, name: { [Op.ne]: null } },
+    order: [["updatedAt", "DESC"]],
+  });
+};
+
+export const getPublicBranding = async (req, res) => {
+  try {
+    const company = await getPrimaryIspCompany();
+
+    return res.json({
+      success: true,
+      data: {
+        name: company?.name || null,
+        logo: company?.vendorLogo || null,
+        slogan: company?.slogan || null,
+        address: company?.address || null,
+        whatsappNo: company?.whatsappNo || null,
+      },
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.json({ success: false, message: error.toString() });
+  }
+};
+
+export const getPublicIspPackages = async (req, res) => {
+  try {
+    const company = await getPrimaryIspCompany();
+    if (!company) return res.json({ success: true, data: [] });
+
+    const rows = await VendorPackage.findAll({
+      where: { companyInformationId: company.id, showOnLanding: true },
+      attributes: ["id", "name", "price", "resellerPrice", "packageType", "type", "profile", "rateLimit", "speed", "description", "features", "isPopular"],
+      order: [["isPopular", "DESC"], ["price", "ASC"]],
+      raw: true,
+    });
+
+    const data = rows.map((r) => {
+      let features = r.features;
+      if (typeof features === "string") {
+        try { features = JSON.parse(features); } catch { features = []; }
+      }
+      return { ...r, features: features || [] };
+    });
+
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.json({ success: false, message: error.toString(), data: [] });
   }
 };
 
@@ -457,6 +524,76 @@ export const submitRegister = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Form registration is disabled"
+      });
+    }
+
+    // ===== MITRA REGISTRATION FLOW (scope=mitra) =====
+    const registerScope = req.body.scope || req.query.scope || "customer";
+    if (registerScope === "mitra") {
+      const password = req.body.password || req.body.accountPassword;
+      const validateData = [];
+      if (!name) validateData.push({ path: "name", message: "Nama mitra wajib diisi" });
+      if (!email) validateData.push({ path: "email", message: "Email wajib diisi" });
+      if (!whatsappNo) validateData.push({ path: "whatsappNo", message: "Nomor WhatsApp wajib diisi" });
+      if (!password) validateData.push({ path: "accountPassword", message: "Password wajib diisi" });
+      if (validateData.length > 0) {
+        await transaction.rollback();
+        return res.status(400).json({ success: false, message: "SequelizeValidationError", error: validateData });
+      }
+
+      const ispId = company?.userId || vendor.userId;
+      const salt = await bcrypt.genSalt();
+      const newVendorCode = generateCodeCustomer(5);
+
+      const userCreate = await Users.create({
+        name,
+        email,
+        password: await bcrypt.hash(password, salt),
+        role: "vendor",
+        roleName: "Full Admin",
+        referralCode: newVendorCode,
+        verifiedAt: new Date(),
+      }, { transaction });
+
+      await UserPermissions.create({
+        name: listPermissionIsp.filter((p) => !p.startsWith("mitra_")).join(","),
+        whatsappNo,
+        userId: userCreate.id,
+      }, { transaction });
+
+      await RekeningVendor.create({
+        balance: 0,
+        vendorPaymentType: "default",
+        userId: userCreate.id,
+      }, { transaction });
+
+      const newCompany = await CompanyInformation.create({
+        userId: userCreate.id,
+        ispId,
+        name,
+        email,
+        vendorCode: newVendorCode,
+        whatsappNo,
+        address: (address && String(address).trim()) || "-",
+        timeZone: "Asia/Jakarta",
+        status: 1,
+      }, { transaction });
+
+      await Vendor.create({
+        userId: userCreate.id,
+        name,
+        vendorCode: newVendorCode,
+        status: 1,
+        companyInformationId: newCompany.id,
+        timeZone: "Asia/Jakarta",
+      }, { transaction });
+
+      await transaction.commit();
+
+      return res.json({
+        success: true,
+        message: "Pendaftaran mitra berhasil",
+        data: { id: newCompany.id, vendorCode: newVendorCode },
       });
     }
 

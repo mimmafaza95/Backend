@@ -211,13 +211,6 @@ export const updateBilling = async (req, res) => {
       tplIsolir,
       tplSuccess,
     } = req.body;
-    if (!billingDate && isActive) {
-      validateData.push({
-        path: "billingDate",
-        message: "Tanggal Penagihan wajib di isi",
-      });
-    }
-
     if (!billingTime && isActive) {
       validateData.push({
         path: "billingTime",
@@ -290,7 +283,7 @@ export const updateBilling = async (req, res) => {
     // Ambil data LAMA sebelum update untuk perbandingan nama template
     const existingBillingBeforeUpdate = await VendorBilling.findOne({ where: { userId: req.userId } });
 
-    await VendorBilling.update({
+    const billingFields = {
       isActive,
       billingDate,
       type,
@@ -320,11 +313,16 @@ export const updateBilling = async (req, res) => {
       tplDueDate,
       tplIsolir,
       tplSuccess,
-    }, {
-      where: {
-        userId: req.userId,
-      },
-    });
+    };
+
+    if (existingBillingBeforeUpdate) {
+      await existingBillingBeforeUpdate.update(billingFields);
+    } else {
+      await VendorBilling.create(
+        { userId: req.userId, ...billingFields },
+        { validate: false },
+      );
+    }
 
     // Generate kode unik berurutan untuk member yang belum punya kode
     // (dijalankan sebelum registrasi template agar selalu terpanggil)

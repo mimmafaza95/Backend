@@ -75,14 +75,6 @@ module.exports = {
         type: Sequelize.INTEGER,
         allowNull: true,
       },
-      inventoryItemId: {
-        type: Sequelize.INTEGER,
-        allowNull: true,
-      },
-      inventoryStockId: {
-        type: Sequelize.INTEGER,
-        allowNull: true,
-      },
       // Dokumen meta
       nik: {
         type: Sequelize.STRING,

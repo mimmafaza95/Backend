@@ -111,7 +111,7 @@ export const ispRegister = async (req, res) => {
       let target = [
         {
           number: normalizedWA,
-          message: `Kode OTP Wiku anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak Wiku.ID.`,
+          message: `Kode OTP PT. Industri Quality Internasional anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak PT. Industri Quality Internasional.`,
           template: {
             name: "otp_wiku",
             components: [

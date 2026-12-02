@@ -13,6 +13,30 @@ const VendorRegion = db.define('vendor_region', {
             }
         }
     },
+    latitude: {
+        type: DataTypes.DECIMAL(10, 7),
+        allowNull: true
+    },
+    longitude: {
+        type: DataTypes.DECIMAL(10, 7),
+        allowNull: true
+    },
+    regionType: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
+    regionCode: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
+    regionParent: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
+    geoJson: {
+        type: DataTypes.TEXT('long'),
+        allowNull: true
+    },
 },{
     freezeTableName: true
 })

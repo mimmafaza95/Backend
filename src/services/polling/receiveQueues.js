@@ -3,6 +3,8 @@ import { decryptSession } from "../../helper/HelperAll.js";
 import Member from "../../models/Member.js";
 import MemberBandwidthLog from "../../models/MemberBandwidthLog.js";
 import MemberSession from "../../models/MemberSession.js";
+import Vendor from "../../models/Vendor.js";
+import VendorMikrotik from "../../models/VendorMikrotik.js";
 import { runMemberAlertEngine } from "../../helper/EngineAlert.js";
 
 /**
@@ -82,8 +84,22 @@ export const receiveDataQueues = async (req, res) => {
     }
 
     const { queues = [], routerIdentity } = req.body;
-    const dataVendor = JSON.parse(decryptSession(authHeader));
-    const bufferKey = `${dataVendor.vendorId}-${dataVendor.mikrotikId}`;
+    const decrypted = decryptSession(authHeader);
+    let dataVendor = null;
+    try {
+      dataVendor = decrypted ? JSON.parse(decrypted) : null;
+    } catch {
+      dataVendor = null;
+    }
+    if (!dataVendor?.mikrotikId) {
+      return res.status(401).json({
+        success: false,
+        message: "Token tidak valid",
+      });
+    }
+    // Satu buffer per router fisik (token ISP dipakai semua pemakai router —
+    // clone mitra tidak punya script sendiri) agar batch tidak dobel.
+    const bufferKey = String(dataVendor.mikrotikId);
 
     // Initialize buffer if needed
     if (!pollingBuffers.has(bufferKey)) {
@@ -115,7 +131,7 @@ export const receiveDataQueues = async (req, res) => {
           dataVendor: buf.dataVendor,
         });
         console.log(
-          `[QUEUE BUFFER] Processed ${count} logs for vendor ${buf.dataVendor.vendorId}`,
+          `[QUEUE BUFFER] Processed ${count} logs for router ${buf.dataVendor.mikrotikId} (${buf.dataVendor.vendorId})`,
         );
       } catch (err) {
         console.error("[QUEUE BUFFER] Processing error:", err);
@@ -142,9 +158,44 @@ export const receiveDataQueues = async (req, res) => {
  * is_partial is effectively false here since we have ALL the data.
  */
 async function processAllQueues({ queues, routerIdentity, dataVendor }) {
+  // === EXPAND ROUTER FISIK ===
+  // Token script = milik ISP (clone mitra tidak menanam script). Data queue
+  // dari router berisi SEMUA pelanggan di router itu, jadi proses juga member
+  // milik vendor lain yang memakai router yang sama (row clone via
+  // sourceMikrotikId / vendor yang menunjuk row asal langsung).
+  const baseRow = await VendorMikrotik.findOne({
+    where: { id: dataVendor.mikrotikId },
+  });
+  const physicalId = baseRow
+    ? baseRow.sourceMikrotikId || baseRow.id
+    : dataVendor.mikrotikId;
+
+  const physRows = await VendorMikrotik.findAll({
+    where: { [Op.or]: [{ id: physicalId }, { sourceMikrotikId: physicalId }] },
+    attributes: ["id"],
+    raw: true,
+  });
+  const rowIds = physRows.map((r) => r.id);
+
+  const sharedVendors = rowIds.length
+    ? await Vendor.findAll({
+        where: { vendorMikrotikId: { [Op.in]: rowIds } },
+        attributes: ["id", "vendorMikrotikId"],
+        raw: true,
+      })
+    : [];
+
+  // vendorId -> row mikrotik milik vendor itu (log ditandai per row sendiri
+  // agar filter dashboard (mikrotikAccessList / scope mitra) tetap cocok).
+  const vendorRowMap = new Map(sharedVendors.map((v) => [v.id, v.vendorMikrotikId]));
+  let vendorIds = sharedVendors.map((v) => v.id);
+  if (!vendorIds.length && dataVendor.vendorId) {
+    vendorIds = [dataVendor.vendorId];
+  }
+
   const allMembers = await Member.findAll({
-    where: { vendorId: dataVendor.vendorId },
-    attributes: ["id", "username", "memberType"],
+    where: { vendorId: { [Op.in]: vendorIds } },
+    attributes: ["id", "username", "memberType", "vendorId"],
     include: {
       model: MemberBandwidthLog,
       attributes: [
@@ -240,6 +291,9 @@ async function processAllQueues({ queues, routerIdentity, dataVendor }) {
    * is_partial = false (we have ALL data now)
    ================================= */
   const logs = [];
+  // Dipisah dari `logs` (log = atribut model saja) untuk grouping alert engine
+  // per vendor — alert config berbeda per perusahaan.
+  const entries = [];
 
   for (const member of allMembers) {
     const lastLog =
@@ -324,7 +378,7 @@ async function processAllQueues({ queues, routerIdentity, dataVendor }) {
 
     logs.push({
       memberId: member.id,
-      vendorMikrotikId: dataVendor.mikrotikId,
+      vendorMikrotikId: vendorRowMap.get(member.vendorId) ?? dataVendor.mikrotikId,
       memberType: member.memberType,
       source: "queue",
       routerIdentity: routerIdentity || null,
@@ -343,11 +397,22 @@ async function processAllQueues({ queues, routerIdentity, dataVendor }) {
       rawData,
       isOnline,
     });
+    entries.push({ log: logs[logs.length - 1], vendorId: member.vendorId });
   }
 
   await MemberBandwidthLog.bulkCreate(logs);
 
-  runMemberAlertEngine(logs, dataVendor.vendorId);
+  // Alert engine dijalankan per vendor — MemberAlertConfig per perusahaan,
+  // jadi log milik mitra harus dicek dengan config milik mitra itu.
+  const logsByVendor = new Map();
+  for (const entry of entries) {
+    const list = logsByVendor.get(entry.vendorId);
+    if (list) list.push(entry.log);
+    else logsByVendor.set(entry.vendorId, [entry.log]);
+  }
+  for (const [vendorId, vendorLogs] of logsByVendor) {
+    runMemberAlertEngine(vendorLogs, vendorId);
+  }
 
   return logs.length;
 }

@@ -102,14 +102,6 @@ const CompanySetting = db.define(
       type: DataTypes.INTEGER,
       allowNull: true,
     },
-    inventoryItemId: {
-      type: DataTypes.INTEGER,
-      allowNull: true,
-    },
-    inventoryStockId: {
-      type: DataTypes.INTEGER,
-      allowNull: true,
-    },
     nik: {
       type: DataTypes.STRING,
       allowNull: true,

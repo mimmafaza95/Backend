@@ -15,6 +15,16 @@ const TaskReplay = db.define('task_replay', {
         type: DataTypes.STRING,
         allowNull: true
     },
+    isRead: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: false,
+        allowNull: true
+    },
+    channel: {
+        type: DataTypes.STRING(50),
+        defaultValue: "web",
+        allowNull: true
+    },
 }, {
     freezeTableName: true
 });

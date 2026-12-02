@@ -7,7 +7,7 @@ import { RouterOSAPI } from "node-routeros";
 import dotenv from "dotenv";
 import WhatsappModule from "../../models/WhatsappModule.js";
 import VendorSmtp from "../../models/VendorSmtp.js";
-import { Sequelize } from "sequelize";
+import { Sequelize, Op } from "sequelize";
 import Member from "../../models/Member.js";
 import MappingProfile from "../../models/MappingProfile.js";
 import VendorPackage from "../../models/VendorPackage.js";
@@ -17,6 +17,7 @@ dotenv.config();
 export const upsertMemberMonitoringConfig = async (req, res) => {
   try {
     const userId = req.userId; // asumsi dari auth middleware
+    const scope = req.body.scope || req.query.scope || "customer";
 
     const {
       isActive,
@@ -65,7 +66,7 @@ export const upsertMemberMonitoringConfig = async (req, res) => {
 
     // Cek apakah config sudah ada
     let config = await MemberMonitoringConfig.findOne({
-      where: { companyInformationId: company.id },
+      where: { companyInformationId: company.id, scope },
     });
 
     if (config) {
@@ -82,6 +83,7 @@ export const upsertMemberMonitoringConfig = async (req, res) => {
       // Create
       config = await MemberMonitoringConfig.create({
         companyInformationId: company.id,
+        scope,
         isActive,
         isWhatsapp,
         isEmail,
@@ -104,6 +106,7 @@ export const upsertMemberMonitoringConfig = async (req, res) => {
     const configData = await MemberMonitoringConfig.findOne({
       where: {
         companyInformationId: company.id,
+        scope,
       },
       include: [
         {
@@ -132,6 +135,7 @@ export const upsertMemberMonitoringConfig = async (req, res) => {
 export const getMemberMonitoringConfig = async (req, res) => {
   try {
     const userId = req.userId;
+    const scope = req.query.scope || "customer";
 
     const getCompany = await CompanyInformation.findOne({
       where: { userId },
@@ -140,12 +144,14 @@ export const getMemberMonitoringConfig = async (req, res) => {
     const check = await MemberMonitoringConfig.findOne({
       where: {
         companyInformationId: getCompany.id,
+        scope,
       },
     });
 
     if (!check) {
       await MemberMonitoringConfig.create({
         companyInformationId: getCompany.id,
+        scope,
         isActive: false,
         isWhatsapp: false,
         isEmail: false,
@@ -158,6 +164,7 @@ export const getMemberMonitoringConfig = async (req, res) => {
     const config = await MemberMonitoringConfig.findOne({
       where: {
         companyInformationId: getCompany.id,
+        scope,
       },
       include: [
         {
@@ -199,20 +206,41 @@ export const installSchedulerToMikrotik = async (userId) => {
 
     const interval = `${config.scheduleInterval}m`;
 
-    // 2. Ambil semua Mikrotik user
+    // 2. Ambil semua Mikrotik user (kecuali clone milik ISP — script hanya ditanam ISP)
+    // Vendor di-scope pemilik yang sama agar token script = vendor milik user ini
     const getVendorMikrotik = await VendorMikrotik.findAll({
-      where: { userId },
-      include: { model: Vendor },
+      where: { userId, sourceMikrotikId: null },
+      include: { model: Vendor, where: { userId }, required: false },
     });
 
     for (const item of getVendorMikrotik) {
+      if (!item.vendor) continue;
       const apiToken = item.vendor.sessionToken;
+
+      // Deteksi tipe member dari SEMUA vendor pemakai router ini (vendor
+      // pemilik + clone mitra) — queue di router berisi semua pelanggan,
+      // jadi deteksi hotspot/pppoe harus mencakup pelanggan mitra juga.
+      const cloneRows = await VendorMikrotik.findAll({
+        where: { sourceMikrotikId: item.id },
+        attributes: ["id"],
+        raw: true,
+      });
+      const routerRowIds = [item.id, ...cloneRows.map((r) => r.id)];
+      const sharedVendors = await Vendor.findAll({
+        where: { vendorMikrotikId: { [Op.in]: routerRowIds } },
+        attributes: ["id"],
+        raw: true,
+      });
+      const sharedVendorIds = sharedVendors.length
+        ? sharedVendors.map((v) => v.id)
+        : [item.vendor.id];
+
       const memberTypes = await Member.findAll({
         attributes: [
           [Sequelize.fn("DISTINCT", Sequelize.col("memberType")), "memberType"],
         ],
         where: {
-          vendorId: item.vendor.id,
+          vendorId: { [Op.in]: sharedVendorIds },
         },
         raw: true,
       });
@@ -464,13 +492,14 @@ export const generateMonitoringScript = (apiToken, queueType = "simple") => {
 
 export const removeSchedulerFromMikrotik = async (userId) => {
   try {
-    // Ambil semua Mikrotik user milik user ini
+    // Ambil semua Mikrotik milik user ini (kecuali clone — script hanya ditanam ISP)
     const getVendorMikrotik = await VendorMikrotik.findAll({
-      where: { userId },
-      include: { model: Vendor },
+      where: { userId, sourceMikrotikId: null },
+      include: { model: Vendor, where: { userId }, required: false },
     });
 
     for (const item of getVendorMikrotik) {
+      if (!item.vendor) continue;
       const client = new RouterOSAPI(paramsLogins(item));
 
       try {

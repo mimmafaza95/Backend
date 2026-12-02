@@ -41,9 +41,6 @@ import MemberSession from "../../models/MemberSession.js";
 import DiscountMasters from "../../models/DiscountMasters.js";
 import { calculateInvoiceDiscount, calculateInvoiceTax } from "../../helper/InvoiceDiscountHelper.js";
 import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
-import InventoryStock from "../../models/InventoryStock.js";
-import InventoryMutation from "../../models/InventoryMutation.js";
-import InventoryItem from "../../models/InventoryItem.js";
 import ChartOfAccount from "../../models/ChartOfAccount.js";
 import JournalVoucher from "../../models/JournalVoucher.js";
 import JournalVoucherDetail from "../../models/JournalVoucherDetail.js";
@@ -405,11 +402,6 @@ export const listMember = async (req, res) => {
           },
         ],
       },
-      {
-        model: InventoryStock,
-        include: [{ model: InventoryItem }],
-        required: false,
-      },
     ];
 
     /* ==============================
@@ -636,21 +628,10 @@ export const detailMember = async (req, res) => {
             },
           ],
         },
-        {
-          model: InventoryStock,
-          include: [{ model: InventoryItem }],
-          required: false,
-        },
       ],
     });
 
     const data = detail ? detail.get({ plain: true }) : null;
-    if (data && data.inventory_stocks && data.inventory_stocks.length > 0) {
-      const currentStock = data.inventory_stocks[0];
-      data.inventoryStockId = currentStock.id;
-      data.inventoryItemId = currentStock.itemId;
-      data.inventoryItem = currentStock.inventory_item;
-    }
 
     return res.json({
       success: true,
@@ -714,9 +695,7 @@ export const createMember = async (req, res) => {
     salesId,
     accountPassword,
     remotePort,
-    inventoryStockId,
     coaAccountId,
-    inventoryItemId,
     odpPort,
     memberId,
     uniqueCodes,
@@ -1361,7 +1340,7 @@ export const createMember = async (req, res) => {
     );
 
     // -----------------------------------------------------------------
-    // INVENTORY & JOURNAL INTEGRATION
+    // JOURNAL INTEGRATION
     // -----------------------------------------------------------------
     const company = await CompanyInformation.findOne({
       where: { userId: req.userId },
@@ -1369,100 +1348,7 @@ export const createMember = async (req, res) => {
       transaction,
     });
     if (company) {
-      // 1. Handle Device Deployment
-      if (inventoryStockId) {
-        const stock = await InventoryStock.findByPk(inventoryStockId, {
-          include: [{ model: InventoryItem }],
-          transaction,
-        });
-        const dataStock = stock ? stock.get({ plain: true }) : null;
-        if (dataStock && dataStock.status === "ready") {
-          const totalValue = parseFloat(dataStock.buyPrice || 0) * 1;
-
-          // Update stock status
-          await stock.update(
-            {
-              status: "deployed",
-              memberId: createMembers.id,
-            },
-            { transaction },
-          );
-
-          // Find HPP Account (5-1000) and Inventory Account
-          const hppAccount = await ChartOfAccount.findOne({
-            where: { accountNo: "5-1000" },
-            transaction,
-          });
-          const invAccountId = dataStock.inventory_item?.coaId;
-          let journalVoucherId = null;
-          if (hppAccount && invAccountId && totalValue > 0) {
-            const journalNumber = `JV-${generateJournalNumber()}`;
-            const journal = await JournalVoucher.create(
-              {
-                number: journalNumber,
-                totalDebit: totalValue,
-                totalCredit: totalValue,
-                referenceTable: "inventory_mutations",
-                usedFor: "out",
-                transactionType: "JV",
-                transactionTypeName: "Journal Voucher",
-                description: `Pemasangan Alat: ${dataStock.inventory_item?.name} - Pelanggan: ${name}`,
-                transDate: DateTime.now()
-                  .setZone(company.timeZone)
-                  .toFormat("yyyy-MM-dd"),
-                vendorId: getVendor.id,
-                userId: req.userId,
-              },
-              { transaction },
-            );
-
-            journalVoucherId = journal.id;
-
-            // Debit: HPP
-            await JournalVoucherDetail.create(
-              {
-                journalVoucherId: journal.id,
-                chartOfAccountId: hppAccount.id,
-                amountType: "DEBIT",
-                debit: totalValue,
-                credit: 0,
-                description: `Beban HPP: ${dataStock.inventory_item?.name}`,
-              },
-              { transaction },
-            );
-
-            // Credit: Inventory
-            await JournalVoucherDetail.create(
-              {
-                journalVoucherId: journal.id,
-                chartOfAccountId: invAccountId,
-                amountType: "CREDIT",
-                debit: 0,
-                credit: totalValue,
-                description: `Pengurangan Stok: ${dataStock.inventory_item?.name}`,
-              },
-              { transaction },
-            );
-          }
-
-          // Record mutation log
-          await InventoryMutation.create(
-            {
-              companyId: company.id,
-              itemId: dataStock.itemId,
-              stockId: dataStock.id,
-              type: "deploy",
-              description: `Pemasangan ke pelanggan: ${name} (${createMembers.customerCode})`,
-              quantity: 1,
-              totalCost: totalValue,
-              journalVoucherId,
-            },
-            { transaction },
-          );
-        }
-      }
-
-      // 2. Handle Installation Fee (Income)
+      // Handle Installation Fee (Income)
       if (parseFloat(installationFee) > 0 && coaAccountId) {
         // Find Installation Income Account (usually starts with 4-)
         // We'll search for "Pendapatan Pasang" or "Aktivasi" or fallback to 4-1000
@@ -1631,9 +1517,7 @@ export const updateMember = async (req, res) => {
     customerType,
     remotePort,
     hotspotId,
-    inventoryStockId,
     coaAccountId,
-    inventoryItemId,
     createInvoice,
     installationFee,
     odpPort,
@@ -1981,7 +1865,7 @@ export const updateMember = async (req, res) => {
     });
 
     // -----------------------------------------------------------------
-    // INVENTORY & JOURNAL INTEGRATION (UPDATE)
+    // JOURNAL INTEGRATION (UPDATE)
     // -----------------------------------------------------------------
     const company = await CompanyInformation.findOne({
       where: { userId: req.userId },
@@ -1990,114 +1874,7 @@ export const updateMember = async (req, res) => {
     });
 
     if (company) {
-      // 1. Handle Device Deployment (If stock changed)
-      const currentStock = await InventoryStock.findOne({
-        where: { memberId: Number(id) },
-        transaction,
-      });
-
-      const newStockId = inventoryStockId ? Number(inventoryStockId) : null;
-
-      if (newStockId && (!currentStock || currentStock.id !== newStockId)) {
-        // CASE: Equipment replaced or new one added
-        if (currentStock) {
-          await currentStock.update(
-            { status: "ready", memberId: null },
-            { transaction },
-          );
-        }
-
-        const newStock = await InventoryStock.findByPk(newStockId, {
-          include: [{ model: InventoryItem }],
-          transaction,
-        });
-
-        if (newStock && newStock.status === "ready") {
-          const totalValue = parseFloat(newStock.buyPrice || 0) * 1;
-          await newStock.update(
-            { status: "deployed", memberId: Number(id) },
-            { transaction },
-          );
-
-          // Find HPP Account (5-1000) and Inventory Account
-          const hppAccount = await ChartOfAccount.findOne({
-            where: { accountNo: "5-1000" },
-            transaction,
-          });
-          const invAccountId = newStock.inventory_item?.coaId;
-          let journalVoucherId = null;
-
-          if (hppAccount && invAccountId && totalValue > 0) {
-            const journalNumber = `JV-${generateJournalNumber()}`;
-            const journal = await JournalVoucher.create(
-              {
-                number: journalNumber,
-                totalDebit: totalValue,
-                totalCredit: totalValue,
-                referenceTable: "inventory_mutations",
-                usedFor: "out",
-                transactionType: "JV",
-                transactionTypeName: "Journal Voucher",
-                description: `Penggantian Alat: ${newStock.inventory_item?.name} - Pelanggan: ${name}`,
-                transDate: DateTime.now()
-                  .setZone(company.timeZone)
-                  .toFormat("yyyy-MM-dd"),
-                vendorId: getVendor.id,
-                userId: req.userId,
-              },
-              { transaction },
-            );
-            journalVoucherId = journal.id;
-
-            await JournalVoucherDetail.create(
-              {
-                journalVoucherId: journal.id,
-                chartOfAccountId: hppAccount.id,
-                amountType: "DEBIT",
-                debit: totalValue,
-                credit: 0,
-                description: `Beban HPP: ${newStock.inventory_item?.name}`,
-              },
-              { transaction },
-            );
-
-            await JournalVoucherDetail.create(
-              {
-                journalVoucherId: journal.id,
-                chartOfAccountId: invAccountId,
-                amountType: "CREDIT",
-                debit: 0,
-                credit: totalValue,
-                description: `Pengurangan Stok: ${newStock.inventory_item?.name}`,
-              },
-              { transaction },
-            );
-          }
-
-          // Record mutation log
-          await InventoryMutation.create(
-            {
-              companyId: company.id,
-              itemId: newStock.itemId,
-              stockId: newStock.id,
-              type: "deploy",
-              description: `Penggantian alat ke pelanggan: ${name} (${dataUpdated.customerCode || dataDetail.customerCode})`,
-              quantity: 1,
-              totalCost: totalValue,
-              journalVoucherId,
-            },
-            { transaction },
-          );
-        }
-      } else if (!newStockId && currentStock) {
-        // CASE: Equipment removed
-        await currentStock.update(
-          { status: "ready", memberId: null },
-          { transaction },
-        );
-      }
-
-      // 2. Handle Installation Fee (Income) if entered during update
+      // Handle Installation Fee (Income) if entered during update
       if (parseFloat(installationFee) > 0 && coaAccountId) {
         // Find Installation Income Account (usually starts with 4-1000)
         const incomeAccount =
@@ -2547,20 +2324,7 @@ export const deleteMember = async (req, res) => {
     }
 
     if (getMember) {
-      // 1. Release Inventory Stock
-      await InventoryStock.update(
-        {
-          status: "ready",
-          memberId: null,
-        },
-        {
-          where: {
-            memberId: getMember.id,
-          },
-        },
-      );
-
-      // 2. Delete Linked Journals (Installation Fee)
+      // Delete Linked Journals (Installation Fee)
       await JournalVoucher.destroy({
         where: {
           referenceTable: "member", // Matches the 'member' set in createMember
@@ -2730,11 +2494,6 @@ export const bulkDeleteMember = async (req, res) => {
 
     const memberIds = members.map(m => m.id);
     const userIds = members.map(m => m.userId).filter(Boolean);
-
-    await InventoryStock.update(
-      { status: 'ready', memberId: null },
-      { where: { memberId: { [Op.in]: memberIds } }, transaction }
-    );
 
     await HistoryPayment.destroy({
       where: { memberId: { [Op.in]: memberIds }, status: 'PENDING' },

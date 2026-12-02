@@ -164,6 +164,12 @@ const Member = db.define(
       type: DataTypes.INTEGER,
       allowNull: true,
     },
+    isMitraDefault: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      comment: "Baris member default milik akun mitra (bukan pelanggan)",
+    },
     remotePort: {
       type: DataTypes.STRING,
       allowNull: true,

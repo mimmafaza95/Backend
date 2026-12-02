@@ -7,6 +7,7 @@ import Users from "../../models/Users.js";
 import Member from "../../models/Member.js";
 import Vendor from "../../models/Vendor.js";
 import { Op } from "sequelize";
+import { resolveWaToken, downloadAndStoreWaMedia } from "../../helper/WaMediaHelper.js";
 
 export const verifyWebhook = async (req, res) => {
   console.log("Incoming Webhook Verification Request:", req.query);
@@ -183,6 +184,22 @@ export const receiveWebhook = async (req, res) => {
         // Track vendorCode yang sudah di-emit supaya tidak duplikat
         const emittedVendorCodes = new Set();
 
+        // ── Salin media ke storage permanen (gallery) saat webhook masuk ──
+        // Meta hanya menyimpan media dalam jendela waktu terbatas, jadi kalau
+        // tidak disalin sekarang, gambarnya akan hilang beberapa hari kemudian.
+        let storedMediaUrl = null;
+        if (mediaUrl && ["image", "video", "document"].includes(msgType)) {
+          const mediaToken = phoneNumberId === process.env.PHONE_NUMBER_ID
+            ? process.env.ACCESS_TOKEN_WA
+            : resolveWaToken(allMatchingDevices[0]);
+          const stored = await downloadAndStoreWaMedia({ mediaUrl, mimeType, token: mediaToken });
+          if (stored.success) {
+            storedMediaUrl = stored.url;
+          } else {
+            console.warn(`Gagal menyimpan media ${mediaUrl} ke gallery: ${stored.message}`);
+          }
+        }
+
         for (const device of allMatchingDevices) {
           const savedMessage = await WhatsappHistory.create({
             whatsapp_module_id: device.id,
@@ -195,7 +212,7 @@ export const receiveWebhook = async (req, res) => {
             type: msgType,
             isIncoming: true,
             status: 'read',
-            rawResponse: JSON.stringify({ mediaUrl, mimeType, messageType: msgType })
+            rawResponse: JSON.stringify({ mediaUrl, storedUrl: storedMediaUrl, mimeType, messageType: msgType })
           });
 
           const vendorCode = device?.user?.company_information?.vendorCode;
@@ -229,7 +246,7 @@ export const receiveWebhook = async (req, res) => {
               type: msgType,
               isIncoming: true,
               status: 'read',
-              rawResponse: JSON.stringify({ mediaUrl, mimeType, messageType: msgType })
+              rawResponse: JSON.stringify({ mediaUrl, storedUrl: storedMediaUrl, mimeType, messageType: msgType })
             });
 
             const vendorCode = wikuOfficialDevice?.user?.company_information?.vendorCode;

@@ -54,6 +54,42 @@ const VendorPackage = db.define(
       type: DataTypes.FLOAT,
       defaultValue: 0,
     },
+    speed: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    description: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    features: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+      get() {
+        const raw = this.getDataValue("features");
+        if (!raw) return [];
+        try {
+          return JSON.parse(raw);
+        } catch {
+          return [];
+        }
+      },
+      set(value) {
+        if (typeof value === "string") {
+          this.setDataValue("features", value);
+        } else {
+          this.setDataValue("features", JSON.stringify(value || []));
+        }
+      },
+    },
+    isPopular: {
+      type: DataTypes.BOOLEAN,
+      defaultValue: false,
+    },
+    showOnLanding: {
+      type: DataTypes.BOOLEAN,
+      defaultValue: true,
+    },
   },
   {
     freezeTableName: true,

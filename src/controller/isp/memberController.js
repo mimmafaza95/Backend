@@ -8,35 +8,32 @@ import CompanyInformation from "../../models/CompanyInformation.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import VendorPackage from "../../models/VendorPackage.js";
 import VendorOdp from "../../models/vendorOdp.js";
-import InventoryStock from "../../models/InventoryStock.js";
+
 import HistoryPayment from "../../models/HistoryPayment.js";
 import JournalVoucher from "../../models/JournalVoucher.js";
+import JournalVoucherDetail from "../../models/JournalVoucherDetail.js";
+import ChartOfAccount from "../../models/ChartOfAccount.js";
 import bcrypt from "bcryptjs";
 import MemberAttachment from "../../models/MemberAttachment.js";
-import { generateCodeCustomer, decryptData, deleteUserMikrotik, isolateCustomer } from "../../helper/HelperAll.js";
+import RekeningVendor from "../../models/RekeningVendor.js";
+import jwt from "jsonwebtoken";
+import { DateTime } from "luxon";
+import { generateCodeCustomer, decryptData, deleteUserMikrotik, isolateCustomer, generateInvoiceIDCustomer, generateJournalNumber } from "../../helper/HelperAll.js";
+import { sanitizeUsername } from "../../helper/ExcelHelper.js";
 import { uploadToGallery, deleteFromGallery } from "../../helper/GalleryHelper.js";
 import * as VendorWhatsapps from "../vendor/whatsappController.js";
 import * as VendorMembers from "../vendor/memberController.js";
 import * as VendorMikrotikController from "../vendor/mikrotikController.js";
+import { isIspOwner, resolveOwnerIds, resolveVendorIds } from "../../helper/ispScope.js";
 
-const findIspCompanyIds = async (ispId) => {
-  const companies = await CompanyInformation.findAll({
-    where: { ispId },
-    attributes: ["userId"],
-    raw: true,
-  });
-  return companies.map((c) => c.userId).filter(Boolean);
-};
-
-const findIspVendorIds = async (ispId) => {
-  const ownerIds = [ispId, ...(await findIspCompanyIds(ispId))];
-  const vendors = await Vendor.findAll({
-    where: { userId: { [Op.in]: ownerIds } },
-    attributes: ["id"],
-    raw: true,
-  });
-  return vendors.map((v) => v.id);
-};
+function generateRandomEmailIsp(username, domain = "wiku.app") {
+  const chars = "123456789";
+  let base = `${username}_`;
+  for (let i = 0; i < 5; i++) {
+    base += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return `${base}@${domain}`;
+}
 
 const parseDocumentList = (body) => {
   const documentList = [];
@@ -51,11 +48,88 @@ const parseDocumentList = (body) => {
   return documentList;
 };
 
+// Jurnal biaya pasang (Cash Receipt): debit = akun kas/bank terpilih,
+// kredit = akun pendapatan instalasi. Disimpan per pelanggan (referenceId = memberId)
+// → saat nominal/diubah di form edit, jurnal ikut diperbarui; jika 0 → jurnal dihapus.
+const findMemberInstallJournal = (memberId) =>
+  JournalVoucher.findOne({
+    where: { referenceTable: "member", referenceId: memberId, transactionType: "CR" },
+    order: [["id", "DESC"]],
+  });
+
+const resolveInstallIncomeAccount = async () =>
+  (await ChartOfAccount.findOne({ where: { accountName: { [Op.like]: "%Instalasi%" } } })) ||
+  (await ChartOfAccount.findOne({ where: { accountName: { [Op.like]: "%Pasang%" } } })) ||
+  (await ChartOfAccount.findOne({ where: { accountName: { [Op.like]: "%Aktivasi%" } } })) ||
+  (await ChartOfAccount.findOne({ where: { accountNo: "4-1010" } })) ||
+  (await ChartOfAccount.findOne({
+    where: { accountNo: { [Op.like]: "3%" } },
+    order: [["accountNo", "ASC"]],
+  }));
+
+export async function syncInstallationFeeJournal({ memberId, memberName, fee, coaAccountId, vendorId, userId }) {
+  try {
+    const totalFee = parseFloat(fee) || 0;
+    const existing = await findMemberInstallJournal(memberId);
+
+    if (totalFee > 0 && coaAccountId) {
+      const income = await resolveInstallIncomeAccount();
+      if (!income) return;
+
+      let journal = existing;
+      if (!journal) {
+        journal = await JournalVoucher.create({
+          number: `CR-${generateJournalNumber()}`,
+          totalDebit: totalFee,
+          totalCredit: totalFee,
+          referenceTable: "member",
+          referenceId: memberId,
+          usedFor: "in",
+          transactionType: "CR",
+          transactionTypeName: "Cash Receipt",
+          description: `Biaya Pasang Pelanggan: ${memberName}`,
+          transDate: DateTime.now().setZone("Asia/Jakarta").toFormat("yyyy-MM-dd"),
+          vendorId,
+          userId,
+        });
+      } else {
+        await journal.update({
+          totalDebit: totalFee,
+          totalCredit: totalFee,
+          description: `Biaya Pasang Pelanggan: ${memberName}`,
+          vendorId: vendorId ?? journal.vendorId,
+        });
+        await JournalVoucherDetail.destroy({ where: { journalVoucherId: journal.id } });
+      }
+
+      await JournalVoucherDetail.create({
+        journalVoucherId: journal.id,
+        chartOfAccountId: Number(coaAccountId),
+        amountType: "DEBIT",
+        debit: totalFee,
+        credit: 0,
+        description: `Terima Biaya Pasang: ${memberName}`,
+      });
+      await JournalVoucherDetail.create({
+        journalVoucherId: journal.id,
+        chartOfAccountId: income.id,
+        amountType: "CREDIT",
+        debit: 0,
+        credit: totalFee,
+        description: `Pendapatan Pasang: ${memberName}`,
+      });
+    } else if (existing) {
+      await JournalVoucherDetail.destroy({ where: { journalVoucherId: existing.id } });
+      await existing.destroy();
+    }
+  } catch (error) {
+    console.log("syncInstallationFeeJournal:", error.message);
+  }
+}
+
 export const createMemberDirect = async (req, res) => {
   try {
-    const ispId = req.userId;
-    const companyUserIds = await findIspCompanyIds(ispId);
-    const ownerIds = [ispId, ...companyUserIds];
+    const ownerIds = await resolveOwnerIds(req);
 
     const {
       name,
@@ -73,8 +147,6 @@ export const createMemberDirect = async (req, res) => {
       odpPort,
       price,
       installationFee,
-      inventoryItemId,
-      inventoryStockId,
       coaAccountId,
       autoSuspend,
       isNewUser,
@@ -94,6 +166,8 @@ export const createMemberDirect = async (req, res) => {
       imageHome,
       registeredDate,
       installationDate,
+      latitude,
+      longitude,
       mitraCompanyId,
     } = req.body;
 
@@ -102,11 +176,11 @@ export const createMemberDirect = async (req, res) => {
     }
 
     let targetVendor = null;
-    let targetUserId = ispId;
+    let targetUserId = req.userId;
 
-    if (mitraCompanyId) {
+    if (mitraCompanyId && isIspOwner(req)) {
       const company = await CompanyInformation.findOne({
-        where: { id: mitraCompanyId, ispId },
+        where: { id: mitraCompanyId, ispId: req.userId },
       });
       if (!company) {
         return res.status(400).json({ success: false, message: "Mitra tidak ditemukan" });
@@ -206,8 +280,6 @@ export const createMemberDirect = async (req, res) => {
       odpPort: odpPort || null,
       price: price || 0,
       installationFee: installationFee || 0,
-      inventoryItemId: inventoryItemId || null,
-      inventoryStockId: inventoryStockId || null,
       coaAccountId: coaAccountId || null,
       autoSuspend: autoSuspend ?? true,
       isNewUser: isNewUser ?? true,
@@ -220,16 +292,10 @@ export const createMemberDirect = async (req, res) => {
       registeredDate: registeredDate || null,
       installationDate: installationDate || null,
       imageHome: imageHomeUrl,
+      latitude: latitude || null,
+      longitude: longitude || null,
       profile: memberProfile,
     });
-
-    // Deploy perangkat
-    if (inventoryStockId) {
-      const stock = await InventoryStock.findByPk(Number(inventoryStockId));
-      if (stock && stock.status === "ready") {
-        await stock.update({ status: "deployed", memberId: member.id });
-      }
-    }
 
     // Dokumen lampiran
     const files = req.files || {};
@@ -267,6 +333,16 @@ export const createMemberDirect = async (req, res) => {
       }
     }
 
+    // Jurnal biaya pasang (bila nominal > 0 & COA dipilih)
+    await syncInstallationFeeJournal({
+      memberId: member.id,
+      memberName: name,
+      fee: installationFee,
+      coaAccountId,
+      vendorId: targetVendor.id,
+      userId: req.userId,
+    });
+
     return res.status(201).json({
       success: true,
       message: "Pelanggan berhasil ditambahkan",
@@ -298,15 +374,33 @@ const syncMikrotikAccount = async ({ memberType, isNewUser, username, password, 
 
   try {
     if (memberType === "hotspot") {
-      const existing = await client.write("/ip/hotspot/user/print", [`?name=${oldUsername}`]);
-      if (existing.length > 0 && !isNewUser) {
+      // Username tujuan sudah ada di router → LINK saja (set password/profile).
+      // Memaksa add selalu gagal "already have user with this name" saat
+      // Ganti Akun memilih akun yang sudah terdaftar di router.
+      const byTarget = await client.write("/ip/hotspot/user/print", [
+        `?name=${username}`,
+      ]);
+      if (byTarget.length > 0) {
         await client.write("/ip/hotspot/user/set", [
-          `=numbers=${existing[0][".id"]}`,
-          `=name=${username}`,
+          `=numbers=${byTarget[0][".id"]}`,
           `=password=${password ?? ""}`,
           `=profile=${profile ?? "default"}`,
         ]);
-        return existing[0][".id"];
+        return byTarget[0][".id"];
+      }
+      if (!isNewUser) {
+        const existing = await client.write("/ip/hotspot/user/print", [
+          `?name=${oldUsername}`,
+        ]);
+        if (existing.length > 0) {
+          await client.write("/ip/hotspot/user/set", [
+            `=numbers=${existing[0][".id"]}`,
+            `=name=${username}`,
+            `=password=${password ?? ""}`,
+            `=profile=${profile ?? "default"}`,
+          ]);
+          return existing[0][".id"];
+        }
       }
       const created = await client.write("/ip/hotspot/user/add", [
         `=name=${username}`,
@@ -317,15 +411,30 @@ const syncMikrotikAccount = async ({ memberType, isNewUser, username, password, 
     }
 
     if (memberType === "ppoe") {
-      const existing = await client.write("/ppp/secret/print", [`?name=${oldUsername}`]);
-      if (existing.length > 0 && !isNewUser) {
+      const byTarget = await client.write("/ppp/secret/print", [
+        `?name=${username}`,
+      ]);
+      if (byTarget.length > 0) {
         await client.write("/ppp/secret/set", [
-          `=numbers=${existing[0][".id"]}`,
-          `=name=${username}`,
+          `=numbers=${byTarget[0][".id"]}`,
           `=password=${password ?? ""}`,
           `=profile=${profile ?? "default"}`,
         ]);
-        return existing[0][".id"];
+        return byTarget[0][".id"];
+      }
+      if (!isNewUser) {
+        const existing = await client.write("/ppp/secret/print", [
+          `?name=${oldUsername}`,
+        ]);
+        if (existing.length > 0) {
+          await client.write("/ppp/secret/set", [
+            `=numbers=${existing[0][".id"]}`,
+            `=name=${username}`,
+            `=password=${password ?? ""}`,
+            `=profile=${profile ?? "default"}`,
+          ]);
+          return existing[0][".id"];
+        }
       }
       const created = await client.write("/ppp/secret/add", [
         `=name=${username}`,
@@ -343,9 +452,8 @@ const syncMikrotikAccount = async ({ memberType, isNewUser, username, password, 
 
 export const updateMemberDirect = async (req, res) => {
   try {
-    const ispId = req.userId;
     const id = req.params.id;
-    const vendorIds = await findIspVendorIds(ispId);
+    const vendorIds = await resolveVendorIds(req);
     if (!vendorIds.length) {
       return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
     }
@@ -364,6 +472,7 @@ export const updateMemberDirect = async (req, res) => {
       email,
       password,
       whatsappNo,
+      customerCode,
       username,
       accountPassword,
       address,
@@ -391,8 +500,9 @@ export const updateMemberDirect = async (req, res) => {
       registeredDate,
       installationDate,
       imageHome,
+      latitude,
+      longitude,
       profile,
-      inventoryStockId,
     } = req.body;
 
     const validateData = [];
@@ -413,7 +523,21 @@ export const updateMemberDirect = async (req, res) => {
       return res.status(400).json({ success: false, message: "SequelizeValidationError", error: validateData });
     }
 
-    const ownerIds = [ispId, ...(await findIspCompanyIds(ispId))];
+    const nextCustomerCode = customerCode != null && String(customerCode).trim() !== ""
+      ? String(customerCode).trim()
+      : member.customerCode;
+    if (nextCustomerCode && nextCustomerCode !== member.customerCode) {
+      const dupCode = await Member.findOne({ where: { customerCode: nextCustomerCode } });
+      if (dupCode) {
+        return res.status(400).json({
+          success: false,
+          message: "SequelizeValidationError",
+          error: [{ path: "customerCode", message: "ID Pelanggan sudah dipakai pelanggan lain" }],
+        });
+      }
+    }
+
+    const ownerIds = await resolveOwnerIds(req);
 
     let routerTarget = null;
     let memberVendorId = member.vendorId;
@@ -425,7 +549,17 @@ export const updateMemberDirect = async (req, res) => {
         });
         routerTarget = foundRouter ? foundRouter.id : null;
         if (foundRouter) {
-          let vendorForRouter = await Vendor.findOne({ where: { userId: foundRouter.userId } });
+          // Vendor untuk router ini: utamakan yang sudah menunjuk router ini,
+          // lalu yang belum punya router; hanya buat baru bila tidak ada —
+          // jangan repoint vendor yang sudah ter-link ke row router lain.
+          let vendorForRouter = await Vendor.findOne({
+            where: { userId: foundRouter.userId, vendorMikrotikId: foundRouter.id },
+          });
+          if (!vendorForRouter) {
+            vendorForRouter = await Vendor.findOne({
+              where: { userId: foundRouter.userId, vendorMikrotikId: null },
+            });
+          }
           if (!vendorForRouter) {
             vendorForRouter = await Vendor.create({
               name: foundRouter.name || "Vendor ISP",
@@ -484,9 +618,16 @@ export const updateMemberDirect = async (req, res) => {
             device,
           });
         } catch (err) {
+          // Jangan telan error aslinya — pesan router (mis. "failure: already
+          // have user...") atau error koneksi yang sebenarnya diloloskan ke
+          // frontend agar tidak semuanya jadi "tidak terhubung".
+          console.error(
+            "[updateMemberDirect] syncMikrotikAccount gagal:",
+            err?.message || err,
+          );
           return res.status(400).json({
             success: false,
-            message: "Mikrotik tidak terhubung, pastikan koneksi ke router berjalan dengan benar",
+            message: `Gagal sinkronisasi akun di router: ${err?.message || err}`,
           });
         }
       }
@@ -535,8 +676,13 @@ export const updateMemberDirect = async (req, res) => {
       }
     }
 
+    // Nilai efektif (aman untuk pemanggilan parsial seperti Remote Router)
+    const effectiveInstallFee = installationFee ?? member.installationFee;
+    const effectiveCoaAccountId = coaAccountId ?? member.coaAccountId;
+
     await member.update({
       name,
+      customerCode: nextCustomerCode || member.customerCode,
       email: email ?? member.email,
       whatsappNo: whatsappNo ?? member.whatsappNo,
       username: nextUsername,
@@ -567,26 +713,21 @@ export const updateMemberDirect = async (req, res) => {
       registeredDate: registeredDate || member.registeredDate,
       installationDate: installationDate || member.installationDate,
       imageHome: imageHomeUrl,
+      latitude: latitude ?? member.latitude,
+      longitude: longitude ?? member.longitude,
       profile: nextType === "static" ? null : memberProfile,
       hotspotId: hotspotId ?? null,
     });
 
-    // Deploy / release perangkat
-    if (inventoryStockId !== undefined) {
-      const newStockId = inventoryStockId ? Number(inventoryStockId) : null;
-      const currentStock = await InventoryStock.findOne({ where: { memberId: member.id } });
-      if (newStockId && (!currentStock || currentStock.id !== newStockId)) {
-        if (currentStock) {
-          await currentStock.update({ status: "ready", memberId: null });
-        }
-        const newStock = await InventoryStock.findByPk(newStockId);
-        if (newStock && newStock.status === "ready") {
-          await newStock.update({ status: "deployed", memberId: member.id });
-        }
-      } else if (!newStockId && currentStock) {
-        await currentStock.update({ status: "ready", memberId: null });
-      }
-    }
+    // Sinkron jurnal biaya pasang: nominal berubah → jurnal ikut diupdate; 0 → dihapus
+    await syncInstallationFeeJournal({
+      memberId: member.id,
+      memberName: name,
+      fee: effectiveInstallFee,
+      coaAccountId: effectiveCoaAccountId,
+      vendorId: memberVendorId,
+      userId: req.userId,
+    });
 
     // Sinkronisasi dokumen lampiran
     const files = req.files || {};
@@ -635,11 +776,10 @@ export const updateMemberDirect = async (req, res) => {
 
 export const deleteMemberDirect = async (req, res) => {
   try {
-    const ispId = req.userId;
     const id = Number(req.params.id);
     const isDeleteUsername = req.query?.["isDeleteUsername"] == "true";
 
-    const vendorIds = await findIspVendorIds(ispId);
+    const vendorIds = await resolveVendorIds(req);
     if (!vendorIds.length) {
       return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
     }
@@ -683,11 +823,6 @@ export const deleteMemberDirect = async (req, res) => {
       }
     }
 
-    await InventoryStock.update(
-      { status: "ready", memberId: null },
-      { where: { memberId: member.id } },
-    );
-
     await JournalVoucher.destroy({
       where: { referenceTable: "member", referenceId: member.id },
     });
@@ -717,8 +852,8 @@ export const deleteMemberDirect = async (req, res) => {
   }
 };
 
-const findIspMemberForAction = async (ispId, id) => {
-  const vendorIds = await findIspVendorIds(ispId);
+const findIspMemberForAction = async (req, id) => {
+  const vendorIds = await resolveVendorIds(req);
   if (!vendorIds.length) return null;
   return Member.findOne({
     where: { id, vendorId: { [Op.in]: vendorIds } },
@@ -747,11 +882,10 @@ const connectIspRouter = async (routerId) => {
 export const changeSuspendDirect = async (req, res) => {
   let client = null;
   try {
-    const ispId = req.userId;
     const id = Number(req.params.id);
     const isolir = !!req.body.isolir;
 
-    const member = await findIspMemberForAction(ispId, id);
+    const member = await findIspMemberForAction(req, id);
     if (!member) return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
 
     client = await connectIspRouter(member.vendor?.vendorMikrotikId);
@@ -785,11 +919,10 @@ export const changeSuspendDirect = async (req, res) => {
 export const changeDisableDirect = async (req, res) => {
   let client = null;
   try {
-    const ispId = req.userId;
     const id = Number(req.params.id);
     const isDisabled = !!req.body.isDisabled;
 
-    const member = await findIspMemberForAction(ispId, id);
+    const member = await findIspMemberForAction(req, id);
     if (!member) return res.status(404).json({ success: false, message: "Pelanggan tidak ditemukan" });
 
     client = await connectIspRouter(member.vendor?.vendorMikrotikId);
@@ -827,7 +960,7 @@ export const bulkDeleteDirect = async (req, res) => {
 
   const transaction = await db.transaction();
   try {
-    const vendorIds = await findIspVendorIds(req.userId);
+    const vendorIds = await resolveVendorIds(req);
     if (!vendorIds.length) {
       await transaction.rollback();
       return res.json({ success: false, message: "Pelanggan tidak ditemukan" });
@@ -845,10 +978,6 @@ export const bulkDeleteDirect = async (req, res) => {
     const memberIds = members.map((m) => m.id);
     const userIds = members.map((m) => m.userId).filter(Boolean);
 
-    await InventoryStock.update(
-      { status: "ready", memberId: null },
-      { where: { memberId: { [Op.in]: memberIds } }, transaction },
-    );
     await HistoryPayment.destroy({
       where: { memberId: { [Op.in]: memberIds }, status: "PENDING" },
       transaction,
@@ -896,7 +1025,7 @@ const runBulkRouterAction = async (req, res, { action }) => {
     return res.json({ success: false, message: "Tidak ada pelanggan yang dipilih" });
   }
   const flag = !!req.body[action.flag];
-  const vendorIds = await findIspVendorIds(req.userId);
+  const vendorIds = await resolveVendorIds(req);
   const members = await Member.findAll({
     where: { id: { [Op.in]: ids }, vendorId: { [Op.in]: vendorIds.length ? vendorIds : [0] } },
     include: [
@@ -956,7 +1085,7 @@ export const bulkDisableDirect = (req, res) =>
 export const sendIspMessage = async (req, res) => {
   try {
     const memberId = req.body.memberId;
-    const vendorIds = await findIspVendorIds(req.userId);
+    const vendorIds = await resolveVendorIds(req);
     const member = await Member.findOne({
       where: { id: memberId, vendorId: { [Op.in]: vendorIds.length ? vendorIds : [0] } },
       attributes: ["id"],
@@ -972,7 +1101,7 @@ export const sendIspMessage = async (req, res) => {
 
 export const remoteRouterIsp = async (req, res) => {
   try {
-    const vendorIds = await findIspVendorIds(req.userId);
+    const vendorIds = await resolveVendorIds(req);
     const member = await Member.findOne({
       where: { id: req.params.id, vendorId: { [Op.in]: vendorIds.length ? vendorIds : [0] } },
       attributes: ["id"],
@@ -986,7 +1115,7 @@ export const remoteRouterIsp = async (req, res) => {
 
 export const updateRemoteIsp = async (req, res) => {
   try {
-    const ownerIds = [req.userId, ...(await findIspCompanyIds(req.userId))];
+    const ownerIds = await resolveOwnerIds(req);
     const router = await VendorMikrotik.findOne({
       where: { id: req.params.id, userId: { [Op.in]: ownerIds } },
       attributes: ["id"],
@@ -995,5 +1124,137 @@ export const updateRemoteIsp = async (req, res) => {
     return VendorMikrotikController.updateHostRemote(req, res);
   } catch (error) {
     return res.status(400).json({ success: false, message: error.message || "Gagal memperbarui host remote" });
+  }
+};
+
+export const bulkCreateMemberIsp = async (req, res) => {
+  let { data, memberType, mikrotikSelect } = req.body;
+  try {
+    if (!Array.isArray(data) || data.length === 0) {
+      return res.status(400).json({ success: false, message: "Tidak ada data yang dikirim" });
+    }
+
+    const company = await CompanyInformation.findOne({ where: { userId: req.userId } });
+    const timeZone = company?.timeZone || "Asia/Jakarta";
+
+    let vendor = await Vendor.findOne({ where: { userId: req.userId } });
+    if (!vendor) {
+      const device = mikrotikSelect
+        ? await VendorMikrotik.findOne({ where: { id: mikrotikSelect, userId: req.userId }, raw: true })
+        : null;
+      vendor = await Vendor.create({
+        name: device?.name || "Vendor ISP",
+        userId: req.userId,
+        vendorCode: generateCodeCustomer(5),
+        status: 1,
+        vendorMikrotikId: mikrotikSelect || null,
+      });
+    } else if (mikrotikSelect && vendor.vendorMikrotikId !== Number(mikrotikSelect)) {
+      await vendor.update({ vendorMikrotikId: mikrotikSelect });
+    }
+
+    const emails = data.map((d) => d.email).filter((e) => e && e !== "");
+    if (emails.length) {
+      const validateEmail = await Users.findAll({ where: { email: { [Op.in]: emails } } });
+      if (validateEmail.length > 0) {
+        const validateResponse = [];
+        validateEmail.forEach((item) => {
+          const idx = data.findIndex((val) => val.email === item.email);
+          if (idx !== -1) {
+            validateResponse.push({ path: "email", message: "Email sudah terdaftar", index: idx });
+          }
+        });
+        return res.status(400).json({ success: false, message: "Validasi Gagal", error: validateResponse });
+      }
+    }
+
+    const existingMembers = await Member.findAll({
+      where: { vendorId: vendor.id, username: { [Op.in]: data.map((d) => d.username) } },
+      attributes: ["username"],
+      raw: true,
+    });
+    const existingUsernames = new Set(existingMembers.map((m) => m.username));
+    data = data.filter((user) => !existingUsernames.has(user.username));
+
+    const cekRekening = await RekeningVendor.findOne({ where: { userId: req.userId } });
+
+    const salt = await bcrypt.genSalt();
+    for (const item of data) {
+      const createUser = await Users.create({
+        name: item.name,
+        email:
+          item.email && item.email !== ""
+            ? item.email
+            : generateRandomEmailIsp(sanitizeUsername(item.username)),
+        password: await bcrypt.hash(item.password || "1234", salt),
+        verifiedAt: new Date(),
+        role: "member",
+      });
+
+      const member = await Member.create({
+        customerCode: Math.floor(Math.random() * 9000000000) + 1000000000,
+        hotspotId: item.hotspotId ?? null,
+        username: item.username,
+        password: item.password,
+        profile: item.profile || null,
+        price: item.price || 0,
+        vendorOdpId: item.vendorOdpId === "" || item.vendorOdpId == null ? null : item.vendorOdpId,
+        vendorPackageId: item.vendorPackageId || null,
+        whatsappNo: item.whatsappNo || null,
+        address: item.address || null,
+        vendorId: vendor.id,
+        isolir: false,
+        useRadius: false,
+        memberType: memberType || "ppoe",
+        userId: createUser.id,
+        billingDate: item.billingDate || "15",
+        dueDateInterval: item.dueDateInterval || 5,
+        isolirInterval: item.isolirInterval || 0,
+        status: 1,
+      });
+
+      let adminFee = 0;
+      if (cekRekening && cekRekening.vendorPaymentType != "default") {
+        adminFee = item.customerAdminFee || 0;
+      }
+
+      await HistoryPayment.create({
+        invoiceId: await generateInvoiceIDCustomer(),
+        paymentId: null,
+        paymentMethod: null,
+        title: `Tagihan bulan ${DateTime.now().setZone(timeZone).toLocaleString({ month: "long", year: "numeric" })}`,
+        name: item.name,
+        paymentType: "payment_subscription",
+        amount: item.price || 0,
+        totalAmount: item.price || 0,
+        adminFee: adminFee,
+        description: "Tagihan Internet " + item.name,
+        status: "PENDING",
+        vendorId: vendor.id,
+        monthYear: DateTime.now().setZone(timeZone).toFormat("yyyy-MM"),
+        memberId: member.id,
+      });
+
+      const accessToken = jwt.sign(
+        {
+          userId: createUser.id,
+          name: createUser.name,
+          email: createUser.email,
+          role: "member",
+          vendorId: vendor.id,
+          memberId: member.id,
+        },
+        process.env.ACCESS_TOKEN_SECRET,
+      );
+      await Users.update({ accessToken }, { where: { id: createUser.id } });
+    }
+
+    return res.json({ success: true, message: "Pelanggan berhasil di tambahkan" });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: error.message || error.toString(),
+      error: error.errors?.map((e) => ({ message: e.message, path: e.path })) || [],
+    });
   }
 };

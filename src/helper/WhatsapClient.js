@@ -270,24 +270,7 @@ class WhatsappClient {
         }
 
         if (getDevice.deviceType == "official") {
-          const companyInfo = getDevice.user?.company_information;
-          const HARGA_PER_PESAN = 400;
-
           for (const item of target) {
-            // Check Saldo ONLY for admin official (user-owned official device pakai API key sendiri, gratis)
-            const isUserOwnedOfficial = getDevice.token !== process.env.ACCESS_TOKEN_WA && getDevice.userId != null;
-            if (
-              !isUserOwnedOfficial &&
-              getDevice.token !== process.env.ACCESS_TOKEN_WA &&
-              companyInfo &&
-              parseFloat(companyInfo.wa_balance) < HARGA_PER_PESAN
-            ) {
-              return {
-                success: false,
-                message: `Saldo WhatsApp tidak mencukupi. Sisa saldo: Rp ${companyInfo.wa_balance}. Harga per pesan: Rp ${HARGA_PER_PESAN}. Silakan Top-Up.`,
-              };
-            }
-
             let messageData;
             const messageBody = item.message;
             console.log(messageBody, "ini messageBody");
@@ -468,24 +451,6 @@ class WhatsappClient {
                 responseRess.success = true;
                 responseRess.message = "Message sent successfully";
 
-                // Potong Saldo & Catat History (Skip if Admin Official or user-owned official)
-                if (
-                  !isUserOwnedOfficial &&
-                  getDevice.token !== process.env.ACCESS_TOKEN_WA &&
-                  companyInfo
-                ) {
-                  const currentBalance = parseFloat(companyInfo.wa_balance);
-                  companyInfo.wa_balance = currentBalance - HARGA_PER_PESAN;
-                  await companyInfo.save();
-
-                  await WhatsappBalanceHistory.create({
-                    company_information_id: companyInfo.id,
-                    amount: HARGA_PER_PESAN,
-                    type: "debit",
-                    description: `Kirim pesan ke ${item.number}`,
-                  });
-                }
-
                 // Save outgoing message to history (Only if device has an ID)
                 if (getDevice.id) {
                   const savedMessage = await WhatsappHistory.create({
@@ -516,10 +481,10 @@ class WhatsappClient {
                   response.data?.error?.message || "Failed to send message";
               }
             } catch (err) {
-              const metaErr = err.response?.data?.error?.message || err.message;
-              console.log(`[OFFICIAL] Skip ${item.number}:`, metaErr);
+              const metaErr = err.response?.data?.error?.message || err.response?.data?.message || err.message || JSON.stringify(err.response?.data || {});
+              console.log(`[OFFICIAL] Skip ${item.number}:`, metaErr || err);
               responseRess.success = false;
-              responseRess.message = metaErr;
+              responseRess.message = metaErr || "Gagal mengirim pesan ke Meta API";
               continue;
             }
           }

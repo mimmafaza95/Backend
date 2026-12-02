@@ -61,6 +61,7 @@ const Vendor = db.define(
 );
 
 Vendor.belongsTo(CompanyInformation, { onDelete: "CASCADE" });
+CompanyInformation.hasMany(Vendor, { as: "vendors", foreignKey: "companyInformationId" });
 Vendor.belongsTo(Users, { onDelete: "cascade" });
 Users.hasMany(Vendor);
 Vendor.belongsTo(VendorMikrotik, { onDelete: "SET NULL" });

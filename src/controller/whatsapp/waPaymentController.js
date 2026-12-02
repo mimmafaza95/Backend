@@ -8,10 +8,10 @@ import VendorSubscription from "../../models/VendorSubscription.js";
 import Package from "../../models/Package.js";
 import {
   setPaymentStepDirectApi,
-  setPaymentMidtrans,
-  setPaymentXendit,
   setPaymentTripay,
   getTripayChannels,
+  resolveTripayCredentials,
+  tripayApiBase,
 } from "../../helper/paymentGetway.js";
 import {
   getLastDateOfCurrentMonth,
@@ -165,13 +165,8 @@ export const checkBillingByCode = async (req, res) => {
       });
     }
 
-    // 1. Ambil data semua channel dari Tripay
-    let apiKey = null;
-    if (["tripay", "default"].includes(getRekening.vendorPaymentType)) {
-      if (getRekening.vendorPaymentType === "tripay" && getRekening.key1) {
-        apiKey = decryptData(getRekening.key1);
-      }
-    }
+    // 1. Ambil data semua channel dari Tripay (kredensial dari Pengaturan Pembayaran)
+    const { apiKey } = await resolveTripayCredentials(getRekening.userId);
 
     const tripayRes = await getTripayChannels(apiKey);
     let allTripayMethods = tripayRes.success ? tripayRes.data : [];
@@ -336,15 +331,14 @@ export const payBillingWA = async (req, res) => {
 
     if (isTripayBased && paymentMethod && policy !== "free") {
       try {
-        let apiKey =
-          getRekening.vendorPaymentType === "default"
-            ? process.env.API_KEY_TRIPAY
-            : decryptData(getRekening.key1);
+        const { apiKey } = await resolveTripayCredentials(getRekening.userId);
+        if (!apiKey) {
+          throw new Error(
+            "API Key Tripay belum diatur di Pengaturan Pembayaran.",
+          );
+        }
 
-        let channelUrl =
-          process.env.NODE_ENV === "development"
-            ? "https://tripay.co.id/api-sandbox/merchant/payment-channel"
-            : "https://tripay.co.id/api/merchant/payment-channel";
+        const channelUrl = `${tripayApiBase(apiKey)}/merchant/payment-channel`;
 
         const channels = await axios.get(channelUrl, {
           headers: { Authorization: `Bearer ${apiKey}` },
@@ -357,8 +351,7 @@ export const payBillingWA = async (req, res) => {
           );
           if (selectedChannel && selectedChannel.total_fee) {
             const flat = parseFloat(selectedChannel.total_fee.flat || 0);
-            const SETTLEMENT_FEE_PERCENT = parseFloat(process.env.SETTLEMENT_FEE_PERCENT || "0.01");
-            const percent = parseFloat(selectedChannel.total_fee.percent || 0) + SETTLEMENT_FEE_PERCENT * 100;
+            const percent = parseFloat(selectedChannel.total_fee.percent || 0);
             actualGatewayFee = Math.ceil(
               (history.totalAmount + flat) / (1 - percent / 100) -
                 history.totalAmount,
@@ -396,15 +389,16 @@ export const payBillingWA = async (req, res) => {
 
     let response = { success: false, paymentUrl: null };
 
-    // Reuse gateway logic
+    // Reuse gateway logic (hanya Tripay: default = key platform, tripay = key vendor)
     if (getRekening.vendorPaymentType === "default")
       response = await setPaymentStepDirectApi(params);
-    else if (getRekening.vendorPaymentType === "midtrans")
-      response = await setPaymentMidtrans(params);
-    else if (getRekening.vendorPaymentType === "xendit")
-      response = await setPaymentXendit(params);
     else if (getRekening.vendorPaymentType === "tripay")
       response = await setPaymentTripay(params);
+    else
+      response = {
+        success: false,
+        message: "Gateway pembayaran tidak didukung",
+      };
 
     if (response.success) {
       await HistoryPayment.update(

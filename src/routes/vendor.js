@@ -64,7 +64,6 @@ import * as coaController from "../controller/vendor/coaController.js";
 import * as LogMikrotik from "../controller/vendor/logMikrotik.js";
 import * as MikrotikAssistant from "../controller/vendor/mikrotikAssistantController.js";
 import * as AiBilling from "../controller/vendor/aiBillingController.js";
-import * as AcsController from "../controller/vendor/genieAcsController.js";
 import * as regionControllers from "../controller/vendor/regionController.js";
 import * as Monitoring from "../controller/vendor/memberMonitoring.js";
 import * as AlertConfig from "../controller/vendor/memberAlertConfigController.js";
@@ -75,15 +74,8 @@ import * as Announcement from "../controller/vendor/announcementController.js";
 import * as CustomWidget from "../controller/vendor/customWidgetController.js";
 import * as MessageTemplateController from "../controller/vendor/messageTemplateController.js";
 import * as Support from "../controller/vendor/supportController.js";
-import * as Olt from "../controller/vendor/oltController.js";
-import * as Inventory from "../controller/vendor/inventoryController.js";
 import * as RoleManage from "../controller/vendor/roleController.js";
-import * as Collector from "../controller/vendor/collectorController.js";
 import * as AppBranding from "../controller/vendor/appSettingController.js";
-import * as PwaNotification from "../controller/vendor/pwaNotification.js";
-import * as BankMutation from "../controller/vendor/bankMutationController.js";
-import * as OltScript from "../controller/vendor/oltScriptController.js";
-import * as OltWidget from "../controller/vendor/oltWidgetController.js";
 
 const router = express.Router();
 
@@ -95,7 +87,6 @@ router.post("/withdraw", Dashboard.requestWithdraw);
 router.get("/withdraw_history", Dashboard.historyWithdraw);
 router.get("/withdraw_history/:id", Dashboard.withdrawHistoryDetail);
 router.get("/withdraw/pending_summary", Dashboard.pendingWithdrawSummary);
-router.get("/dashboard/ai_advice", Dashboard.getAiAdvice);
 router.get("/log_activity/list", Dashboard.ActivityList);
 
 router.get("/member/list", Members.listMember);
@@ -248,18 +239,6 @@ router.put("/smtp/update/:id", SmtpVendor.updateSmtp);
 router.delete("/smtp/delete/:id", SmtpVendor.deleteSmtp);
 router.post("/smtp/test/:id", emailTestLimiter, SmtpVendor.testSendEmail);
 
-// BANK MUTATION
-router.get("/bank-mutation/list", BankMutation.getMutations);
-router.get("/bank-mutation/inbox", BankMutation.getInboxHistory);
-router.post("/bank-mutation/sync", BankMutation.syncMutations);
-router.post("/bank-mutation/sync-inbox", BankMutation.syncInbox);
-router.delete("/bank-mutation/delete/:id", BankMutation.deleteMutation);
-
-// MUTASIBANK WEBHOOK & API
-router.post("/webhook/mutasibank", BankMutation.handleMutasiBankWebhook);
-router.get("/mutasibank/mutations", BankMutation.fetchMutasiBankMutations);
-router.get("/mutasibank/accounts", BankMutation.getMutasiBankAccounts);
-
 // BILLING
 router.get("/billing/list", Billing.billingList);
 router.post("/billing/create", Billing.createBilling);
@@ -372,11 +351,6 @@ router.put("/whatsapp_bot/update/:id", WhatsappBot.updateBot);
 router.delete("/whatsapp_bot/delete/:id", WhatsappBot.deleteBot);
 router.get("/whatsapp_bot/send_message/:id", WhatsappBot.sendMessageBot);
 
-// PWA Notification
-router.get("/pwa_notification/list", PwaNotification.getList);
-router.post("/pwa_notification/create", PwaNotification.createBroadcast);
-router.put("/pwa_notification/update/:id", PwaNotification.updateBroadcast);
-router.delete("/pwa_notification/delete/:id", PwaNotification.deleteBroadcast);
 
 router.get("/odp/list", OdpControl.getListODp);
 router.post("/odp/create", OdpControl.createOdp);
@@ -389,27 +363,7 @@ router.post("/region/create", regionControllers.createRegion);
 router.put("/region/update/:id", regionControllers.updateRegion);
 router.delete("/region/delete/:id", regionControllers.deleteRegion);
 
-router.get("/voucher/list", Vouchers.voucherList);
-router.post("/voucher/create", Vouchers.voucherCreate);
-router.put("/voucher/update/:id", Vouchers.voucherUpdate);
-router.delete("/voucher/delete/:id", Vouchers.voucherDelete);
-router.get("/voucher/history_payment", Vouchers.historyTransaction);
-router.get("/voucher/history_payment/:invoiceId", Vouchers.detailInvoice);
-router.get("/voucher/resend_voucher/:id", Vouchers.sendVoucher);
-router.post("/voucher/shop_update", Vouchers.shopUpdate);
-router.get("/voucher/active_list", Vouchers.getVoucherActiveList);
-router.get("/voucher/comment/:id", Vouchers.getVoucherComment);
-router.post("/voucher/comment/hide", Vouchers.hideVoucherComment);
-router.delete("/voucher/comment/delete/:id", Vouchers.deleteVoucherComment);
-router.post("/voucher/comment/reply", Vouchers.replyVoucherComment);
-router.get(
-  "/voucher/active_list/:mikrotikId",
-  Vouchers.getVoucherActiveByMikrotik,
-);
-router.get(
-  "/voucher/summary/:mikrotikId",
-  Vouchers.getVoucherSummaryByMikrotik,
-);
+
 
 // radius server
 router.get("/radius/get", Radius.getRadius);
@@ -470,54 +424,11 @@ router.post("/chart_of_account/create", coaController.createCoa);
 router.put("/chart_of_account/update/:id", coaController.updateCoa);
 router.delete("/chart_of_account/delete/:id", coaController.deleteCoa);
 
-// Genie ACS
-router.get("/genieacs/list", AcsController.getListAcs);
-router.post("/genieacs/device_mapping", AcsController.mappingRouterAcs);
-router.get("/genieacs/device_list", AcsController.deviceList);
-router.get("/genieacs/device_discovery", AcsController.syncAcsDevices);
-router.get("/genieacs/refresh_parameters", AcsController.refreshAcsParameters);
-router.get("/genieacs/device_detail/:serialNumber", AcsController.deviceDetail);
-router.delete("/genieacs/device_delete/:id", AcsController.deleteDevice);
-router.post(
-  "/genieacs/device_edit_parameter/:id",
-  AcsController.editParameterDevice,
-);
-router.get("/genieacs/get_config", AcsController.getConfig);
-router.post("/genieacs/save_config", AcsController.saveConfig);
-router.get("/genieacs/device_reboot/:id", AcsController.rebootDevices);
-router.post("/genieacs/device_add_wan/:serialNumber", AcsController.addWanConnection);
-router.get("/genieacs/detect_wan_params/:serialNumber", AcsController.detectWanParams);
-router.get("/genieacs/member_avalable_list", AcsController.getMemberAvalilable);
-router.post("/genieacs/ssid_visibility/:id", AcsController.saveSsidVisibility);
-
-// Parameter Templates
-router.get(
-  "/genieacs/raw_parameters/:deviceId",
-  AcsController.getRawParameters,
-);
-router.get(
-  "/genieacs/parameter_templates",
-  AcsController.getParameterTemplates,
-);
-router.post(
-  "/genieacs/parameter_template",
-  AcsController.createParameterTemplate,
-);
-router.put(
-  "/genieacs/parameter_template/:id",
-  AcsController.updateParameterTemplate,
-);
-router.delete(
-  "/genieacs/parameter_template/:id",
-  AcsController.deleteParameterTemplate,
-);
-
 // Report
 router.post("/report/profit_loss", Reports.getProfitLoss);
 router.post("/report/cash_flow", Reports.getCashFlow);
 router.post("/report/cash_bank_mutation", Reports.getCashBankMutation);
 router.post("/report/balance_sheet", Reports.getBalanceSheet);
-router.post("/report/collector_recap", Reports.getCollectorRecap);
 router.get("/buffer_logo", Settings.getBufferLogo);
 
 router.get("/tax/list", TaxController.getTaxList);
@@ -589,65 +500,7 @@ router.get("/support/chat", Support.getSupportChat);
 router.post("/support/send", Support.sendSupportMessage);
 router.post("/support/close", Support.closeSupportSession);
 
-// OLT MONITORING
-router.get("/olt/devices", Olt.listDevices);
-router.post("/olt/create", Olt.createDevice);
-router.put("/olt/update/:id", Olt.updateDevice);
-router.delete("/olt/delete/:id", Olt.deleteDevice);
-router.get("/olt/sync/:deviceId", Olt.syncOltInterfaces);
-router.post("/olt/execute/:deviceId", Olt.executeCommands);
-router.get("/olt/data/:deviceId", Olt.getOltData);
-router.get("/olt/onus/:deviceId", Olt.getOltOnus);
-router.post("/olt/onus/:deviceId", Olt.upsertOnus);
-router.put("/olt/onus/map/:onuId", Olt.mapOnuToMember);
-router.get("/olt/members/search", Olt.searchMembers);
-
-// OLT SCRIPT LIBRARY
-router.get("/olt/scripts", OltScript.listScripts);
-router.post("/olt/scripts", OltScript.createScript);
-router.put("/olt/scripts/:id", OltScript.updateScript);
-router.delete("/olt/scripts/:id", OltScript.deleteScript);
-
-// OLT WIDGETS (Card perangkat)
-router.get("/olt/widgets/:deviceId", OltWidget.listWidgets);
-router.post("/olt/widgets/:deviceId", OltWidget.createWidget);
-router.put("/olt/widgets/:id", OltWidget.updateWidget);
-router.delete("/olt/widgets/:id", OltWidget.deleteWidget);
-router.put("/olt/widgets/reorder/:deviceId", OltWidget.reorderWidgets);
-
-// INVENTORY
-router.get("/inventory/item/list", Inventory.getItems);
-router.get(
-  "/inventory/item/available-stocks/:itemId",
-  Inventory.getAvailableStocks,
-);
-router.post("/inventory/item/create", Inventory.createItem);
-router.post("/inventory/item/stock-in", Inventory.stockIn);
-router.put("/inventory/item/update/:id", Inventory.updateItem);
-router.delete("/inventory/item/delete/:id", Inventory.deleteItem);
-router.delete("/inventory/stock/delete/:id", Inventory.deleteStock);
-router.get("/inventory/item/detail/:id", Inventory.getItemDetail);
-router.get("/inventory/technician/list", Inventory.getTechnicianStock);
-router.get("/inventory/stock/detail/:id", Inventory.getStockDetail);
-router.post("/inventory/transfer", Inventory.transferItem);
-router.post("/inventory/return", Inventory.returnItem);
-router.post("/inventory/deploy", Inventory.deployStock);
-router.get("/inventory/mutation/list", Inventory.getMutations);
-
 // COLLECTOR
-router.get("/collector/list_member", Collector.getCollectionList);
-router.post("/collector/pay_on_site", Collector.collectPayment);
-router.get("/collector/summary", Collector.getCollectorSummary);
-router.get("/collector/vendor/summary", Collector.getVendorSummary);
-router.get(
-  "/collector/vendor/collector_summary",
-  Collector.getVendorCollectorSummary,
-);
-router.get("/collector/vendor/collections", Collector.getVendorCollections);
-router.post("/collector/vendor/verify", Collector.verifyCollection);
-router.post("/collector/vendor/unverify", Collector.unverifyCollection);
-router.get("/collector/history", Collector.getCollectorHistory);
-router.post("/collector/submit_collection", Collector.submitCollection);
 router.get("/global_search", SearchController.globalSearch);
 
 // LIVE CHAT

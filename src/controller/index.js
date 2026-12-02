@@ -22,6 +22,10 @@ import VendorAppSetting from "../models/VendorAppSetting.js";
 import {
   createJournalPaymentVoucher,
 } from "../helper/HelperAll.js";
+import {
+  resolveTripayCredentials,
+  tripayApiBase,
+} from "../helper/paymentGetway.js";
 
 dotenv.config();
 
@@ -283,14 +287,17 @@ export const checkoutVoucher = async (req, res) => {
     const totalToPay = voucher.price + gatewayFee;
     const invoiceId = generateInvoiceVcr();
 
-    const apiKey = process.env.API_KEY_TRIPAY;
-    const privateKey = process.env.PRIVAT_KEY_TRIPAY;
-    const merchantCode = process.env.TRIPAY_MERCHANT_CODE || "T34661";
+    const { apiKey, privateKey, merchantCode } = await resolveTripayCredentials(
+      req.userId,
+    );
+    if (!apiKey || !privateKey || !merchantCode) {
+      return res.json({
+        success: false,
+        message: "Kredensial Tripay belum diatur di Pengaturan Pembayaran.",
+      });
+    }
 
-    const baseURrl =
-      process.env.NODE_ENV === "development"
-        ? "https://tripay.co.id/api-sandbox/transaction/create"
-        : "https://tripay.co.id/api/transaction/create";
+    const baseURrl = `${tripayApiBase(apiKey)}/transaction/create`;
 
     const expiryTimestamp = Math.floor(
       DateTime.now().setZone("Asia/Jakarta").plus({ hours: 24 }).toSeconds(),
@@ -374,7 +381,7 @@ export const checkoutVoucher = async (req, res) => {
         process.env.SMTP_PORT,
       );
       transports.sendMail({
-        from: `Wiku ID <${process.env.SMTP_USERNAME}>`,
+        from: `PT. Industri Quality Internasional <${process.env.SMTP_USERNAME}>`,
         to: email,
         subject: "Pembelian voucher",
         context: {

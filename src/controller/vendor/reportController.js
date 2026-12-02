@@ -1,12 +1,7 @@
 import * as Sentry from "@sentry/node";
 import { DateTime } from "luxon";
-import JournalVoucher from "../../models/JournalVoucher.js";
-import { Op, Sequelize } from "sequelize";
-import JournalVoucherDetail from "../../models/JournalVoucherDetail.js";
-import ChartOfAccount from "../../models/ChartOfAccount.js";
-import HistoryPayment from "../../models/HistoryPayment.js";
+import { Op } from "sequelize";
 import FinanceService from "../../services/FinanceService.js";
-import * as Collector from "./collectorController.js";
 
 export const getProfitLoss = async (req, res) => {
   const { startDate, endDate, vendorId, resellerId } = req.body;
@@ -298,9 +293,4 @@ export const getCashBankMutation = async (req, res) => {
       message: error.toString(),
     });
   }
-};
-
-export const getCollectorRecap = async (req, res) => {
-  req.query = { ...req.query, ...req.body }; // Map body to query for collector controller
-  return Collector.getVendorCollectorSummary(req, res);
 };

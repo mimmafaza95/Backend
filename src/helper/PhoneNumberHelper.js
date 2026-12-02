@@ -10,6 +10,8 @@
  * - 62 812-3456-7890 → 6281234567890
  */
 
+import Users from "../models/Users.js";
+
 /**
  * Normalisasi nomor telepon ke format standar (62xxx tanpa karakter non-digit)
  * @param {string} phoneNumber - Nomor telepon dalam berbagai format
@@ -87,7 +89,7 @@ export const findMemberByPhone = async (phoneNumber, Member) => {
     },
     include: [
       {
-        model: (await import('../../models/Users.js')).default,
+        model: Users,
         attributes: ['id', 'name', 'email']
       }
     ]

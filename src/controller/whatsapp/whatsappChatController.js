@@ -10,6 +10,7 @@ import { Sequelize, Op } from "sequelize";
 import axios from "axios";
 import WhatsappClient from "../../helper/WhatsapClient.js";
 import Vendor from "../../models/Vendor.js";
+import { resolveWaToken, downloadAndStoreWaMedia } from "../../helper/WaMediaHelper.js";
 
 export const getConversations = async (req, res) => {
     try {
@@ -714,32 +715,53 @@ export const getBalanceHistory = async (req, res) => {
     }
 };
 
-// Tentukan token Meta yang dipakai mengakses media, dibedakan per deviceType:
-// - wiku_official      : kredensial Meta bersama Wiku (ACCESS_TOKEN_WA), token tersimpan `wo_...`
-// - official (admin)   : userId == null, juga pakai kredensial bersama
-// - official (company) : memakai token milik company sendiri (EAA...)
-// - lainnya            : fallback ke token device
-const resolveMediaToken = (device) => {
-    if (!device) return process.env.ACCESS_TOKEN_WA;
-    if (device.deviceType === 'wiku_official') return process.env.ACCESS_TOKEN_WA;
-    if (device.deviceType === 'official' && device.userId == null) return process.env.ACCESS_TOKEN_WA;
-    if (device.token) {
-        return device.token.startsWith('wo_') ? device.token.slice(3) : device.token;
-    }
-    return process.env.ACCESS_TOKEN_WA;
-};
-
 export const getMedia = async (req, res) => {
     try {
         const { mediaId } = req.params;
         const { deviceId } = req.query;
 
+        // 1. Media mungkin sudah pernah disalin ke gallery (cdn.wiku.app).
+        const rows = await WhatsappHistory.findAll({
+            where: { rawResponse: { [Op.like]: `%/${mediaId}%` } },
+            attributes: ["id", "rawResponse"],
+            limit: 20,
+        });
+        for (const row of rows) {
+            try {
+                const raw = typeof row.rawResponse === "string" ? JSON.parse(row.rawResponse) : row.rawResponse;
+                if (raw?.storedUrl) return res.redirect(raw.storedUrl);
+            } catch { /* ignore */ }
+        }
+
+        // 2. Belum ada salinan -> ambil dari Meta.
         let token = process.env.ACCESS_TOKEN_WA;
         if (deviceId) {
             const device = await WhatsappModule.findByPk(deviceId, { attributes: ["token", "deviceType", "userId"] });
-            token = resolveMediaToken(device);
+            token = resolveWaToken(device);
         }
 
+        // 3. Simpan permanen ke gallery supaya load berikutnya langsung dari cdn.wiku.app.
+        const mimeType = rows[0] ? (() => { try { return JSON.parse(rows[0].rawResponse)?.mimeType; } catch { return null; } })() : null;
+        const stored = await downloadAndStoreWaMedia({
+            mediaUrl: `https://graph.facebook.com/v22.0/${mediaId}`,
+            mimeType,
+            token,
+        });
+
+        if (stored.success) {
+            // Catat storedUrl ke semua baris riwayat yang memakai media ini.
+            await Promise.all(rows.map(async (row) => {
+                try {
+                    const raw = typeof row.rawResponse === "string" ? JSON.parse(row.rawResponse) : row.rawResponse;
+                    if (raw && !raw.storedUrl) {
+                        await row.update({ rawResponse: JSON.stringify({ ...raw, storedUrl: stored.url }) });
+                    }
+                } catch { /* ignore */ }
+            }));
+            return res.redirect(stored.url);
+        }
+
+        // 4. Fallback: stream langsung dari Meta bila upload ke gallery gagal.
         const metaResp = await axios.get(`https://graph.facebook.com/v22.0/${mediaId}`, {
             headers: { Authorization: `Bearer ${token}` },
         });

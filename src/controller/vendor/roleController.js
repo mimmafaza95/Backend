@@ -242,7 +242,7 @@ export const createRole = async (req, res) => {
     const newRole = await Role.create({
       name,
       description: description || null,
-      permissions: permissions.join(","),
+      permissions: Array.isArray(permissions) ? permissions.join(",") : String(permissions || ""),
       companyId: companyId,
       createdBy: req.userId,
       isSystem: false,
@@ -372,7 +372,7 @@ export const updateRole = async (req, res) => {
     await role.update({
       name,
       description: description || null,
-      permissions: permissions.join(","),
+      permissions: Array.isArray(permissions) ? permissions.join(",") : String(permissions || ""),
     });
 
     return res.json({

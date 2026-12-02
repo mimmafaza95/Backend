@@ -26,7 +26,7 @@ export const transporter = (arg1, username, password, port, security) => {
   const {
     host: rawHost,
     password: rawPassword,
-    port: configPort,
+    port: rawPort,
     security: configSecurity,
     authType,
     refreshToken: rawRefreshToken,
@@ -36,6 +36,7 @@ export const transporter = (arg1, username, password, port, security) => {
 
   const host = decryptData(rawHost);
   const configPassword = decryptData(rawPassword);
+  const configPort = decryptData(rawPort);
   const configUsername = decryptData(
     config.username || config.email || username,
   );

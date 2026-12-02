@@ -41,6 +41,19 @@ const WhatsappHistory = db.define('whatsapp_history', {
     type: DataTypes.BOOLEAN,
     defaultValue: false
   },
+  isRead: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: false,
+    allowNull: true
+  },
+  taskManagementId: {
+    type: DataTypes.STRING(255),
+    allowNull: true
+  },
+  memberId: {
+    type: DataTypes.INTEGER,
+    allowNull: true
+  },
   rawResponse: {
     type: DataTypes.TEXT,
     allowNull: true

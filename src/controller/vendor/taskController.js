@@ -18,6 +18,7 @@ import { notifyTaskActivity } from "../../helper/TaskNotification.js";
 import TaskRead from "../../models/TaskRead.js";
 import db from "../../config/database.js";
 import UserPermissions from "../../models/UserPermissions.js";
+import { resolveVendorIds } from "../../helper/ispScope.js";
 
 export const taskGroupList = async (req, res) => {
   try {
@@ -55,18 +56,39 @@ export const taskGroupList = async (req, res) => {
       ];
     }
 
+    // Grup tugas hanya milik akun sendiri (mengikuti Wiku: vendor.userId = req.userId)
+    // — grup buatan mitra tidak boleh tampil di sisi ISP, begitu pun sebaliknya.
+    const vendorIds = await resolveVendorIds(req);
     includes.push({
       model: Vendor,
       attributes: ["id", "name"],
       where: {
-        userId: req.userId,
+        id: { [Op.in]: vendorIds.length ? vendorIds : [-1] },
       },
     });
-    const taskGroupList = await TaskGroup.findAndCountAll({
+    const options = {
       where: whereCondition,
       include: includes,
-      offset: (page - 1) * pageSize,
-      limit: pageSize,
+      order: [["indexGroup", "ASC"]],
+    };
+    if (page && pageSize) {
+      options.offset = (Number(page) - 1) * Number(pageSize);
+      options.limit = Number(pageSize);
+    }
+    const taskGroupList = await TaskGroup.findAndCountAll(options);
+
+    const counts = await TaskManagement.findAll({
+      attributes: ["taskGroupId", [db.fn("COUNT", db.col("task_management.id")), "taskCount"]],
+      where: { taskManagementId: null },
+      group: ["taskGroupId"],
+      raw: true,
+    });
+    const countMap = {};
+    counts.forEach((c) => {
+      countMap[c.taskGroupId] = Number(c.taskCount);
+    });
+    taskGroupList.rows.forEach((g) => {
+      g.dataValues.taskCount = countMap[g.id] || 0;
     });
 
     res.status(200).json({
@@ -90,17 +112,34 @@ export const taskGroupCreate = async (req, res) => {
   try {
     // return res.json(req.body)
     // const vendorId = req.vendorId
-    const { title, description, indexGroup, mikrotikId } = req.body;
+    const { title, description, indexGroup, mikrotikId, icon = null } = req.body;
 
-    const getVendor = await Vendor.findOne({
-      where: {
-        vendorMikrotikId: mikrotikId,
-      },
-    });
+    // Dukung dua mode: lama (mikrotikId → cari vendor) dan baru (vendor milik akun sendiri).
+    let getVendor = null;
+    if (mikrotikId) {
+      getVendor = await Vendor.findOne({
+        where: {
+          vendorMikrotikId: mikrotikId,
+        },
+      });
+    }
+    if (!getVendor) {
+      getVendor = await Vendor.findOne({
+        where: { userId: req.userId },
+        order: [["id", "ASC"]],
+      });
+    }
+    if (!getVendor) {
+      return res.json({
+        success: false,
+        message: "Vendor tidak ditemukan untuk akun ini",
+      });
+    }
 
     const taskGroup = await TaskGroup.create({
       title,
       description,
+      icon,
       vendorId: getVendor.id,
       transDate: DateTime.now().toFormat("yyyy-MM-dd"),
       indexGroup,
@@ -143,12 +182,13 @@ export const taskGroupCreate = async (req, res) => {
 export const taskGroupUpdate = async (req, res) => {
   try {
     const { id } = req.params;
-    const { title, description } = req.body;
+    const { title, description, icon } = req.body;
 
     await TaskGroup.update(
       {
         title,
         description,
+        icon,
       },
       { where: { id } },
     );
@@ -199,6 +239,25 @@ export const taskGroupBulkUpdate = async (req, res) => {
 export const taskGroupDelete = async (req, res) => {
   try {
     const { id } = req.params;
+
+    const groupStatuses = await StatusTask.findAll({
+      where: { taskGroupId: id, userId: req.userId },
+      attributes: ["id"],
+      raw: true,
+    });
+    if (groupStatuses.length) {
+      const statusIds = groupStatuses.map((s) => s.id);
+      const pending = await StatusTask.findOne({
+        where: { name: "Pending", userId: null, taskGroupId: null },
+      });
+      if (pending) {
+        await TaskManagement.update(
+          { statusTaskId: pending.id },
+          { where: { taskGroupId: id, statusTaskId: statusIds } },
+        );
+      }
+      await StatusTask.destroy({ where: { id: statusIds, userId: req.userId } });
+    }
 
     await TaskGroup.destroy({ where: { id } });
 
@@ -298,15 +357,18 @@ export const taskList = async (req, res) => {
             },
             {
               model: TaskAsignUser,
+              // Sub-akun hanya melihat subtask yang di-assign ke mereka
+              required: required,
+              where: whereUser,
               include: {
                 model: Users,
                 attributes: ["id", "name", "email", "imageProfile"],
               },
             },
             {
-              model : TaskRead,
-              required : false
-            }
+              model: TaskRead,
+              required: false,
+            },
           ],
         },
       ],
@@ -398,23 +460,38 @@ export const taskCreate = async (req, res) => {
       asignUserId,
       priority,
       status,
+      statusTaskId = null,
       dueDate = null,
       parentId = null,
     } = req.body;
 
-    const getStatusTask = await StatusTask.findOne({
-      where: {
-        name: "Pending",
-        userId: null,
-      },
-    });
+    if (parentId) {
+      const parent = await TaskManagement.findByPk(parentId);
+      if (parent?.taskManagementId) {
+        return res.json({
+          success: false,
+          message: "Subtask tidak bisa memiliki subtask",
+        });
+      }
+    }
+
+    let resolvedStatusId = statusTaskId;
+    if (!resolvedStatusId) {
+      const getStatusTask = await StatusTask.findOne({
+        where: {
+          name: "Pending",
+          userId: null,
+        },
+      });
+      resolvedStatusId = getStatusTask ? getStatusTask.id : null;
+    }
     const task = await TaskManagement.create({
       taskGroupId,
       title,
       description,
       asignUserId,
       priority,
-      statusTaskId: getStatusTask ? getStatusTask.id : null,
+      statusTaskId: resolvedStatusId,
       dueDate,
       taskManagementId: parentId,
       transDate: DateTime.now().toFormat("yyyy-MM-dd"),
@@ -620,7 +697,7 @@ export const taskReplayList = async (req, res) => {
         },
         {
           model: Users,
-          attributes: ["id", "name", "email", "imageProfile", "isOnline"],
+          attributes: ["id", "name", "email", "imageProfile", "isOnline", "role"],
         },
         {
           model: TaskUserLike,
@@ -644,6 +721,12 @@ export const taskReplayList = async (req, res) => {
       ],
       order: [["id", "ASC"]],
     });
+
+    const me = req["userChildId"] || req["userId"];
+    taskReplayList.forEach((row) => {
+      row.dataValues.isMine = String(row.userId) === String(me);
+    });
+
     return res.json({
       success: true,
       data: taskReplayList,
@@ -663,7 +746,7 @@ export const taskReplayList = async (req, res) => {
 export const taskReplayCreate = async (req, res) => {
   let isResponse = false;
   try {
-    const { message, taskManagementId, replayType = "message" } = req.body;
+    const { message, taskManagementId, replayType = "internal" } = req.body;
     const userId = req["userChildId"] || req["userId"];
 
     const getUser = await Users.findByPk(userId);
@@ -753,6 +836,14 @@ export const taskReplayCreate = async (req, res) => {
 export const taskReplayUpdate = async (req, res) => {
   try {
     const { id } = req.params;
+    const currentUserId = req["userChildId"] || req["userId"];
+    const existing = await TaskReplay.findByPk(id);
+    if (!existing) {
+      return res.status(404).json({ success: false, message: "Catatan tidak ditemukan" });
+    }
+    if (String(existing.userId) !== String(currentUserId)) {
+      return res.status(403).json({ success: false, message: "Tidak bisa mengubah komentar milik orang lain" });
+    }
     let bodyUpdate = {};
     Object.keys(req.body).forEach((key) => {
       if (req.body[key] !== undefined) {
@@ -760,6 +851,8 @@ export const taskReplayUpdate = async (req, res) => {
       }
     });
     await TaskReplay.update(bodyUpdate, { where: { id } });
+    const updatedReplay = await TaskReplay.findByPk(id);
+    SocketIo.emit(`vendor_task_message_updated_${existing.taskManagementId}`, updatedReplay);
     return res.json({
       success: true,
       message: "Catatan berhasil di ubah",
@@ -783,6 +876,10 @@ export const taskReplayDelete = async (req, res) => {
     if (!getReplays) {
       console.log(`❌ Replay ${id} not found for deletion`);
       return res.json({ success: false, message: "Catatan tidak ditemukan" });
+    }
+    const currentUserId = req["userChildId"] || req["userId"];
+    if (String(getReplays.userId) !== String(currentUserId)) {
+      return res.status(403).json({ success: false, message: "Tidak bisa menghapus komentar milik orang lain" });
     }
     const taskManagementId = getReplays.taskManagementId;
     console.log(`🗑️ Deleting replay ${id} from task ${taskManagementId}`);
@@ -813,10 +910,37 @@ export const taskReplayDelete = async (req, res) => {
 export const taskReplayLike = async (req, res) => {
   try {
     const { id } = req.params;
+    const emoji = req.query.emoji || req.body?.emoji || "👍";
+    const userId = req["userChildId"] || req["userId"];
+
+    const replay = await TaskReplay.findByPk(id);
+    if (!replay) {
+      return res.json({ success: false, message: "Komentar tidak ditemukan" });
+    }
+
+    // Satu user hanya boleh punya 1 reaksi per komentar:
+    // emoji sama → toggle off; emoji berbeda → ganti (yang lama dihapus).
+    const mine = await TaskUserLike.findAll({ where: { taskReplayId: id, userId } });
+    const same = mine.find((l) => (l.emoji || "👍") === emoji);
+    if (same) {
+      await same.destroy();
+      SocketIo.emit(`vendor_task_message_liked_${replay.taskManagementId}`, {
+        taskReplayId: id,
+        userId,
+        emoji,
+        type: "remove",
+      });
+      return res.json({ success: true, message: "Reaksi dihapus", data: { type: "remove", emoji } });
+    }
+
+    if (mine.length) {
+      await TaskUserLike.destroy({ where: { taskReplayId: id, userId } });
+    }
 
     const create = await TaskUserLike.create({
-      userId: req["userChildId"] || req["userId"],
+      userId,
       taskReplayId: id,
+      emoji,
     });
 
     const getTaskReplay = await TaskUserLike.findOne({
@@ -831,7 +955,6 @@ export const taskReplayLike = async (req, res) => {
       ],
     });
 
-    const replay = await TaskReplay.findByPk(id);
     SocketIo.emit(`vendor_task_message_liked_${replay.taskManagementId}`, {
       taskReplayId: id,
       like: getTaskReplay,
@@ -840,11 +963,10 @@ export const taskReplayLike = async (req, res) => {
 
     return res.json({
       success: true,
-      message: "Catatan di sukai",
+      message: "Reaksi disimpan",
       data: getTaskReplay,
     });
   } catch (error) {
-    console.log(error);
     Sentry.captureException(
       error?.["response"] ? JSON.stringify(error.response.data) : error,
     );
@@ -858,16 +980,18 @@ export const taskReplayLike = async (req, res) => {
 export const taskReplayLikeDelete = async (req, res) => {
   try {
     const { id } = req.params;
-    await TaskUserLike.destroy({
-      where: {
-        taskReplayId: id,
-        userId: req["userChildId"] || req["userId"],
-      },
-    });
+    const emoji = req.query.emoji || req.body?.emoji;
+    const where = {
+      taskReplayId: id,
+      userId: req["userChildId"] || req["userId"],
+    };
+    if (emoji) where.emoji = emoji;
+    await TaskUserLike.destroy({ where });
     const replay = await TaskReplay.findByPk(id);
     SocketIo.emit(`vendor_task_message_liked_${replay.taskManagementId}`, {
       taskReplayId: id,
       userId: req["userChildId"] || req["userId"],
+      emoji,
       type: "remove",
     });
 
@@ -936,6 +1060,15 @@ export const taskCreateUser = async (req, res) => {
       vendorId: req["userId"],
     });
 
+    if (getTaskMain) {
+      SocketIo.emit(`task_updated_${getTaskMain.taskGroupId}`, getTaskMain);
+    }
+    SocketIo.emit(`vendor_task_message_${taskManagementId}`, {
+      id: null,
+      replayType: "log",
+      message: `${saya.name} Menambahkan ${getUser.name} ke tugas`,
+    });
+
     return res.json({
       success: true,
       message: "Tugas berhasil diubah",
@@ -973,6 +1106,10 @@ export const taskUpdateUser = async (req, res) => {
         attributes: ["id", "name", "email", "imageProfile"],
       },
     });
+    const taskForEmit = await TaskManagement.findByPk(id);
+    if (taskForEmit) {
+      SocketIo.emit(`task_updated_${taskForEmit.taskGroupId}`, taskForEmit);
+    }
     return res.json({
       success: true,
       message: "Tugas berhasil diubah",
@@ -994,6 +1131,10 @@ export const taskDeleteUser = async (req, res) => {
   try {
     const { taskManagementId, userId } = req.params;
     await TaskAsignUser.destroy({ where: { taskManagementId, userId } });
+    const taskForEmit = await TaskManagement.findByPk(taskManagementId);
+    if (taskForEmit) {
+      SocketIo.emit(`task_updated_${taskForEmit.taskGroupId}`, taskForEmit);
+    }
     return res.json({
       success: true,
       message: "Tugas berhasil dihapus",
@@ -1036,7 +1177,7 @@ export const taskAttachmentUpload = async (req, res) => {
 
     const attachment = await TaskAttachments.create({
       fileName: file.name,
-      filePath: fileName,
+      filePath: uploadResult.url,
       fileType: file.mimetype,
       fileSize: file.size,
       fileUrl: uploadResult.url,
@@ -1046,55 +1187,7 @@ export const taskAttachmentUpload = async (req, res) => {
       uploadedBy: userId,
     });
 
-    let fullReplay = null;
-    if (taskManagementId && !taskReplayId) {
-      const getUser = await Users.findByPk(userId);
-      const replay = await TaskReplay.create({
-        userId: userId,
-        name: getUser.name,
-        message: `<p>Melampirkan file: <b>${file.name}</b></p>`,
-        taskManagementId: taskManagementId,
-        replayType: "log",
-      });
-
-      await attachment.update({ taskReplayId: replay.id });
-
-      // Fetch the full replay with associations to broadcast
-      fullReplay = await TaskReplay.findOne({
-        where: { id: replay.id },
-        include: [
-          {
-            model: Users,
-            attributes: ["id", "name", "email", "imageProfile", "isOnline"],
-          },
-          {
-            model: TaskAttachments,
-            include: [
-              {
-                model: Users,
-                as: "uploader",
-                attributes: ["id", "name", "email", "imageProfile", "isOnline"],
-              },
-            ],
-          },
-          { model: TaskUserLike },
-        ],
-      });
-
-      // Broadcast to activity feed
-      SocketIo.emit(`vendor_task_message_${taskManagementId}`, fullReplay);
-
-      // Trigger notification for others
-      await notifyTaskActivity({
-        title: `File Baru - ${file.name}`,
-        message: `${getUser.name} melampirkan file baru ke tugas.`,
-        taskId: taskManagementId,
-        senderId: userId,
-        vendorId: req["userId"],
-        type: "success",
-        payload: { taskReplay: fullReplay },
-      });
-    }
+    const fullReplay = null;
 
     // Refresh the attachment object with uploader info for the response
     const attachmentWithUploader = await TaskAttachments.findOne({
@@ -1108,10 +1201,12 @@ export const taskAttachmentUpload = async (req, res) => {
       ],
     });
 
-    SocketIo.emit(
-      `task_attachment_created_${taskManagementId}`,
-      attachmentWithUploader,
-    );
+    if (taskManagementId) {
+      SocketIo.emit(
+        `task_attachment_created_${taskManagementId}`,
+        attachmentWithUploader,
+      );
+    }
 
     return res.json({
       success: true,
@@ -1284,6 +1379,8 @@ export const taskChecklistCreate = async (req, res) => {
       ],
     });
 
+    SocketIo.emit(`task_checklist_changed_${taskManagementId}`, { id: checklist.id, type: "create" });
+
     return res.json({
       success: true,
       message: "Checklist berhasil ditambahkan",
@@ -1339,6 +1436,8 @@ export const taskChecklistUpdate = async (req, res) => {
       });
     }
 
+    SocketIo.emit(`task_checklist_changed_${updatedChecklist.taskManagementId}`, { id, type: "update" });
+
     return res.json({
       success: true,
       message: "Checklist berhasil diubah",
@@ -1360,7 +1459,11 @@ export const taskChecklistDelete = async (req, res) => {
   try {
     const { id } = req.params;
 
+    const item = await TaskChecklist.findByPk(id);
     await TaskChecklist.destroy({ where: { id } });
+    if (item) {
+      SocketIo.emit(`task_checklist_changed_${item.taskManagementId}`, { id, type: "delete" });
+    }
 
     return res.json({
       success: true,
@@ -1387,6 +1490,13 @@ export const taskChecklistReorder = async (req, res) => {
         { sortOrder: item.sortOrder },
         { where: { id: item.id } },
       );
+    }
+
+    if (items.length) {
+      const first = await TaskChecklist.findByPk(items[0].id);
+      if (first) {
+        SocketIo.emit(`task_checklist_changed_${first.taskManagementId}`, { type: "reorder" });
+      }
     }
 
     return res.json({

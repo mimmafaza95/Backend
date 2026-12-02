@@ -15,7 +15,7 @@ const hostBackend = process.env.HOST_BACKEND
   : "";
 const redirectUri = process.env.GOOGLE_REDIRECT_URI
   ? process.env.GOOGLE_REDIRECT_URI.replace(/['"]+/g, "")
-  : `${hostBackend}/vendor/smtp/google/callback`;
+  : `${hostBackend}/isp/smtp/google/callback`;
 
 const oauth2Client = new google.auth.OAuth2(
   process.env.APP_GOOGLE_CLIENT_ID,
@@ -57,6 +57,16 @@ export const googleCallback = async (req, res) => {
   const userId = state;
 
   try {
+    if (!code) {
+      console.error("Google SMTP callback: code kosong", req.query);
+      return res.send(`
+            <script>
+                window.opener.postMessage({ type: 'GOOGLE_SMTP_FAILED', message: 'Kode otorisasi tidak ditemukan. Coba login ulang.' }, '*');
+                window.close();
+            </script>
+        `);
+    }
+
     const { tokens } = await oauth2Client.getToken(code);
     oauth2Client.setCredentials(tokens);
 
@@ -64,6 +74,7 @@ export const googleCallback = async (req, res) => {
     const userinfo = await oauth2.userinfo.get();
 
     const email = userinfo.data.email;
+    console.log("Google SMTP callback OK:", { userId, email });
 
     // Save to DB
     const cekSmtp = await VendorSmtp.findOne({
@@ -89,10 +100,14 @@ export const googleCallback = async (req, res) => {
       });
     } else {
       await VendorSmtp.create({
-        userId: userId,
+        userId: Number(userId),
         name: `Google - ${email}`,
         email: email,
         username: encryptData(email),
+        password: encryptData("google-oauth"),
+        host: encryptData("smtp.gmail.com"),
+        port: encryptData("587"),
+        security: "tls",
         authType: "google",
         accessToken: encryptedAccessToken,
         refreshToken: encryptedRefreshToken,
@@ -109,10 +124,11 @@ export const googleCallback = async (req, res) => {
             </script>
         `);
   } catch (error) {
-    console.error(error);
+    console.error("Google SMTP callback error:", error?.response?.data || error);
+    const msg = String(error?.response?.data?.error_description || error?.message || error).replace(/['"\\]/g, "");
     return res.send(`
             <script>
-                window.opener.postMessage({ type: 'GOOGLE_SMTP_FAILED', message: '${error.toString()}' }, '*');
+                window.opener.postMessage({ type: 'GOOGLE_SMTP_FAILED', message: '${msg}' }, '*');
                 window.close();
             </script>
         `);
@@ -342,7 +358,7 @@ export const testSendEmail = async (req, res) => {
 
     const mailOptions = {
       from: `Wiku Test <${smtp.email || process.env.FROM_MAIL}>`,
-      to: smtp.email || targetEmail,
+      to: targetEmail || smtp.email,
       subject: "Test Koneksi SMTP Wiku",
       html: `
         <div style="font-family: sans-serif; padding: 20px; border: 1px solid #eee; border-radius: 10px;">
@@ -355,11 +371,26 @@ export const testSendEmail = async (req, res) => {
       `,
     };
 
-    await mailer.sendMail(mailOptions);
+    console.log("SMTP Test sendMail:", {
+      smtpId: id,
+      from: smtp.email,
+      to: targetEmail || smtp.email,
+      host: smtp.host ? "encrypted" : null,
+      authType: smtp.authType,
+    });
+
+    const info = await mailer.sendMail(mailOptions);
+    console.log("SMTP Test result:", {
+      messageId: info.messageId,
+      response: info.response,
+      accepted: info.accepted,
+      rejected: info.rejected,
+    });
 
     return res.json({
       success: true,
       message: "Email percobaan berhasil dikirim!",
+      detail: info.response || info.messageId,
     });
   } catch (error) {
     console.error("SMTP Test Error:", error);

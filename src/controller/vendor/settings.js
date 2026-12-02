@@ -12,7 +12,7 @@ import {
   encryptData,
   generateInvoiceID,
 } from "../../helper/HelperAll.js";
-import { setPaymentTripayBusiness } from "../../helper/paymentGetway.js";
+import { setPaymentTripayBusiness, getTripayChannels as fetchTripayChannels } from "../../helper/paymentGetway.js";
 import { transporter } from "../../config/Mailer.js";
 import RekeningVendor from "../../models/RekeningVendor.js";
 import BussinessHistoryPayment from "../../models/BussinessHistoryPayment.js";
@@ -531,7 +531,7 @@ export const updatePackageVendor = async (req, res) => {
             autoSuspend: getPackageLast.autoSuspend,
             price: getPackageLast.price,
             isPaymentCustom: false,
-            listApiAcceptPayment: "default,flip,midtrans,xendit,tripay",
+            listApiAcceptPayment: "default,tripay",
           });
         }
 
@@ -749,7 +749,7 @@ export const updatePackageVendor = async (req, res) => {
             process.env.SMTP_PORT,
           );
           transports.sendMail({
-            from: `Wiku ID <${process.env.FROM_MAIL}>`,
+            from: `PT. Industri Quality Internasional <${process.env.FROM_MAIL}>`,
             to: getVendor.user.email,
             subject: "Menunggu Pembayaran Paket Anda",
             bcc: "noreplay@wiku.app",
@@ -808,7 +808,7 @@ export const updatePackageVendor = async (req, res) => {
           autoSuspend: getPackage.autoSuspend,
           maxSmtp: getPackage.maxSmtp,
           price: getPackage.price,
-          listApiAcceptPayment: "default,flip,midtrans,xendit,tripay",
+          listApiAcceptPayment: "default,tripay",
           isPaymentCustom: false,
         });
       }
@@ -841,7 +841,11 @@ export const getBankAccount = async (req, res) => {
 
     return res.json({
       success: true,
-      data: bank,
+      data: {
+        bankName: bank?.bank || "",
+        accountNumber: bank?.accountNumber || "",
+        accountName: bank?.name || "",
+      },
     });
   } catch (error) {
     console.log(error);
@@ -1072,7 +1076,7 @@ export const getUserPreferences = async (req, res) => {
 
     return res.json({
       success: true,
-      data: user?.preferences || null,
+      data: formattedTransactions,
     });
   } catch (error) {
     console.log(error);
@@ -1081,6 +1085,178 @@ export const getUserPreferences = async (req, res) => {
       success: false,
       message: error.toString(),
     });
+  }
+};
+
+const FEE_POLICIES = ["full", "subsidi", "free"];
+
+const parseSelectedMethods = (value) => {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return String(value).split(",").filter(Boolean);
+  }
+};
+
+const resolveTripayApiKey = async (req) => {
+  if (req.role === "isp") {
+    const own = await RekeningVendor.findOne({ where: { userId: req.userId } });
+    return own?.key1 ? decryptData(own.key1) : null;
+  }
+
+  const ispUsers = await Users.findAll({ where: { role: "isp" }, attributes: ["id"], raw: true });
+  const ids = ispUsers.map((u) => u.id);
+  if (!ids.length) return null;
+
+  const owner = await RekeningVendor.findOne({
+    where: { userId: { [Op.in]: ids }, key1: { [Op.ne]: null } },
+    order: [["updatedAt", "DESC"]],
+  });
+  return owner?.key1 ? decryptData(owner.key1) : null;
+};
+
+export const getPaymentSettings = async (req, res) => {
+  try {
+    const isIsp = req.role === "isp";
+    const rekening = await RekeningVendor.findOne({ where: { userId: req.userId } });
+    const tripayReady = !!(await resolveTripayApiKey(req));
+
+    return res.json({
+      success: true,
+      data: {
+        role: isIsp ? "isp" : "mitra",
+        feePolicy: FEE_POLICIES.includes(rekening?.feePolicy) ? rekening.feePolicy : "full",
+        customerAdminFee: rekening?.customerAdminFee || 0,
+        paymentMethodSelected: parseSelectedMethods(rekening?.paymentMethodSelected),
+        bankName: rekening?.bank || "",
+        accountNumber: rekening?.accountNumber || "",
+        accountName: rekening?.name || "",
+        merchantCode: rekening?.tripayMerchantCode || "",
+        keySaved: !!(rekening?.key1),
+        tripayReady,
+      },
+    });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({ success: false, message: error.toString() });
+  }
+};
+
+export const updatePaymentSettings = async (req, res) => {
+  try {
+    const isIsp = req.role === "isp";
+    const { apiKey, privateKey, merchantCode, feePolicy, customerAdminFee, paymentMethodSelected } = req.body;
+
+    const updates = {};
+
+    if (feePolicy !== undefined) {
+      const policy = FEE_POLICIES.includes(feePolicy) ? feePolicy : "full";
+      updates.feePolicy = policy;
+      updates.customerAdminFee = policy === "subsidi" ? Number(customerAdminFee) || 0 : 0;
+    }
+
+    if (Array.isArray(paymentMethodSelected)) {
+      updates.paymentMethodSelected = JSON.stringify(paymentMethodSelected);
+    }
+
+    if (isIsp) {
+      if (apiKey) updates.key1 = encryptData(apiKey);
+      if (privateKey) updates.key2 = encryptData(privateKey);
+      if (merchantCode !== undefined) updates.tripayMerchantCode = merchantCode || null;
+    }
+
+    if (!Object.keys(updates).length) {
+      return res.json({ success: true, message: "Tidak ada perubahan" });
+    }
+
+    const existing = await RekeningVendor.findOne({ where: { userId: req.userId } });
+    if (existing) {
+      await existing.update(updates);
+    } else {
+      await RekeningVendor.create(
+        {
+          userId: req.userId,
+          vendorPaymentType: "tripay",
+          name: "-",
+          bank: "-",
+          accountNumber: "-",
+          ...updates,
+        },
+        { validate: false },
+      );
+    }
+
+    return res.json({ success: true, message: "Pengaturan pembayaran berhasil diperbarui" });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({ success: false, message: error.toString() });
+  }
+};
+
+export const getTripayChannels = async (req, res) => {
+  try {
+    const apiKey = await resolveTripayApiKey(req);
+    if (!apiKey) {
+      return res.json({ success: false, message: "API Key Tripay belum diatur.", data: {} });
+    }
+
+    const result = await fetchTripayChannels(apiKey);
+    if (!result.success) {
+      return res.json({ success: false, message: result.message, data: {} });
+    }
+
+    const grouped = {};
+    result.data.forEach((channel) => {
+      const group = channel.group || "Lainnya";
+      if (!grouped[group]) grouped[group] = [];
+      grouped[group].push({
+        code: channel.code,
+        name: channel.name,
+        type: channel.type,
+        icon_url: channel.icon_url,
+        active: channel.active,
+      });
+    });
+
+    return res.json({ success: true, data: grouped });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({ success: false, message: error.toString(), data: {} });
+  }
+};
+
+export const saveBankAccount = async (req, res) => {
+  try {
+    const { bankName, accountNumber, accountName } = req.body;
+    const errors = [];
+    if (!bankName) errors.push({ message: "Nama bank wajib di isi", path: "bankName" });
+    if (!accountNumber) errors.push({ message: "Nomor rekening wajib di isi", path: "accountNumber" });
+    if (!accountName) errors.push({ message: "Nama pemilik rekening wajib di isi", path: "accountName" });
+    if (errors.length) {
+      return res.status(400).json({ success: false, message: "SequelizeValidationError", error: errors });
+    }
+
+    const updates = { bank: bankName, accountNumber, name: accountName };
+    const existing = await RekeningVendor.findOne({ where: { userId: req.userId } });
+    if (existing) {
+      await existing.update(updates, { validate: false });
+    } else {
+      await RekeningVendor.create(
+        { userId: req.userId, vendorPaymentType: "tripay", ...updates },
+        { validate: false },
+      );
+    }
+
+    return res.json({ success: true, message: "Rekening berhasil disimpan" });
+  } catch (error) {
+    console.log(error);
+    Sentry.captureException(error);
+    return res.status(400).json({ success: false, message: error.toString() });
   }
 };
 

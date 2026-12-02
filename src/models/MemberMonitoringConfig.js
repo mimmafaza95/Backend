@@ -5,6 +5,11 @@ import WhatsappModule from "./WhatsappModule.js";
 import VendorSmtp from "./VendorSmtp.js";
 
 const MemberMonitoringConfig = db.define('member_monitoring_config', {
+    scope: {
+        type: DataTypes.STRING,
+        allowNull: false,
+        defaultValue: 'customer',
+    },
     isActive: {
         type: DataTypes.BOOLEAN,
         allowNull: false,

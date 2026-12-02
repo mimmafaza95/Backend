@@ -14,10 +14,70 @@ import VendorMikrotik from "../models/VendorMikrotik.js";
 import { RouterOSAPI } from "node-routeros";
 import { DateTime } from "luxon";
 import WhatsappModule from "../models/WhatsappModule.js";
+import WhatsappHistory from "../models/WhatsappHistory.js";
+import Users from "../models/Users.js";
 import { sendNotifUser } from "../helper/WebPush.js";
 import VendorPackage from "../models/VendorPackage.js";
 import MappingProfile from "../models/MappingProfile.js";
 import CompanyInformation from "../models/CompanyInformation.js";
+
+export const receiveMessageDevice = async (req, res) => {
+  try {
+    const { params } = req.query;
+    const { deviceToken, from, message, type, messageId } = req.body;
+
+    if (params != "7h3W0rLd1nY0urH4n") {
+      return res.status(400).json({
+        success: false,
+        message: "Forbidden",
+      });
+    }
+
+    const getDevice = await WhatsappModule.findOne({
+      where: { token: deviceToken },
+      include: {
+        model: Users,
+        include: { model: CompanyInformation },
+      },
+    });
+
+    if (!getDevice) {
+      return res.status(404).json({
+        success: false,
+        message: "Device not found",
+      });
+    }
+
+    const savedMessage = await WhatsappHistory.create({
+      whatsapp_module_id: getDevice.id,
+      from: from,
+      to: getDevice.number,
+      message: message || "[Media]",
+      messageId: messageId || null,
+      type: type || "text",
+      isIncoming: true,
+      status: "read",
+    });
+
+    const vendorCode = getDevice?.user?.company_information?.vendorCode;
+    const eventName = vendorCode
+      ? `whatsapp:new-message:${vendorCode}`
+      : "whatsapp:new-message";
+    SocketManager.emit(eventName, savedMessage);
+    SocketManager.emit("whatsapp:new-message", savedMessage);
+
+    return res.json({
+      success: true,
+      message: "Pesan diterima",
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
+    });
+  }
+};
 
 export const activateUsers = async (req, res) => {
   const { vendorCode, username, mac = null } = req.query;

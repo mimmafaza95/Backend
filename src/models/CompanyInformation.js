@@ -16,6 +16,9 @@ const CompanyInformation = db.define(
         },
       },
     },
+    slogan: {
+      type: DataTypes.STRING,
+    },
     email: {
       type: DataTypes.STRING,
       validate: {

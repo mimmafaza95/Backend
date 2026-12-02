@@ -40,6 +40,19 @@ export const getProfile = async (req, res) => {
   }
 };
 
+export const getVendorCode = async (req, res) => {
+  try {
+    const company = await CompanyInformation.findOne({
+      where: { userId: req.userId },
+      attributes: ["id", "vendorCode", "name"],
+    });
+    return res.json({ success: true, data: company || null });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({ success: false, message: error.toString() });
+  }
+};
+
 export const updateProfileUser = async (req, res) => {
   try {
     const { user, type, whatsappNo } = req.body;
@@ -91,6 +104,7 @@ export const updateProfileUser = async (req, res) => {
           address: req.body.address,
           email: req.body.email,
           timeZone: req.body.timeZone,
+          slogan: req.body.slogan,
         },
         {
           where: {
@@ -159,6 +173,7 @@ export const updateVendor = async (req, res) => {
         email: email,
         address: address,
         timeZone: timeZone,
+        slogan: req.body.slogan,
         userId: req.userId,
       });
     } else {
@@ -169,6 +184,7 @@ export const updateVendor = async (req, res) => {
           email: email,
           address: address,
           timeZone: timeZone,
+          slogan: req.body.slogan,
         },
         {
           where: {

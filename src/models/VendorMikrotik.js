@@ -89,6 +89,10 @@ const VendorMikrotik = db.define('vendor_mikrotik', {
         type: DataTypes.STRING,
         allowNull: true
     },
+    sourceMikrotikId: {
+        type: DataTypes.INTEGER,
+        allowNull: true
+    },
 }, {
     freezeTableName: true
 })
