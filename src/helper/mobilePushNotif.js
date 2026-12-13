@@ -1,5 +1,5 @@
 import { GoogleAuth } from 'google-auth-library';
-import notifConfig from "../config/notif-wiku.js";
+import notifConfig from "../config/notif-gateway.js";
 
 const PROJECT_ID = notifConfig.project_id;
 

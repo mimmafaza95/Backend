@@ -56,7 +56,7 @@ export const taskGroupList = async (req, res) => {
       ];
     }
 
-    // Grup tugas hanya milik akun sendiri (mengikuti Wiku: vendor.userId = req.userId)
+    // Grup tugas hanya milik akun sendiri (mengikuti platform: vendor.userId = req.userId)
     // — grup buatan mitra tidak boleh tampil di sisi ISP, begitu pun sebaliknya.
     const vendorIds = await resolveVendorIds(req);
     includes.push({

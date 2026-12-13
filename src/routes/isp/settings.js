@@ -8,7 +8,7 @@ import * as MapModuleControl from "../../controller/isp/mapModuleController.js";
 
 const router = express.Router();
 
-// Reset password (mengikuti Wiku: /vendor/settings/reset_password)
+// Reset password (mengikuti platform: /vendor/settings/reset_password)
 router.post("/settings/reset_password", Settings.resetPassword);
 
 // Profil & form pendaftaran

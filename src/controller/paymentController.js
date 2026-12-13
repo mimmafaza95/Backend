@@ -19,7 +19,7 @@ import {
   sendNotification,
   parsePaymentId,
   formatPaymentSuccessMessage,
-  createWikuFeeJournal,
+  createPlatformFeeJournal,
 } from "../helper/HelperAll.js";
 import dotenv from "dotenv";
 import axios from "axios";
@@ -497,9 +497,9 @@ export const receiveNotif = async (req, res) => {
             }
 
             // For payment_subscription, create journal BEFORE updating status
-            // Simpan biaya platform Wiku untuk WhatsApp Payment
+            // Simpan biaya platform untuk WhatsApp Payment
             if (getPaymentList.isPaymentWa) {
-              dataUpdate["wikuFee"] = getPaymentList.wikuFee || 1500;
+              dataUpdate["platformFee"] = getPaymentList.platformFee || 1500;
             }
 
             if (getPaymentList.paymentType === "payment_subscription") {
@@ -806,7 +806,7 @@ Selamat menggunakan internet! 😊`;
                   let waDeviceId = null;
                   if (getSubs?.["package"]) {
                     if (getSubs?.["package"]?.["slug"] == "free") {
-                      const watermark = "\n\n_Sent via wiku.app_";
+                      const watermark = "\n\n_Sent via billing.mybridge.co.id_";
                       messageWa = messageWa + watermark;
                     } else {
                       if (vendor?.["whatsappModuleId"]) {
@@ -823,10 +823,10 @@ Selamat menggunakan internet! 😊`;
 
                   // Tanpa device vendor (paket free / device non-aktif):
                   // kirim eksplisit via inbox admin agar seleksi device di
-                  // sendMessage tidak salah memilih wiku_official company lain.
+                  // sendMessage tidak salah memilih waba_official company lain.
                   if (!waDeviceId) {
                     const adminWaDevice = await WhatsappModule.findOne({
-                      where: { deviceType: "official", userId: null },
+                      where: { deviceType: "waba_official", userId: null },
                       attributes: ["id"],
                     });
                     waDeviceId = adminWaDevice?.id || null;
@@ -1023,9 +1023,9 @@ Selamat menggunakan internet! 😊`;
                   historyPayment: getPaymentList,
                 });
 
-                // Catat jurnal biaya platform Wiku untuk WhatsApp Payment
+                // Catat jurnal biaya platform untuk WhatsApp Payment
                 if (getPaymentList.isPaymentWa) {
-                  await createWikuFeeJournal(getPaymentList.id);
+                  await createPlatformFeeJournal(getPaymentList.id);
                 }
               }
             }
@@ -2233,7 +2233,7 @@ export const checkPaymentStatus = async (req, res) => {
 export const seoPaymentPage = async (req, res) => {
   try {
     const { code } = req.query;
-    const frontendUrl = process.env.FRONTEND_URL || "https://wiku.app";
+    const frontendUrl = process.env.FRONTEND_URL || "https://billing.mybridge.co.id";
 
     if (!code) {
       return res.redirect(frontendUrl);
@@ -2253,8 +2253,8 @@ export const seoPaymentPage = async (req, res) => {
       ],
     });
 
-    let vendorName = "Wiku";
-    let vendorLogo = `${frontendUrl}/img/wiku.png`;
+    let vendorName = "ISP";
+    let vendorLogo = `${frontendUrl}/img/logo.png`;
     let description =
       "Segera selesaikan pembayaran tagihan Anda. Pembayaran mudah, cepat, dan aman.";
 
@@ -2317,7 +2317,7 @@ export const seoPaymentPage = async (req, res) => {
     return res.send(html);
   } catch (error) {
     console.error("SEO Payment Page Error:", error);
-    const frontendUrl = process.env.FRONTEND_URL || "https://wiku.app";
+    const frontendUrl = process.env.FRONTEND_URL || "https://billing.mybridge.co.id";
     return res.redirect(
       `${frontendUrl}/member_payment?code=${req.query.code || ""}`,
     );
@@ -2389,10 +2389,10 @@ export async function sendNotifMember(req) {
 
       netIncrement = Math.max(0, netIncrement);
 
-      // Potong biaya platform Wiku (khusus WhatsApp Payment)
+      // Potong biaya platform (khusus WhatsApp Payment)
       if (historyPayment.isPaymentWa) {
-        const wikuFee = historyPayment.wikuFee || 1500;
-        netIncrement -= wikuFee;
+        const platformFee = historyPayment.platformFee || 1500;
+        netIncrement -= platformFee;
       }
 
       await Vendor.increment("balance_pending", {
@@ -2561,7 +2561,7 @@ export async function sendNotifMember(req) {
       to: member.user.email,
       subject: "Pembayaran Diterima",
       context: {
-        vendorLogo: vendor.vendorLogo ?? `https://wiku.app/img/wiku.png`,
+        vendorLogo: vendor.vendorLogo ?? `https://billing.mybridge.co.id/img/logo.png`,
         content: `
                 <div style="font-family: Arial, sans-serif;">
                     <p style="text-align:center;font-size:10pt;">Layanan Internet ${vendor.name}</p>
@@ -2746,7 +2746,7 @@ async function sendNotifyUser(historyPayment) {
         to: reseller.email, // list of receivers
         subject: "Pembayaran Diterima",
         context: {
-          vendorLogo: `https://wiku.app/img/wiku.png`,
+          vendorLogo: `https://billing.mybridge.co.id/img/logo.png`,
           content: `<div style="font-family: Arial, sans-serif;">
                     <p style="text-align: center; line-height: 1;"><span style="color: #333333; background-color: #ffffff; font-size: 10pt;">Pembelian Voucher Reseller</span></p>
                     <p style="line-height: 1; text-align: left;"><span style="background-color: #ffffff; color: #333333;">Hallo, </span><strong>${reseller.name}</strong></p>
@@ -2803,7 +2803,7 @@ async function sendNotifyUser(historyPayment) {
 
 // ─────────────────────────────────────────────────────────────
 // ENDPOINT GUEST (TANPA AUTH) — Halaman Public Pembayaran
-// Porting flow Wiku: member/payment_method_list & member/billing/payment
+// Porting flow platform: member/payment_method_list & member/billing/payment
 // ─────────────────────────────────────────────────────────────
 
 export const guestPaymentMethodList = async (req, res) => {

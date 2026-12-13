@@ -24,7 +24,7 @@ module.exports = {
       defaultValue: false
     });
     await queryInterface.changeColumn('whatsapp_module', 'deviceType', {
-      type: Sequelize.ENUM('wiku', 'fonnte', 'official', 'apico', 'general'),
+      type: Sequelize.ENUM('waba_official', 'fonnte', 'apico', 'general', 'baileys'),
       allowNull: true
     });
   },
@@ -36,7 +36,7 @@ module.exports = {
     await queryInterface.removeColumn('whatsapp_module', 'apiPayloadTemplate');
     await queryInterface.removeColumn('whatsapp_module', 'isWaba');
     await queryInterface.changeColumn('whatsapp_module', 'deviceType', {
-      type: Sequelize.ENUM('wiku', 'fonnte', 'official', 'apico'),
+      type: Sequelize.ENUM('baileys', 'fonnte', 'waba_official', 'apico'),
       allowNull: true
     });
   }

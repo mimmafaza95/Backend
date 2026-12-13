@@ -306,7 +306,6 @@ export const Login = async (req, res) => {
               'broadcast': 'admin_communication_broadcast',
               'notifications': 'admin_communication_notifications',
               'announcement': 'admin_communication_announcement',
-              'ai_instructions': 'admin_communication_ai_instructions',
               'financial_report': 'admin_financial',
               'payment_history': 'admin_history_payment',
               'withdrawal_requests': 'admin_request_withdraw',
@@ -388,7 +387,7 @@ export const Login = async (req, res) => {
               number: getCompany.whatsappNo,
               message: `Kode OTP PT. Industri Quality Internasional anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak PT. Industri Quality Internasional.`,
               template: {
-                name: "otp_wiku",
+                name: "otp_isp",
                 components: [
                   {
                     type: "body",
@@ -419,7 +418,7 @@ export const Login = async (req, res) => {
               number: getPermission.whatsappNo,
               message: `Kode OTP PT. Industri Quality Internasional anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak PT. Industri Quality Internasional.`,
               template: {
-                name: "otp_wiku",
+                name: "otp_isp",
                 components: [
                   {
                     type: "body",
@@ -840,9 +839,9 @@ export const Register = async (req, res) => {
         let target = [
           {
             number: whatsappNo,
-            message: `Kode OTP Wiku anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak Wiku.ID.`,
+            message: `Kode OTP PT. Industri Quality Internasional anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak PT. Industri Quality Internasional.`,
             template: {
-              name: "otp_wiku",
+              name: "otp_isp",
               components: [
                 {
                   type: "body",
@@ -1048,16 +1047,22 @@ export const LogOut = async (req, res) => {
 export const updateImageProfile = async (req, res) => {
   try {
     // return res.json(req.files)
-    const userId = req.body.userId;
+    const userId = Number(req.userChildId || req.userId || req.body.userId);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "User tidak valid",
+      });
+    }
     const cekImage = await Users.findOne({
       where: {
-        id: Number(userId),
+        id: userId,
       },
       raw: true,
       nest: true,
     });
     // return res.json(cekImage)
-    if (cekImage.imageProfile) {
+    if (cekImage?.imageProfile) {
       await deleteFromGallery(cekImage.imageProfile);
     }
 
@@ -1074,7 +1079,7 @@ export const updateImageProfile = async (req, res) => {
         },
         {
           where: {
-            id: Number(userId),
+            id: userId,
           },
         },
       );
@@ -1857,9 +1862,9 @@ export const generateCodeOtp = async (req, res) => {
       let target = [
         {
           number: whatsappNo,
-          message: `Kode OTP Wiku anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak Wiku.ID.`,
+          message: `Kode OTP PT. Industri Quality Internasional anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak PT. Industri Quality Internasional.`,
           template: {
-            name: "otp_wiku",
+            name: "otp_isp",
             components: [
               {
                 type: "body",
@@ -1960,9 +1965,9 @@ export const ForgotPasswords = async (req, res) => {
     const target = [
       {
         number: whatsappNo,
-        message: `Kode OTP Wiku anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak Wiku.ID.`,
+        message: `Kode OTP PT. Industri Quality Internasional anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak PT. Industri Quality Internasional.`,
         template: {
-          name: "otp_wiku",
+          name: "otp_isp",
           components: [
             {
               type: "body",

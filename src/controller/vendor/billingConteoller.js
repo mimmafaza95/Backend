@@ -3,7 +3,7 @@ import VendorBilling from "../../models/VendorBilling.js";
 import VendorSmtp from "../../models/VendorSmtp.js";
 import WhatsappModule from "../../models/WhatsappModule.js";
 import ApicoTemplateService from "../../helper/ApicoTemplateService.js";
-import WikuOfficialTemplateService from "../../helper/WikuOfficialTemplateService.js";
+import OfficialTemplateService from "../../helper/OfficialTemplateService.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import Member from "../../models/Member.js";
 import Vendor from "../../models/Vendor.js";
@@ -425,8 +425,8 @@ export const updateBilling = async (req, res) => {
             templateMessage: templateResult.message,
           });
         }
-      } else if (device && device.deviceType === "official") {
-        templateResult = await WikuOfficialTemplateService.registerAllTemplates(whatsappModuleId, {
+      } else if (device && device.deviceType === "waba_official") {
+        templateResult = await OfficialTemplateService.registerAllTemplates(whatsappModuleId, {
           messageWhatsapp,
           messageWhatsappDueDate,
           messageWhatsappIsolir,
@@ -453,8 +453,8 @@ export const updateBilling = async (req, res) => {
             templateMessage: templateResult.message,
           });
         }
-      } else if (device && device.deviceType === "wiku_official") {
-        templateResult = await WikuOfficialTemplateService.registerAllTemplates(whatsappModuleId, {
+      } else if (device && device.deviceType === "waba_official") {
+        templateResult = await OfficialTemplateService.registerAllTemplates(whatsappModuleId, {
           messageWhatsapp,
           messageWhatsappDueDate,
           messageWhatsappIsolir,

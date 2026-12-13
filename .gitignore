@@ -54,4 +54,8 @@ Thumbs.db
 .wwebjs_cache
 .wwebjs_auth
 cek_value.log
-deploy.shdatabase_wiku_backup.sql
+deploy.sh
+database_isp_backup.sql
+build/
+token.json
+google_drive_auth.json

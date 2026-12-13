@@ -341,7 +341,7 @@ export const startBillingMember = (companyId) => {
                 from: `${company.name} <${smtpData.email}>`,
                 to: itemMember.user.email,
                 subject: "Tagihan Pembayaran",
-                context: { vendorLogo: company.vendorLogo ?? `https://wiku.app/img/wiku.png`, content: dataMessageEmail },
+                context: { vendorLogo: company.vendorLogo ?? `https://billing.mybridge.co.id/img/logo.png`, content: dataMessageEmail },
                 template: "reminder_member",
               }).catch(err => console.error("Email error:", err));
             }
@@ -375,7 +375,7 @@ export const startBillingMember = (companyId) => {
                   console.error(`[BillingWorker] Gagal kirim WA general WABA ke ${itemMember.whatsappNo}: ${sendResult.message}`);
                 }
               } else {
-                // Device lain (wiku_official / official / general non-WABA):
+                // Device lain (waba_official / official / general non-WABA):
                 // kirim originalMessage + replacements agar parameter template Meta sesuai
                 let dataMessage = getBilling.messageWhatsapp?.toString();
                 dataMessage = dataMessage.replace(/\[([^\]]+)\]/g, (match, key) => replacements[key.trim().toLowerCase()] || match);

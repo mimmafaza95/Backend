@@ -4,10 +4,10 @@
 module.exports = {
   async up(queryInterface, Sequelize) {
     await queryInterface.addColumn('message_template', 'platformType', {
-      type: Sequelize.ENUM('wiku', 'apico', 'meta'),
-      defaultValue: 'wiku',
+      type: Sequelize.ENUM('waba_official', 'apico', 'meta'),
+      defaultValue: 'waba_official',
       allowNull: false,
-      comment: "Platform target: wiku (default), apico (auto-register ke Apico), meta (validasi Meta)",
+      comment: "Platform target: waba_official (default), apico (auto-register ke Apico), meta (validasi Meta)",
     });
   },
 

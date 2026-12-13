@@ -62,8 +62,6 @@ import * as TaxController from "../controller/vendor/taxController.js";
 import * as DiscountController from "../controller/vendor/discountController.js";
 import * as coaController from "../controller/vendor/coaController.js";
 import * as LogMikrotik from "../controller/vendor/logMikrotik.js";
-import * as MikrotikAssistant from "../controller/vendor/mikrotikAssistantController.js";
-import * as AiBilling from "../controller/vendor/aiBillingController.js";
 import * as regionControllers from "../controller/vendor/regionController.js";
 import * as Monitoring from "../controller/vendor/memberMonitoring.js";
 import * as AlertConfig from "../controller/vendor/memberAlertConfigController.js";
@@ -73,7 +71,6 @@ import * as PdfController from "../controller/vendor/pdfController.js";
 import * as Announcement from "../controller/vendor/announcementController.js";
 import * as CustomWidget from "../controller/vendor/customWidgetController.js";
 import * as MessageTemplateController from "../controller/vendor/messageTemplateController.js";
-import * as Support from "../controller/vendor/supportController.js";
 import * as RoleManage from "../controller/vendor/roleController.js";
 import * as AppBranding from "../controller/vendor/appSettingController.js";
 
@@ -214,20 +211,6 @@ const noStore = (req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 };
-router.get("/mikrotik/assistant/config", MikrotikAssistant.getAssistantConfig);
-router.post("/mikrotik/assistant/chat/:id", MikrotikAssistant.chatWithAssistant);
-router.get("/mikrotik/assistant/sessions/:id", noStore, MikrotikAssistant.listSessions);
-router.post("/mikrotik/assistant/sessions/:id", MikrotikAssistant.createSession);
-router.get("/mikrotik/assistant/session/:sessionId", noStore, MikrotikAssistant.getSession);
-router.put("/mikrotik/assistant/session/:sessionId", MikrotikAssistant.renameSession);
-router.delete("/mikrotik/assistant/session/:sessionId", MikrotikAssistant.deleteSession);
-router.post("/mikrotik/assistant/analyze/:id", MikrotikAssistant.analyzeMikrotik);
-router.post("/mikrotik/assistant/apply/:id", MikrotikAssistant.applyMikrotikFix);
-
-// AI BILLING (saldo & pemakaian)
-router.get("/ai/balance", noStore, AiBilling.getBalance);
-router.get("/ai/usage", noStore, AiBilling.getUsage);
-
 // LOG MIKROTIK
 router.get("/mikrotik_log/list", LogMikrotik.logActivityList);
 
@@ -496,9 +479,6 @@ router.post(
 );
 
 // Support AI Ticketing
-router.get("/support/chat", Support.getSupportChat);
-router.post("/support/send", Support.sendSupportMessage);
-router.post("/support/close", Support.closeSupportSession);
 
 // COLLECTOR
 router.get("/global_search", SearchController.globalSearch);

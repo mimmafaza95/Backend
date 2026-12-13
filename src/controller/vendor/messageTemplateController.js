@@ -152,14 +152,14 @@ export const createTemplate = async (req, res) => {
       type,
       content,
       description,
-      platformType: platformType || "wiku",
+      platformType: platformType || "waba_official",
       isDefault: isDefault || false,
       isActive: isActive !== undefined ? isActive : true,
       companyInformationId: company.id,
     });
 
     // Auto-register to Apico only if platformType is apico
-    if ((platformType || "wiku") === "apico") {
+    if ((platformType || "waba_official") === "apico") {
       registerToApico(template, company).catch(() => {});
     }
 

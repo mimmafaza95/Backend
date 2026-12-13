@@ -498,7 +498,7 @@ export const updateRegisterFormConfig = async (req, res) => {
         const WhatsappModule = (await import("../../models/WhatsappModule.js")).default;
         const device = await WhatsappModule.findByPk(whatsappDeviceId);
 
-        if (device && device.deviceType === "official") {
+        if (device && device.deviceType === "waba_official") {
           const { default: WhatsappClient } = await import("../../helper/WhatsapClient.js");
           const result = await WhatsappClient.registerUniversalTemplates(whatsappDeviceId);
           if (!result.success) {

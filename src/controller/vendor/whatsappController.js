@@ -17,10 +17,10 @@ import VendorBilling from "../../models/VendorBilling.js";
 import WhatsappClient from "../../helper/WhatsapClient.js";
 import { sendNotifUser } from "../../helper/WebPush.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
-import WikuOfficialTemplateService from "../../helper/WikuOfficialTemplateService.js";
+import OfficialTemplateService from "../../helper/OfficialTemplateService.js";
 dotenv.config();
 
-const APICO_DEFAULT_TEMPLATE = "test_wiku_vendor";
+const APICO_DEFAULT_TEMPLATE = "test_isp_vendor";
 
 // Register template ke Api.co.id jika belum ada
 const registerApicoTemplate = async (token, templateName) => {
@@ -49,7 +49,7 @@ const registerApicoTemplate = async (token, templateName) => {
         template_name: name,
         language: "id",
         category: "UTILITY",
-        body: "Pesan dari Wiku\n\n{{1}}\n\nTerima kasih.",
+        body: "Pesan dari IQ ISP\n\n{{1}}\n\nTerima kasih.",
         variables: ["Isi pesan Anda di sini"],
       },
       timeout: 15000,
@@ -263,7 +263,7 @@ export const getDeviceList = async (req, res) => {
           },
         ],
         [Op.not]: {
-          name: "Official Wiku ID",
+          name: "Official WhatsApp Business",
         },
       };
     }
@@ -321,9 +321,9 @@ export const getDeviceList = async (req, res) => {
       }
     }
 
-    // Mask token untuk wiku_official
+    // Mask token untuk waba_official
     dataDevice = dataDevice.map(d => {
-      if (d.deviceType === 'wiku_official') {
+      if (d.deviceType === 'waba_official') {
         d.token = '••••••••••••••••';
       }
       return d;
@@ -378,18 +378,12 @@ export const addDeviceWa = async (req, res) => {
       }
     }
 
-    if (deviceType == "fonnte" || deviceType == "official" || deviceType == "apico") {
+    if (deviceType == "fonnte" || deviceType == "official" || deviceType == "waba_official" || deviceType == "apico") {
       clientId = token;
     }
     if (deviceType == "general") {
       clientId = token || generateRandomString(20);
     }
-    if (deviceType == "wiku_official") {
-      clientId = `wo_${process.env.ACCESS_TOKEN_WA}`;
-      // Override number dengan unique ID per device
-      number = `wa_${Date.now()}`;
-    }
-
     if (!number) {
       return res.status(400).json({
         success: false,
@@ -398,20 +392,18 @@ export const addDeviceWa = async (req, res) => {
       });
     }
 
-    if (deviceType != "wiku_official") {
-      const cekNumber = await WhatsappModule.findOne({
-        where: {
-          number: number,
-        },
-      });
+    const cekNumber = await WhatsappModule.findOne({
+      where: {
+        number: number,
+      },
+    });
 
-      if (cekNumber) {
-        return res.status(400).json({
-          success: false,
-          message: "SequelizeValidationError",
-          error: [{ path: "number", message: "Nomor whatsapp sudah terdaftar" }],
-        });
-      }
+    if (cekNumber) {
+      return res.status(400).json({
+        success: false,
+        message: "SequelizeValidationError",
+        error: [{ path: "number", message: "Nomor whatsapp sudah terdaftar" }],
+      });
     }
 
     if (deviceType === "apico" && !wabaId) {
@@ -422,18 +414,18 @@ export const addDeviceWa = async (req, res) => {
       number,
       token: clientId.trim(),
       deviceType,
-      phoneNumberId: deviceType === "wiku_official" ? null : phoneNumberId,
-      wabaId: deviceType === "wiku_official" ? null : wabaId,
+      phoneNumberId: phoneNumberId,
+      wabaId: wabaId,
       apiUrl: deviceType === "general" ? apiUrl : null,
       apiMethod: deviceType === "general" ? apiMethod : null,
       apiHeaders: deviceType === "general" ? apiHeaders : null,
       apiPayloadTemplate: deviceType === "general" ? apiPayloadTemplate : null,
       isWaba: deviceType === "general" ? (isWaba === true || isWaba === "true" || isWaba === 1) : false,
-      status: deviceType == "wiku" ? 0 : 1,
+      status: deviceType == "baileys" ? 0 : 1,
       userId: req.userId,
     };
 
-    if (deviceType == "wiku") {
+    if (deviceType == "baileys") {
       try {
         await axios.request({
           method: "POST",
@@ -512,8 +504,8 @@ export const updateDevice = async (req, res) => {
 
     // ====== Handle perpindahan deviceType ======
 
-    if (oldDeviceType === "wiku" && deviceType === "fonnte") {
-      // WIKU → FONNTE: Hapus device lama di whatsapp_api server
+    if (oldDeviceType === "baileys" && deviceType === "fonnte") {
+      // BAILEYS → FONNTE: Hapus device lama di whatsapp_api server
       try {
         await axios.request({
           method: "GET",
@@ -521,7 +513,7 @@ export const updateDevice = async (req, res) => {
           headers: { Authorization: oldToken },
         });
       } catch (err) {
-        console.log("Logout old wiku device (ignored):", err.message);
+        console.log("Logout old baileys device (ignored):", err.message);
       }
 
       let remoteDeleted = false;
@@ -536,7 +528,7 @@ export const updateDevice = async (req, res) => {
           remoteDeleted = true;
           break;
         } catch (err) {
-          console.error(`Gagal hapus device wiku dari remote (percobaan ${attempt}/2):`, err.message);
+          console.error(`Gagal hapus device baileys dari remote (percobaan ${attempt}/2):`, err.message);
           if (attempt === 1) {
             await new Promise(r => setTimeout(r, 1000));
           }
@@ -553,8 +545,8 @@ export const updateDevice = async (req, res) => {
           message: "Token API wajib diisi untuk device Fonnte",
         });
       }
-    } else if (oldDeviceType === "fonnte" && deviceType === "wiku") {
-      // FONNTE → WIKU: Buat device baru di whatsapp_api server
+    } else if (oldDeviceType === "fonnte" && deviceType === "baileys") {
+      // FONNTE → BAILEYS: Buat device baru di whatsapp_api server
       token = generateRandomString(20);
       try {
         await axios.request({
@@ -568,14 +560,14 @@ export const updateDevice = async (req, res) => {
           },
         });
       } catch (err) {
-        console.error("Failed to create wiku device:", err.message);
+        console.error("Failed to create baileys device:", err.message);
         return res.status(500).json({
           success: false,
           message: "Gagal membuat device di server WhatsApp: " + err.message,
         });
       }
-    } else if (oldDeviceType === "wiku" && deviceType === "wiku") {
-      // WIKU → WIKU: Update nama di whatsapp_api server
+    } else if (oldDeviceType === "baileys" && deviceType === "baileys") {
+      // BAILEYS → BAILEYS: Update nama di whatsapp_api server
       // Token tetap pakai yang lama
       token = oldToken;
       try {
@@ -613,12 +605,12 @@ export const updateDevice = async (req, res) => {
           });
         }
       } catch (err) {
-        console.error("Failed to sync wiku device:", err.message);
+        console.error("Failed to sync baileys device:", err.message);
         // Tetap lanjutkan update lokal dengan token lama
         token = oldToken;
       }
-    } else if (oldDeviceType === "wiku" && deviceType === "apico") {
-      // WIKU → APICO: Hapus device lama di whatsapp_api server
+    } else if (oldDeviceType === "baileys" && deviceType === "apico") {
+      // BAILEYS → APICO: Hapus device lama di whatsapp_api server
       try {
         await axios.request({
           method: "GET",
@@ -626,7 +618,7 @@ export const updateDevice = async (req, res) => {
           headers: { Authorization: oldToken },
         });
       } catch (err) {
-        console.log("Logout old wiku device (ignored):", err.message);
+        console.log("Logout old baileys device (ignored):", err.message);
       }
       let remoteDeleted = false;
       for (let attempt = 1; attempt <= 2; attempt++) {
@@ -640,7 +632,7 @@ export const updateDevice = async (req, res) => {
           remoteDeleted = true;
           break;
         } catch (err) {
-          console.error(`Gagal hapus device wiku dari remote (percobaan ${attempt}/2):`, err.message);
+          console.error(`Gagal hapus device baileys dari remote (percobaan ${attempt}/2):`, err.message);
           if (attempt === 1) {
             await new Promise(r => setTimeout(r, 1000));
           }
@@ -655,8 +647,8 @@ export const updateDevice = async (req, res) => {
           message: "Token API wajib diisi untuk device Api.co.id",
         });
       }
-    } else if (oldDeviceType === "wiku" && (deviceType === "general" || deviceType === "official" || deviceType === "wiku_official")) {
-      // WIKU → GENERAL/OFFICIAL/WIKU_OFFICIAL: Hapus device lama di whatsapp_api server
+    } else if (oldDeviceType === "baileys" && (deviceType === "general" || deviceType === "waba_official" || deviceType === "waba_official")) {
+      // BAILEYS → GENERAL/OFFICIAL/WABA_OFFICIAL: Hapus device lama di whatsapp_api server
       try {
         await axios.request({
           method: "GET",
@@ -664,7 +656,7 @@ export const updateDevice = async (req, res) => {
           headers: { Authorization: oldToken },
         });
       } catch (err) {
-        console.log("Logout old wiku device (ignored):", err.message);
+        console.log("Logout old baileys device (ignored):", err.message);
       }
       let remoteDeleted = false;
       for (let attempt = 1; attempt <= 2; attempt++) {
@@ -678,7 +670,7 @@ export const updateDevice = async (req, res) => {
           remoteDeleted = true;
           break;
         } catch (err) {
-          console.error(`Gagal hapus device wiku dari remote (percobaan ${attempt}/2):`, err.message);
+          console.error(`Gagal hapus device baileys dari remote (percobaan ${attempt}/2):`, err.message);
           if (attempt === 1) {
             await new Promise(r => setTimeout(r, 1000));
           }
@@ -687,30 +679,24 @@ export const updateDevice = async (req, res) => {
       if (!remoteDeleted) {
         console.error(`Device ${oldToken} gagal dihapus dari remote saat update ke ${deviceType}. Data lokal tetap diupdate.`);
       }
-      if (!token && deviceType === "official") {
+      if (!token && deviceType === "waba_official") {
         return res.status(400).json({
           success: false,
           message: "Permanent Access Token wajib diisi untuk device Official",
         });
       }
-      if (deviceType === "wiku_official") {
-        token = process.env.ACCESS_TOKEN_WA;
-      }
-    } else if (oldDeviceType === "fonnte" || oldDeviceType === "apico" || oldDeviceType === "general" || oldDeviceType === "official" || oldDeviceType === "wiku_official") {
-      // FONNTE/APICO/GENERAL/OFFICIAL/WIKU_OFFICIAL → type lainnya: Tidak perlu sinkronisasi ke whatsapp_api
-      // Untuk wiku_official, token selalu wo_ + ACCESS_TOKEN_WA
-      if (deviceType === "wiku_official") {
-        token = `wo_${process.env.ACCESS_TOKEN_WA}`;
-      } else if (!token) {
-        token = oldToken;
-      }
-    } else if (oldDeviceType === "wiku_official" && deviceType !== "wiku_official") {
-      // WIKU_OFFICIAL → type lain: perlu token dari user
+    } else if (oldDeviceType === "fonnte" || oldDeviceType === "apico" || oldDeviceType === "general" || oldDeviceType === "waba_official") {
+      // FONNTE/APICO/GENERAL/OFFICIAL/WABA_OFFICIAL → type lainnya: Tidak perlu sinkronisasi ke whatsapp_api
       if (!token) {
         token = oldToken;
       }
-    } else if (oldDeviceType === "apico" && deviceType === "wiku") {
-      // APICO → WIKU: Buat device baru di whatsapp_api server
+    } else if (oldDeviceType === "waba_official" && deviceType !== "waba_official") {
+      // WABA_OFFICIAL → type lain: perlu token dari user
+      if (!token) {
+        token = oldToken;
+      }
+    } else if (oldDeviceType === "apico" && deviceType === "baileys") {
+      // APICO → BAILEYS: Buat device baru di whatsapp_api server
       token = generateRandomString(20);
       try {
         await axios.request({
@@ -724,7 +710,7 @@ export const updateDevice = async (req, res) => {
           },
         });
       } catch (err) {
-        console.error("Failed to create wiku device:", err.message);
+        console.error("Failed to create baileys device:", err.message);
         return res.status(500).json({
           success: false,
           message: "Gagal membuat device di server WhatsApp: " + err.message,
@@ -737,10 +723,6 @@ export const updateDevice = async (req, res) => {
       token = oldToken;
     }
 
-    // wiku_official selalu pakai token wo_ + ACCESS_TOKEN_WA
-    if (deviceType === "wiku_official" && !token) {
-      token = `wo_${process.env.ACCESS_TOKEN_WA}`;
-    }
 
     // Default template name untuk apico
     if (deviceType === "apico" && !wabaId) {
@@ -757,14 +739,14 @@ export const updateDevice = async (req, res) => {
         name: name,
         userId: req.userId,
         token,
-        phoneNumberId: deviceType === "wiku_official" ? null : phoneNumberId,
-        wabaId: deviceType === "wiku_official" ? null : wabaId,
+        phoneNumberId: deviceType === "waba_official" ? null : phoneNumberId,
+        wabaId: deviceType === "waba_official" ? null : wabaId,
         apiUrl: deviceType === "general" ? apiUrl : null,
         apiMethod: deviceType === "general" ? apiMethod : null,
         apiHeaders: deviceType === "general" ? apiHeaders : null,
         apiPayloadTemplate: deviceType === "general" ? apiPayloadTemplate : null,
         isWaba: deviceType === "general" ? (isWaba === true || isWaba === "true" || isWaba === 1) : false,
-        status: deviceType === "wiku" ? 0 : 1,
+        status: deviceType === "baileys" ? 0 : 1,
         deviceType,
       },
       {
@@ -806,7 +788,7 @@ export const deleteDevice = async (req, res) => {
 
     const getWa = await WhatsappModule.findByPk(waId);
 
-    if (getWa.deviceType == "wiku") {
+    if (getWa.deviceType == "baileys") {
       let remoteDeleted = false;
       for (let attempt = 1; attempt <= 2; attempt++) {
         try {
@@ -862,7 +844,7 @@ export const logoutWhatsapp = async (req, res) => {
       });
     }
 
-    if (getDevice.deviceType === "wiku") {
+    if (getDevice.deviceType === "baileys") {
       const options = {
         method: "GET",
         url: `${process.env.HOST_BACKEND_WHATSAPP}/logout_whatsapp`,
@@ -942,7 +924,7 @@ export const testSendWhatsapp = async (req, res) => {
       });
     }
 
-    const isOfficial = device.deviceType === 'official' || device.deviceType === 'wiku_official';
+    const isOfficial = device.deviceType === 'waba_official' || device.deviceType === 'waba_official';
     
     // Format nomor: hilangkan '+', spasi, dan karakter non-angka
     let formattedNumber = targetNumber.toString().replace(/[^0-9]/g, '');
@@ -958,7 +940,7 @@ export const testSendWhatsapp = async (req, res) => {
 
     console.log("DEBUG: Mengirim pesan ke nomor:", formattedNumber);
 
-    const resolvedTemplateName = templateName || (device.deviceType === "apico" ? "test_wiku_vendor" : "hello_world");
+    const resolvedTemplateName = templateName || (device.deviceType === "apico" ? "test_isp_vendor" : "hello_world");
     const testMessage =
       "*Test Message*\n\nHalo, ini adalah pesan percobaan untuk memastikan koneksi WhatsApp Anda sudah aktif dan berjalan dengan baik. \n\n✅ Koneksi Berhasil!";
 
@@ -1005,14 +987,14 @@ export const checkApicoTemplates = async (req, res) => {
       where: {
         id: req.params.id,
         userId: req.userId,
-        deviceType: { [Op.in]: ["apico", "wiku_official", "official"] },
+        deviceType: { [Op.in]: ["apico", "waba_official", "waba_official"] },
       },
     });
     if (!device) return res.json({ success: true, hasTemplates: false });
 
-    // wiku_official & official: use Meta Graph API directly
-    if (device.deviceType === "wiku_official" || device.deviceType === "official") {
-      const result = await WikuOfficialTemplateService.checkTemplates(device.id);
+    // waba_official & official: use Meta Graph API directly
+    if (device.deviceType === "waba_official" || device.deviceType === "waba_official") {
+      const result = await OfficialTemplateService.checkTemplates(device.id);
       return res.json({
         success: true,
         hasTemplates: result.templates.length > 0,

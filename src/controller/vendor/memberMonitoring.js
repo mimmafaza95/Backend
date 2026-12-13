@@ -9,9 +9,6 @@ import WhatsappModule from "../../models/WhatsappModule.js";
 import VendorSmtp from "../../models/VendorSmtp.js";
 import { Sequelize, Op } from "sequelize";
 import Member from "../../models/Member.js";
-import MappingProfile from "../../models/MappingProfile.js";
-import VendorPackage from "../../models/VendorPackage.js";
-import { generateSchedulerCommands } from "../../helper/generateScriptMonitoring.js";
 dotenv.config();
 
 export const upsertMemberMonitoringConfig = async (req, res) => {
@@ -94,13 +91,20 @@ export const upsertMemberMonitoringConfig = async (req, res) => {
     }
 
     if (isActive) {
-      await installSchedulerToMikrotik(req.userId);
-      await config.update({ isScriptInstalled: true });
+      const installed = await installSchedulerToMikrotik(req.userId, scope);
+      await config.update({ isScriptInstalled: installed });
     }
 
     if (!isActive) {
-      await config.update({ isScriptInstalled: false });
-      removeSchedulerFromMikrotik(req.userId);
+      const activeOtherScope = await MemberMonitoringConfig.count({
+        where: { companyInformationId: company.id, isActive: true },
+      });
+      if (activeOtherScope === 0) {
+        await removeSchedulerFromMikrotik(req.userId);
+        await config.update({ isScriptInstalled: false });
+      } else {
+        await config.update({ isScriptInstalled: true });
+      }
     }
 
     const configData = await MemberMonitoringConfig.findOne({
@@ -189,10 +193,11 @@ export const getMemberMonitoringConfig = async (req, res) => {
   }
 };
 
-export const installSchedulerToMikrotik = async (userId) => {
+export const installSchedulerToMikrotik = async (userId, scope = "customer") => {
   try {
     // 1. Ambil config monitoring (buat interval)
     const config = await MemberMonitoringConfig.findOne({
+      where: { scope },
       include: {
         model: CompanyInformation,
         where: { userId },
@@ -284,7 +289,7 @@ export const installSchedulerToMikrotik = async (userId) => {
         // Generate script berdasarkan queue type yang terdeteksi
         const scriptSource = generateMonitoringScript(apiToken, queueType);
         const scripts = await client.write("/system/script/print", [
-          `?name=script-wiku-${item.vendor.vendorCode}`,
+          `?name=script-baileys-${item.vendor.vendorCode}`,
         ]);
 
         if (scripts.length > 0) {
@@ -293,10 +298,15 @@ export const installSchedulerToMikrotik = async (userId) => {
             "=numbers=" + scripts[0][".id"],
             "=source=" + scriptSource,
           ]);
+          for (const duplicate of scripts.slice(1)) {
+            await client.write("/system/script/remove", [
+              "=numbers=" + duplicate[".id"],
+            ]);
+          }
         } else {
           // create
           await client.write("/system/script/add", [
-            `=name=script-wiku-${item.vendor.vendorCode}`,
+            `=name=script-baileys-${item.vendor.vendorCode}`,
             "=source=" + scriptSource,
             "=policy=read,write,policy,test",
           ]);
@@ -312,7 +322,7 @@ export const installSchedulerToMikrotik = async (userId) => {
         const startTime = `00:${randomMin}:${randomSec}`;
 
         const schedulers = await client.write("/system/scheduler/print", [
-          `?name=monitoring-wiku-${item.vendor.vendorCode}`,
+          `?name=monitoring-baileys-${item.vendor.vendorCode}`,
         ]);
 
         if (schedulers.length > 0) {
@@ -321,16 +331,21 @@ export const installSchedulerToMikrotik = async (userId) => {
             "=numbers=" + schedulers[0][".id"],
             "=interval=" + interval,
             "=start-time=" + startTime,
-            `=on-event=script-wiku-${item.vendor.vendorCode}`,
+            `=on-event=script-baileys-${item.vendor.vendorCode}`,
             "=disabled=no",
           ]);
+          for (const duplicate of schedulers.slice(1)) {
+            await client.write("/system/scheduler/remove", [
+              "=numbers=" + duplicate[".id"],
+            ]);
+          }
         } else {
           // CREATE + FORCE ENABLE
           await client.write("/system/scheduler/add", [
-            `=name=monitoring-wiku-${item.vendor.vendorCode}`,
+            `=name=monitoring-baileys-${item.vendor.vendorCode}`,
             "=interval=" + interval,
             "=start-time=" + startTime,
-            `=on-event=script-wiku-${item.vendor.vendorCode}`,
+            `=on-event=script-baileys-${item.vendor.vendorCode}`,
             "=disabled=no",
           ]);
         }
@@ -356,7 +371,7 @@ export const generateMonitoringScript = (apiToken, queueType = "simple") => {
   const baseUrl =
     process.env.NODE_ENV === "development"
       ? "http://171.0.81.252:5000"
-      : "https://api.wiku.app";
+      : "https://api.mybridge.co.id";
 
   const endpoint = `${baseUrl}/monitoring_receive`;
 
@@ -505,18 +520,20 @@ export const removeSchedulerFromMikrotik = async (userId) => {
       try {
         await client.connect();
 
-        const scriptName = `script-wiku-${item.vendor.vendorCode}`;
-        const schedulerName = `monitoring-wiku-${item.vendor.vendorCode}`;
+        const scriptName = `script-baileys-${item.vendor.vendorCode}`;
+        const schedulerName = `monitoring-baileys-${item.vendor.vendorCode}`;
 
         // ===== HAPUS SCHEDULER =====
         const schedulers = await client.write("/system/scheduler/print", [
           `?name=${schedulerName}`,
         ]);
 
-        if (schedulers.length > 0) {
+        for (const scheduler of schedulers) {
           await client.write("/system/scheduler/remove", [
-            `=numbers=${schedulers[0][".id"]}`,
+            `=numbers=${scheduler[".id"]}`,
           ]);
+        }
+        if (schedulers.length > 0) {
           console.log(`Scheduler removed on Mikrotik: ${item.host}`);
         }
 
@@ -525,10 +542,12 @@ export const removeSchedulerFromMikrotik = async (userId) => {
           `?name=${scriptName}`,
         ]);
 
-        if (scripts.length > 0) {
+        for (const script of scripts) {
           await client.write("/system/script/remove", [
-            `=numbers=${scripts[0][".id"]}`,
+            `=numbers=${script[".id"]}`,
           ]);
+        }
+        if (scripts.length > 0) {
           console.log(`Script removed on Mikrotik: ${item.host}`);
         }
       } catch (error) {

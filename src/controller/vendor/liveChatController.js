@@ -765,7 +765,7 @@ class LiveChatController {
 
       // Get semua whatsapp devices milik vendor ini (hanya deviceType official)
       const vendorDevices = await WhatsappModule.findAll({
-        where: { userId: vendor.userId, deviceType: "official" },
+        where: { userId: vendor.userId, deviceType: "waba_official" },
         attributes: ['id']
       });
 
@@ -1035,12 +1035,12 @@ class LiveChatController {
       }
 
       // Get WhatsApp device
-      // Device official/wiku_official tidak butuh session aktif (status),
-      // jadi status hanya berlaku untuk tipe device lain (wiku/fonnte/dll).
+      // Device official/waba_official tidak butuh session aktif (status),
+      // jadi status hanya berlaku untuk tipe device lain (baileys/fonnte/dll).
       const activeOrOfficial = {
         [Op.or]: [
           { status: 1 },
-          { deviceType: { [Op.in]: ["official", "wiku_official"] } },
+          { deviceType: { [Op.in]: ["waba_official", "waba_official"] } },
         ],
       };
       let device;
@@ -1124,10 +1124,10 @@ class LiveChatController {
         });
       }
 
-      // Device official/wiku_official: history sudah disimpan oleh WhatsappClient,
+      // Device official/waba_official: history sudah disimpan oleh WhatsappClient,
       // cukup emit refresh untuk live chat (hindari double-save).
-      // Tipe device lain (wiku/fonnte/dll): history disimpan di sini.
-      const isOfficialLike = device.deviceType === "official" || device.deviceType === "wiku_official";
+      // Tipe device lain (baileys/fonnte/dll): history disimpan di sini.
+      const isOfficialLike = device.deviceType === "waba_official" || device.deviceType === "waba_official";
       if (!isOfficialLike) {
         await WhatsappHistory.create({
           whatsapp_module_id: device.id,

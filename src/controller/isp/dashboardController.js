@@ -6,7 +6,7 @@ import HistoryPayment from "../../models/HistoryPayment.js";
 import { resolveOwnerIds, resolveAccessibleVendorIds, hasPermission } from "../../helper/ispScope.js";
 import { calculateBalanceMetrics } from "../vendor/dashboardController.js";
 
-// Ringkasan dashboard: pendapatan & piutang bulan ini (alur sama Wiku
+// Ringkasan dashboard: pendapatan & piutang bulan ini (alur sama platform
 // /vendor/dashboard/summary, reuse calculateBalanceMetrics dengan scope ISP).
 export const getDashboardSummary = async (req, res) => {
   try {

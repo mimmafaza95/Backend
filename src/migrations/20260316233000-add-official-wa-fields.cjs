@@ -13,7 +13,7 @@ module.exports = {
     });
     // Update ENUM for deviceType
     await queryInterface.changeColumn('whatsapp_module', 'deviceType', {
-      type: Sequelize.ENUM('wiku', 'fonnte', 'official'),
+      type: Sequelize.ENUM('baileys', 'fonnte', 'waba_official'),
       allowNull: true
     });
   },
@@ -23,7 +23,7 @@ module.exports = {
     await queryInterface.removeColumn('whatsapp_module', 'wabaId');
     // Revert ENUM for deviceType
     await queryInterface.changeColumn('whatsapp_module', 'deviceType', {
-      type: Sequelize.ENUM('wiku', 'fonnte'),
+      type: Sequelize.ENUM('baileys', 'fonnte'),
       allowNull: true
     });
   }

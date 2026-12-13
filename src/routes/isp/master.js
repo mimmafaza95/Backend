@@ -39,7 +39,7 @@ router.post("/region/create", IspRegion.createRegion);
 router.put("/region/update/:id", IspRegion.updateRegion);
 router.delete("/region/delete/:id", IspRegion.deleteRegion);
 
-// ODP/ODC (halaman pemetaan /master/odp — alur sama dengan Wiku vendor/odp/*)
+// ODP/ODC (halaman pemetaan /master/odp — alur sama dengan platform vendor/odp/*)
 router.post("/odp/create", OdpControl.createOdp);
 router.put("/odp/update/:id", OdpControl.updateOdp);
 router.put("/odp/update-location/:id", OdpControl.updateLocation);

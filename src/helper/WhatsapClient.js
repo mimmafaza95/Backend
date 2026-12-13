@@ -18,7 +18,7 @@ class WhatsappClient {
     try {
       const lists = await WhatsappModule.findAll({
         where: {
-          deviceType: "wiku",
+          deviceType: "baileys",
         },
         raw: true,
         nest: true,
@@ -97,13 +97,13 @@ class WhatsappClient {
       if (deviceId) {
         getDevice = allDevices.find(d => d.id == deviceId) || allDevices.find(d => d.userId != null) || allDevices[0];
       } else {
-        // Cek apakah token adalah untuk wiku_official (semua device share token sama)
-        const wikuDevices = allDevices.filter(d => d.deviceType === 'wiku_official');
-        if (wikuDevices.length > 0) {
-          // Untuk wiku_official: pastikan pakai device yang punya saldo customer-specific.
-          // JANGAN langsung ambil wikuDevices[0] (bakal jatuh ke company acak). Prioritas:
+        // Cek apakah token adalah untuk waba_official (semua device share token sama)
+        const baileysDevices = allDevices.filter(d => d.deviceType === 'waba_official');
+        if (baileysDevices.length > 0) {
+          // Untuk waba_official: pastikan pakai device yang punya saldo customer-specific.
+          // JANGAN langsung ambil baileysDevices[0] (bakal jatuh ke company acak). Prioritas:
           // device admin (userId null) yang mewakili nomor resmi bersama.
-          getDevice = wikuDevices.find(d => d.userId == null) || wikuDevices[0];
+          getDevice = baileysDevices.find(d => d.userId == null) || baileysDevices[0];
         } else {
           getDevice = allDevices.find(d => d.userId != null) || allDevices[0] || null;
         }
@@ -116,7 +116,7 @@ class WhatsappClient {
 
       if (getDevice) {
         responseRess.message = "Gagal mengirim pesan";
-        if (getDevice.deviceType == "wiku") {
+        if (getDevice.deviceType == "baileys") {
           const options = {
             method: "POST",
             url: `${process.env.HOST_BACKEND_WHATSAPP}/send_message`,
@@ -140,7 +140,7 @@ class WhatsappClient {
           };
 
           const response = await axios.request(options);
-          console.log(response.data, "ini response wiku");
+          console.log(response.data, "ini response baileys");
           responseRess.success = response.data?.success || false;
           responseRess.message = response.data?.message || "";
         }
@@ -269,7 +269,8 @@ class WhatsappClient {
           }
         }
 
-        if (getDevice.deviceType == "official") {
+        const isSharedWoToken = String(getDevice.token || "").startsWith("wo_");
+        if ((getDevice.deviceType == "official" || getDevice.deviceType == "waba_official") && !isSharedWoToken) {
           for (const item of target) {
             let messageData;
             const messageBody = item.message;
@@ -399,8 +400,8 @@ class WhatsappClient {
                   },
                 };
               } else {
-                // Di luar 24h + pesan generic: pakai template test_wiku_vendor
-                const genericTemplateName = getDevice?.id === 1051 ? "reply_message" : "test_wiku_vendor";
+                // Di luar 24h + pesan generic: pakai template test_isp_vendor
+                const genericTemplateName = getDevice?.id === 1051 ? "reply_message" : "test_isp_vendor";
                 console.log(`[OFFICIAL] No recent chat from ${toNumberForCheck}, sending via template ${genericTemplateName}`);
                 const sanitizedBody = messageBody.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-";
                 messageData = {
@@ -551,10 +552,10 @@ class WhatsappClient {
           }
         }
 
-        if (getDevice.deviceType == "wiku_official") {
-          console.log("[WIKU_OFFICIAL] Device ditemukan, memulai pengiriman...");
+        if (getDevice.deviceType == "waba_official" && isSharedWoToken) {
+          console.log("[WABA_OFFICIAL] Device ditemukan, memulai pengiriman...");
           const companyInfo = getDevice.user?.company_information;
-          console.log("[WIKU_OFFICIAL] companyInfo:", companyInfo ? "id=" + companyInfo.id + ", balance=" + companyInfo.wa_balance : "NULL");
+          console.log("[WABA_OFFICIAL] companyInfo:", companyInfo ? "id=" + companyInfo.id + ", balance=" + companyInfo.wa_balance : "NULL");
           const HARGA_UTILITY_AUTH = 420;  // untung ~Rp50/pesan
           const HARGA_MARKETING = 636;     // untung ~Rp50/pesan
 
@@ -586,7 +587,7 @@ class WhatsappClient {
             // Cek saldo cukup
             const currentBalance = parseFloat(companyInfo?.wa_balance || 0);
             if (companyInfo && currentBalance < HARGA_PER_PESAN) {
-              console.log(`[WIKU_OFFICIAL] Saldo tidak cukup: Rp ${currentBalance} < Rp ${HARGA_PER_PESAN}`);
+              console.log(`[WABA_OFFICIAL] Saldo tidak cukup: Rp ${currentBalance} < Rp ${HARGA_PER_PESAN}`);
               responseRess.success = false;
               responseRess.message = `Saldo tidak cukup. Dibutuhkan Rp ${HARGA_PER_PESAN}, saldo saat ini Rp ${currentBalance}`;
               continue;
@@ -600,7 +601,7 @@ class WhatsappClient {
             // Skip nomor yang jelas tidak valid (mis. 081, 08, 808) agar tidak
             // menghentikan seluruh broadcast saat Meta menolak.
             if (toNumber.length < 9) {
-              console.log(`[WIKU_OFFICIAL] Skip nomor tidak valid: ${item.number} -> ${toNumber}`);
+              console.log(`[WABA_OFFICIAL] Skip nomor tidak valid: ${item.number} -> ${toNumber}`);
               responseRess.success = false;
               responseRess.message = `Nomor tujuan tidak valid: ${item.number}`;
               continue;
@@ -620,7 +621,7 @@ class WhatsappClient {
             let messageType;
             if (recentIncoming) {
               // Dalam 24 jam → bisa kirim text biasa, lebih murah
-              console.log(`[WIKU_OFFICIAL] 24h window open for ${toNumber}, sending as text`);
+              console.log(`[WABA_OFFICIAL] 24h window open for ${toNumber}, sending as text`);
               messageData = {
                 type: "text",
                 text: { body: messageBody },
@@ -628,7 +629,7 @@ class WhatsappClient {
               messageType = "text";
             } else {
               // Di luar 24 jam → harus pakai template
-              console.log(`[WIKU_OFFICIAL] No recent chat from ${toNumber}, sending via template`);
+              console.log(`[WABA_OFFICIAL] No recent chat from ${toNumber}, sending via template`);
 
               let templateUsedName = item.templateName || templateName;
               let parameters;
@@ -636,7 +637,7 @@ class WhatsappClient {
               if (isVoucherPurchaseMsg) {
                 // Pesan konfirmasi pembelian voucher → template
                 // voucher_pembelian(_v2) dengan jumlah parameter yang pas.
-                // Handling ini sama dengan branch "official"; tanpa ini Meta
+                // Handling ini sama dengan branch "waba_official"; tanpa ini Meta
                 // menolak karena template "penagihan" butuh 15 parameter.
                 const lines = messageBody.split("\n").filter((l) => l.trim());
                 const params = [];
@@ -731,7 +732,7 @@ class WhatsappClient {
                   const currentBalance = parseFloat(companyInfo.wa_balance || 0);
                   companyInfo.wa_balance = currentBalance - HARGA_PER_PESAN;
                   await companyInfo.save();
-                  console.log(`[WIKU_OFFICIAL] Saldo terpotong: Rp ${HARGA_PER_PESAN}. Sisa: Rp ${companyInfo.wa_balance}`);
+                  console.log(`[WABA_OFFICIAL] Saldo terpotong: Rp ${HARGA_PER_PESAN}. Sisa: Rp ${companyInfo.wa_balance}`);
 
                   await WhatsappBalanceHistory.create({
                     company_information_id: companyInfo.id,
@@ -740,7 +741,7 @@ class WhatsappClient {
                     description: `Kirim pesan ${isMarketing ? 'marketing' : 'utility/auth'} ke ${item.number}`,
                   });
                 } else {
-                  console.log("[WIKU_OFFICIAL] companyInfo null, skip deduct saldo");
+                  console.log("[WABA_OFFICIAL] companyInfo null, skip deduct saldo");
                 }
 
                 if (getDevice.id) {
@@ -765,13 +766,13 @@ class WhatsappClient {
                   SocketManager.emit(eventName, savedMessage);
                 }
               } else {
-                console.log("[WIKU_OFFICIAL] Gagal kirim:", response.data?.error?.message);
+                console.log("[WABA_OFFICIAL] Gagal kirim:", response.data?.error?.message);
                 responseRess.success = false;
                 responseRess.message = response.data?.error?.message || "Failed to send message";
               }
             } catch (err) {
               const metaErr = err.response?.data?.error?.message || err.message;
-              console.log(`[WIKU_OFFICIAL] Skip ${item.number}:`, metaErr);
+              console.log(`[WABA_OFFICIAL] Skip ${item.number}:`, metaErr);
               responseRess.success = false;
               responseRess.message = metaErr;
               continue;
@@ -969,7 +970,7 @@ class WhatsappClient {
       const getDevice = await WhatsappModule.findOne({
         where: {
           id: deviceId,
-          deviceType: "official",
+          deviceType: "waba_official",
         },
       });
 

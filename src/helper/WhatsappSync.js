@@ -17,7 +17,7 @@ export const syncOfficialWhatsapp = async () => {
         const exist = await WhatsappModule.findOne({
             where: {
                 userId: null,
-                deviceType: 'official'
+                deviceType: 'waba_official'
             }
         });
 
@@ -35,12 +35,12 @@ export const syncOfficialWhatsapp = async () => {
         } else {
             // Buat baru jika belum ada
             await WhatsappModule.create({
-                name: "Wiku Official",
+                name: "Official WhatsApp Business",
                 number: "OFFICIAL", // Placeholder, actual number usually fetched via API if needed
                 token: token,
                 phoneNumberId: phoneId,
                 wabaId: wabaId,
-                deviceType: 'official',
+                deviceType: 'waba_official',
                 status: 1,
                 userId: null
             });

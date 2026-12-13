@@ -6,7 +6,7 @@ import Users from "../models/Users.js";
 // Deteksi platform dari User-Agent (fallback bila client tidak mengirim platform)
 const detectPlatformFromUA = (ua = "") => {
   const s = String(ua).toLowerCase();
-  if (s.includes("capacitor") || s.includes("; wv)") || s.includes("wiku.id")) return "android";
+  if (s.includes("capacitor") || s.includes("; wv)") || s.includes("mybridge.co.id")) return "android";
   if (s.includes("android")) return "android";
   if (s.includes("iphone") || s.includes("ipad")) return "ios";
   return "web";

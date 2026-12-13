@@ -752,7 +752,7 @@ export const updatePackageVendor = async (req, res) => {
             from: `PT. Industri Quality Internasional <${process.env.FROM_MAIL}>`,
             to: getVendor.user.email,
             subject: "Menunggu Pembayaran Paket Anda",
-            bcc: "noreplay@wiku.app",
+            bcc: "noreplay@billing.mybridge.co.id",
             context: {
               title: `${paymentTitle} ${getPackage.name}`,
               text: `Terima kasih telah memilih layanan kami! Kami ingin mengingatkan Anda bahwa paket yang Anda pilih masih menunggu pembayaran.`,
@@ -875,7 +875,7 @@ export const getBufferLogo = async (req, res) => {
     }
 
     const defaultImageUrl =
-      vendor.vendorLogo ?? `${process.env.HOST_FRONTEND}/img/wiku.png`;
+      vendor.vendorLogo ?? `${process.env.HOST_FRONTEND}/img/logo.png`;
     if (vendor.vendorLogo) {
       const response = await fetch(defaultImageUrl);
       if (!response.ok) {

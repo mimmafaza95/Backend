@@ -43,7 +43,7 @@ export const backupAndUploadToDrive = async () => {
     const auth = await authorize();
     const drive = google.drive({ version: "v3", auth });
 
-    const dbName = process.env.DATABASE_NAME || "wiku_project";
+    const dbName = process.env.DATABASE_NAME || "isp_project";
     const dbUser = process.env.DATABASE_USERNAME || "root";
     const dbHost = process.env.DATABASE_HOST || "localhost";
     const dbPort = process.env.DATABASE_PORT || "3306";
@@ -52,8 +52,8 @@ export const backupAndUploadToDrive = async () => {
       : "";
     const mysqldumpPath = process.env.BACKUP_PATH || "mysqldump";
 
-    const folderName = "Backup DB Wiku";
-    const fileName = `database_wiku_backup.sql`;
+    const folderName = "Backup DB ISP";
+    const fileName = `database_isp_backup.sql`;
     const filePath = path.join(process.cwd(), fileName);
 
     const mysqlPath = mysqldumpPath.replace("mysqldump", "mysql");
@@ -79,7 +79,7 @@ export const backupAndUploadToDrive = async () => {
     // Initialize/Clear local backup file
     fs.writeFileSync(
       filePath,
-      `-- Wiku Database Backup\n-- Date: ${new Date().toISOString()}\n\nSET FOREIGN_KEY_CHECKS=0;\n\n`,
+      `-- ISP Database Backup\n-- Date: ${new Date().toISOString()}\n\nSET FOREIGN_KEY_CHECKS=0;\n\n`,
     );
 
     // Backup each table one by one with a small delay
@@ -98,7 +98,7 @@ export const backupAndUploadToDrive = async () => {
 
     console.log(`[Backup] Searching for folder: ${folderName}`);
 
-    // 1. Cari atau buat folder "Backup DB Wiku"
+    // 1. Cari atau buat folder "Backup DB ISP"
     let folderId;
     const folderList = await drive.files.list({
       q: `name = '${folderName}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,

@@ -26,7 +26,7 @@ module.exports = {
         allowNull: true
       },
       deviceType: {
-        type: Sequelize.ENUM(['wiku','fonnte']),
+        type: Sequelize.ENUM(['baileys','fonnte']),
         allowNull: true
       },
       userId: {

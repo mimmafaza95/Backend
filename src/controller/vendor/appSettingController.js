@@ -22,11 +22,11 @@ export const getAppSetting = async (req, res) => {
 
     // Fallback logic jika data belum ada
     const data = {
-      appName: appSetting?.appName || companyInfo?.name || "Wiku ID",
+      appName: appSetting?.appName || companyInfo?.name || "IQ ISP",
       appLogo: appSetting?.appLogo || companyInfo?.vendorLogo || null,
       pwaShortName:
         appSetting?.pwaShortName ||
-        (companyInfo?.name ? companyInfo.name.substring(0, 12) : "Wiku"),
+        (companyInfo?.name ? companyInfo.name.substring(0, 12) : "IQ ISP"),
       androidApkUrl: appSetting?.androidApkUrl || null,
       id: appSetting?.id || null,
     };

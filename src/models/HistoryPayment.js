@@ -108,7 +108,7 @@ const HistoryPayment = db.define(
       type: DataTypes.BOOLEAN,
       defaultValue: false,
     },
-    wikuFee: {
+    platformFee: {
       type: DataTypes.INTEGER,
       defaultValue: 1500,
     },

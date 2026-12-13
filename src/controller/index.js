@@ -283,7 +283,7 @@ export const checkoutVoucher = async (req, res) => {
     }
 
     const gatewayFee = 750;
-    const adminFeeWiku = voucher.price * (10 / 100);
+    const adminFeePlatform = voucher.price * (10 / 100);
     const totalToPay = voucher.price + gatewayFee;
     const invoiceId = generateInvoiceVcr();
 
@@ -329,7 +329,7 @@ export const checkoutVoucher = async (req, res) => {
           quantity: 1,
         },
       ],
-      return_url: "https://wiku.app/checkout_status?code=" + invoiceId,
+      return_url: "https://billing.mybridge.co.id/checkout_status?code=" + invoiceId,
       expired_time: expiryTimestamp,
       signature: signature,
     };
@@ -351,7 +351,7 @@ export const checkoutVoucher = async (req, res) => {
         payload: JSON.stringify({
           amount: voucher.price,
           gatewayFee: gatewayFee,
-          adminFee: adminFeeWiku,
+          adminFee: adminFeePlatform,
           voucherId: voucher.id,
           voucherName: voucher.name,
           email: email,
@@ -367,7 +367,7 @@ export const checkoutVoucher = async (req, res) => {
         amount: voucher.price,
         totalAmount: totalToPay,
         description: "",
-        adminFee: adminFeeWiku,
+        adminFee: adminFeePlatform,
         gatewayFee: gatewayFee,
         status: "PENDING",
         monthYear: null,

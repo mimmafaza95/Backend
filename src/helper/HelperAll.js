@@ -646,7 +646,7 @@ export const createJournalData = async (
           parseFloat(historyPayment.gatewayFee || 0));
     }
 
-    // Beban Total (Wiku Share + Gateway Fee)
+    // Beban Total (Platform Share + Gateway Fee)
     // Dihitung dari: Total Kredit - (Net Kas + Potongan Debit lain seperti Diskon)
     const currentDebitSum = journalDetails
       .filter((d) => d.amountType === "DEBIT")
@@ -1527,7 +1527,7 @@ export const createJournalPaymentVoucher = async (historyPayment) => {
 
     const journalDetailPayload = [
       {
-        accountNo: "105", // Saldo Wiku
+        accountNo: "105", // Saldo Platform
         amountType: "DEBIT",
         amount:
           parseFloat(getHistoryPayment.amount) -
@@ -1777,7 +1777,7 @@ export const formatPaymentSuccessMessage = (template, member, historyPayment, co
   });
 };
 
-export const createWikuFeeJournal = async (historyPaymentId) => {
+export const createPlatformFeeJournal = async (historyPaymentId) => {
   try {
     const historyPayment = await HistoryPayment.findByPk(historyPaymentId);
     if (!historyPayment)
@@ -1786,7 +1786,7 @@ export const createWikuFeeJournal = async (historyPaymentId) => {
     const vendor = await Vendor.findByPk(historyPayment.vendorId);
     if (!vendor) return { success: false, message: "Vendor tidak ditemukan" };
 
-    const wikuFee = historyPayment.wikuFee || 1500;
+    const platformFee = historyPayment.platformFee || 1500;
 
     const journal = await JournalVoucher.create({
       number: `WF-${generateJournalNumber()}`,
@@ -1798,9 +1798,9 @@ export const createWikuFeeJournal = async (historyPaymentId) => {
       transDate: DateTime.now()
         .setZone("Asia/Jakarta")
         .toFormat("yyyy-MM-dd"),
-      totalDebit: wikuFee,
-      totalCredit: wikuFee,
-      description: `Biaya platform Wiku Rp ${wikuFee.toLocaleString("id-ID")} untuk WhatsApp Payment (${historyPayment.invoiceId})`,
+      totalDebit: platformFee,
+      totalCredit: platformFee,
+      description: `Biaya platform Rp ${platformFee.toLocaleString("id-ID")} untuk WhatsApp Payment (${historyPayment.invoiceId})`,
       vendorId: vendor.id,
       journalVersion: true,
       usedFor: "out",
@@ -1810,12 +1810,12 @@ export const createWikuFeeJournal = async (historyPaymentId) => {
       {
         accountNo: "413",
         amountType: "DEBIT",
-        amount: wikuFee,
+        amount: platformFee,
       },
       {
         accountNo: "107",
         amountType: "CREDIT",
-        amount: wikuFee,
+        amount: platformFee,
       },
     ];
 
@@ -1841,14 +1841,14 @@ export const createWikuFeeJournal = async (historyPaymentId) => {
     await HistoryPaymentDetail.create({
       historyPaymentId: historyPayment.id,
       title: "Biaya Platform WhatsApp",
-      amount: -wikuFee,
-      description: `Biaya platform Wiku Rp ${wikuFee.toLocaleString("id-ID")} untuk WhatsApp Payment (${historyPayment.invoiceId})`,
+      amount: -platformFee,
+      description: `Biaya platform Rp ${platformFee.toLocaleString("id-ID")} untuk WhatsApp Payment (${historyPayment.invoiceId})`,
       showInvoice: false,
     });
 
     return { success: true, journalId: journal.id };
   } catch (error) {
-    console.error("Error creating Wiku fee journal:", error);
+    console.error("Error creating platform fee journal:", error);
     return { success: false, message: error.toString() };
   }
 };

@@ -924,7 +924,7 @@ const buildRecoveryEmailHtml = ({
     </div>
 
     <p style="font-size: 12px; color: #999; text-align: center; margin-top: 30px;">
-        Notifikasi Otomatis Wiku<br>
+        Notifikasi Otomatis<br>
         Create at: ${new Date().toLocaleString("id-ID")}
     </p>
 </div>

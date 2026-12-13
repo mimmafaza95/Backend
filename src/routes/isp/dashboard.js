@@ -13,10 +13,10 @@ router.get("/dashboard/analytics", getDashboardAnalytics);
 router.get("/dashboard/summary", getDashboardSummary);
 router.get("/dashboard/resource_mikrotik", getResourceMikrotik);
 
-// Log aktivitas akun (reuse controller vendor — alur sama Wiku /vendor/log_activity/list)
+// Log aktivitas akun (reuse controller vendor — alur sama platform /vendor/log_activity/list)
 router.get("/log_activity/list", ActivityList);
 
-// Custom widget dashboard (reuse controller vendor — alur sama Wiku /vendor/custom_widget/*)
+// Custom widget dashboard (reuse controller vendor — alur sama platform /vendor/custom_widget/*)
 router.get("/custom_widget/available_models", CustomWidget.getAvailableModels);
 router.get("/custom_widget/list", CustomWidget.getWidgetList);
 router.get("/custom_widget/all_data", CustomWidget.getAllWidgetsData);

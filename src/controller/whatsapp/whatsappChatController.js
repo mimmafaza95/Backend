@@ -19,13 +19,13 @@ export const getConversations = async (req, res) => {
         const device = await WhatsappModule.findByPk(deviceId, { attributes: ["id", "userId", "deviceType", "number"] });
 
         // Helper: check if this is admin official device (shared number)
-        const isAdminOfficial = device?.deviceType === 'official' && device?.userId === null;
+        const isAdminOfficial = device?.deviceType === 'waba_official' && device?.userId === null;
 
         let conversations;
 
         if (isAdminOfficial) {
             // Admin official: query ALL messages involving the admin's phone number
-            // across ALL devices (official + wiku_official), not just matching by `number` field
+            // across ALL devices (official + waba_official), not just matching by `number` field
             const adminNumber = device.number; // e.g. '085177833891'
             const normalized = adminNumber.startsWith('0')
                 ? '62' + adminNumber.slice(1)
@@ -35,9 +35,9 @@ export const getConversations = async (req, res) => {
 
             const adminPhoneVariants = [adminNumber, normalized, plusNumber, altNumber];
 
-            // Find ALL whatsapp_module IDs (official + wiku_official)
+            // Find ALL whatsapp_module IDs (official + waba_official)
             const allDevices = await WhatsappModule.findAll({
-                where: { deviceType: { [Op.in]: ['official', 'wiku_official'] } },
+                where: { deviceType: { [Op.in]: ['waba_official', 'waba_official'] } },
                 attributes: ["id"],
             });
             const allDeviceIds = allDevices.map(d => d.id);
@@ -165,9 +165,9 @@ export const getConversations = async (req, res) => {
         const alternativeNumber = cleanNumber.startsWith('62') ? '0' + cleanNumber.slice(2) : cleanNumber;
         const plusNumber = '+' + cleanNumber;
 
-        // SOLUSI: isolasi per-company. Hanya device wiku_official (shared) yang perlu
+        // SOLUSI: isolasi per-company. Hanya device waba_official (shared) yang perlu
         // filter berdasarkan member. Device official (per-company) langsung tampilkan semua kontak.
-        if (device?.deviceType === 'wiku_official') {
+        if (device?.deviceType === 'waba_official') {
             const company = await CompanyInformation.findOne({ where: { userId: device?.userId } });
             const vendors = await Vendor.findAll({ where: { companyInformationId: company?.id } });
             const memberPhones = await Member.findAll({
@@ -189,7 +189,7 @@ export const getConversations = async (req, res) => {
         let whereCondition;
 
             if (isAdminOfficial) {
-                // Query across ALL official/wiku_official devices by admin phone number
+                // Query across ALL official/waba_official devices by admin phone number
                 const adminNumber = device.number;
                 const normalizedAdmin = adminNumber.startsWith('0')
                     ? '62' + adminNumber.slice(1)
@@ -229,9 +229,9 @@ export const getConversations = async (req, res) => {
         const page = parseInt(req.query.page) || 1;
         const total = conversations.length;
 
-        // SOLUSI: isolasi per-company. Hanya device wiku_official (shared) yang perlu
+        // SOLUSI: isolasi per-company. Hanya device waba_official (shared) yang perlu
         // filter berdasarkan member. Device official (per-company) tampilkan semua kontak.
-        let sourceConversations = device?.deviceType === 'wiku_official'
+        let sourceConversations = device?.deviceType === 'waba_official'
             ? conversations.filter(conv => !!getMemberByPhone(conv.getDataValue('contactNumber')))
             : conversations;
 
@@ -289,7 +289,7 @@ export const deleteConversation = async (req, res) => {
         const { deviceId, contactNumber } = req.body;
 
         const device = await WhatsappModule.findByPk(deviceId, { attributes: ["id", "userId", "deviceType", "number"] });
-        const isAdminOfficial = device?.deviceType === 'official' && device?.userId === null;
+        const isAdminOfficial = device?.deviceType === 'waba_official' && device?.userId === null;
 
         let cleanNumber = contactNumber.replace(/\D/g, "");
         if (cleanNumber.startsWith('0')) cleanNumber = '62' + cleanNumber.slice(1);
@@ -418,7 +418,7 @@ export const getMessages = async (req, res) => {
         const { deviceId, contactNumber } = req.query;
 
         const device = await WhatsappModule.findByPk(deviceId, { attributes: ["id", "userId", "deviceType", "number"] });
-        const isAdminOfficial = device?.deviceType === 'official' && device?.userId === null;
+        const isAdminOfficial = device?.deviceType === 'waba_official' && device?.userId === null;
 
         // Normalize search number
         let cleanNumber = contactNumber.replace(/\D/g, ""); // strip anything non-digit
@@ -491,11 +491,11 @@ export const sendMessage = async (req, res) => {
         if (!normalizedTo.startsWith("62")) normalizedTo = "62" + normalizedTo;
 
         let result;
-        if (device.deviceType === 'official' && device.userId === null) {
+        if (device.deviceType === 'waba_official' && device.userId === null) {
             result = await WhatsappClient.sendDirectOfficialAdminMessage([
                 { number: normalizedTo, message: message }
             ]);
-        } else if (device.deviceType === 'wiku_official') {
+        } else if (device.deviceType === 'waba_official') {
             result = await WhatsappClient.sendMessage([
                 { number: normalizedTo, message: message }
             ], device.token, undefined, device.id);
@@ -520,7 +520,7 @@ export const markAsRead = async (req, res) => {
         const { deviceId, contactNumber } = req.body;
 
         const device = await WhatsappModule.findByPk(deviceId, { attributes: ["id", "userId", "deviceType", "number"] });
-        const isAdminOfficial = device?.deviceType === 'official' && device?.userId === null;
+        const isAdminOfficial = device?.deviceType === 'waba_official' && device?.userId === null;
 
         let cleanNumber = contactNumber.replace(/\D/g, "");
         if (cleanNumber.startsWith('0')) cleanNumber = '62' + cleanNumber.slice(1);
@@ -720,7 +720,7 @@ export const getMedia = async (req, res) => {
         const { mediaId } = req.params;
         const { deviceId } = req.query;
 
-        // 1. Media mungkin sudah pernah disalin ke gallery (cdn.wiku.app).
+        // 1. Media mungkin sudah pernah disalin ke gallery (api.mybridge.co.id).
         const rows = await WhatsappHistory.findAll({
             where: { rawResponse: { [Op.like]: `%/${mediaId}%` } },
             attributes: ["id", "rawResponse"],
@@ -740,7 +740,7 @@ export const getMedia = async (req, res) => {
             token = resolveWaToken(device);
         }
 
-        // 3. Simpan permanen ke gallery supaya load berikutnya langsung dari cdn.wiku.app.
+        // 3. Simpan permanen ke gallery supaya load berikutnya langsung dari api.mybridge.co.id.
         const mimeType = rows[0] ? (() => { try { return JSON.parse(rows[0].rawResponse)?.mimeType; } catch { return null; } })() : null;
         const stored = await downloadAndStoreWaMedia({
             mediaUrl: `https://graph.facebook.com/v22.0/${mediaId}`,

@@ -74,7 +74,7 @@ router.get("/help/messages/:taskId", LiveChatPublic.getMessages);
 
 // ADMIN
 router.get("/cek_payment_status", Payments.checkPaymentStatus);
-// Halaman public pembayaran (guest, tanpa auth) — mengikuti Wiku /member/*
+// Halaman public pembayaran (guest, tanpa auth) — mengikuti platform /member/*
 router.get("/member/payment_method_list", Payments.guestPaymentMethodList);
 router.post("/member/billing/payment", Payments.guestBillingPayment);
 router.get("/proxy-image", async (req, res) => {

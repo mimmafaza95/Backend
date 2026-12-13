@@ -2227,7 +2227,7 @@ export const sendWhatsappCustomer = async (req, res) => {
     if (getWhatsappDevice.status == 1) {
       if (getSubs?.["package"]) {
         if (getSubs?.["package"]?.["slug"] == "free") {
-          const watermark = "\n\nSent via wiku.app";
+          const watermark = "\n\nSent via billing.mybridge.co.id";
           dataMessage = formMessage + watermark;
         }
       }
@@ -2238,7 +2238,7 @@ export const sendWhatsappCustomer = async (req, res) => {
         },
       ];
       // Handle Apico/WABA Official template
-      if (getWhatsappDevice.deviceType === "apico" || getWhatsappDevice.deviceType === "official" || (getWhatsappDevice.deviceType === "general" && getWhatsappDevice.isWaba)) {
+      if (getWhatsappDevice.deviceType === "apico" || getWhatsappDevice.deviceType === "waba_official" || (getWhatsappDevice.deviceType === "general" && getWhatsappDevice.isWaba)) {
         // Priority 1: billingTemplateName passed directly from billing config
         if (billingTemplateName) {
           target[0].templateName = billingTemplateName;
@@ -2757,12 +2757,12 @@ export const approvePayment = async (req, res) => {
         if (whatsappId) {
           let getDevice = await WhatsappModule.findByPk(whatsappId);
           // SOLUSI kunci: device harus milik company yang memproses approve (req.userId).
-          // Kalau device nyangkut ke user/company lain (nomor wiku_official dipakai bersama),
-          // jangan simpan history di device itu — ganti ke device wiku_official milik company ini.
+          // Kalau device nyangkut ke user/company lain (nomor waba_official dipakai bersama),
+          // jangan simpan history di device itu — ganti ke device waba_official milik company ini.
           if (getDevice && getDevice.userId && Number(getDevice.userId) !== Number(req.userId)) {
             console.warn(`[APPROVE WA] Device ${getDevice.id} milik user ${getDevice.userId}, bukan req.userId ${req.userId}. Redirect ke device company ini.`);
             getDevice = await WhatsappModule.findOne({
-              where: { userId: req.userId, deviceType: 'wiku_official' },
+              where: { userId: req.userId, deviceType: 'waba_official' },
               order: [["status", "DESC"], ["id", "ASC"]],
             }) || null;
           }
@@ -2877,7 +2877,7 @@ export const approvePayment = async (req, res) => {
                 console.log(`[PAYMENT NOTIF SKIP] Apico but missing tplSuccess or messageWhatsappSuccess for invoice ${getHistoryPayment.invoiceId}`);
               }
             } else {
-              // official, wiku, fonnte — kirim sebagai text biasa
+              // official, baileys, fonnte — kirim sebagai text biasa
               console.log(`[APPROVE WA] Sending ${deviceType} message to ${getMember.whatsappNo}`);
               const sendResult = await WhatsappClient.sendMessage([{ number: getMember.whatsappNo, message: messageWa }], getDevice.token, undefined, getDevice.id);
               console.log(`[APPROVE WA] ${deviceType} send result:`, JSON.stringify(sendResult));
@@ -3319,7 +3319,7 @@ export const approveMultipleInvoice = async (req, res) => {
                   );
                 });
               }
-            } else if (whatsappDevice.deviceType === "official") {
+            } else if (whatsappDevice.deviceType === "waba_official") {
               console.log(`[MULTI PAYMENT NOTIF SKIP] Official device without success template`);
             } else {
               // Scanner tetap gunakan queue job dengan delay

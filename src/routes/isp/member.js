@@ -38,7 +38,7 @@ router.delete("/member/delete/:id", deleteMemberDirect);
 router.get("/member/remote_router/:id", remoteRouterIsp);
 router.put("/mikrotik/update_remote/:id", updateRemoteIsp);
 
-// Alur halaman pemetaan ODP (sama dengan Wiku vendor/member/*)
+// Alur halaman pemetaan ODP (sama dengan platform vendor/member/*)
 router.get("/member/list", listMember);
 router.put("/member/assign-odp", assignMemberToOdp);
 router.put("/member/update-simple/:id", updateMemberSimple);

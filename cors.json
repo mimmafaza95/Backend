@@ -1,6 +1,6 @@
 [
   {
-    "origin": ["http://localhost:5173","https://wiku.app","https://wiku.app"],
+    "origin": ["http://localhost:5173","http://localhost:8000","https://billing.mybridge.co.id","https://api.mybridge.co.id"],
     "responseHeader": ["Content-Type"],
     "method": ["GET"],
     "maxAgeSeconds": 3600

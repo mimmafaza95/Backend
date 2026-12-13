@@ -11,6 +11,15 @@ module.exports = {
     // Use the actual sales ID (Juang Dinar Maulana - 30550)
     const salesId = 30550;
 
+    const [salesUsers] = await queryInterface.sequelize.query(
+      `SELECT id FROM users WHERE id = ?`,
+      { replacements: [salesId] }
+    );
+    if (salesUsers.length === 0) {
+      console.log(`⚠️  User ${salesId} not found. Skipping sample sales targets.`);
+      return;
+    }
+
     // Current month dates
     const monthStart = new Date(currentYear, currentMonth, 1);
     const monthEnd = new Date(currentYear, currentMonth + 1, 0, 23, 59, 59);

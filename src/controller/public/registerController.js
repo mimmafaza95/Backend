@@ -831,7 +831,7 @@ export const submitRegister = async (req, res) => {
 
         // Build template name for official Meta WABA devices
         let registrationTemplate = null;
-        if (deviceType === 'official') {
+        if (deviceType === 'waba_official') {
           registrationTemplate = 'pendaftaran';
         }
 
@@ -845,7 +845,7 @@ ${packageName ? `Paket: ${packageName}` : ''}
 ${installationDate ? `Tgl Instalasi: ${installationDate}` : ''}
 ${notes ? `Catatan: ${notes}` : ''}
 
-📋 Task instalasi telah dibuat otomatis di dashboard WIKU.
+📋 Task instalasi telah dibuat otomatis di dashboard ISP.
 Silakan cek menu Manajemen Tugas → Instalasi Pelanggan.`;
 
         // Prepare targets
@@ -931,7 +931,7 @@ Silakan cek menu Manajemen Tugas → Instalasi Pelanggan.`;
 export const seoFormPage = async (req, res) => {
   try {
     const vendorCode = req.query.code || req.query.vendorCode;
-    const frontendUrl = process.env.FRONTEND_URL || "https://wiku.app";
+    const frontendUrl = process.env.FRONTEND_URL || "https://billing.mybridge.co.id";
 
     if (!vendorCode) {
       return res.redirect(frontendUrl);
@@ -951,8 +951,8 @@ export const seoFormPage = async (req, res) => {
       return res.redirect(frontendUrl);
     }
 
-    const companyName = vendor.company_information?.name || "Wiku";
-    const vendorLogo = vendor.company_information?.vendorLogo || `${frontendUrl}/img/wiku.png`;
+    const companyName = vendor.company_information?.name || "ISP";
+    const vendorLogo = vendor.company_information?.vendorLogo || `${frontendUrl}/img/logo.png`;
     const description = `Pendaftaran Layanan Internet ${companyName}. Silakan isi form pendaftaran online untuk berlangganan layanan internet cepat, stabil, dan terjangkau.`;
 
     const pageUrl = `${frontendUrl}/register/${vendorCode}`;
@@ -1000,7 +1000,7 @@ export const seoFormPage = async (req, res) => {
     return res.send(html);
   } catch (error) {
     console.error("SEO Form Page Error:", error);
-    const frontendUrl = process.env.FRONTEND_URL || "https://wiku.app";
+    const frontendUrl = process.env.FRONTEND_URL || "https://billing.mybridge.co.id";
     const vendorCode = req.query.code || req.query.vendorCode || "";
     return res.redirect(
       vendorCode ? `${frontendUrl}/register/${vendorCode}` : frontendUrl

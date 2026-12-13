@@ -185,7 +185,7 @@ export const setPaymentStepDirectApi = async (req) => {
           quantity: 1,
         },
       ],
-      return_url: `${req.origin || "https://wiku.app"}/member_payment?code=${history.invoiceId}`,
+      return_url: `${req.origin || "https://billing.mybridge.co.id"}/member_payment?code=${history.invoiceId}`,
       expired_time: expiryTimestamp,
       signature: signature,
     };
@@ -458,7 +458,7 @@ export const setPaymentTripayBusiness = async (req) => {
       ),
       order_items: [
         {
-          name: title || "Pembelian Paket Wiku",
+          name: title || "Pembelian Paket platform",
           price: finalAmount,
           quantity: 1,
         },

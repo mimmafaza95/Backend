@@ -5,14 +5,14 @@ import path from "path";
 import { uploadToGallery } from "./GalleryHelper.js";
 
 // Tentukan token Meta untuk sebuah device, dibedakan per deviceType:
-// - wiku_official      : kredensial Meta bersama Wiku (ACCESS_TOKEN_WA), token tersimpan `wo_...`
+// - waba_official      : kredensial Meta bersama platform (ACCESS_TOKEN_WA), token tersimpan `wo_...`
 // - official (admin)   : userId == null, juga pakai kredensial bersama
 // - official (company) : memakai token milik company sendiri (EAA...)
 // - lainnya            : fallback ke token device
 export const resolveWaToken = (device) => {
   if (!device) return process.env.ACCESS_TOKEN_WA;
-  if (device.deviceType === "wiku_official") return process.env.ACCESS_TOKEN_WA;
-  if (device.deviceType === "official" && device.userId == null) return process.env.ACCESS_TOKEN_WA;
+  if (device.deviceType === "waba_official") return process.env.ACCESS_TOKEN_WA;
+  if (device.deviceType === "waba_official" && device.userId == null) return process.env.ACCESS_TOKEN_WA;
   if (device.token) {
     return device.token.startsWith("wo_") ? device.token.slice(3) : device.token;
   }
@@ -35,7 +35,7 @@ export const extractMediaId = (mediaUrl) => {
   return match ? match[1] : null;
 };
 
-// Unduh media dari Meta lalu simpan permanen ke gallery_wiku.
+// Unduh media dari Meta lalu simpan permanen ke gallery.
 // Meta hanya menyimpan media dalam jendela waktu terbatas, jadi media harus
 // disalin saat webhook masuk agar tidak hilang beberapa hari kemudian.
 export const downloadAndStoreWaMedia = async ({ mediaUrl, mimeType, token }) => {

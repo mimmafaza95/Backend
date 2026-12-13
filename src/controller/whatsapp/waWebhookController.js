@@ -11,7 +11,7 @@ import { resolveWaToken, downloadAndStoreWaMedia } from "../../helper/WaMediaHel
 
 export const verifyWebhook = async (req, res) => {
   console.log("Incoming Webhook Verification Request:", req.query);
-  const verify_token = process.env.WA_WEBHOOK_VERIFY_TOKEN || "wiku_webhook_token";
+  const verify_token = process.env.WA_WEBHOOK_VERIFY_TOKEN || "isp_webhook_token";
   const mode = req.query["hub.mode"];
   const token = req.query["hub.verify_token"];
   const challenge = req.query["hub.challenge"];
@@ -48,23 +48,23 @@ const ROUTING_HISTORY_DAYS = 90;
 // yang tidak bisa dipastikan pemiliknya.
 const getAdminInbox = () =>
   WhatsappModule.findOne({
-    where: { deviceType: "official", userId: null },
+    where: { deviceType: "waba_official", userId: null },
     include: { model: Users, include: { model: CompanyInformation } },
   });
 
-// Cari device wiku_official milik sebuah user/company (prioritaskan yang aktif).
-const findWikuOfficialDevice = (userId) =>
+// Cari device waba_official milik sebuah user/company (prioritaskan yang aktif).
+const findSharedOfficialDevice = (userId) =>
   WhatsappModule.findOne({
-    where: { userId, deviceType: "wiku_official" },
+    where: { userId, deviceType: "waba_official" },
     order: [["status", "DESC"], ["id", "ASC"]],
     include: { model: Users, include: { model: CompanyInformation } },
   });
 
-// Nomor resmi (wiku_official) dipakai bersama oleh banyak company, jadi
+// Nomor resmi (waba_official) dipakai bersama oleh banyak company, jadi
 // phoneNumberId tidak bisa dipakai untuk menentukan device tujuan.
 // Routing dilakukan dari identitas pengirim:
-// nomor pengirim -> member -> vendor -> company -> device wiku_official company tsb.
-const resolveWikuOfficialIncomingDevice = async (from) => {
+// nomor pengirim -> member -> vendor -> company -> device waba_official company tsb.
+const resolveSharedOfficialIncomingDevice = async (from) => {
   const target = normalizeNumber(from);
   if (!target) return null;
 
@@ -96,9 +96,9 @@ const resolveWikuOfficialIncomingDevice = async (from) => {
     }
   }
 
-  // 3. Satu company jelas -> langsung pakai device wiku_official miliknya.
+  // 3. Satu company jelas -> langsung pakai device waba_official miliknya.
   if (candidateUserIds.length === 1) {
-    return (await findWikuOfficialDevice(candidateUserIds[0])) || getAdminInbox();
+    return (await findSharedOfficialDevice(candidateUserIds[0])) || getAdminInbox();
   }
 
   // 4. Cocok di lebih dari satu company (kebetulan 8 digit sama) ->
@@ -115,7 +115,7 @@ const resolveWikuOfficialIncomingDevice = async (from) => {
         model: WhatsappModule,
         required: true,
         where: {
-          deviceType: "wiku_official",
+          deviceType: "waba_official",
           userId: { [Op.in]: candidateUserIds },
         },
         include: { model: Users, include: { model: CompanyInformation } },
@@ -225,22 +225,22 @@ export const receiveWebhook = async (req, res) => {
           }
 
           // Emit ke admin dashboard juga
-          if (device.deviceType === 'wiku_official' || device.userId === null) {
+          if (device.deviceType === 'waba_official' || device.userId === null) {
             SocketManager.emit("whatsapp:new-message", savedMessage);
           }
         }
 
-        // ── STEP 2: Kalau phoneNumberId = env (shared wiku_official), resolve ke company yang tepat ──
-        // Ini supaya chat juga masuk ke device wiku_official company yang benar,
+        // ── STEP 2: Kalau phoneNumberId = env (shared waba_official), resolve ke company yang tepat ──
+        // Ini supaya chat juga masuk ke device waba_official company yang benar,
         // bukan hanya ke admin inbox.
         if (phoneNumberId === process.env.PHONE_NUMBER_ID) {
-          const wikuOfficialDevice = await resolveWikuOfficialIncomingDevice(from);
-          if (wikuOfficialDevice && !allMatchingDevices.find(d => d.id === wikuOfficialDevice.id)) {
-            // Device wiku_official belum diassign di step 1 (kasus: device punya phoneNumberId berbeda dari env)
+          const sharedOfficialDevice = await resolveSharedOfficialIncomingDevice(from);
+          if (sharedOfficialDevice && !allMatchingDevices.find(d => d.id === sharedOfficialDevice.id)) {
+            // Device waba_official belum diassign di step 1 (kasus: device punya phoneNumberId berbeda dari env)
             const savedMessage = await WhatsappHistory.create({
-              whatsapp_module_id: wikuOfficialDevice.id,
+              whatsapp_module_id: sharedOfficialDevice.id,
               from: from,
-              to: displayPhoneNumber || wikuOfficialDevice.number,
+              to: displayPhoneNumber || sharedOfficialDevice.number,
               message: textContent || '[Media]',
               messageId: message.id,
               type: msgType,
@@ -249,7 +249,7 @@ export const receiveWebhook = async (req, res) => {
               rawResponse: JSON.stringify({ mediaUrl, storedUrl: storedMediaUrl, mimeType, messageType: msgType })
             });
 
-            const vendorCode = wikuOfficialDevice?.user?.company_information?.vendorCode;
+            const vendorCode = sharedOfficialDevice?.user?.company_information?.vendorCode;
             const eventName = vendorCode ? `whatsapp:new-message:${vendorCode}` : "whatsapp:new-message";
             if (!emittedVendorCodes.has(eventName)) {
               SocketManager.emit(eventName, savedMessage);

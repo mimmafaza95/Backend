@@ -32,7 +32,7 @@ export const generateVoucherPdf = async (req, res) => {
       });
     }
 
-    let dataHtml = htmlContent.replace(/wiku:/g, "");
+    let dataHtml = htmlContent.replace(/isp:/g, "");
     // Launch Puppeteer browser
     browser = await puppeteer.launch({
       headless: true,

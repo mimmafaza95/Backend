@@ -6,7 +6,7 @@ import VendorBilling from "../models/VendorBilling.js";
 
 const META_GRAPH_URL = "https://graph.facebook.com/v22.0";
 
-class WikuOfficialTemplateService {
+class OfficialTemplateService {
 
   static sanitizeForTemplate(text) {
     const emojiRegex = /(\u00a9|\u00ae|[\u2000-\u3300]|\ud83c[\ud000-\udfff]|\ud83d[\ud000-\udfff]|\ud83e[\ud000-\udfff]|\u2728|\u2b50|\ud83c\udf1f|\ud83d\ude0a|\ud83d\ude42|\ud83d\ude4f)/g;
@@ -63,9 +63,9 @@ class WikuOfficialTemplateService {
   }
 
   // Device official memakai kredensial Meta milik vendor sendiri (token & WABA di device).
-  // Device wiku_official memakai kredensial Meta bersama milik Wiku (env).
+  // Device waba_official memakai kredensial Meta bersama (env).
   static resolveCredentials(device) {
-    if (device.deviceType === "official") {
+    if (device.deviceType === "waba_official") {
       return {
         accessToken: device.token,
         wabaId: device.wabaId,
@@ -83,7 +83,7 @@ class WikuOfficialTemplateService {
     return WhatsappModule.findOne({
       where: {
         id: deviceId,
-        deviceType: { [Op.in]: ["wiku_official", "official"] },
+        deviceType: { [Op.in]: ["waba_official", "waba_official"] },
       },
     });
   }
@@ -110,17 +110,17 @@ class WikuOfficialTemplateService {
 
   static async registerAllTemplates(deviceId, templates, customNames = {}) {
     try {
-      console.log("[WikuOfficialTemplate] === V2 REGISTER START ===");
-      console.log("[WikuOfficialTemplate] customNames:", JSON.stringify(customNames));
+      console.log("[OfficialTemplate] === V2 REGISTER START ===");
+      console.log("[OfficialTemplate] customNames:", JSON.stringify(customNames));
       const device = await this.findDevice(deviceId);
-      if (!device) return { success: false, message: "Device official/wiku_official tidak ditemukan" };
+      if (!device) return { success: false, message: "Device official/waba_official tidak ditemukan" };
 
       const { accessToken, wabaId, persistNamesInWabaId } = this.resolveCredentials(device);
       if (!accessToken || !wabaId) {
         return {
           success: false,
           message:
-            device.deviceType === "official"
+            device.deviceType === "waba_official"
               ? "Token atau WABA ID device official kosong"
               : "ACCESS_TOKEN_WA atau WABA_ID tidak terkonfigurasi di server",
         };
@@ -144,9 +144,9 @@ class WikuOfficialTemplateService {
           timeout: 15000,
         });
         existingTemplates = listResp.data?.data || [];
-        console.log(`[WikuOfficialTemplate] Meta templates: ${existingTemplates.map(t => `${t.name}(${t.status})`).join(', ')}`);
+        console.log(`[OfficialTemplate] Meta templates: ${existingTemplates.map(t => `${t.name}(${t.status})`).join(', ')}`);
       } catch (e) {
-        console.error(`[WikuOfficialTemplate] Gagal fetch templates dari Meta:`, e.message);
+        console.error(`[OfficialTemplate] Gagal fetch templates dari Meta:`, e.message);
       }
 
       if (existingTemplates.length === 0) {
@@ -165,7 +165,7 @@ class WikuOfficialTemplateService {
 
         const customName = customNames?.[cfg.customField];
         const searchName = customName || `${cfg.suffix}_${code}`;
-        console.log(`[WikuOfficialTemplate] Processing "${type}": searchName="${searchName}"`);
+        console.log(`[OfficialTemplate] Processing "${type}": searchName="${searchName}"`);
 
         // Cari template yang statusnya APPROVED atau PENDING → skip
         const found = existingTemplates.find(t => {
@@ -173,7 +173,7 @@ class WikuOfficialTemplateService {
           return t.name === searchName || t.name === cfg.suffix;
         });
         if (found) {
-          console.log(`[WikuOfficialTemplate] Template "${found.name}" ${found.status}, skip`);
+          console.log(`[OfficialTemplate] Template "${found.name}" ${found.status}, skip`);
           templateNames.push(found.name);
           continue;
         }
@@ -194,19 +194,19 @@ class WikuOfficialTemplateService {
 
           const result = await this.createTemplate(accessToken, wabaId, candidate, msg);
           if (result.success) {
-            console.log(`[WikuOfficialTemplate] Template "${candidate}" berhasil didaftarkan`);
+            console.log(`[OfficialTemplate] Template "${candidate}" berhasil didaftarkan`);
             templateName = candidate;
             registered = true;
             break;
           }
           if (result.alreadyExists) {
             // Template sudah ada di Meta (APPROVED/PENDING/REJECTED)
-            console.log(`[WikuOfficialTemplate] "${candidate}" sudah ada di Meta`);
+            console.log(`[OfficialTemplate] "${candidate}" sudah ada di Meta`);
             rejectedTemplates.push({ name: candidate, reason: "Sudah ada di Meta (hapus dulu di Business Suite)" });
             break;
           }
           // Error lain (body invalid, http error, dsb) — jangan buat versi berikutnya
-          console.log(`[WikuOfficialTemplate] "${candidate}" gagal: ${result.message || 'unknown'}`);
+          console.log(`[OfficialTemplate] "${candidate}" gagal: ${result.message || 'unknown'}`);
           rejectedTemplates.push({ name: candidate, reason: result.message || result.metaMessage || 'Unknown error' });
           break;
         }
@@ -248,7 +248,7 @@ class WikuOfficialTemplateService {
 
       return { success: true, message: "Semua template berhasil didaftarkan ke Meta" };
     } catch (error) {
-      console.error("[WikuOfficialTemplate] registerAllTemplates error:", error);
+      console.error("[OfficialTemplate] registerAllTemplates error:", error);
       return { success: false, message: error.message };
     }
   }
@@ -259,8 +259,8 @@ class WikuOfficialTemplateService {
     if (varName.includes("total") || varName.includes("harga") || varName.includes("biaya") || varName.includes("jumlah")) return "100.000";
     if (varName.includes("tanggal") || varName.includes("tgl") || varName.includes("date") || varName.includes("diterbitkan")) return "01/01/2025";
     if (varName.includes("jatuh_tempo") || varName.includes("jatuh tempo") || varName.includes("deadline")) return "30/01/2025";
-    if (varName.includes("link") || varName.includes("url") || varName.includes("payment_link")) return "https://bayar.wiku.app";
-    if (varName.includes("company") || varName.includes("perusahaan")) return "Wiku";
+    if (varName.includes("link") || varName.includes("url") || varName.includes("payment_link")) return "https://bayar.billing.mybridge.co.id";
+    if (varName.includes("company") || varName.includes("perusahaan")) return "ISP";
     if (varName.includes("invoice") || varName.includes("kode") || varName.includes("order") || varName.includes("id")) return "INV-2025-001";
     if (varName.includes("email")) return "contoh@email.com";
     if (varName.includes("telepon") || varName.includes("telp") || varName.includes("no_hp") || varName.includes("whatsapp")) return "08123456789";
@@ -313,7 +313,7 @@ class WikuOfficialTemplateService {
         return { success: true, alreadyExists: true };
       }
       const metaMsg = errData?.error_user_msg || errData?.message || error.message;
-      console.error(`[WikuOfficialTemplate] Create "${templateName}" failed:`, metaMsg);
+      console.error(`[OfficialTemplate] Create "${templateName}" failed:`, metaMsg);
       return { success: false, message: metaMsg };
     }
   }
@@ -364,10 +364,10 @@ class WikuOfficialTemplateService {
         })),
       };
     } catch (error) {
-      console.error("[WikuOfficialTemplate] checkTemplates error:", error.message);
+      console.error("[OfficialTemplate] checkTemplates error:", error.message);
       return { templates: [] };
     }
   }
 }
 
-export default WikuOfficialTemplateService;
+export default OfficialTemplateService;

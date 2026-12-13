@@ -26,7 +26,7 @@ import * as VendorMembers from "../vendor/memberController.js";
 import * as VendorMikrotikController from "../vendor/mikrotikController.js";
 import { isIspOwner, resolveOwnerIds, resolveVendorIds } from "../../helper/ispScope.js";
 
-function generateRandomEmailIsp(username, domain = "wiku.app") {
+function generateRandomEmailIsp(username, domain = "billing.mybridge.co.id") {
   const chars = "123456789";
   let base = `${username}_`;
   for (let i = 0; i < 5; i++) {

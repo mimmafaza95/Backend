@@ -5,14 +5,14 @@ import * as Dashboard from "../../controller/vendor/dashboardController.js";
 const router = express.Router();
 
 // Payment settings (Tripay, biaya admin, metode aktif, rekening)
-// Nama endpoint mengikuti Wiku: /vendor/payment_settings/get|update → /isp/payment_settings/get|update
+// Nama endpoint mengikuti platform: /vendor/payment_settings/get|update → /isp/payment_settings/get|update
 router.get("/payment_settings/get", Settings.getPaymentSettings);
 router.post("/payment_settings/update", Settings.updatePaymentSettings);
 router.get("/payment_settings/channels", Settings.getTripayChannels);
 router.get("/payment_settings/bank", Settings.getBankAccount);
 router.post("/payment_settings/bank", Settings.saveBankAccount);
 
-// Withdrawal (mitra -> ISP). Nama endpoint mengikuti Wiku:
+// Withdrawal (mitra -> ISP). Nama endpoint mengikuti platform:
 // POST /vendor/withdraw, GET /vendor/withdraw_history, GET /vendor/withdraw/pending_summary
 router.get("/withdraw/balance", Dashboard.getWithdrawBalance);
 router.post("/withdraw", Dashboard.createWithdrawal);

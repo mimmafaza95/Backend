@@ -53,8 +53,8 @@ export function generateAutoEmail(username) {
   // Generate random number (4 digit)
   const randomNum = Math.floor(1000 + Math.random() * 9000);
 
-  // Combine: sanitizedUsername + randomNum + @wiku.app
-  return `${sanitizedUsername}${randomNum}@wiku.app`;
+  // Combine: sanitizedUsername + randomNum + @billing.mybridge.co.id
+  return `${sanitizedUsername}${randomNum}@billing.mybridge.co.id`;
 }
 
 /**

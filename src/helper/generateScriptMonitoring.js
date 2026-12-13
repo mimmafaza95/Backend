@@ -5,7 +5,7 @@
 const generateHotspotActiveScript = (apiToken, profileHotspot = []) => {
     const baseUrl = process.env.NODE_ENV === 'development'
         ? 'http://171.0.89.78:5000'
-        : 'https://api.wiku.app';
+        : 'https://api.mybridge.co.id';
 
     const endpoint = `${baseUrl}/monitoring_receive/hotspot_active`;
     const hsProfileStr = profileHotspot.length > 0 
@@ -61,7 +61,7 @@ const generateHotspotActiveScript = (apiToken, profileHotspot = []) => {
 const generateHotspotUsersScript = (apiToken, profileHotspot = []) => {
     const baseUrl = process.env.NODE_ENV === 'development'
         ? 'http://171.0.89.78:5000'
-        : 'https://api.wiku.app';
+        : 'https://api.mybridge.co.id';
 
     const endpoint = `${baseUrl}/monitoring_receive/hotspot_users`;
     const hsProfileStr = profileHotspot.length > 0 
@@ -113,7 +113,7 @@ const generateHotspotUsersScript = (apiToken, profileHotspot = []) => {
 const generatePPPActiveScript = (apiToken, profilePppoe = []) => {
     const baseUrl = process.env.NODE_ENV === 'development'
         ? 'http://171.0.89.78:5000'
-        : 'https://api.wiku.app';
+        : 'https://api.mybridge.co.id';
 
     const endpoint = `${baseUrl}/monitoring_receive/ppp_active`;
     const pppProfileStr = profilePppoe.length > 0 
@@ -172,7 +172,7 @@ const generatePPPActiveScript = (apiToken, profilePppoe = []) => {
 const generatePPPUsersScript = (apiToken, profilePppoe = []) => {
     const baseUrl = process.env.NODE_ENV === 'development'
         ? 'http://171.0.89.78:5000'
-        : 'https://api.wiku.app';
+        : 'https://api.mybridge.co.id';
 
     const endpoint = `${baseUrl}/monitoring_receive/ppp_users`;
     const pppProfileStr = profilePppoe.length > 0 
@@ -226,7 +226,7 @@ const generatePPPUsersScript = (apiToken, profilePppoe = []) => {
 const generateQueueScript = (apiToken) => {
     const baseUrl = process.env.NODE_ENV === 'development'
         ? 'http://171.0.89.78:5000'
-        : 'https://api.wiku.app';
+        : 'https://api.mybridge.co.id';
 
     const endpoint = `${baseUrl}/monitoring_receive/queues`;
 

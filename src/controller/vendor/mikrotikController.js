@@ -1,6 +1,5 @@
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import { resolveOwnerIds } from "../../helper/ispScope.js";
-import AiCustomerAnalysisService from "../../services/AiCustomerAnalysisService.js";
 import {
   cekPackagesVendors,
   decryptData,
@@ -427,7 +426,7 @@ export const mikrotikConfigUpdate = async (req, res) => {
   const mikrotikId = req.params.id;
   try {
     let validate = [];
-    // Host tidak wajib jika accessType 'privat' (VPN Wiku), karena host otomatis dari L2TP
+    // Host tidak wajib jika accessType 'privat' (VPN), karena host otomatis dari L2TP
     if (!host && accessType !== "privat") {
       validate.push({
         path: "host",
@@ -749,7 +748,7 @@ export const testConnectionMikrotik = async (req, res) => {
 
         const profile = profiles[0];
         const currentScript = profile["on-login"] || "";
-        const newScript = `/tool fetch url="https://api.wiku.app/activate_user/?vendorCode=${getVendor?.vendorCode}&username=$user" http-method=get output=none;`;
+        const newScript = `/tool fetch url="https://api.mybridge.co.id/activate_user/?vendorCode=${getVendor?.vendorCode}&username=$user" http-method=get output=none;`;
 
         if (!currentScript.includes("activate_user")) {
           let updated = currentScript.trim();
@@ -1278,19 +1277,10 @@ export const getMikrotikHealth = async (req, res) => {
       issues: issues,
     };
 
-    // Call AI Analysis Service dengan tambahan LOGS
-    const aiAnalysis = await AiCustomerAnalysisService.analyzeMikrotikHealth(
-      healthData,
-      getMikrotiks.name,
-      rawLogs // Kirim log ke AI
-    );
-
-
     return res.json({
       success: true,
       data: healthData,
       logs: rawLogs, // Dikirim ke frontend untuk ditampilkan
-      aiAnalysis: aiAnalysis.success ? aiAnalysis.analysis : null,
     });
   } catch (error) {
     console.error("Mikrotik health error:", error);

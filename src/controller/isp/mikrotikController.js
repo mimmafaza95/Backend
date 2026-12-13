@@ -14,7 +14,6 @@ import { createUserSecret, deleteUserSecret } from "../../helper/userSecret.js";
 import { RouterOSAPI } from "node-routeros";
 import { Op } from "sequelize";
 import * as Sentry from "@sentry/node";
-import AiCustomerAnalysisService from "../../services/AiCustomerAnalysisService.js";
 import { resolveOwnerIds } from "../../helper/ispScope.js";
 
 export const getIspMikrotikList = async (req, res) => {
@@ -677,13 +676,10 @@ export const getIspMikrotikHealth = async (req, res) => {
       issues,
     };
 
-    const aiAnalysis = await AiCustomerAnalysisService.analyzeMikrotikHealth(healthData, device.name, rawLogs);
-
     return res.json({
       success: true,
       data: healthData,
       logs: rawLogs,
-      aiAnalysis: aiAnalysis.success ? aiAnalysis.analysis : null,
     });
   } catch (error) {
     Sentry.captureException(error);

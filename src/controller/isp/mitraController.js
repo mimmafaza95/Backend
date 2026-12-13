@@ -15,11 +15,9 @@ import MemberAttachment from "../../models/MemberAttachment.js";
 import VendorRegion from "../../models/VendorRegion.js";
 import UserPermissions from "../../models/UserPermissions.js";
 import RekeningVendor from "../../models/RekeningVendor.js";
-import CompanySetting from "../../models/CompanySetting.js";
 import { syncInstallationFeeJournal } from "./memberController.js";
 import TaxMasters from "../../models/TaxModule.js";
 import DiscountMasters from "../../models/DiscountMasters.js";
-import CompanyAttachment from "../../models/CompanyAttachment.js";
 import { listPermissionIsp } from "../../config/listPermissionIsp.js";
 import { generateCodeCustomer, encryptSession } from "../../helper/HelperAll.js";
 import { parseExcelFile } from "../../helper/ExcelHelper.js";
@@ -33,6 +31,8 @@ function normalizeWhatsApp(no) {
   return cleaned;
 }
 
+const memberQueryAttributes = { exclude: ["memberId"] };
+
 const toBool = (val) => val === true || val === "true" || val === 1 || val === "1";
 
 const toNumOrNull = (val) => {
@@ -41,28 +41,55 @@ const toNumOrNull = (val) => {
   return Number.isNaN(n) ? null : n;
 };
 
-async function createMitraDefaultMember(vendorId, userId, vendorCode, body = {}) {
-  const existing = await Member.findOne({ where: { vendorId, isMitraDefault: true } });
-  if (existing) return existing;
-  return Member.create({
-    username: body.username || vendorCode,
+function buildMitraMemberData(body = {}, imageHome = null) {
+  return {
+    username: body.username || null,
     password: body.accountPassword || null,
     profile: body.profile || null,
     memberType: body.memberType || "ppoe",
-    vendorPackageId: body.vendorPackageId ? Number(body.vendorPackageId) : null,
-    price: body.price ? Number(body.price) : 0,
-    vendorRegionId: body.vendorRegionId ? Number(body.vendorRegionId) : null,
+    vendorPackageId: toNumOrNull(body.vendorPackageId),
+    price: toNumOrNull(body.price) ?? 0,
+    whatsappNo: normalizeWhatsApp(body.whatsappNo) || null,
+    address: (body.address && String(body.address).trim()) || "-",
+    vendorRegionId: toNumOrNull(body.vendorRegionId),
+    vendorOdpId: toNumOrNull(body.vendorOdpId),
+    odpPort: toNumOrNull(body.odpPort),
     billingDate: body.billingDate || "15",
     billingType: body.billingType || "fixed",
-    dueDateInterval: Number(body.dueDateInterval) || 5,
-    isolirInterval: body.isolirInterval != null ? Number(body.isolirInterval) : 3,
+    dueDateInterval: toNumOrNull(body.dueDateInterval) ?? 5,
+    isolirInterval: toNumOrNull(body.isolirInterval) ?? 3,
     createInvoice: body.createInvoice === undefined ? true : toBool(body.createInvoice),
+    uniqueCodes: toNumOrNull(body.uniqueCodes),
     autoSuspend: toBool(body.autoSuspend),
     useRadius: toBool(body.useRadius),
+    taxable: toBool(body.taxable),
+    inclusiveTax: toBool(body.inclusiveTax),
+    taxMasterId: toBool(body.taxable) ? toNumOrNull(body.taxMasterId) : null,
+    discountMasterId: toNumOrNull(body.discountMasterId),
+    installationFee: toNumOrNull(body.installationFee) ?? 0,
+    coaAccountId: toNumOrNull(body.coaAccountId),
+    nik: body.nik || null,
+    customerType: body.customerType || "mitra",
+    registeredDate: body.registeredDate || null,
+    installationDate: body.installationDate || null,
+    imageHome: imageHome ?? null,
+    latitude: body.latitude || null,
+    longitude: body.longitude || null,
+    isolir: toBool(body.isolir),
+    status: body.status !== undefined && body.status !== null && body.status !== "" ? Number(body.status) : 1,
+  };
+}
+
+async function createMitraDefaultMember(vendorId, userId, vendorCode, body = {}, imageHome = null) {
+  const existing = await Member.findOne({ where: { vendorId, isMitraDefault: true }, attributes: memberQueryAttributes });
+  if (existing) return existing;
+  const data = buildMitraMemberData(body, imageHome);
+  return Member.create({
+    ...data,
+    username: data.username || vendorCode,
     vendorId,
     userId,
     customerCode: Math.floor(Math.random() * 9000000000) + 1000000000,
-    status: body.status !== undefined && body.status !== null && body.status !== "" ? Number(body.status) : 1,
     isConnected: false,
     isMitraDefault: true,
   });
@@ -139,47 +166,7 @@ async function findOrCreateMikrotikClone(source, userId) {
   });
 }
 
-async function upsertCompanySetting(companyInformationId, body, imageHome) {
-  const settingData = {
-    billingDate: toNumOrNull(body.billingDate) ?? 15,
-    billingType: body.billingType || "fixed",
-    dueDateInterval: toNumOrNull(body.dueDateInterval) ?? 5,
-    isolirInterval: toNumOrNull(body.isolirInterval) ?? 3,
-    createInvoice: toBool(body.createInvoice),
-    uniqueCodes: toNumOrNull(body.uniqueCodes),
-    autoSuspend: toBool(body.autoSuspend),
-    mikrotikId: toNumOrNull(body.mikrotikId),
-    memberType: body.memberType || "ppoe",
-    vendorPackageId: toNumOrNull(body.vendorPackageId),
-    price: toNumOrNull(body.price) ?? 0,
-    username: body.username || null,
-    accountPassword: body.accountPassword || null,
-    profile: body.profile || null,
-    vendorRegionId: toNumOrNull(body.vendorRegionId),
-    vendorOdpId: toNumOrNull(body.vendorOdpId),
-    odpPort: body.odpPort || null,
-    taxable: toBool(body.taxable),
-    inclusiveTax: toBool(body.inclusiveTax),
-    taxMasterId: toBool(body.taxable) ? toNumOrNull(body.taxMasterId) : null,
-    discountMasterId: toNumOrNull(body.discountMasterId),
-    installationFee: toNumOrNull(body.installationFee) ?? 0,
-    coaAccountId: toNumOrNull(body.coaAccountId),
-    nik: body.nik || null,
-    customerType: body.customerType || "bisnis",
-    registeredDate: body.registeredDate || null,
-    installationDate: body.installationDate || null,
-    imageHome: imageHome ?? null,
-  };
-
-  const existing = await CompanySetting.findOne({ where: { companyInformationId } });
-  if (existing) {
-    await existing.update(settingData);
-    return existing;
-  }
-  return CompanySetting.create({ companyInformationId, ...settingData });
-}
-
-async function syncCompanyAttachments(companyInformationId, req) {
+async function syncMemberAttachments(memberId, req) {
   const files = req.files || {};
   const docFiles = Object.keys(files)
     .filter((key) => key.startsWith("documentList"))
@@ -189,15 +176,15 @@ async function syncCompanyAttachments(companyInformationId, req) {
     ? req.body.documentList
     : parseDocumentList(req.body);
 
-  await CompanyAttachment.destroy({ where: { companyInformationId } });
+  await MemberAttachment.destroy({ where: { memberId } });
 
   for (let i = 0; i < docFiles.length; i++) {
     const file = docFiles[i];
     if (!file) continue;
     const uploadFiles = await uploadToGallery(file.tempFilePath, file.name);
     if (uploadFiles.success) {
-      await CompanyAttachment.create({
-        companyInformationId,
+      await MemberAttachment.create({
+        memberId,
         imagePath: uploadFiles.url,
         fileName: file.name,
         fileSize: documentListData[i]?.fileSize || null,
@@ -209,8 +196,8 @@ async function syncCompanyAttachments(companyInformationId, req) {
   for (let i = 0; i < documentListData.length; i++) {
     const meta = documentListData[i];
     if (meta?.image && typeof meta.image === "string" && meta.image.startsWith("http") && !docFiles[i]) {
-      await CompanyAttachment.create({
-        companyInformationId,
+      await MemberAttachment.create({
+        memberId,
         imagePath: meta.image,
         fileName: meta.fileName || "document",
         fileSize: meta.fileSize || "0",
@@ -247,56 +234,45 @@ export const getMitraList = async (req, res) => {
         { vendorCode: { [Op.like]: `%${search}%` } },
       ];
     }
-    // Filter berbasis konfigurasi mitra (CompanySetting)
-    const hasSettingFilter = billingDate || memberType || vendorPackageId || vendorRegionId || mikrotikId;
-    if (hasSettingFilter) {
-      const settingWhere = {};
+    const hasMemberFilter = billingDate || memberType || vendorPackageId || vendorRegionId || mikrotikId
+      || (status !== null && status !== undefined && status !== "")
+      || (suspend !== null && suspend !== undefined && suspend !== "")
+      || (isolir !== null && isolir !== undefined && isolir !== "");
+    if (hasMemberFilter) {
+      const memberWhere = { isMitraDefault: true };
       if (billingDate) {
         if (typeof billingDate === "string" && billingDate.includes("_")) {
           const [start, end] = billingDate.split("_").map(Number);
-          settingWhere.billingDate = start <= end
+          memberWhere.billingDate = start <= end
             ? { [Op.between]: [start, end] }
             : { [Op.or]: [{ [Op.gte]: start }, { [Op.lte]: end }] };
         } else {
-          settingWhere.billingDate = Number(billingDate);
+          memberWhere.billingDate = Number(billingDate);
         }
       }
-      if (memberType) settingWhere.memberType = memberType;
+      if (memberType) memberWhere.memberType = memberType;
       if (vendorPackageId) {
         const pkgIds = String(vendorPackageId).split(",").map(Number).filter(Boolean);
-        settingWhere.vendorPackageId = { [Op.in]: pkgIds.length ? pkgIds : [0] };
+        memberWhere.vendorPackageId = { [Op.in]: pkgIds.length ? pkgIds : [0] };
       }
       if (vendorRegionId) {
         const regionIds = String(vendorRegionId).split(",").map(Number).filter(Boolean);
-        settingWhere.vendorRegionId = { [Op.in]: regionIds.length ? regionIds : [0] };
+        memberWhere.vendorRegionId = { [Op.in]: regionIds.length ? regionIds : [0] };
       }
-      if (mikrotikId) settingWhere.mikrotikId = Number(mikrotikId);
-      const matchedSettings = await CompanySetting.findAll({ where: settingWhere, attributes: ["companyInformationId"], raw: true });
-      const matchedCompanyIds = [...new Set(matchedSettings.map((s) => s.companyInformationId))].filter(Boolean);
-      where.id = matchedCompanyIds.length ? { [Op.in]: matchedCompanyIds } : 0;
-    }
+      if (status !== null && status !== undefined && status !== "") memberWhere.status = Number(status);
+      if (suspend !== null && suspend !== undefined && suspend !== "") memberWhere.status = toBool(suspend) ? 0 : 1;
+      if (isolir !== null && isolir !== undefined && isolir !== "") memberWhere.isolir = toBool(isolir);
 
-    // Filter berbasis status/isolir (member default mitra)
-    const hasStatusFilter = (status !== null && status !== undefined && status !== "")
-      || (suspend !== null && suspend !== undefined && suspend !== "")
-      || (isolir !== null && isolir !== undefined && isolir !== "");
-    if (hasStatusFilter) {
-      const memberWhere = { isMitraDefault: true };
-      if (status !== null && status !== undefined && status !== "") {
-        memberWhere.status = Number(status);
-      }
-      if (suspend !== null && suspend !== undefined && suspend !== "") {
-        memberWhere.status = toBool(suspend) ? 0 : 1;
-      }
-      if (isolir !== null && isolir !== undefined && isolir !== "") {
-        memberWhere.isolir = toBool(isolir);
-      }
-      const mrows = await Member.findAll({ where: memberWhere, attributes: ["vendorId"], raw: true });
-      const matchedVendorIds = [...new Set(mrows.map((r) => r.vendorId))].filter(Boolean);
-      const matchedVendors = matchedVendorIds.length
-        ? await Vendor.findAll({ where: { id: { [Op.in]: matchedVendorIds } }, attributes: ["userId"], raw: true })
-        : [];
-      const matchedUserIds = [...new Set(matchedVendors.map((v) => v.userId))].filter(Boolean);
+      const vendorInclude = { model: Vendor, attributes: ["id", "userId"], required: true };
+      if (mikrotikId) vendorInclude.where = { vendorMikrotikId: Number(mikrotikId) };
+      const matchedMembers = await Member.findAll({
+        where: memberWhere,
+        attributes: ["vendorId"],
+        include: [vendorInclude],
+        raw: true,
+        nest: true,
+      });
+      const matchedUserIds = [...new Set(matchedMembers.map((row) => row.vendor?.userId))].filter(Boolean);
       where.userId = matchedUserIds.length ? { [Op.in]: matchedUserIds } : 0;
     }
 
@@ -351,7 +327,6 @@ export const getMitraList = async (req, res) => {
       rows.map(async (r) => {
         let memberCount = 0;
         let dm = null;
-        let setting = null;
         if (r.userId) {
           memberCount = await Member.count({
             where: { isMitraDefault: { [Op.not]: true } },
@@ -363,19 +338,19 @@ export const getMitraList = async (req, res) => {
           });
           const defMember = await Member.findOne({
             where: { isMitraDefault: true },
+            attributes: memberQueryAttributes,
             include: [
               { model: Vendor, where: { userId: r.userId }, required: true, attributes: ["id", "name", "vendorMikrotikId"] },
             ],
             order: [["id", "ASC"]],
           });
           if (defMember) dm = defMember.get({ plain: true });
-          setting = await CompanySetting.findOne({ where: { companyInformationId: r.id }, raw: true });
         }
-        const packageId = setting?.vendorPackageId || dm?.vendorPackageId || null;
+        const packageId = dm?.vendorPackageId || null;
         const pkg = packageId
           ? await VendorPackage.findByPk(packageId, { attributes: ["id", "name", "price"] })
           : null;
-        const mikrotikId = setting?.mikrotikId || dm?.vendor?.vendorMikrotikId || null;
+        const mikrotikId = dm?.vendor?.vendorMikrotikId || null;
         const mikrotik = mikrotikId
           ? await VendorMikrotik.findByPk(mikrotikId, { attributes: ["id", "name"] })
           : null;
@@ -385,25 +360,25 @@ export const getMitraList = async (req, res) => {
           isolir: dm ? !!dm.isolir : false,
           isConnected: r.userId ? connectedUserIds.has(r.userId) : false,
           memberCount,
-          memberType: setting?.memberType || dm?.memberType || null,
+          memberType: dm?.memberType || null,
           username: dm?.username || null,
           password: dm?.password || null,
           customerCode: dm?.customerCode || null,
           profile: dm?.profile || null,
-          billingDate: setting?.billingDate ?? dm?.billingDate ?? null,
-          price: setting?.price ?? dm?.price ?? 0,
+          billingDate: dm?.billingDate ?? null,
+          price: dm?.price ?? 0,
           vendorPackageId: packageId,
           vendorPackageName: pkg?.name || null,
           vendor_package: pkg ? { id: pkg.id, name: pkg.name, price: pkg.price } : null,
-          dueDateInterval: setting?.dueDateInterval ?? dm?.dueDateInterval ?? null,
-          isolirInterval: setting?.isolirInterval ?? dm?.isolirInterval ?? null,
+          dueDateInterval: dm?.dueDateInterval ?? null,
+          isolirInterval: dm?.isolirInterval ?? null,
           mikrotikSelect: mikrotikId,
           routerName: mikrotik?.name || null,
-          vendorOdpId: setting?.vendorOdpId ?? null,
-          odpPort: setting?.odpPort ?? null,
-          taxable: setting?.taxable ?? false,
-          taxMasterId: setting?.taxMasterId ?? null,
-          discountMasterId: setting?.discountMasterId ?? null,
+          vendorOdpId: dm?.vendorOdpId ?? null,
+          odpPort: dm?.odpPort ?? null,
+          taxable: dm?.taxable ?? false,
+          taxMasterId: dm?.taxMasterId ?? null,
+          discountMasterId: dm?.discountMasterId ?? null,
         };
       })
     );
@@ -450,20 +425,15 @@ export const getMitraDetail = async (req, res) => {
     const { id } = req.params;
     const ispId = req.userId;
 
-    const companyInclude = [
-      { model: CompanySetting, as: "setting", required: false },
-      { model: CompanyAttachment, as: "attachments", required: false },
-    ];
-
     let companyRecord = await CompanyInformation.findOne({
       where: { id, ispId },
-      include: companyInclude,
     });
 
     // Belum ketemu sebagai id → coba resolve dari customerCode member default mitra
     if (!companyRecord && id) {
       const defMember = await Member.findOne({
         where: { customerCode: id },
+        attributes: memberQueryAttributes,
         include: [{ model: Vendor, attributes: ["id", "userId", "companyInformationId"], required: false }],
       });
       let cid = defMember?.vendor?.companyInformationId || null;
@@ -477,7 +447,6 @@ export const getMitraDetail = async (req, res) => {
       if (cid) {
         companyRecord = await CompanyInformation.findOne({
           where: { id: cid, ispId },
-          include: companyInclude,
         });
       }
     }
@@ -500,11 +469,16 @@ export const getMitraDetail = async (req, res) => {
     const defMember = company.userId
       ? await Member.findOne({
           where: { isMitraDefault: true },
-          include: { model: Vendor, where: { userId: company.userId }, required: true, attributes: [] },
-          attributes: ["id", "status", "isolir", "latitude", "longitude", "useRadius", "customerCode"],
+          attributes: memberQueryAttributes,
+          include: [
+            { model: Vendor, where: { userId: company.userId }, required: true, attributes: ["vendorMikrotikId"] },
+            { model: MemberAttachment, required: false },
+          ],
           order: [["id", "ASC"]],
         })
       : null;
+    const memberData = defMember ? defMember.get({ plain: true }) : null;
+    if (memberData) memberData.mikrotikId = defMember.vendor?.vendorMikrotikId || null;
 
     // Pre-fill checkbox "Gunakan MikroTik ISP" dari deklarasi akses
     // (mikrotikAccessList) — bukan sekadar keberadaan row clone — agar setelah
@@ -543,6 +517,12 @@ export const getMitraDetail = async (req, res) => {
         longitude: defMember?.longitude ?? null,
         useRadius: defMember ? !!defMember.useRadius : false,
         customerCode: defMember?.customerCode || null,
+        member: memberData,
+        attachments: memberData?.member_attachments || [],
+        billingDate: defMember?.billingDate ?? null,
+        dueDateInterval: defMember?.dueDateInterval ?? null,
+        isolirInterval: defMember?.isolirInterval ?? null,
+        customerType: defMember?.customerType || null,
         ispMikrotikIds: [...new Set(validSources)],
         memberCount,
       },
@@ -642,6 +622,7 @@ export const getMitraCustomers = async (req, res) => {
 
     const { rows, count } = await Member.findAndCountAll({
       where,
+      attributes: memberQueryAttributes,
       include: [
         {
           model: Vendor,
@@ -751,6 +732,7 @@ export const getOwnCustomerDetail = async (req, res) => {
 
     const member = await Member.findOne({
       where: { id, vendorId: { [Op.in]: vendorIds } },
+      attributes: memberQueryAttributes,
       include: [
         { model: Users, attributes: ["id", "name", "email", "imageProfile"], required: false },
         { model: Users, as: "sales", required: false, attributes: ["id", "name"] },
@@ -935,6 +917,7 @@ export const getOwnCustomers = async (req, res) => {
 
     const { rows, count } = await Member.findAndCountAll({
       where,
+      attributes: memberQueryAttributes,
       include,
       offset,
       limit: Number(pageSize),
@@ -1087,7 +1070,9 @@ export const createMitra = async (req, res) => {
       },
     });
 
-    const defaultMember = await createMitraDefaultMember(vendorRecord.id, userCreate.id, vendorCode, req.body);
+    const imageHomeUrl = await resolveImageHome(req, null);
+    const defaultMember = await createMitraDefaultMember(vendorRecord.id, userCreate.id, vendorCode, req.body, imageHomeUrl);
+    await syncMemberAttachments(defaultMember.id, req);
 
     // Jurnal biaya pasang mitra (bila nominal > 0 & COA dipilih)
     await syncInstallationFeeJournal({
@@ -1166,10 +1151,6 @@ export const createMitra = async (req, res) => {
         }
       }
     }
-
-    const imageHomeUrl = await resolveImageHome(req, null);
-    await upsertCompanySetting(company.id, req.body, imageHomeUrl);
-    await syncCompanyAttachments(company.id, req);
 
     return res.json({ success: true, message: "Mitra berhasil ditambahkan", data: company });
   } catch (error) {
@@ -1357,10 +1338,6 @@ export const updateMitra = async (req, res) => {
       await Users.update(userUpdate, { where: { id: company.userId } });
     }
 
-    const existingSetting = await CompanySetting.findOne({ where: { companyInformationId: company.id } });
-    const imageHomeUrl = await resolveImageHome(req, existingSetting?.imageHome || null);
-    await upsertCompanySetting(company.id, req.body, imageHomeUrl);
-    await syncCompanyAttachments(company.id, req);
 
     // Nonaktifkan "Gunakan MikroTik ISP" (hanya bila dikonfirmasi dari form
     // lewat flag deactivateIspMikrotik): HAPUS pelanggan milik mitra yang ada
@@ -1497,10 +1474,6 @@ export const updateMitra = async (req, res) => {
       }
     }
 
-    // Default member: buat bila belum ada (vendor yang punya router dulu,
-    // fallback vendor utama), lalu sinkron username & tipe layanan dari form
-    // edit — sumber tampilan username ada di company_setting, tapi
-    // status/isConnected dihitung dari member default, jadi keduanya wajib sama.
     let defMember = await findMitraDefaultMember(company);
     if (!defMember && company.userId) {
       const targetVendor =
@@ -1522,20 +1495,20 @@ export const updateMitra = async (req, res) => {
       }
     }
     if (defMember) {
-      const patch = {};
-      if (req.body.status !== undefined && req.body.status !== null && req.body.status !== "") patch.status = Number(req.body.status);
-      if (req.body.isolir !== undefined) patch.isolir = toBool(req.body.isolir);
-      if (req.body.latitude !== undefined) patch.latitude = req.body.latitude || null;
-      if (req.body.longitude !== undefined) patch.longitude = req.body.longitude || null;
-      if (req.body.useRadius !== undefined) patch.useRadius = toBool(req.body.useRadius);
-      if (req.body.username != null && String(req.body.username).trim() !== "") patch.username = String(req.body.username).trim();
-      if (req.body.memberType) patch.memberType = req.body.memberType;
+      const imageHomeUrl = await resolveImageHome(req, defMember.imageHome || null);
+      const memberData = buildMitraMemberData(req.body, imageHomeUrl);
+      await defMember.update({
+        ...memberData,
+        username: req.body.username || defMember.username,
+      });
+      await syncMemberAttachments(defMember.id, req);
 
+      const patch = {};
       const codeInput = req.body.customerCode != null ? String(req.body.customerCode).trim() : "";
       let nextCode = codeInput || defMember.customerCode || null;
       if (!nextCode) nextCode = String(Math.floor(Math.random() * 9000000000) + 1000000000);
       if (nextCode !== defMember.customerCode) {
-        const dupCode = await Member.findOne({ where: { customerCode: nextCode, id: { [Op.ne]: defMember.id } } });
+        const dupCode = await Member.findOne({ where: { customerCode: nextCode, id: { [Op.ne]: defMember.id } }, attributes: memberQueryAttributes });
         if (dupCode) {
           return res.status(400).json({ success: false, message: "ID Mitra sudah dipakai" });
         }
@@ -1592,7 +1565,7 @@ async function findMitraDefaultMember(company) {
   const vendors = await Vendor.findAll({ where: { userId: company.userId }, attributes: ["id"], raw: true });
   const vendorIds = vendors.map((v) => v.id);
   if (!vendorIds.length) return null;
-  return Member.findOne({ where: { vendorId: { [Op.in]: vendorIds }, isMitraDefault: true } });
+  return Member.findOne({ where: { vendorId: { [Op.in]: vendorIds }, isMitraDefault: true }, attributes: memberQueryAttributes });
 }
 
 export const changeMitraSuspend = async (req, res) => {

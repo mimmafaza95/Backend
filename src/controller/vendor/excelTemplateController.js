@@ -56,7 +56,7 @@ export const downloadExcelTemplate = (req, res) => {
         Email: "john2@example.com",
         "No. WhatsApp": "08123456789",
         "Harga Paket": "100000",
-        "Nama Profile": "Nama Paket Master Data Wiku",
+        "Nama Profile": "Nama Paket Master Data",
         "Service": "static",
         "Gunakan Radius": "false",
         "Auto Isolir": "true",

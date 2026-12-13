@@ -318,7 +318,7 @@ export const payBillingWA = async (req, res) => {
     vendor["key2"] = getRekening.key2;
 
     // -----------------------------------------------------------------
-    // LOGIKA FEE: Policy Admin + Wiku Fee (300)
+    // LOGIKA FEE: Policy Admin + Platform Fee (300)
     // -----------------------------------------------------------------
     const policy = getRekening.feePolicy || "full";
     const adminFeeCap = parseFloat(getRekening.customerAdminFee || 4000);

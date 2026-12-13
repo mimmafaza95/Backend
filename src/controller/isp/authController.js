@@ -113,7 +113,7 @@ export const ispRegister = async (req, res) => {
           number: normalizedWA,
           message: `Kode OTP PT. Industri Quality Internasional anda adalah : ${codeOTP}. JANGAN berikan kode ini ke siapapun termasuk pihak PT. Industri Quality Internasional.`,
           template: {
-            name: "otp_wiku",
+            name: "otp_isp",
             components: [
               {
                 type: "body",

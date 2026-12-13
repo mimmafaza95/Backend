@@ -1,7 +1,7 @@
-# Backend ISP — Turunan dari `backend_wiku`
+# Backend ISP
 
-Backend pada repo ini adalah **clone dari `backend_wiku`** (git remote `backend_wiku`).
-Konsep dan **semua alur mengikuti Wiku** — saat mengerjakan fitur, samakan alurnya dengan Wiku,
+Backend pada repo ini adalah **kode sumber backend ISP** .
+Konsep dan **semua alur mengikuti alur internal** — saat mengerjakan fitur, samakan alurnya dengan vendor,
 hanya sesuaikan seperlunya untuk kebutuhan aplikasi ISP ini.
 
 Lihat juga: `AGENTS.md` (root), `CHANGELOG.md` (root), `frontend/docs/*`.
@@ -10,10 +10,10 @@ Lihat juga: `AGENTS.md` (root), `CHANGELOG.md` (root), `frontend/docs/*`.
 
 ## Cara kerja (WAJIB diikuti)
 
-1. **Cek dulu alur di Wiku** sebelum menulis kode:
-   - `backend_wiku/src/routes/*` dan `backend_wiku/src/controller/*` (route + controller),
-   - `frontend_wiku/src/views/vendor/*` (alur UI).
-2. **Pakai endpoint yang sama** seperti Wiku. Untuk ISP, mount versi baru di prefix `/isp/*`
+1. **Cek dulu alur yang sudah ada** sebelum menulis kode:
+   - `repo referensi backend/src/routes/*` dan `repo referensi backend/src/controller/*` (route + controller),
+   - `repo referensi frontend/src/views/vendor/*` (alur UI).
+2. **Pakai endpoint yang sama** seperti vendor. Untuk ISP, mount versi baru di prefix `/isp/*`
    dengan sub-path yang sama, contoh: `/vendor/payment_settings/get` → `/isp/payment_settings/get`,
    `/vendor/withdraw` → `/isp/withdraw`.
 3. **Edit controller yang sudah ada** (di `src/controller/vendor/*`) agar sesuai kebutuhan ISP —
@@ -22,11 +22,11 @@ Lihat juga: `AGENTS.md` (root), `CHANGELOG.md` (root), `frontend/docs/*`.
 
 ---
 
-## Peta endpoint: Wiku ↔ ISP
+## Peta endpoint: Vendor ↔ ISP
 
 ### Pembayaran (payment settings)
 
-| Wiku (`/vendor/*`) | ISP (`/isp/*`) | Controller (`src/controller/vendor/`) |
+| Vendor (`/vendor/*`) | ISP (`/isp/*`) | Controller (`src/controller/vendor/`) |
 | --- | --- | --- |
 | `GET /vendor/payment_settings/get` | `GET /isp/payment_settings/get` | `settings.js` → `getPaymentSettings` |
 | `POST /vendor/payment_settings/update` | `POST /isp/payment_settings/update` | `settings.js` → `updatePaymentSettings` |
@@ -36,7 +36,7 @@ Lihat juga: `AGENTS.md` (root), `CHANGELOG.md` (root), `frontend/docs/*`.
 
 ### Penarikan dana (withdrawal, mitra → ISP)
 
-| Wiku (`/vendor/*`) | ISP (`/isp/*`) | Controller (`src/controller/vendor/dashboardController.js`) |
+| Vendor (`/vendor/*`) | ISP (`/isp/*`) | Controller (`src/controller/vendor/dashboardController.js`) |
 | --- | --- | --- |
 | `POST /vendor/withdraw` | `POST /isp/withdraw` | `createWithdrawal` |
 | `GET /vendor/withdraw_history` | `GET /isp/withdraw_history` | `getWithdrawalList` |
@@ -53,7 +53,7 @@ Controller: `src/controller/vendor/historyPayment.js` (dipakai apa adanya, scope
 Route ISP di-mount via `src/routes/isp/dashboard.js`. Halaman ISP: `views/transaction/Index.vue`
 (route `/transaction`).
 
-| Wiku (`/vendor/*`) | ISP (`/isp/*`) | Fungsi |
+| Vendor (`/vendor/*`) | ISP (`/isp/*`) | Fungsi |
 | --- | --- | --- |
 | `GET /vendor/history_payment/list` | `GET /isp/history_payment/list` | `getHistoryPayment` |
 | `GET /vendor/history_payment/list_by_member/:memberId` | `GET /isp/history_payment/list_by_member/:memberId` | `getHistoryPaymentByMember` |
@@ -72,17 +72,17 @@ Route ISP di-mount via `src/routes/isp/dashboard.js`. Halaman ISP: `views/transa
 | `POST /vendor/history_payment/send_billing_message` | `POST /isp/history_payment/send_billing_message` | `sendBillingMessage` |
 
 > **Catatan:** mount lama `/vendor/*` (`routes/vendor.js`) sudah **dihapus** — seluruh API kini
-> di prefix `/isp/*` (lihat `src/routes/isp/*`). `routes/vendor.js` disimpan hanya sebagai referensi Wiku.
+> di prefix `/isp/*` (lihat `src/routes/isp/*`). `routes/vendor.js` disimpan hanya sebagai referensi internal.
 
 ### Pemetaan ODP (odp_v2)
 
-Controller reuse Wiku. Route ISP: `src/routes/isp/master.js` (CRUD ODP) dan
+Controller reuse vendor. Route ISP: `src/routes/isp/master.js` (CRUD ODP) dan
 `src/routes/isp/member.js` (pelanggan). Halaman ISP: `views/router/odp/Index.vue`
 (route `/master/odp`). Catatan: `GET /isp/odp/list` memakai `mitraController.getIspOdpList`
 (sudah diperluas dengan include Member + `independentMembers`, bentuk response
 `{data:{rows,count}, independentMembers}`).
 
-| Wiku (`/vendor/*`) | ISP (`/isp/*`) | Fungsi |
+| Vendor (`/vendor/*`) | ISP (`/isp/*`) | Fungsi |
 | --- | --- | --- |
 | `GET /vendor/odp/list` | `GET /isp/odp/list` | `mitraController.getIspOdpList` (scope router milik akun) |
 | `POST /vendor/odp/create` | `POST /isp/odp/create` | `odpController.createOdp` (butuh `mikrotikId` di akses user) |
@@ -96,7 +96,7 @@ Controller reuse Wiku. Route ISP: `src/routes/isp/master.js` (CRUD ODP) dan
 
 ### Map Modules (module sidebar peta ODP)
 
-Fitur ISP (tidak ada di Wiku). Module bawaan + custom disimpan di tabel **`map_modules`**
+Fitur ISP (kustom ISP). Module bawaan + custom disimpan di tabel **`map_modules`**
 (migration `20261012000002-create-map-module.cjs`) — **bukan localStorage** — scope per `userId`
 (mitra/staff ikut memakai data pemiliknya). Controller: `src/controller/isp/mapModuleController.js`,
 route: `src/routes/isp/settings.js`. Module bawaan (`ODC`, `ODP`, `Pelanggan`, `Server`) di-seed
@@ -115,7 +115,7 @@ Frontend: `src/store/mapModuleStore.js` (fetch saat mount `SidebarIsp.vue`; key 
 
 ---
 
-## Perbedaan yang disengaja (ISP vs Wiku)
+## Perbedaan yang disengaja (ISP vs vendor)
 
 - Gateway **hanya Tripay** untuk ISP & mitra.
 - Mitra hanya memilih **Metode Pembayaran Aktif**; kredensial Tripay diinput ISP.

@@ -17,7 +17,6 @@ module.exports = {
       layout: {
         type: Sequelize.TEXT("long"),
         allowNull: false,
-        defaultValue: "[]",
       },
       createdAt: {
         allowNull: false,

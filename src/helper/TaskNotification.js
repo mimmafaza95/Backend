@@ -109,7 +109,7 @@ export const notifyTaskActivity = async ({
               [
                 {
                   number: userPerm.whatsappNo,
-                  message: `*${title}*\n\nHalo ${user?.name || "User"},\n${plainMessage}\n\n_Cek detail di aplikasi Wiku._`,
+                  message: `*${title}*\n\nHalo ${user?.name || "User"},\n${plainMessage}\n\n_Cek detail di aplikasi._`,
                 },
               ],
               waConfig.token,

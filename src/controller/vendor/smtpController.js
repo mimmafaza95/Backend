@@ -357,14 +357,14 @@ export const testSendEmail = async (req, res) => {
     });
 
     const mailOptions = {
-      from: `Wiku Test <${smtp.email || process.env.FROM_MAIL}>`,
+      from: `ISP Test <${smtp.email || process.env.FROM_MAIL}>`,
       to: targetEmail || smtp.email,
-      subject: "Test Koneksi SMTP Wiku",
+      subject: "Test Koneksi SMTP",
       html: `
         <div style="font-family: sans-serif; padding: 20px; border: 1px solid #eee; border-radius: 10px;">
           <h2 style="color: #4CAF50;">Koneksi SMTP Berhasil!</h2>
           <p>Halo,</p>
-          <p>Ini adalah email percobaan untuk memastikan konfigurasi SMTP Anda di <b>Wiku</b> sudah berjalan dengan baik.</p>
+          <p>Ini adalah email percobaan untuk memastikan konfigurasi SMTP Anda di <b>aplikasi ini</b> sudah berjalan dengan baik.</p>
           <hr style="border: none; border-top: 1px solid #eee;">
           <p style="font-size: 12px; color: #888;">Email ini dikirim secara otomatis oleh sistem.</p>
         </div>
