@@ -35,7 +35,7 @@ module.exports = {
         type: Sequelize.BOOLEAN
       },
       accessType: {
-        type: Sequelize.ENUM(['hotspot', 'pppoe']),
+        type: Sequelize.STRING,
         allowNull: false,
       },
       model : {
