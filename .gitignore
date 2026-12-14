@@ -59,3 +59,4 @@ database_isp_backup.sql
 build/
 token.json
 google_drive_auth.json
+src/config/notif-gateway.js
