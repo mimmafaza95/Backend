@@ -1,4 +1,5 @@
 import { Op, Sequelize } from "sequelize";
+import { RouterOSAPI } from "node-routeros";
 import { DateTime } from "luxon";
 import xlsx from "xlsx";
 import bcrypt from "bcryptjs";
@@ -19,7 +20,7 @@ import { syncInstallationFeeJournal } from "./memberController.js";
 import TaxMasters from "../../models/TaxModule.js";
 import DiscountMasters from "../../models/DiscountMasters.js";
 import { listPermissionIsp } from "../../config/listPermissionIsp.js";
-import { generateCodeCustomer, encryptSession } from "../../helper/HelperAll.js";
+import { generateCodeCustomer, encryptSession, decryptData, deleteUserMikrotik } from "../../helper/HelperAll.js";
 import { parseExcelFile } from "../../helper/ExcelHelper.js";
 import { uploadToGallery } from "../../helper/GalleryHelper.js";
 import { isIspOwner, resolveOwnerIds, resolveVendorIds } from "../../helper/ispScope.js";
@@ -1787,6 +1788,39 @@ export const uploadExcelMitra = async (req, res) => {
   }
 };
 
+// Hapus secret/akun default member mitra di MikroTik (pola sama seperti hapus pelanggan).
+async function deleteMitraMikrotikSecret(vendorIds) {
+  if (!vendorIds.length) return;
+
+  const defaultMember = await Member.findOne({
+    where: { vendorId: { [Op.in]: vendorIds }, isMitraDefault: true },
+    attributes: ["id", "username", "memberType", "vendorId"],
+    include: [{ model: Vendor, as: "vendor", attributes: ["vendorMikrotikId"], required: false }],
+  });
+  if (!defaultMember || !defaultMember.username) return;
+
+  const routerId = defaultMember.vendor?.vendorMikrotikId || null;
+  if (!routerId) return;
+
+  const device = await VendorMikrotik.findByPk(routerId, { raw: true });
+  if (!device) return;
+
+  const client = new RouterOSAPI({
+    host: decryptData(device.host),
+    port: Number(decryptData(device.port)) || 8728,
+    user: decryptData(device.username),
+    password: decryptData(device.password),
+    timeout: 10000,
+  });
+
+  try {
+    await client.connect();
+    await deleteUserMikrotik({ getMember: defaultMember, clientMikrotik: client });
+  } finally {
+    try { await client.close(); } catch (_) {}
+  }
+}
+
 export const deleteMitra = async (req, res) => {
   try {
     const ispId = req.userId;
@@ -1802,22 +1836,34 @@ export const deleteMitra = async (req, res) => {
       return res.status(400).json({ success: false, message: "Tidak dapat menghapus mitra milik sendiri" });
     }
 
-    if (deleteAccount && company.userId) {
-      const vendors = await Vendor.findAll({
-        where: { userId: company.userId },
-        attributes: ["id"],
-        raw: true,
+    const vendors = await Vendor.findAll({
+      where: { userId: company.userId },
+      attributes: ["id"],
+      raw: true,
+    });
+    const vendorIds = vendors.map((v) => v.id);
+
+    // Guard pelanggan berlaku SELALU: hapus akun users mitra → FK cascade
+    // vendor → member, sehingga pelanggan yang masih ada harus dihapus dulu.
+    if (vendorIds.length) {
+      const memberCount = await Member.count({
+        where: { vendorId: { [Op.in]: vendorIds }, isMitraDefault: { [Op.not]: true } },
       });
-      const vendorIds = vendors.map((v) => v.id);
-      if (vendorIds.length) {
-        const memberCount = await Member.count({ where: { vendorId: { [Op.in]: vendorIds }, isMitraDefault: { [Op.not]: true } } });
-        if (memberCount > 0) {
-          return res.status(400).json({
-            success: false,
-            message: "Mitra masih memiliki pelanggan, hapus pelanggan terlebih dahulu",
-          });
-        }
+      if (memberCount > 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Mitra masih memiliki pelanggan, hapus pelanggan terlebih dahulu",
+        });
       }
+    }
+
+    // Checkbox = hapus secret MikroTik milik mitra (default member).
+    if (deleteAccount) {
+      await deleteMitraMikrotikSecret(vendorIds);
+    }
+
+    // Akun users mitra SELALU dihapus (tanpa syarat centang).
+    if (company.userId) {
       await Users.destroy({ where: { id: company.userId } });
     }
 
