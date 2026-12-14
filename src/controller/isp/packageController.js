@@ -4,6 +4,19 @@ import CompanyInformation from "../../models/CompanyInformation.js";
 import MappingProfile from "../../models/MappingProfile.js";
 import VendorMikrotik from "../../models/VendorMikrotik.js";
 import * as Sentry from "@sentry/node";
+import { installSessionScripts } from "../../helper/generateSessionScript.js";
+
+// Tanam script riwayat up/down ke router yang dimapping paket ini (fire & forget).
+const triggerInstallSessionScripts = (mappingProfile) => {
+  const ids = [
+    ...new Set(
+      (mappingProfile || []).map((mp) => mp.vendorMikrotikId).filter(Boolean),
+    ),
+  ];
+  ids.forEach((id) => {
+    installSessionScripts(id).catch(() => {});
+  });
+};
 
 const getCompany = async (userId) => {
   return CompanyInformation.findOne({ where: { userId } });
@@ -69,6 +82,8 @@ export const createIspPackage = async (req, res) => {
       }))
     );
 
+    triggerInstallSessionScripts(mappingProfile);
+
     return res.status(201).json({ success: true, message: "Paket berhasil ditambahkan", data: pkg });
   } catch (error) {
     return res.status(400).json({ success: false, message: error.message });
@@ -108,6 +123,7 @@ export const updateIspPackage = async (req, res) => {
           vendorMikrotikId: mp.vendorMikrotikId || null,
         }))
       );
+      triggerInstallSessionScripts(mappingProfile);
     }
 
     return res.json({ success: true, message: "Paket berhasil diupdate", data: pkg });

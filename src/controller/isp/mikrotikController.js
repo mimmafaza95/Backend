@@ -15,6 +15,7 @@ import { RouterOSAPI } from "node-routeros";
 import { Op } from "sequelize";
 import * as Sentry from "@sentry/node";
 import { resolveOwnerIds } from "../../helper/ispScope.js";
+import { installSessionScripts } from "../../helper/generateSessionScript.js";
 
 export const getIspMikrotikList = async (req, res) => {
   try {
@@ -504,9 +505,19 @@ export const testIspMikrotikConnection = async (req, res) => {
       { where: { id } }
     );
 
+    // Backfill: tanam script riwayat up/down ke semua profile paket router ini.
+    // Idempoten & try/catch internal — gagal install tidak menggagalkan test.
+    let sessionScript = null;
+    try {
+      sessionScript = await installSessionScripts(id);
+    } catch (err) {
+      console.error("installSessionScripts error:", err.message);
+    }
+
     return res.json({
       success: true,
       message: `Koneksi berhasil ke ${identity?.name}`,
+      sessionScript,
     });
   } catch (error) {
     Sentry.captureException(error);

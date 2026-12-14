@@ -18,6 +18,7 @@ import {
   assignMemberToOdp,
   updateMemberSimple,
   updateLocation,
+  getSessionHistory,
 } from "../../controller/vendor/memberController.js";
 import { downloadExcelTemplate } from "../../controller/vendor/excelTemplateController.js";
 import * as VendorMessageTemplate from "../../controller/vendor/messageTemplateController.js";
@@ -40,6 +41,7 @@ router.put("/mikrotik/update_remote/:id", updateRemoteIsp);
 
 // Alur halaman pemetaan ODP (sama dengan platform vendor/member/*)
 router.get("/member/list", listMember);
+router.get("/member/session_history/:id", getSessionHistory);
 router.put("/member/assign-odp", assignMemberToOdp);
 router.put("/member/update-simple/:id", updateMemberSimple);
 router.put("/member/update-location/:id", updateLocation);

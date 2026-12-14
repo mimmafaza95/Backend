@@ -50,6 +50,7 @@ router.post("/history_payment/send_billing_message", HistoryPayments.sendBilling
 // Monitoring & dashboard pelanggan
 router.get("/monitoring/get", MemberMonitoring.getMemberMonitoringConfig);
 router.post("/monitoring/save", MemberMonitoring.upsertMemberMonitoringConfig);
+router.post("/monitoring/test_session_toast", MemberMonitoring.testSessionToast);
 router.get("/member/dashboard/summary", MemberDashboard.getDashboardSummary);
 router.get("/member/dashboard/charts", MemberDashboard.getDashboardCharts);
 router.get("/member/dashboard/top_bandwidth_usage", MemberDashboard.getTopMemberUsage);

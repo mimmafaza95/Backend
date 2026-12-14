@@ -9,6 +9,7 @@ import WhatsappModule from "../../models/WhatsappModule.js";
 import VendorSmtp from "../../models/VendorSmtp.js";
 import { Sequelize, Op } from "sequelize";
 import Member from "../../models/Member.js";
+import SocketManager from "../../helper/Socket-io.js";
 dotenv.config();
 
 export const upsertMemberMonitoringConfig = async (req, res) => {
@@ -23,6 +24,8 @@ export const upsertMemberMonitoringConfig = async (req, res) => {
       vendorSmtpId,
       isEmail,
       scheduleInterval,
+      isToastDown,
+      isToastUp,
     } = req.body;
 
     // Validasi basic
@@ -75,6 +78,8 @@ export const upsertMemberMonitoringConfig = async (req, res) => {
         whatsappModuleId,
         vendorSmtpId,
         scheduleInterval,
+        isToastDown: isToastDown ?? config.isToastDown,
+        isToastUp: isToastUp ?? config.isToastUp,
       });
     } else {
       // Create
@@ -87,6 +92,8 @@ export const upsertMemberMonitoringConfig = async (req, res) => {
         whatsappModuleId,
         vendorSmtpId,
         scheduleInterval,
+        isToastDown: isToastDown ?? false,
+        isToastUp: isToastUp ?? false,
       });
     }
 
@@ -162,6 +169,8 @@ export const getMemberMonitoringConfig = async (req, res) => {
         whatsappModuleId: null,
         vendorSmtpId: null,
         scheduleInterval: 15,
+        isToastDown: false,
+        isToastUp: false,
       });
     }
 
@@ -189,6 +198,66 @@ export const getMemberMonitoringConfig = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error",
+    });
+  }
+};
+
+/**
+ * POST /isp/monitoring/test_session_toast
+ * Kirim event contoh (down/up) lewat jalur socket yang SAMA dengan webhook
+ * asli — menguji seluruh rantai: socket → agregasi → toast.
+ * Body: { down?: boolean, up?: boolean } — keduanya false → kirim down saja.
+ */
+export const testSessionToast = async (req, res) => {
+  try {
+    const { down = false, up = false } = req.body || {};
+    const sendDown = !!down || (!down && !up);
+    const sendUp = !!up;
+
+    let io;
+    try {
+      io = SocketManager.getIO();
+    } catch (_) {
+      io = null;
+    }
+    if (!io) {
+      return res.status(500).json({
+        success: false,
+        message: "Socket.IO belum siap, coba lagi beberapa saat",
+      });
+    }
+
+    const events = [];
+    if (sendDown) events.push({ event: "down", durationSec: 3725 });
+    if (sendUp) events.push({ event: "up", durationSec: null });
+
+    // Dikirim dalam satu tick → masuk window agregasi 5 detik yang sama di frontend,
+    // sehingga keduanya muncul sebagai SATU toast gabungan.
+    events.forEach((e) => {
+      io.to(`company_${req.userId}`).emit("member:status:update", {
+        mikrotikId: null,
+        sessionEvent: e.event,
+        member: {
+          id: null,
+          customerCode: "TEST",
+          username: "test",
+          name: "Test Notifikasi",
+        },
+        durationSec: e.durationSec,
+        routerIdentity: "Test Router",
+        isTest: true,
+      });
+    });
+
+    return res.json({
+      success: true,
+      message: `Toast test terkirim: ${events.map((e) => e.event).join(" + ")}`,
+    });
+  } catch (error) {
+    console.error("testSessionToast error:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.toString(),
     });
   }
 };

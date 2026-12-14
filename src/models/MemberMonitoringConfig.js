@@ -29,8 +29,20 @@ const MemberMonitoringConfig = db.define('member_monitoring_config', {
         type: DataTypes.INTEGER, // menit
         allowNull: false,
         defaultValue: 15
-    }, 
-    
+    },
+
+    // Toast notifikasi up/down in-app
+    isToastDown: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+    },
+    isToastUp: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+    },
+
     // Status internal
     isScriptInstalled: {
         type: DataTypes.BOOLEAN,

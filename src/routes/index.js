@@ -169,6 +169,7 @@ router.get(
 router.post("/public/register/submit", PublicRegister.submitRegister);
 
 router.post("/monitoring_receive", receiveDataQueues);
+router.post("/session_event", webHooks.receiveSessionEvent);
 
 router.post("/user_subscribe", async (req, res) => {
   try {

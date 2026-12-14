@@ -38,6 +38,8 @@ import VendorBilling from "../../models/VendorBilling.js";
 import HistoryPaymentDetail from "../../models/HistoryPaymentDetail.js";
 import TaxMasters from "../../models/TaxModule.js";
 import MemberSession from "../../models/MemberSession.js";
+import MemberSessionHistory from "../../models/MemberSessionHistory.js";
+import { resolveAccessibleVendorIds } from "../../helper/ispScope.js";
 import DiscountMasters from "../../models/DiscountMasters.js";
 import { calculateInvoiceDiscount, calculateInvoiceTax } from "../../helper/InvoiceDiscountHelper.js";
 import MemberBandwidthUsage from "../../models/MemberBandwidthUsage.js";
@@ -3957,5 +3959,77 @@ export const updateLocation = async (req, res) => {
       success: false,
       message: error.message,
     });
+  }
+};
+
+/**
+ * GET /isp/member/session_history/:id
+ * Riwayat koneksi up/down per pelanggan (dari webhook script on-up/on-down).
+ * Scope: ISP melihat semua pelanggan (termasuk mitra), mitra hanya miliknya.
+ */
+export const getSessionHistory = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      page = 1,
+      pageSize = 10,
+      search,
+      event,
+      dateFrom,
+      dateTo,
+    } = req.query;
+
+    const member = await Member.findByPk(id, {
+      attributes: ["id", "vendorId", "username"],
+    });
+    if (!member) {
+      return res.status(404).json({
+        success: false,
+        message: "Pelanggan tidak ditemukan",
+      });
+    }
+
+    const accessibleVendorIds = await resolveAccessibleVendorIds(req);
+    if (!accessibleVendorIds.includes(member.vendorId)) {
+      return res.status(403).json({
+        success: false,
+        message: "Pelanggan bukan milik Anda",
+      });
+    }
+
+    const where = { memberId: member.id };
+    if (event === "up" || event === "down") where.event = event;
+
+    if (search) {
+      where[Op.or] = [
+        { ipAddress: { [Op.like]: `%${search}%` } },
+        { macAddress: { [Op.like]: `%${search}%` } },
+        { interface: { [Op.like]: `%${search}%` } },
+        { routerIdentity: { [Op.like]: `%${search}%` } },
+      ];
+    }
+
+    if (dateFrom || dateTo) {
+      where.createdAt = {};
+      if (dateFrom) where.createdAt[Op.gte] = new Date(dateFrom);
+      if (dateTo) {
+        const end = new Date(dateTo);
+        end.setHours(23, 59, 59, 999);
+        where.createdAt[Op.lte] = end;
+      }
+    }
+
+    const offset = (Number(page) - 1) * Number(pageSize);
+    const { count, rows } = await MemberSessionHistory.findAndCountAll({
+      where,
+      order: [["createdAt", "DESC"]],
+      limit: Number(pageSize),
+      offset,
+    });
+
+    return res.json({ success: true, data: { count, rows } });
+  } catch (error) {
+    Sentry.captureException(error);
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
