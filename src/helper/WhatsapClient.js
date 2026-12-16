@@ -11,6 +11,24 @@ import { Op } from "sequelize";
 import FormData from "form-data";
 dotenv.config();
 
+export const OUTBOUND_TEMPLATE_NAME =
+  process.env.WA_OUTBOUND_TEMPLATE_NAME || "halo_pembuka";
+export const OUTBOUND_TEMPLATE_LANG =
+  process.env.WA_OUTBOUND_TEMPLATE_LANG || "id";
+export const OUTBOUND_TEMPLATE_BODY =
+  "Hallo,\n\n{{1}}\n\nTerimakasih atas kepercayaan dan perhatian Anda.";
+
+export const renderOutboundTemplate = (text) =>
+  OUTBOUND_TEMPLATE_BODY.replace(/\{\{1\}\}/g, text);
+
+const friendlyMetaError = (metaErr) => {
+  const msg = String(metaErr || "");
+  if (msg.includes("132001") || msg.includes("132000")) {
+    return "Template pesan belum tersedia atau belum disetujui Meta. Coba kirim ulang setelah template berstatus APPROVED.";
+  }
+  return msg;
+};
+
 class WhatsappClient {
   static clientList = {};
 
@@ -77,7 +95,7 @@ class WhatsappClient {
   }
 
   // Mengirim pesan ke nomor WhatsApp
-  static async sendMessage(target, sessionId, templateName = "penagihan", deviceId = null) {
+  static async sendMessage(target, sessionId, templateName = OUTBOUND_TEMPLATE_NAME, deviceId = null) {
     try {
       // Cari semua device yang cocok dengan token (bisa ada duplikat: admin + user)
       const allDevices = await WhatsappModule.findAll({
@@ -273,6 +291,7 @@ class WhatsappClient {
         if ((getDevice.deviceType == "official" || getDevice.deviceType == "waba_official") && !isSharedWoToken) {
           for (const item of target) {
             let messageData;
+            let outboundHistoryMessage = null;
             const messageBody = item.message;
             console.log(messageBody, "ini messageBody");
 
@@ -319,7 +338,7 @@ class WhatsappClient {
                       };
                     }),
                   }];
-                } else if (messageBody) {
+                } else if (messageBody && item.isTest !== true) {
                   // Fallback: kirim body pesan sebagai 1 parameter template
                   components = [{
                     type: "body",
@@ -335,7 +354,7 @@ class WhatsappClient {
                 type: "template",
                 template: {
                   name: templateName,
-                  language: { code: isHelloWorld ? "en_US" : "id" },
+                  language: { code: isHelloWorld ? "en_US" : (item.templateLanguage || "id") },
                   ...(components ? { components } : {}),
                 },
               };
@@ -400,21 +419,20 @@ class WhatsappClient {
                   },
                 };
               } else {
-                // Di luar 24h + pesan generic: pakai template test_isp_vendor
-                const genericTemplateName = getDevice?.id === 1051 ? "reply_message" : "test_isp_vendor";
-                console.log(`[OFFICIAL] No recent chat from ${toNumberForCheck}, sending via template ${genericTemplateName}`);
+                console.log(`[OFFICIAL] No recent chat from ${toNumberForCheck}, sending via template ${OUTBOUND_TEMPLATE_NAME}`);
                 const sanitizedBody = messageBody.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-";
                 messageData = {
                   type: "template",
                   template: {
-                    name: genericTemplateName,
-                    language: { code: "id" },
+                    name: OUTBOUND_TEMPLATE_NAME,
+                    language: { code: OUTBOUND_TEMPLATE_LANG },
                     components: [{
                       type: "body",
                       parameters: [{ type: "text", text: sanitizedBody }],
                     }],
                   },
                 };
+                outboundHistoryMessage = OUTBOUND_TEMPLATE_BODY.replace(/\{\{1\}\}/g, sanitizedBody);
               }
               console.log(JSON.stringify(messageData), "ini messageData official");
             }
@@ -459,10 +477,12 @@ class WhatsappClient {
                     from: getDevice.number,
                     to: toNumber,
                     message:
+                      item.historyMessage ||
+                      outboundHistoryMessage ||
                       item.message ||
                       `[Template: ${item.templateName?.name || item.templateName || "Sistem"}]`,
                     messageId: response.data.messages[0].id,
-                    type: item.templateName ? "template" : "text",
+                    type: messageData?.type === "template" ? "template" : (item.type || "text"),
                     isIncoming: false,
                     status: "sent",
                     rawResponse: JSON.stringify(response.data),
@@ -479,13 +499,13 @@ class WhatsappClient {
               } else {
                 responseRess.success = false;
                 responseRess.message =
-                  response.data?.error?.message || "Failed to send message";
+                  friendlyMetaError(response.data?.error?.message) || "Gagal mengirim pesan";
               }
             } catch (err) {
               const metaErr = err.response?.data?.error?.message || err.response?.data?.message || err.message || JSON.stringify(err.response?.data || {});
               console.log(`[OFFICIAL] Skip ${item.number}:`, metaErr || err);
               responseRess.success = false;
-              responseRess.message = metaErr || "Gagal mengirim pesan ke Meta API";
+              responseRess.message = friendlyMetaError(metaErr) || "Gagal mengirim pesan ke Meta API";
               continue;
             }
           }
@@ -683,7 +703,7 @@ class WhatsappClient {
                     text: String(val).replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-",
                   };
                 });
-              } else {
+              } else if (messageBody && item.isTest !== true) {
                 const sanitizedBody = messageBody.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-";
                 parameters = [{ type: "text", text: sanitizedBody }];
               }
@@ -694,13 +714,15 @@ class WhatsappClient {
                 type: "template",
                 template: {
                   name: templateUsedName,
-                  language: { code: isHelloWorldTpl ? "en_US" : "id" },
-                  ...(isHelloWorldTpl ? {} : {
-                    components: [{
-                      type: "body",
-                      parameters,
-                    }],
-                  }),
+                  language: { code: isHelloWorldTpl ? "en_US" : (item.templateLanguage || "id") },
+                  ...(isHelloWorldTpl || (item.isTest === true && !parameters)
+                    ? {}
+                    : {
+                        components: [{
+                          type: "body",
+                          parameters,
+                        }],
+                      }),
                 },
               };
               messageType = "template";
@@ -751,9 +773,9 @@ class WhatsappClient {
                     to: item.number.startsWith("0")
                       ? "62" + item.number.slice(1).replace(/\D/g, "")
                       : item.number.replace(/\D/g, ""),
-                    message: messageBody,
+                    message: messageType === "template" ? (item.historyMessage || messageBody) : messageBody,
                     messageId: response.data.messages[0].id,
-                    type: "template",
+                    type: messageType,
                     isIncoming: false,
                     status: "sent",
                     rawResponse: JSON.stringify(response.data),
@@ -831,7 +853,7 @@ class WhatsappClient {
               type: "template",
               template: {
                 name: item.templateName,
-                language: { code: "id" },
+                language: { code: item.templateLanguage || "id" },
                 components: [
                   {
                     type: "body",
@@ -848,7 +870,7 @@ class WhatsappClient {
               type: "template",
               template: {
                 name: item.templateName.name,
-                language: item.templateName.language || { code: "id" },
+                language: item.templateName.language || { code: item.templateLanguage || "id" },
                 components: item.templateName.components || [],
               },
             };
@@ -858,7 +880,7 @@ class WhatsappClient {
           messageData = {
             type: "template",
             template: {
-              name: process.env.WA_OFFICIAL_TEMPLATE_NAME || "penagihan",
+              name: process.env.WA_OFFICIAL_TEMPLATE_NAME || OUTBOUND_TEMPLATE_NAME,
               language: { code: "id" },
               components: [
                 {
@@ -904,6 +926,7 @@ class WhatsappClient {
                 ? "62" + item.number.slice(1).replace(/\D/g, "")
                 : item.number.replace(/\D/g, ""),
               message:
+                item.historyMessage ||
                 item.message ||
                 `[Template: ${item.templateName?.name || item.templateName || "Sistem"}]`,
               messageId: response.data.messages[0].id,

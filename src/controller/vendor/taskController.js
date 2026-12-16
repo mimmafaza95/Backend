@@ -570,7 +570,9 @@ export const taskUpdate = async (req, res) => {
         dataUpdate["statusTaskId"],
       );
 
-      const logMessage = `${getUser.name} Mengubah status tugas dari <b>${getTasks.status_task["name"]}</b> menjadi <b>${getStatusTask.name}</b>`;
+      const oldStatusName = getTasks?.status_task?.name || "Tanpa Status";
+      const newStatusName = getStatusTask?.name || "Tanpa Status";
+      const logMessage = `${getUser.name} Mengubah status tugas dari <b>${oldStatusName}</b> menjadi <b>${newStatusName}</b>`;
 
       const createLog = await TaskReplay.create({
         userId: getUser.id,

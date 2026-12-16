@@ -213,23 +213,282 @@ export const getBalanceSummary = async (req, res) => {
   }
 };
 
+const ACTIVITY_RESOURCE_RULES = [
+  [/\/task\/replay/, "Balasan Tugas"],
+  [/\/task\/checklist/, "Checklist Tugas"],
+  [/\/task\/attachment/, "Lampiran Tugas"],
+  [/\/task\/mention/, "Menyebut Tugas"],
+  [/\/task\/(update_user|create_user|delete_user)/, "Penugasan Tugas"],
+  [/\/task\/group_/, "Grup Tugas"],
+  [/\/status_task/, "Status Tugas"],
+  [/\/history_payment/, "Transaksi"],
+  [/\/payment_settings/, "Pengaturan Pembayaran"],
+  [/\/map_module_items/, "Item Modul Peta"],
+  [/\/map_modules/, "Modul Peta"],
+  [/\/alert_config/, "Konfigurasi Alert"],
+  [/\/custom_widget/, "Widget Dashboard"],
+  [/\/dashboard_widgets/, "Tata Letak Dashboard"],
+  [/\/chart_of_account/, "COA"],
+  [/\/message_template/, "Template Pesan"],
+  [/\/radius\/server_ips/, "Server RADIUS"],
+  [/\/withdraw/, "Penarikan Dana"],
+  [/\/member/, "Pelanggan"],
+  [/\/customer/, "Pelanggan"],
+  [/\/mitra/, "Mitra"],
+  [/\/user/, "Staff"],
+  [/\/role/, "Role"],
+  [/\/package/, "Paket"],
+  [/\/tax/, "Pajak"],
+  [/\/discount/, "Diskon"],
+  [/\/region/, "Wilayah"],
+  [/\/odp/, "ODP"],
+  [/\/journal/, "Jurnal"],
+  [/\/billing/, "Tagihan"],
+  [/\/profile/, "Profil"],
+  [/\/smtp/, "SMTP"],
+  [/\/monitoring/, "Monitoring"],
+  [/\/whatsapp/, "WhatsApp"],
+  [/\/mikrotik/, "MikroTik"],
+  [/\/radius/, "RADIUS"],
+  [/\/landing\/team/, "Tim Landing Page"],
+  [/\/landing\/content/, "Konten Landing Page"],
+  [/\/landing\/gallery/, "Galeri Landing Page"],
+  [/\/live_chat/, "Live Chat"],
+];
+
+const SENSITIVE_ACTIVITY_KEY =
+  /(pass(word)?|token|secret|otp|pin|credential|authorization|cookie|session|signature|private|api[-_]?key)/i;
+const FILE_ACTIVITY_KEY = /(base64|image|logo|photo|file|document|attachment)/i;
+
+const escapeActivityHtml = (value) =>
+  String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+
+const sanitizeActivityValue = (value, depth = 0, seen = new WeakSet()) => {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string") {
+    return value.length > 300 ? `${value.slice(0, 300)}...` : value;
+  }
+  if (typeof value === "number" || typeof value === "boolean") return value;
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value !== "object") return String(value);
+  if (seen.has(value)) return "[circular]";
+  if (depth >= 5) return "[deep]";
+  seen.add(value);
+  if (Buffer.isBuffer(value)) return `[binary ${value.length} bytes]`;
+  if (Array.isArray(value)) {
+    return value
+      .slice(0, 20)
+      .map((item) => sanitizeActivityValue(item, depth + 1, seen));
+  }
+  const result = {};
+  Object.entries(value).slice(0, 50).forEach(([key, item]) => {
+    if (SENSITIVE_ACTIVITY_KEY.test(key) || FILE_ACTIVITY_KEY.test(key)) {
+      result[key] = "[redacted]";
+      return;
+    }
+    result[key] = sanitizeActivityValue(item, depth + 1, seen);
+  });
+  return result;
+};
+
+const activityPath = (req) => {
+  const original = (req.originalUrl || req.url || "").split("?")[0];
+  const index = original.indexOf("/isp/");
+  if (index >= 0) return original.slice(index + 5);
+  return req.path || "/";
+};
+
+const activityLabel = (path) => {
+  const rule = ACTIVITY_RESOURCE_RULES.find(([pattern]) => pattern.test(path));
+  if (rule) return rule[1];
+  const segment = path.split("/").filter(Boolean)[0] || "Data";
+  return segment
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+};
+
+const activityAction = (method, path) => {
+  if (method === "DELETE" || /\/delete/.test(path)) {
+    return { verb: "Hapus", action: "delete", severity: "danger", icon: "bi bi-trash-fill" };
+  }
+  if (/change_suspend|\/suspend/.test(path)) {
+    return { verb: "Tangguhkan", action: "suspend", severity: "warning", icon: "bi bi-pause-circle-fill" };
+  }
+  if (/change_disable|\/disable/.test(path)) {
+    return { verb: "Nonaktifkan", action: "disable", severity: "warning", icon: "bi bi-x-circle-fill" };
+  }
+  if (/change_isolir|\/isolir/.test(path)) {
+    return { verb: "Isolir", action: "isolir", severity: "warning", icon: "bi bi-slash-circle-fill" };
+  }
+  if (/\/approve/.test(path)) {
+    return { verb: "Setujui", action: "approve", severity: "success", icon: "bi bi-check-circle-fill" };
+  }
+  if (/\/reject/.test(path)) {
+    return { verb: "Tolak", action: "reject", severity: "warning", icon: "bi bi-x-circle-fill" };
+  }
+  if (/\/toggle/.test(path)) {
+    return { verb: "Ubah Status", action: "toggle", severity: "info", icon: "bi bi-toggle-on" };
+  }
+  if (/reorder|positions/.test(path)) {
+    return { verb: "Urutkan", action: "reorder", severity: "info", icon: "bi bi-list-ol" };
+  }
+  if (/\/send|send_|\/message/.test(path)) {
+    return { verb: "Kirim", action: "send", severity: "info", icon: "bi bi-send-fill" };
+  }
+  if (/bulk_|upload_excel|import/.test(path)) {
+    return { verb: "Impor", action: "import", severity: "success", icon: "bi bi-upload" };
+  }
+  if (/\/create|\/add|\/submit|\/register/.test(path)) {
+    return { verb: "Tambah", action: "create", severity: "success", icon: "bi bi-plus-circle-fill" };
+  }
+  if (/update|save|edit|assign|status|config|layout|location|reset_password/.test(path) || method === "PUT" || method === "PATCH") {
+    return { verb: "Ubah", action: "update", severity: "info", icon: "bi bi-pencil-fill" };
+  }
+  if (method === "POST") {
+    return { verb: "Tambah", action: "create", severity: "success", icon: "bi bi-plus-circle-fill" };
+  }
+  return { verb: "Ubah", action: "update", severity: "info", icon: "bi bi-pencil-fill" };
+};
+
+const activityDetail = (req) => {
+  const candidates = [
+    req.params?.id,
+    req.body?.name,
+    req.body?.title,
+    req.body?.email,
+    req.body?.invoiceId,
+    req.body?.vendorCode,
+    req.body?.code,
+  ];
+  const value = candidates.find(
+    (item) => item !== undefined && item !== null && typeof item !== "object" && String(item).trim(),
+  );
+  if (value === undefined) return "";
+  const text = String(value).slice(0, 120);
+  return ` <b>${escapeActivityHtml(text)}</b>`;
+};
+
+const shouldSkipActivityLog = (path) =>
+  /\/test(?:_|\/|$)/i.test(path) ||
+  /\/report\//i.test(path) ||
+  /\/notification\/read/i.test(path) ||
+  /\/task\/mark_as_read/i.test(path);
+
+const recordIspActivity = async (req, path, body, statusCode) => {
+  const actorId = req.userChildId || req.userId;
+  if (!actorId) return;
+  const actor = escapeActivityHtml(req.name || req.email || "Pengguna");
+  const label = activityLabel(path);
+  const action = activityAction(req.method, path);
+  const payload = JSON.stringify({
+    statusCode,
+    body: sanitizeActivityValue(req.body || {}),
+    params: sanitizeActivityValue(req.params || {}),
+    query: sanitizeActivityValue(req.query || {}),
+  }).slice(0, 20000);
+
+  await LogActivity.create({
+    title: `${action.verb} ${label}`,
+    logType: "isp_mutation",
+    method: req.method,
+    payload,
+    action: action.action,
+    icon: action.icon,
+    severity: action.severity,
+    message: `<b>${actor}</b> telah ${escapeActivityHtml(action.verb.toLowerCase())} ${escapeActivityHtml(label.toLowerCase())}${activityDetail(req)}`,
+    userId: actorId,
+    vendorId: req.vendorId || null,
+  });
+};
+
+export const ispActivityLogger = (req, res, next) => {
+  const originalJson = res.json.bind(res);
+  const originalSend = res.send.bind(res);
+  let captured = false;
+
+  const capture = (body) => {
+    if (captured) return;
+    captured = true;
+    if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) return;
+    const path = activityPath(req);
+    if (shouldSkipActivityLog(path)) return;
+    if (res.statusCode < 200 || res.statusCode >= 300) return;
+    if (body && typeof body === "object") {
+      if (body.success === false || body.success === 0) return;
+      if (body.status === "failed" || body.status === "error" || body.error) return;
+    }
+    setImmediate(() => {
+      recordIspActivity(req, path, body, res.statusCode).catch((error) => {
+        console.log("ispActivityLogger", error?.message || error);
+      });
+    });
+  };
+
+  res.json = (body) => {
+    capture(body);
+    return originalJson(body);
+  };
+  res.send = (body) => {
+    capture(body);
+    return originalSend(body);
+  };
+
+  return next();
+};
+
 export const ActivityList = async (req, res) => {
   try {
     const { page = 1, pageSize = 10, search = null } = req.query;
+    const accessibleUserIds = [req.userChildId || req.userId]
+      .filter(Boolean)
+      .map(Number)
+      .filter(Number.isFinite);
 
-    let whereCondition = {
-      userId: req["userChildId"] ? req.userChildId : req.userId,
+    if (!req.userChildId && req.userId) {
+      const childUsers = await Users.findAll({
+        where: { userId: req.userId },
+        attributes: ["id"],
+        raw: true,
+      });
+      childUsers.forEach((child) => accessibleUserIds.push(Number(child.id)));
+
+      if (req.role === "isp") {
+        const mitras = await CompanyInformation.findAll({
+          where: { ispId: req.userId },
+          attributes: ["userId"],
+          raw: true,
+        });
+        const mitraIds = mitras
+          .map((mitra) => Number(mitra.userId))
+          .filter(Number.isFinite);
+        if (mitraIds.length) {
+          accessibleUserIds.push(...mitraIds);
+          const mitraStaff = await Users.findAll({
+            where: { userId: { [Op.in]: mitraIds } },
+            attributes: ["id"],
+            raw: true,
+          });
+          mitraStaff.forEach((staff) => accessibleUserIds.push(Number(staff.id)));
+        }
+      }
+    }
+
+    const whereCondition = {
+      userId: {
+        [Op.in]: accessibleUserIds.length ? [...new Set(accessibleUserIds)] : [0],
+      },
     };
 
     if (search) {
-      whereCondition = {
-        userId: req.userId,
-        [Op.or]: {
-          title: {
-            [Op.like]: `%${search}%`,
-          },
-        },
-      };
+      whereCondition[Op.or] = [
+        { title: { [Op.like]: `%${search}%` } },
+        { message: { [Op.like]: `%${search}%` } },
+      ];
     }
 
     const activitys = await LogActivity.findAndCountAll({

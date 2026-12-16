@@ -907,7 +907,7 @@ export const logoutWhatsapp = async (req, res) => {
 
 export const testSendWhatsapp = async (req, res) => {
   const { id } = req.params;
-  const { targetNumber, templateName, includeParameters } = req.body;
+  const { targetNumber, templateName, templateLanguage, includeParameters } = req.body;
 
   try {
     const device = await WhatsappModule.findOne({
@@ -924,7 +924,7 @@ export const testSendWhatsapp = async (req, res) => {
       });
     }
 
-    const isOfficial = device.deviceType === 'waba_official' || device.deviceType === 'waba_official';
+    const isOfficial = ["waba_official", "official"].includes(device.deviceType);
     
     // Format nomor: hilangkan '+', spasi, dan karakter non-angka
     let formattedNumber = targetNumber.toString().replace(/[^0-9]/g, '');
@@ -940,18 +940,63 @@ export const testSendWhatsapp = async (req, res) => {
 
     console.log("DEBUG: Mengirim pesan ke nomor:", formattedNumber);
 
-    const resolvedTemplateName = templateName || (device.deviceType === "apico" ? "test_isp_vendor" : "hello_world");
     const testMessage =
       "*Test Message*\n\nHalo, ini adalah pesan percobaan untuk memastikan koneksi WhatsApp Anda sudah aktif dan berjalan dengan baik. \n\n✅ Koneksi Berhasil!";
+
+    let resolvedTemplateName = templateName || (device.deviceType === "apico" ? APICO_DEFAULT_TEMPLATE : "hello_world");
+    let resolvedTemplateLanguage = templateLanguage;
+    let historyMessage = testMessage;
+    let autoParameters = null;
+
+    if (isOfficial) {
+      const approvedTemplates = await OfficialTemplateService.getApprovedTemplates(device.id);
+      const chosenTemplate = templateName
+        ? approvedTemplates.find(t => t.name === templateName)
+        : approvedTemplates[0];
+
+      if (approvedTemplates.length > 0 && !chosenTemplate) {
+        return res.status(400).json({
+          success: false,
+          message: `Template "${templateName}" belum APPROVED. Gunakan template yang sudah disetujui.`,
+        });
+      }
+
+      if (!chosenTemplate && !templateName) {
+        return res.status(400).json({
+          success: false,
+          message: "Belum ada template WhatsApp yang sudah APPROVED.",
+        });
+      }
+
+      if (chosenTemplate) {
+        resolvedTemplateName = chosenTemplate.name;
+        resolvedTemplateLanguage = resolvedTemplateLanguage || chosenTemplate.language;
+        const bodyText = chosenTemplate.components?.find(c => c.type === "BODY")?.text || "";
+        if (bodyText) {
+          historyMessage = bodyText;
+        }
+        const varCount = (bodyText.match(/\{\{\d+\}\}/g) || []).length;
+        if (varCount > 0) {
+          const parameter = testMessage.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024);
+          autoParameters = Array.from({ length: varCount }, () => parameter);
+        }
+      }
+    }
 
     const targetItem = {
       number: formattedNumber,
       message: testMessage,
+      historyMessage,
       templateName: resolvedTemplateName,
       isTest: true,
+      ...(autoParameters ? { parameters: autoParameters } : {}),
     };
 
-    if (includeParameters) {
+    if (resolvedTemplateLanguage) {
+      targetItem.templateLanguage = resolvedTemplateLanguage;
+    }
+
+    if (includeParameters && !autoParameters) {
       targetItem.parameters = [
         testMessage.replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024),
       ];

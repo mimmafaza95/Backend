@@ -19,10 +19,6 @@ import VendorPackage from "../../models/VendorPackage.js";
 import VendorRegion from "../../models/VendorRegion.js";
 import Member from "../../models/Member.js";
 import UserPermissions from "../../models/UserPermissions.js";
-import RekeningVendor from "../../models/RekeningVendor.js";
-import bcrypt from "bcryptjs";
-import { generateCodeCustomer } from "../../helper/HelperAll.js";
-import { listPermissionIsp } from "../../config/listPermissionIsp.js";
 const router = express.Router();
 
 const defaultConfig = {
@@ -420,9 +416,10 @@ const buildRegistrationDescription = (data) => {
 
   // Build full payload for frontend "Simpan ke Pelanggan"
   const metaJson = JSON.stringify(data);
+  const heading = data.scope === 'mitra' ? 'Data Pendaftaran Mitra Baru' : 'Data Pendaftaran Pelanggan Baru';
 
   return `
-<h3>📋 Data Pendaftaran Pelanggan Baru</h3>
+<h3>📋 ${heading}</h3>
 <table style="width:100%;border-collapse:collapse;border:1px solid #e5e7eb;border-radius:8px;">
   ${rows.join('\n  ')}
 </table>
@@ -527,9 +524,10 @@ export const submitRegister = async (req, res) => {
       });
     }
 
-    // ===== MITRA REGISTRATION FLOW (scope=mitra) =====
+    // ===== VALIDATION (customer & mitra) =====
     const registerScope = req.body.scope || req.query.scope || "customer";
-    if (registerScope === "mitra") {
+    const isMitraRegistration = registerScope === "mitra";
+    if (isMitraRegistration) {
       const password = req.body.password || req.body.accountPassword;
       const validateData = [];
       if (!name) validateData.push({ path: "name", message: "Nama mitra wajib diisi" });
@@ -540,61 +538,6 @@ export const submitRegister = async (req, res) => {
         await transaction.rollback();
         return res.status(400).json({ success: false, message: "SequelizeValidationError", error: validateData });
       }
-
-      const ispId = company?.userId || vendor.userId;
-      const salt = await bcrypt.genSalt();
-      const newVendorCode = generateCodeCustomer(5);
-
-      const userCreate = await Users.create({
-        name,
-        email,
-        password: await bcrypt.hash(password, salt),
-        role: "vendor",
-        roleName: "Full Admin",
-        referralCode: newVendorCode,
-        verifiedAt: new Date(),
-      }, { transaction });
-
-      await UserPermissions.create({
-        name: listPermissionIsp.filter((p) => !p.startsWith("mitra_")).join(","),
-        whatsappNo,
-        userId: userCreate.id,
-      }, { transaction });
-
-      await RekeningVendor.create({
-        balance: 0,
-        vendorPaymentType: "default",
-        userId: userCreate.id,
-      }, { transaction });
-
-      const newCompany = await CompanyInformation.create({
-        userId: userCreate.id,
-        ispId,
-        name,
-        email,
-        vendorCode: newVendorCode,
-        whatsappNo,
-        address: (address && String(address).trim()) || "-",
-        timeZone: "Asia/Jakarta",
-        status: 1,
-      }, { transaction });
-
-      await Vendor.create({
-        userId: userCreate.id,
-        name,
-        vendorCode: newVendorCode,
-        status: 1,
-        companyInformationId: newCompany.id,
-        timeZone: "Asia/Jakarta",
-      }, { transaction });
-
-      await transaction.commit();
-
-      return res.json({
-        success: true,
-        message: "Pendaftaran mitra berhasil",
-        data: { id: newCompany.id, vendorCode: newVendorCode },
-      });
     }
 
     // ===== TASK MANAGEMENT FLOW =====
@@ -654,7 +597,8 @@ export const submitRegister = async (req, res) => {
       registeredDate, installationDate, installationFee,
       latitude, longitude, notes,
       vendorPackageId, vendorRegionId,
-      useRadius, username, accountPassword, salesId
+      useRadius, username, accountPassword, salesId,
+      scope: registerScope
     });
 
     // 5. Create the task
@@ -674,7 +618,7 @@ export const submitRegister = async (req, res) => {
 
     const task = await TaskManagement.create({
       taskGroupId: taskGroup.id,
-      title: `Instalasi Pelanggan - ${name}`,
+      title: isMitraRegistration ? `Pendaftaran Mitra - ${name}` : `Instalasi Pelanggan - ${name}`,
       description,
       priority: 'Sedang',
       statusTaskId: pendingStatus ? pendingStatus.id : null,
@@ -683,6 +627,7 @@ export const submitRegister = async (req, res) => {
       taskType: 'registration',
       registrationData: {
         ...req.body, // original body
+        scope: registerScope,
         vendorId: vendor.id,
         vendorMikrotikId: vendor.vendorMikrotikId,
         packageName,

@@ -338,10 +338,10 @@ export const getMitraList = async (req, res) => {
             },
           });
           const defMember = await Member.findOne({
-            where: { isMitraDefault: true },
+            where: { isMitraDefault: true, userId: r.userId },
             attributes: memberQueryAttributes,
             include: [
-              { model: Vendor, where: { userId: r.userId }, required: true, attributes: ["id", "name", "vendorMikrotikId"] },
+              { model: Vendor, required: false, attributes: ["id", "name", "vendorMikrotikId"] },
             ],
             order: [["id", "ASC"]],
           });
@@ -433,14 +433,14 @@ export const getMitraDetail = async (req, res) => {
     // Belum ketemu sebagai id → coba resolve dari customerCode member default mitra
     if (!companyRecord && id) {
       const defMember = await Member.findOne({
-        where: { customerCode: id },
+        where: { customerCode: id, isMitraDefault: true },
         attributes: memberQueryAttributes,
-        include: [{ model: Vendor, attributes: ["id", "userId", "companyInformationId"], required: false }],
+        raw: true,
       });
-      let cid = defMember?.vendor?.companyInformationId || null;
-      if (!cid && defMember?.vendor?.userId) {
+      let cid = null;
+      if (defMember?.userId) {
         const ci = await CompanyInformation.findOne({
-          where: { userId: defMember.vendor.userId, ispId },
+          where: { userId: defMember.userId, ispId },
           attributes: ["id"],
         });
         cid = ci?.id;
@@ -469,10 +469,10 @@ export const getMitraDetail = async (req, res) => {
 
     const defMember = company.userId
       ? await Member.findOne({
-          where: { isMitraDefault: true },
+          where: { isMitraDefault: true, userId: company.userId },
           attributes: memberQueryAttributes,
           include: [
-            { model: Vendor, where: { userId: company.userId }, required: true, attributes: ["vendorMikrotikId"] },
+            { model: Vendor, required: false, attributes: ["vendorMikrotikId"] },
             { model: MemberAttachment, required: false },
           ],
           order: [["id", "ASC"]],
@@ -1058,18 +1058,31 @@ export const createMitra = async (req, res) => {
       status: status !== undefined && status !== null && status !== "" ? Number(status) : 1,
     });
 
-    const [vendorRecord] = await Vendor.findOrCreate({
-      where: { userId: userCreate.id },
-      defaults: {
-        userId: userCreate.id,
-        name,
-        vendorCode,
-        status: 1,
-        companyInformationId: company.id,
-        timeZone: timeZone || "Asia/Jakarta",
-        vendorMikrotikId: req.body.mikrotikId ? Number(req.body.mikrotikId) : null,
-      },
-    });
+    const assignedMikrotikId = req.body.mikrotikId ? Number(req.body.mikrotikId) : null;
+
+    // 1 vendor = 1 vendor_mikrotik. Bila mitra memakai MikroTik milik ISP,
+    // pakai vendor ISP yang sudah ada (member.vendorId = vendor ISP) — jangan
+    // membuat vendor baru yang menunjuk MikroTik yang sama (menyebabkan data
+    // dobel di halaman konfigurasi router).
+    let vendorRecord = assignedMikrotikId
+      ? await Vendor.findOne({
+          where: { vendorMikrotikId: assignedMikrotikId, userId: ispId },
+        })
+      : null;
+
+    if (!vendorRecord) {
+      [vendorRecord] = await Vendor.findOrCreate({
+        where: { userId: userCreate.id },
+        defaults: {
+          userId: userCreate.id,
+          name,
+          vendorCode,
+          status: 1,
+          companyInformationId: company.id,
+          timeZone: timeZone || "Asia/Jakarta",
+        },
+      });
+    }
 
     const imageHomeUrl = await resolveImageHome(req, null);
     const defaultMember = await createMitraDefaultMember(vendorRecord.id, userCreate.id, vendorCode, req.body, imageHomeUrl);
@@ -1563,10 +1576,7 @@ async function addMikrotikAccess(userId, ids) {
 
 async function findMitraDefaultMember(company) {
   if (!company.userId) return null;
-  const vendors = await Vendor.findAll({ where: { userId: company.userId }, attributes: ["id"], raw: true });
-  const vendorIds = vendors.map((v) => v.id);
-  if (!vendorIds.length) return null;
-  return Member.findOne({ where: { vendorId: { [Op.in]: vendorIds }, isMitraDefault: true }, attributes: memberQueryAttributes });
+  return Member.findOne({ where: { userId: company.userId, isMitraDefault: true }, attributes: memberQueryAttributes });
 }
 
 export const changeMitraSuspend = async (req, res) => {

@@ -27,8 +27,32 @@ const maxSortOrder = async (where) => {
   return (max || 0) + 1;
 };
 
+const ensureDefaultStatuses = async () => {
+  const defaults = [
+    { name: "Pending", color: "#F59E0B", sortOrder: 0 },
+    { name: "Selesai", color: "#10B981", sortOrder: 9999 },
+  ];
+  for (const d of defaults) {
+    const exists = await StatusTask.findOne({
+      where: { name: d.name, taskGroupId: null, userId: null },
+    });
+    if (!exists) {
+      await StatusTask.create({
+        name: d.name,
+        color: d.color,
+        sortOrder: d.sortOrder,
+        taskGroupId: null,
+        statusGlobalId: null,
+        hidden: false,
+        userId: null,
+      });
+    }
+  }
+};
+
 export const statusTaskList = async (req, res) => {
   try {
+    await ensureDefaultStatuses();
     const groupId = req.query.groupId ? Number(req.query.groupId) : null;
     const order = [["sortOrder", "ASC"], ["id", "ASC"]];
 

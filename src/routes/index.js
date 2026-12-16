@@ -52,6 +52,7 @@ import * as webHooks from "../controller/webhook.js";
 import UserSubscribtion from "../models/UserSubscribtion.js";
 import { receiveDataQueues } from "../services/polling/receiveQueues.js";
 import * as SnmpMonitor from "../controller/vendor/snmpMonitoring.js";
+import { ispActivityLogger } from "../controller/vendor/dashboardController.js";
 import * as PublicRegister from "../controller/public/registerController.js";
 
 const router = express.Router();
@@ -103,7 +104,7 @@ router.post("/receive_message_device", webHooks.receiveMessageDevice);
 router.get("/isp/smtp/google/callback", SmtpVendor.googleCallback);
 
 // ISP (owner ISP + mitra). Guard umum, lalu route per domain di src/routes/isp/*.
-router.use("/isp", verifyToken, RoleIspOrMitra);
+router.use("/isp", verifyToken, RoleIspOrMitra, ispActivityLogger);
 router.use("/isp", routerIspPayment);
 router.use("/isp", routerIspBilling);
 router.use("/isp", routerIspDashboard);

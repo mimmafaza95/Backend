@@ -11,6 +11,9 @@ import Vendor from "../../models/Vendor.js";
 import Role from "../../models/Role.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import { listPermission } from "../../config/listPermission.js";
+import { listPermissionIsp } from "../../config/listPermissionIsp.js";
+
+const fullAdminPermissions = [...new Set([...listPermission, ...listPermissionIsp])];
 import ChartOfAccount from "../../models/ChartOfAccount.js";
 import UserDashboardWidget from "../../models/UserDashboardWidget.js";
 dotenv.config();
@@ -144,7 +147,7 @@ export const createUser = async (req, res) => {
     ) {
       if (roleName === "Full Admin") {
         // Full Admin: pakai seluruh listPermission sebagai permissions
-        permissions = [...listPermission];
+        permissions = [...fullAdminPermissions];
       } else {
         const company = await CompanyInformation.findOne({
           where: { userId: req.userId },
@@ -395,7 +398,7 @@ export const updateUser = async (req, res) => {
     ) {
       if (roleName === "Full Admin") {
         // Full Admin: pakai seluruh listPermission sebagai permissions
-        permissions = [...listPermission];
+        permissions = [...fullAdminPermissions];
       } else {
         const company = await CompanyInformation.findOne({
           where: { userId: req.userId },

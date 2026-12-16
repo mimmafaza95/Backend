@@ -12,7 +12,11 @@ import Vendor from "../../models/Vendor.js";
 import CompanyInformation from "../../models/CompanyInformation.js";
 import UserPermissions from "../../models/UserPermissions.js";
 import SocketManager from "../../helper/Socket-io.js";
-import WhatsappClient from "../../helper/WhatsapClient.js";
+import WhatsappClient, {
+  OUTBOUND_TEMPLATE_NAME,
+  OUTBOUND_TEMPLATE_LANG,
+  renderOutboundTemplate,
+} from "../../helper/WhatsapClient.js";
 import {
   normalizePhoneNumber,
   getPhoneNumberVariations,
@@ -1091,7 +1095,7 @@ class LiveChatController {
       }
 
       // Cek 24h window: jika pelanggan chat masuk dalam 24 jam terakhir,
-      // kirim sebagai text biasa. Di luar window → pakai template penagihan.
+      // kirim sebagai text biasa. Di luar window → pakai template pembuka global.
       const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
       const recentIncoming = await WhatsappHistory.findOne({
         where: {
@@ -1106,7 +1110,11 @@ class LiveChatController {
         message: message
       };
       if (!recentIncoming) {
-        targetItem.templateName = "penagihan";
+        const sanitizedWaMessage =
+          String(message).replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 1024) || "-";
+        targetItem.templateName = OUTBOUND_TEMPLATE_NAME;
+        targetItem.templateLanguage = OUTBOUND_TEMPLATE_LANG;
+        targetItem.historyMessage = renderOutboundTemplate(sanitizedWaMessage);
       }
 
       // Send message via WhatsapClient

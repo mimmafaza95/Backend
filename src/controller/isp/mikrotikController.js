@@ -76,6 +76,7 @@ export const getIspMikrotikList = async (req, res) => {
         latitude: item.latitude,
         longitude: item.longitude,
         vendorId: vendor.id,
+        vendorCode: vendor.vendorCode || "",
         vendorName: vendor.name || companyMap[item.userId] || "",
         balance: Number(vendor.balance || 0),
         balancePending: Number(vendor.balance_pending || 0),

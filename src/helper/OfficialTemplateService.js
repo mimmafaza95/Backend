@@ -318,6 +318,34 @@ class OfficialTemplateService {
     }
   }
 
+  static async getApprovedTemplates(deviceId) {
+    try {
+      const device = await this.findDevice(deviceId);
+      if (!device) return [];
+
+      const { accessToken, wabaId } = this.resolveCredentials(device);
+      if (!accessToken || !wabaId) return [];
+
+      const response = await axios.get(`${META_GRAPH_URL}/${wabaId}/message_templates`, {
+        params: { access_token: accessToken, limit: 1000 },
+        timeout: 15000,
+      });
+
+      return (response.data?.data || [])
+        .filter(t => t.status === "APPROVED")
+        .map(t => ({
+          name: t.name,
+          status: t.status,
+          language: t.language,
+          category: t.category,
+          components: t.components || [],
+        }));
+    } catch (error) {
+      console.error("[OfficialTemplate] getApprovedTemplates error:", error.message);
+      return [];
+    }
+  }
+
   static async checkTemplates(deviceId) {
     try {
       const device = await this.findDevice(deviceId);
